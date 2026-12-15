@@ -43,12 +43,23 @@ export interface DutyMemberRef {
   joinDate: string;
   leaveDate: string | null;
   photoURL?: string;
+  previousMemberId?: string | null;
 }
 
 export const DUTY_TYPE_LABELS: Record<DutyType, string> = {
   bazar: 'বাজার ডিউটি',
   cleaning: 'পরিষ্কার ডিউটি',
 };
+
+export function getDutyTypeLabel(
+  type: DutyType,
+  lang: 'bn' | 'en' = 'bn'
+): string {
+  if (lang === 'en') {
+    return type === 'bazar' ? 'Bazar duty' : 'Cleaning duty';
+  }
+  return DUTY_TYPE_LABELS[type];
+}
 
 export function createDefaultDutySettings(fallbackDate?: string): DutySettings {
   const startDate =
@@ -246,13 +257,28 @@ export function dutyForDate(params: {
       : getTodayDhakaYMD();
 
   const config = dutySettings[type];
+  const aliasMap = new Map<string, string>();
   const membersById = new Map<string, DutyMemberRef>();
   for (const m of members) {
     membersById.set(m.id, m);
+    if (m.previousMemberId && m.previousMemberId !== m.id) {
+      aliasMap.set(m.previousMemberId, m.id);
+    }
+  }
+  const resolveId = (id: string): string => aliasMap.get(id) ?? id;
+
+  const remappedParticipantIds: string[] = [];
+  const seenParticipant = new Set<string>();
+  for (const pid of config.participantIds) {
+    const resolved = resolveId(pid);
+    if (!seenParticipant.has(resolved)) {
+      seenParticipant.add(resolved);
+      remappedParticipantIds.push(resolved);
+    }
   }
 
   const eligibleParticipantIds = getEffectiveParticipantsForDate(
-    config.participantIds,
+    remappedParticipantIds,
     membersById,
     dateYMD,
     todayYMD
@@ -324,7 +350,15 @@ export function dutyForDate(params: {
       };
     }
 
-    const assignedMember = membersById.get(overrideForDate.memberId) ?? null;
+    const mappedOverrideMemberId = resolveId(overrideForDate.memberId);
+    const mappedSkippedIds = Array.from(
+      new Set(overrideForDate.skippedMemberIds.map((id) => resolveId(id)))
+    );
+    const mappedDoneBy = overrideForDate.doneBy
+      ? resolveId(overrideForDate.doneBy)
+      : null;
+
+    const assignedMember = membersById.get(mappedOverrideMemberId) ?? null;
     const isStillEligible =
       assignedMember !== null &&
       (dateYMD < todayYMD
@@ -346,8 +380,8 @@ export function dutyForDate(params: {
         member: assignedMember,
         allSkipped: false,
         done: overrideForDate.done,
-        doneBy: overrideForDate.doneBy,
-        skippedMemberIds: overrideForDate.skippedMemberIds,
+        doneBy: mappedDoneBy,
+        skippedMemberIds: mappedSkippedIds,
         isOverride: true,
         isSwapped,
         note: overrideForDate.note,

@@ -161,7 +161,8 @@
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" },
         "activeClaimCode": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[A-HJ-KM-NP-Z2-9]{6}$" },
-        "claimedFromCode": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[A-HJ-KM-NP-Z2-9]{6}$" }
+        "claimedFromCode": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[A-HJ-KM-NP-Z2-9]{6}$" },
+        "previousMemberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
       },
       "required": ["name", "role"]
     },

@@ -71,6 +71,25 @@ export const AUDIT_TYPE_LABELS: Record<AuditLogType, string> = {
   duty: 'ডিউটি',
 };
 
+const AUDIT_TYPE_LABELS_EN: Record<AuditLogType, string> = {
+  meal: 'Meals',
+  bazar: 'Bazar',
+  deposit: 'Deposit',
+  fixed: 'Fixed cost',
+  member: 'Member',
+  month: 'Month',
+  settings: 'Settings',
+  notice: 'Notice',
+  duty: 'Duty',
+};
+
+export function getAuditTypeLabel(
+  type: AuditLogType,
+  lang: 'bn' | 'en' = 'bn'
+): string {
+  return lang === 'en' ? AUDIT_TYPE_LABELS_EN[type] : AUDIT_TYPE_LABELS[type];
+}
+
 const VALID_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 
 function clampText(val: string | null | undefined, max: number): string | null {

@@ -29,6 +29,7 @@ import { notifyMonthStatusChanged } from '../lib/notificationService';
 import { useMess } from '../contexts/MessContext';
 import { useOfflineSync } from '../contexts/OfflineSyncContext';
 import { usePreferences } from '../contexts/PreferencesContext';
+import { getSafeUiErrorMessage } from '../lib/authErrors';
 
 interface MonthCloseFlowSheetProps {
   open: boolean;
@@ -58,7 +59,7 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
   const navigate = useNavigate();
   const { members } = useMess();
   const { isOnline } = useOfflineSync();
-  const { t } = usePreferences();
+  const { t, bi, lang } = usePreferences();
   const [step, setStep] = useState<FlowStep>('checklist');
   const [overrideBlockers, setOverrideBlockers] = useState(false);
   const [defaultSettlement, setDefaultSettlement] =
@@ -89,8 +90,8 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
   }, [open, submitting, onClose]);
 
   const checklist = useMemo(
-    () => (hisab ? computePreCloseChecklist(hisab) : null),
-    [hisab]
+    () => (hisab ? computePreCloseChecklist(hisab, lang) : null),
+    [hisab, lang]
   );
 
   if (!open || !hisab || !checklist) return null;
@@ -160,11 +161,16 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
       onClose();
     } catch (err) {
       console.error('Close month failed:', err);
-      const msg =
-        err instanceof Error && err.message
-          ? err.message
-          : 'মাস বন্ধ করা যায়নি। আবার চেষ্টা করুন।';
-      setError(msg);
+      setError(
+        getSafeUiErrorMessage(
+          err,
+          bi(
+            'মাস বন্ধ করা যায়নি। আবার চেষ্টা করুন।',
+            'Could not close the month. Please try again.'
+          ),
+          lang
+        )
+      );
     } finally {
       setSubmitting(false);
     }
@@ -195,21 +201,21 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
               id="month-close-title"
               className="text-lg font-bold text-[#14201A] truncate"
             >
-              মাস বন্ধ করুন — {monthRange.label}
+              {bi('মাস বন্ধ করুন', 'Close month')} — {monthRange.label}
             </h2>
             <p className="text-xs font-medium text-[#5B6B62]">
               {step === 'checklist'
-                ? 'ধাপ ১/২ · বন্ধ করার আগে যাচাই'
+                ? bi('ধাপ ১/২ · বন্ধ করার আগে যাচাই', 'Step 1/2 · Pre-close check')
                 : step === 'preview'
-                  ? 'ধাপ ২/২ · হিসাব ও নিষ্পত্তি বাছুন'
-                  : 'চূড়ান্ত নিশ্চিতকরণ'}
+                  ? bi('ধাপ ২/২ · হিসাব ও নিষ্পত্তি বাছুন', 'Step 2/2 · Review & settlement')
+                  : bi('চূড়ান্ত নিশ্চিতকরণ', 'Final confirmation')}
             </p>
           </div>
           <button
             type="button"
             disabled={submitting}
             onClick={onClose}
-            aria-label="বন্ধ করুন"
+            aria-label={t('common.close')}
             className="w-10 h-10 rounded-xl text-[#5B6B62] hover:bg-[#F7F8F5] flex items-center justify-center shrink-0 cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -235,10 +241,13 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
                 <div className="rounded-2xl bg-[#FFFBEB] border border-[#D97706]/30 p-5 text-center space-y-2">
                   <AlertTriangle className="w-8 h-8 text-[#D97706] mx-auto" />
                   <div className="text-base font-bold text-[#14201A]">
-                    {checklist.emptyReason ?? 'এই মাসে কোনো হিসাব নেই।'}
+                    {checklist.emptyReason ?? bi('এই মাসে কোনো হিসাব নেই।', 'No Hisab entries this month.')}
                   </div>
                   <p className="text-sm text-[#5B6B62]">
-                    মিল, বাজার, জমা বা ফিক্সড খরচ যোগ হওয়ার পর মাস বন্ধ করতে পারবেন।
+                    {bi(
+                      'মিল, বাজার, জমা বা ফিক্সড খরচ যোগ হওয়ার পর মাস বন্ধ করতে পারবেন।',
+                      'You can close the month after meals, bazar, deposits, or fixed costs are added.'
+                    )}
                   </p>
                 </div>
               ) : (
@@ -246,7 +255,7 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
                   {hasBlockers ? (
                     <div className="space-y-3">
                       <div className="text-sm font-bold text-[#14201A]">
-                        এগুলো এখনো বাকি আছে
+                        {bi('এগুলো এখনো বাকি আছে', 'These items are still pending')}
                       </div>
                       {checklist.blockers.map((item) => (
                         <div
@@ -264,7 +273,7 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
                             onClick={() => handleJumpToBlocker(item.jumpTo)}
                             className="min-h-[40px] px-3 rounded-xl bg-white border border-[#D97706]/40 text-xs font-bold text-[#92400E] hover:bg-[#FEF3C7] inline-flex items-center gap-1 shrink-0 cursor-pointer"
                           >
-                            <span>দেখুন</span>
+                            <span>{bi('দেখুন', 'View')}</span>
                             <ChevronRight className="w-3.5 h-3.5" />
                           </button>
                         </div>
@@ -278,7 +287,7 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
                           className="mt-0.5 w-5 h-5 rounded accent-[#0B5D3B] shrink-0 cursor-pointer"
                         />
                         <span className="text-sm font-semibold text-[#14201A]">
-                          এগুলো ছাড়াই মাস বন্ধ করছি
+                          {bi('এগুলো ছাড়াই মাস বন্ধ করছি', 'Close month anyway without these')}
                         </span>
                       </label>
                     </div>
@@ -287,10 +296,13 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
                       <CheckCircle2 className="w-5 h-5 text-[#0B5D3B] shrink-0 mt-0.5" />
                       <div>
                         <div className="text-sm font-bold text-[#063D27]">
-                          সব কিছু ঠিক আছে — মাস বন্ধ করতে পারেন।
+                          {bi('সব কিছু ঠিক আছে — মাস বন্ধ করতে পারেন।', 'Everything looks good — ready to close.')}
                         </div>
                         <p className="mt-0.5 text-xs text-[#063D27]/80">
-                          কোনো অপেক্ষমাণ বাজার, জমার অনুরোধ বা খসড়া ফিক্সড খরচ নেই।
+                          {bi(
+                            'কোনো অপেক্ষমাণ বাজার, জমার অনুরোধ বা খসড়া ফিক্সড খরচ নেই।',
+                            'No pending bazar, deposit requests, or draft fixed costs.'
+                          )}
                         </p>
                       </div>
                     </div>
@@ -299,7 +311,7 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
                   {checklist.warnings.length > 0 && (
                     <div className="rounded-2xl bg-[#F7F8F5] border border-[#E3E9E4] p-4 space-y-2">
                       <div className="text-xs font-bold text-[#5B6B62]">
-                        সতর্কতা (মাস বন্ধে বাধা নয়)
+                        {bi('সতর্কতা (মাস বন্ধে বাধা নয়)', 'Warnings (does not block closing)')}
                       </div>
                       {checklist.warnings.map((w) => (
                         <div
@@ -314,7 +326,10 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
                   )}
 
                   <div className="rounded-2xl bg-[#F7F8F5] border border-[#E3E9E4] p-4 text-xs text-[#5B6B62] leading-relaxed">
-                    মাস বন্ধ করলে এই মাসের মিল, বাজার, জমা ও ফিক্সড খরচ লক হয়ে যাবে এবং হিসাব স্থায়ীভাবে সংরক্ষিত হবে। প্রয়োজনে পরে কারণ লিখে আবার খুলতে পারবেন।
+                    {bi(
+                      'মাস বন্ধ করলে এই মাসের মিল, বাজার, জমা ও ফিক্সড খরচ লক হয়ে যাবে এবং হিসাব স্থায়ীভাবে সংরক্ষিত হবে। প্রয়োজনে পরে কারণ লিখে আবার খুলতে পারবেন।',
+                      'Closing locks meals, bazar, deposits, and fixed costs for this month and saves a permanent snapshot. You can reopen it later with a reason if needed.'
+                    )}
                   </div>
                 </>
               )}
@@ -328,7 +343,7 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 <div className="rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] p-3">
                   <div className="text-[11px] font-semibold text-[#5B6B62]">
-                    মোট বাজার
+                    {bi('মোট বাজার', 'Total bazar')}
                   </div>
                   <div className="mt-0.5 text-base font-extrabold text-[#14201A] tabular-nums">
                     {formatTaka(hisab.totalBazar)}
@@ -336,7 +351,7 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
                 </div>
                 <div className="rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] p-3">
                   <div className="text-[11px] font-semibold text-[#5B6B62]">
-                    মোট মিল
+                    {bi('মোট মিল', 'Total meals')}
                   </div>
                   <div className="mt-0.5 text-base font-extrabold text-[#14201A] tabular-nums">
                     {formatMealNumber(hisab.totalMeals)}
@@ -344,7 +359,7 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
                 </div>
                 <div className="rounded-xl bg-[#063D27] text-white p-3">
                   <div className="text-[11px] font-semibold text-white/80">
-                    মিল রেট
+                    {t('hisab.mealRate')}
                   </div>
                   <div className="mt-0.5 text-base font-extrabold tabular-nums">
                     {rateText}
@@ -352,7 +367,7 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
                 </div>
                 <div className="rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] p-3">
                   <div className="text-[11px] font-semibold text-[#5B6B62]">
-                    ফিক্সড খরচ
+                    {bi('ফিক্সড খরচ', 'Fixed costs')}
                   </div>
                   <div className="mt-0.5 text-base font-extrabold text-[#14201A] tabular-nums">
                     {formatTaka(hisab.monthFixedCostsTotal)}
@@ -360,7 +375,7 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
                 </div>
                 <div className="rounded-xl bg-[#EAF4EE] border border-[#0B5D3B]/15 p-3">
                   <div className="text-[11px] font-semibold text-[#0B5D3B]">
-                    মোট পাবে
+                    {bi('মোট পাবে', 'Total will get')}
                   </div>
                   <div className="mt-0.5 text-base font-extrabold text-[#0B5D3B] tabular-nums">
                     {formatTaka(hisab.totalPabe)}
@@ -368,7 +383,7 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
                 </div>
                 <div className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/15 p-3">
                   <div className="text-[11px] font-semibold text-[#DC2626]">
-                    মোট দিবে
+                    {bi('মোট দিবে', 'Total will pay')}
                   </div>
                   <div className="mt-0.5 text-base font-extrabold text-[#DC2626] tabular-nums">
                     {formatTaka(hisab.totalDibe)}
@@ -379,7 +394,7 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
               {/* Default Settlement Choice for All */}
               <div className="space-y-2">
                 <div className="text-sm font-bold text-[#14201A]">
-                  সবার বাকি হিসাব কী হবে?
+                  {bi('সবার বাকি হিসাব কী হবে?', 'How should balances be settled?')}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <button
@@ -391,9 +406,14 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
                         : 'bg-white border-[#E3E9E4] text-[#14201A] hover:bg-[#F7F8F5]'
                     }`}
                   >
-                    <div className="text-sm font-bold">পরের মাসে যাবে</div>
+                    <div className="text-sm font-bold">
+                      {bi('পরের মাসে যাবে', 'Carry forward')}
+                    </div>
                     <div className="text-[11px] opacity-80">
-                      পরের মাসের শুরুতে বাকি হিসেবে যোগ হবে
+                      {bi(
+                        'পরের মাসের শুরুতে বাকি হিসেবে যোগ হবে',
+                        'Added as opening balance next month'
+                      )}
                     </div>
                   </button>
                   <button
@@ -406,10 +426,10 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
                     }`}
                   >
                     <div className="text-sm font-bold">
-                      নগদে মিটিয়ে দেওয়া হয়েছে
+                      {bi('নগদে মিটিয়ে দেওয়া হয়েছে', 'Settled in cash')}
                     </div>
                     <div className="text-[11px] opacity-80">
-                      পরের মাসে ৳0 থেকে শুরু হবে
+                      {bi('পরের মাসে ৳0 থেকে শুরু হবে', 'Next month starts at ৳0')}
                     </div>
                   </button>
                 </div>
@@ -419,7 +439,10 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-bold text-[#14201A]">
-                    সদস্য অনুযায়ী নিষ্পত্তি ({hisab.members.length} জন)
+                    {bi(
+                      `সদস্য অনুযায়ী নিষ্পত্তি (${hisab.members.length} জন)`,
+                      `Per-member settlement (${hisab.members.length})`
+                    )}
                   </span>
                 </div>
 
@@ -445,15 +468,15 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
                               {row.member.name}
                             </div>
                             <div className="text-[11px] text-[#5B6B62] tabular-nums">
-                              মিল {formatMealNumber(row.totalMeals)} · খরচ{' '}
-                              {formatTaka(row.totalCost)} · জমা{' '}
+                              {bi('মিল', 'Meals')} {formatMealNumber(row.totalMeals)} · {bi('খরচ', 'Cost')}{' '}
+                              {formatTaka(row.totalCost)} · {t('finance.deposit')}{' '}
                               {formatTaka(row.totalCredit)}
                             </div>
                           </div>
                           <span
                             className={`rounded-full px-2.5 py-1 text-xs font-extrabold tabular-nums shrink-0 ${pillClass}`}
                           >
-                            {formatBalanceLabel(row.balance, 'মিলেছে')}
+                            {formatBalanceLabel(row.balance, 'মিলেছে', lang)}
                           </span>
                         </div>
 
@@ -470,7 +493,7 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
                                   : 'bg-[#F7F8F5] border-[#E3E9E4] text-[#5B6B62]'
                               }`}
                             >
-                              পরের মাসে যাবে
+                              {bi('পরের মাসে যাবে', 'Carry forward')}
                             </button>
                             <button
                               type="button"
@@ -483,7 +506,7 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
                                   : 'bg-[#F7F8F5] border-[#E3E9E4] text-[#5B6B62]'
                               }`}
                             >
-                              নগদে মিটেছে
+                              {bi('নগদে মিটেছে', 'Settled in cash')}
                             </button>
                           </div>
                         )}
@@ -503,34 +526,37 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
                   <Lock className="w-6 h-6" />
                 </div>
                 <h3 className="text-lg font-bold text-[#14201A]">
-                  {monthRange.label} মাস বন্ধ করবেন?
+                  {bi(`${monthRange.label} মাস বন্ধ করবেন?`, `Close ${monthRange.label}?`)}
                 </h3>
                 <p className="text-sm text-[#5B6B62] leading-relaxed">
-                  বন্ধ করার পর এই মাসে কেউ মিল, বাজার, জমা বা ফিক্সড খরচ বদলাতে পারবে না।
+                  {bi(
+                    'বন্ধ করার পর এই মাসে কেউ মিল, বাজার, জমা বা ফিক্সড খরচ বদলাতে পারবে না।',
+                    'Once closed, nobody can edit meals, bazar, deposits, or fixed costs for this month.'
+                  )}
                 </p>
               </div>
 
               <div className="rounded-2xl bg-[#F7F8F5] border border-[#E3E9E4] p-4 space-y-2 text-sm tabular-nums">
                 <div className="flex items-center justify-between">
-                  <span className="text-[#5B6B62]">মাস</span>
+                  <span className="text-[#5B6B62]">{bi('মাস', 'Month')}</span>
                   <span className="font-bold text-[#14201A]">
                     {monthRange.label}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-[#5B6B62]">মোট বাজার</span>
+                  <span className="text-[#5B6B62]">{bi('মোট বাজার', 'Total bazar')}</span>
                   <span className="font-bold text-[#14201A]">
                     {formatTaka(hisab.totalBazar)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-[#5B6B62]">মিল রেট</span>
+                  <span className="text-[#5B6B62]">{t('hisab.mealRate')}</span>
                   <span className="font-bold text-[#0B5D3B]">{rateText}</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-[#5B6B62]">মোট সদস্য</span>
+                  <span className="text-[#5B6B62]">{bi('মোট সদস্য', 'Total members')}</span>
                   <span className="font-bold text-[#14201A]">
-                    {hisab.members.length} জন
+                    {hisab.members.length} {bi('জন', 'members')}
                   </span>
                 </div>
               </div>
@@ -549,7 +575,7 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
                   onClick={() => setStep('preview')}
                   className="flex-1 min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  <span>পরের ধাপ</span>
+                  <span>{bi('পরের ধাপ', 'Next step')}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               )}
@@ -558,7 +584,7 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
                 onClick={onClose}
                 className="sm:w-32 min-h-[48px] px-4 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base cursor-pointer"
               >
-                বাতিল
+                {t('common.cancel')}
               </button>
             </>
           )}
@@ -571,7 +597,7 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
                 className="sm:w-32 min-h-[48px] px-4 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
-                <span>পিছনে</span>
+                <span>{t('common.back')}</span>
               </button>
               <button
                 type="button"
@@ -582,7 +608,7 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
                 className="flex-1 min-h-[48px] px-5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-bold text-base inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <Lock className="w-4 h-4" />
-                <span>মাস বন্ধ করুন</span>
+                <span>{t('hisab.closeMonth')}</span>
               </button>
             </>
           )}
@@ -595,7 +621,7 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
                 onClick={() => setStep('preview')}
                 className="sm:w-32 min-h-[48px] px-4 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base cursor-pointer disabled:opacity-50"
               >
-                পিছনে
+                {t('common.back')}
               </button>
               <button
                 type="button"
@@ -609,7 +635,7 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
                 ) : (
                   <Lock className="w-4 h-4" />
                 )}
-                <span>হ্যাঁ, মাস বন্ধ করুন</span>
+                <span>{bi('হ্যাঁ, মাস বন্ধ করুন', 'Yes, close month')}</span>
               </button>
             </>
           )}

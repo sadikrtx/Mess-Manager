@@ -178,7 +178,7 @@ export function getBanglaWeekdayShort(ymd: string): string {
 /**
  * Formats a plain YYYY-MM-DD string as "15 Dec 2026" without UTC Date parsing shift.
  */
-export function formatDisplayDate(ymd?: string | null): string {
+export function formatDisplayDate(ymd?: string | null, _lang?: 'bn' | 'en'): string {
   if (!isValidYMD(ymd)) return '';
   const { year, month, day } = parseYMDParts(ymd);
   return `${day} ${SHORT_MONTHS[month - 1]} ${year}`;
@@ -239,9 +239,12 @@ export function formatTimestampDhakaDate(ts?: Timestamp | null): string {
 }
 
 /**
- * Formats a Firestore Timestamp in Asia/Dhaka as "15 Dec, বিকেল 4:30".
+ * Formats a Firestore Timestamp in Asia/Dhaka as "15 Dec, বিকেল 4:30" (or "15 Dec, 4:30 PM" in English).
  */
-export function formatTimestampDhakaDateTime(ts?: Timestamp | null): string {
+export function formatTimestampDhakaDateTime(
+  ts?: Timestamp | null,
+  lang: 'bn' | 'en' = 'bn'
+): string {
   if (!ts || typeof ts.toDate !== 'function') {
     return '';
   }
@@ -251,6 +254,13 @@ export function formatTimestampDhakaDateTime(ts?: Timestamp | null): string {
   }
   const ymd = getTodayDhakaYMD(dateObj);
   const hhmm = getDhakaNowHHMM(dateObj);
+  if (lang === 'en') {
+    const [hourStr, minStr] = hhmm.split(':');
+    const hour24 = Number(hourStr);
+    const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+    const suffix = hour24 >= 12 ? 'PM' : 'AM';
+    return `${formatShortDayMonth(ymd)}, ${hour12}:${minStr} ${suffix}`;
+  }
   return `${formatShortDayMonth(ymd)}, ${formatTimeBangla(hhmm)}`;
 }
 

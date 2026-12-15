@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Eye, EyeOff, KeyRound, Loader2, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { usePreferences } from '../contexts/PreferencesContext';
 import { mapAuthError } from '../lib/authErrors';
 
 interface PasswordModalProps {
@@ -10,6 +11,7 @@ interface PasswordModalProps {
 
 export const PasswordModal: React.FC<PasswordModalProps> = ({ open, onClose }) => {
   const { hasPasswordProvider, setPasswordForGoogleUser, changePassword } = useAuth();
+  const { lang, t, bi } = usePreferences();
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -47,17 +49,19 @@ export const PasswordModal: React.FC<PasswordModalProps> = ({ open, onClose }) =
     setSuccessMessage(null);
 
     if (isChangeMode && !currentPassword) {
-      setErrorMessage('বর্তমান পাসওয়ার্ড লিখুন।');
+      setErrorMessage(bi('বর্তমান পাসওয়ার্ড লিখুন।', 'Enter your current password.'));
       return;
     }
 
     if (newPassword.length < 6) {
-      setErrorMessage('নতুন পাসওয়ার্ড কমপক্ষে 6 অক্ষরের হতে হবে।');
+      setErrorMessage(
+        bi('নতুন পাসওয়ার্ড কমপক্ষে 6 অক্ষরের হতে হবে।', 'New password must be at least 6 characters.')
+      );
       return;
     }
 
     if (newPassword !== confirmPassword) {
-      setErrorMessage('নতুন পাসওয়ার্ড দুটি মিলছে না।');
+      setErrorMessage(bi('নতুন পাসওয়ার্ড দুটি মিলছে না।', 'New passwords do not match.'));
       return;
     }
 
@@ -65,23 +69,32 @@ export const PasswordModal: React.FC<PasswordModalProps> = ({ open, onClose }) =
     try {
       if (isChangeMode) {
         await changePassword(currentPassword, newPassword);
-        setSuccessMessage('পাসওয়ার্ড সফলভাবে বদলানো হয়েছে।');
+        setSuccessMessage(
+          bi('পাসওয়ার্ড সফলভাবে বদলানো হয়েছে।', 'Password changed successfully.')
+        );
       } else {
         await setPasswordForGoogleUser(newPassword);
         setSuccessMessage(
-          'পাসওয়ার্ড সফলভাবে সেট হয়েছে। এখন ইমেইল ও পাসওয়ার্ড দিয়েও লগইন করতে পারবেন।'
+          bi(
+            'পাসওয়ার্ড সফলভাবে সেট হয়েছে। এখন ইমেইল ও পাসওয়ার্ড দিয়েও লগইন করতে পারবেন।',
+            'Password set successfully. You can now also sign in with email and password.'
+          )
         );
       }
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
     } catch (error) {
-      const mapped = mapAuthError(error, 'password');
+      const mapped = mapAuthError(error, 'password', lang);
       setErrorMessage(mapped.message);
     } finally {
       setBusy(false);
     }
   };
+
+  const titleLabel = isChangeMode
+    ? bi('পাসওয়ার্ড বদলান', 'Change password')
+    : bi('পাসওয়ার্ড সেট করুন', 'Set password');
 
   return (
     <div
@@ -100,7 +113,7 @@ export const PasswordModal: React.FC<PasswordModalProps> = ({ open, onClose }) =
               <KeyRound className="w-5 h-5" />
             </div>
             <h2 id="password-modal-title" className="text-lg font-bold text-[#14201A]">
-              {isChangeMode ? 'পাসওয়ার্ড বদলান' : 'পাসওয়ার্ড সেট করুন'}
+              {titleLabel}
             </h2>
           </div>
 
@@ -108,7 +121,7 @@ export const PasswordModal: React.FC<PasswordModalProps> = ({ open, onClose }) =
             type="button"
             disabled={busy}
             onClick={onClose}
-            aria-label="বন্ধ করুন"
+            aria-label={t('common.close')}
             className="w-10 h-10 rounded-xl text-[#5B6B62] hover:bg-[#F7F8F5] hover:text-[#14201A] flex items-center justify-center cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -142,7 +155,7 @@ export const PasswordModal: React.FC<PasswordModalProps> = ({ open, onClose }) =
                 htmlFor="current-password"
                 className="block text-sm font-semibold text-[#14201A] mb-1.5"
               >
-                বর্তমান পাসওয়ার্ড
+                {bi('বর্তমান পাসওয়ার্ড', 'Current password')}
               </label>
               <div className="relative">
                 <input
@@ -156,7 +169,11 @@ export const PasswordModal: React.FC<PasswordModalProps> = ({ open, onClose }) =
                 />
                 <button
                   type="button"
-                  aria-label={showCurrent ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
+                  aria-label={
+                    showCurrent
+                      ? bi('পাসওয়ার্ড লুকান', 'Hide password')
+                      : bi('পাসওয়ার্ড দেখুন', 'Show password')
+                  }
                   onClick={() => setShowCurrent((p) => !p)}
                   className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 rounded-lg text-[#5B6B62] hover:text-[#14201A] flex items-center justify-center cursor-pointer"
                 >
@@ -171,7 +188,7 @@ export const PasswordModal: React.FC<PasswordModalProps> = ({ open, onClose }) =
               htmlFor="new-password"
               className="block text-sm font-semibold text-[#14201A] mb-1.5"
             >
-              নতুন পাসওয়ার্ড
+              {bi('নতুন পাসওয়ার্ড', 'New password')}
             </label>
             <div className="relative">
               <input
@@ -185,7 +202,11 @@ export const PasswordModal: React.FC<PasswordModalProps> = ({ open, onClose }) =
               />
               <button
                 type="button"
-                aria-label={showNew ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
+                aria-label={
+                  showNew
+                    ? bi('পাসওয়ার্ড লুকান', 'Hide password')
+                    : bi('পাসওয়ার্ড দেখুন', 'Show password')
+                }
                 onClick={() => setShowNew((p) => !p)}
                 className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 rounded-lg text-[#5B6B62] hover:text-[#14201A] flex items-center justify-center cursor-pointer"
               >
@@ -199,7 +220,7 @@ export const PasswordModal: React.FC<PasswordModalProps> = ({ open, onClose }) =
               htmlFor="confirm-password"
               className="block text-sm font-semibold text-[#14201A] mb-1.5"
             >
-              পাসওয়ার্ড নিশ্চিত করুন
+              {bi('পাসওয়ার্ড নিশ্চিত করুন', 'Confirm password')}
             </label>
             <div className="relative">
               <input
@@ -213,7 +234,11 @@ export const PasswordModal: React.FC<PasswordModalProps> = ({ open, onClose }) =
               />
               <button
                 type="button"
-                aria-label={showConfirm ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
+                aria-label={
+                  showConfirm
+                    ? bi('পাসওয়ার্ড লুকান', 'Hide password')
+                    : bi('পাসওয়ার্ড দেখুন', 'Show password')
+                }
                 onClick={() => setShowConfirm((p) => !p)}
                 className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 rounded-lg text-[#5B6B62] hover:text-[#14201A] flex items-center justify-center cursor-pointer"
               >
@@ -228,7 +253,7 @@ export const PasswordModal: React.FC<PasswordModalProps> = ({ open, onClose }) =
             className="w-full min-h-[48px] rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
           >
             {busy && <Loader2 className="w-5 h-5 animate-spin" />}
-            <span>{isChangeMode ? 'পাসওয়ার্ড বদলান' : 'পাসওয়ার্ড সেট করুন'}</span>
+            <span>{titleLabel}</span>
           </button>
         </form>
       </div>

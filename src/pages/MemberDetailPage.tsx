@@ -59,7 +59,7 @@ export const MemberDetailPage: React.FC = () => {
     refreshMesses,
     patchLocalMess,
   } = useMess();
-  const { t, bi } = usePreferences();
+  const { lang, t, bi } = usePreferences();
   const { showToast } = useToast();
   const isOnline = useOnlineStatus();
   const navigate = useNavigate();
@@ -184,13 +184,15 @@ export const MemberDetailPage: React.FC = () => {
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] px-4 py-12 flex items-center justify-center">
         <div className="max-w-md w-full rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-7 text-center">
-          <h1 className="text-lg font-bold text-[#14201A]">সদস্য পাওয়া যায়নি।</h1>
+          <h1 className="text-lg font-bold text-[#14201A]">
+            {bi('সদস্য পাওয়া যায়নি।', 'Member not found.')}
+          </h1>
           <button
             type="button"
             onClick={() => navigate(`/app/members${messQuery}`, { replace: true })}
             className="mt-5 w-full min-h-[48px] rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base transition-colors cursor-pointer"
           >
-            সদস্য তালিকায় ফিরুন
+            {bi('সদস্য তালিকায় ফিরুন', 'Back to members')}
           </button>
         </div>
       </div>
@@ -205,10 +207,10 @@ export const MemberDetailPage: React.FC = () => {
     : null;
   const roomBedText = [roomObj?.name, member.bed].filter(Boolean).join(' · ');
   const appJoinedText = member.isOffline
-    ? 'অ্যাপ অ্যাকাউন্ট নেই'
+    ? bi('অ্যাপ অ্যাকাউন্ট নেই', 'No app account')
     : formatTimestampDhakaDate(member.appJoinedAt ?? member.joinedAt) ||
-      formatDisplayDate(member.joinDate);
-  const initial = member.name.trim().slice(0, 1).toUpperCase() || 'স';
+      formatDisplayDate(member.joinDate, lang);
+  const initial = member.name.trim().slice(0, 1).toUpperCase() || bi('স', 'M');
 
   /* --- Manager Edit Handlers --- */
   const handleStartEdit = () => {
@@ -241,15 +243,17 @@ export const MemberDetailPage: React.FC = () => {
 
     const trimmedName = editName.trim();
     if (!trimmedName) {
-      setEditError('সদস্যের নাম দিন।');
+      setEditError(bi('সদস্যের নাম দিন।', 'Enter member name.'));
       return;
     }
     if (!isValidYMD(editJoinDate)) {
-      setEditError('সঠিক যোগ দেওয়ার তারিখ দিন।');
+      setEditError(bi('সঠিক যোগ দেওয়ার তারিখ দিন।', 'Enter a valid join date.'));
       return;
     }
     if (isFutureDhakaDate(editJoinDate, todayYMD)) {
-      setEditError('যোগ দেওয়ার তারিখ ভবিষ্যতের হতে পারে না।');
+      setEditError(
+        bi('যোগ দেওয়ার তারিখ ভবিষ্যতের হতে পারে না।', 'Join date cannot be in the future.')
+      );
       return;
     }
     if (
@@ -257,7 +261,12 @@ export const MemberDetailPage: React.FC = () => {
       member.leaveDate &&
       isBeforeYMD(member.leaveDate, editJoinDate)
     ) {
-      setEditError('যোগ দেওয়ার তারিখ ছেড়ে যাওয়ার তারিখের পরে হতে পারে না।');
+      setEditError(
+        bi(
+          'যোগ দেওয়ার তারিখ ছেড়ে যাওয়ার তারিখের পরে হতে পারে না।',
+          'Join date cannot be after the leave date.'
+        )
+      );
       return;
     }
 
@@ -312,10 +321,12 @@ export const MemberDetailPage: React.FC = () => {
 
       await refreshMembers(selectedMess.id);
       setEditing(false);
-      showToast('সংরক্ষণ হয়েছে ✓');
+      showToast(t('common.saved'));
     } catch (err) {
       console.error('Update member failed:', err);
-      setEditError('তথ্য সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।');
+      setEditError(
+        bi('তথ্য সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।', 'Could not save details. Please try again.')
+      );
     } finally {
       setSavingEdit(false);
     }
@@ -348,10 +359,15 @@ export const MemberDetailPage: React.FC = () => {
       });
       await refreshMembers(selectedMess.id);
       setEditingSelfMobile(false);
-      showToast('সংরক্ষণ হয়েছে ✓');
+      showToast(t('common.saved'));
     } catch (err) {
       console.error('Update own mobile failed:', err);
-      setSelfMobileError('মোবাইল নম্বর সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।');
+      setSelfMobileError(
+        bi(
+          'মোবাইল নম্বর সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।',
+          'Could not save mobile number. Please try again.'
+        )
+      );
     } finally {
       setSavingSelfMobile(false);
     }
@@ -378,11 +394,16 @@ export const MemberDetailPage: React.FC = () => {
       return;
     }
     if (!isValidYMD(leaveDateInput)) {
-      setLeaveError('সঠিক ছেড়ে যাওয়ার তারিখ দিন।');
+      setLeaveError(bi('সঠিক ছেড়ে যাওয়ার তারিখ দিন।', 'Enter a valid leave date.'));
       return;
     }
     if (isBeforeYMD(leaveDateInput, member.joinDate)) {
-      setLeaveError('ছেড়ে যাওয়ার তারিখ যোগ দেওয়ার তারিখের আগে হতে পারে না।');
+      setLeaveError(
+        bi(
+          'ছেড়ে যাওয়ার তারিখ যোগ দেওয়ার তারিখের আগে হতে পারে না।',
+          'Leave date cannot be before join date.'
+        )
+      );
       return;
     }
 
@@ -411,10 +432,12 @@ export const MemberDetailPage: React.FC = () => {
       });
       await refreshMembers(selectedMess.id);
       setLeaveModalOpen(false);
-      showToast('মেস ছেড়েছেন হিসেবে চিহ্নিত হয়েছে ✓');
+      showToast(bi('মেস ছেড়েছেন হিসেবে চিহ্নিত হয়েছে ✓', 'Marked as left ✓'));
     } catch (err) {
       console.error('Mark member left failed:', err);
-      setLeaveError('সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।');
+      setLeaveError(
+        bi('সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।', 'Could not save. Please try again.')
+      );
     } finally {
       setStatusSubmitting(false);
     }
@@ -452,10 +475,13 @@ export const MemberDetailPage: React.FC = () => {
         refreshMesses(selectedMess.id),
       ]);
       setReactivateModalOpen(false);
-      showToast('সদস্য আবার সক্রিয় হয়েছে ✓');
+      showToast(bi('সদস্য আবার সক্রিয় হয়েছে ✓', 'Member reactivated ✓'));
     } catch (err) {
       console.error('Reactivate member failed:', err);
-      showToast('আবার সক্রিয় করা যায়নি। চেষ্টা করুন।');
+      showToast(
+        bi('আবার সক্রিয় করা যায়নি। চেষ্টা করুন।', 'Could not reactivate member. Try again.'),
+        'error'
+      );
     } finally {
       setStatusSubmitting(false);
     }
@@ -508,10 +534,12 @@ export const MemberDetailPage: React.FC = () => {
       });
       setClaimCodeData(null);
       await refreshMembers(selectedMess.id);
-      showToast('দাবির কোড বাতিল হয়েছে');
+      showToast(bi('দাবির কোড বাতিল হয়েছে', 'Claim code cancelled'));
     } catch (err) {
       console.error('Cancel claim code failed:', err);
-      setClaimError('কোড বাতিল করা যায়নি। আবার চেষ্টা করুন।');
+      setClaimError(
+        bi('কোড বাতিল করা যায়নি। আবার চেষ্টা করুন।', 'Could not cancel code. Please try again.')
+      );
     } finally {
       setClaimWorking(false);
     }
@@ -522,16 +550,19 @@ export const MemberDetailPage: React.FC = () => {
     try {
       await navigator.clipboard.writeText(claimCodeData.code);
       setCopiedCode(true);
-      showToast('কোড কপি হয়েছে ✓');
+      showToast(bi('কোড কপি হয়েছে ✓', 'Code copied ✓'));
       setTimeout(() => setCopiedCode(false), 1800);
     } catch {
-      showToast('কপি করা যায়নি।');
+      showToast(bi('কপি করা যায়নি।', 'Could not copy.'), 'error');
     }
   };
 
   const handleShareClaimCode = async () => {
     if (!claimCodeData) return;
-    const shareText = `Mess Manager অ্যাপে আপনার হিসাব যুক্ত করতে এই কোডটি দিন: ${claimCodeData.code}`;
+    const shareText = bi(
+      `Mess Manager অ্যাপে আপনার হিসাব যুক্ত করতে এই কোডটি দিন: ${claimCodeData.code}`,
+      `Use this code to link your record on Mess Manager: ${claimCodeData.code}`
+    );
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {
         await navigator.share({
@@ -545,9 +576,9 @@ export const MemberDetailPage: React.FC = () => {
     }
     try {
       await navigator.clipboard.writeText(shareText);
-      showToast('শেয়ার মেসেজ কপি হয়েছে ✓');
+      showToast(bi('শেয়ার মেসেজ কপি হয়েছে ✓', 'Share message copied ✓'));
     } catch {
-      showToast('শেয়ার করা যায়নি।');
+      showToast(bi('শেয়ার করা যায়নি।', 'Could not share.'), 'error');
     }
   };
 
@@ -560,7 +591,7 @@ export const MemberDetailPage: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate(`/app/members${messQuery}`)}
-              aria-label="সদস্য তালিকায় ফিরুন"
+              aria-label={t('common.back')}
               className="w-11 h-11 -ml-2 rounded-xl text-[#14201A] hover:bg-[#F7F8F5] flex items-center justify-center shrink-0 cursor-pointer"
             >
               <ArrowLeft className="w-5 h-5" />
@@ -626,7 +657,7 @@ export const MemberDetailPage: React.FC = () => {
                     : 'bg-[#EAF4EE] text-[#0B5D3B]'
                 }`}
               >
-                {isManagerMember ? 'ম্যানেজার' : 'সদস্য'}
+                {isManagerMember ? t('common.manager') : t('common.member')}
               </span>
 
               <span
@@ -636,12 +667,12 @@ export const MemberDetailPage: React.FC = () => {
                     : 'bg-[#F1F5F2] text-[#5B6B62]'
                 }`}
               >
-                {member.status === 'active' ? 'সক্রিয়' : 'ছেড়ে গেছেন'}
+                {member.status === 'active' ? bi('সক্রিয়', 'Active') : t('common.left')}
               </span>
 
               {member.isOffline && (
                 <span className="rounded-full bg-[#F7F8F5] text-[#5B6B62] border border-[#E3E9E4] px-3 py-0.5 text-xs font-semibold">
-                  অফলাইন
+                  {t('common.offline')}
                 </span>
               )}
             </div>
@@ -657,7 +688,9 @@ export const MemberDetailPage: React.FC = () => {
                 <div className="flex items-start gap-3 min-w-0">
                   <Phone className="w-5 h-5 text-[#0B5D3B] shrink-0 mt-0.5" />
                   <div className="min-w-0">
-                    <div className="text-xs font-semibold text-[#5B6B62]">মোবাইল নম্বর</div>
+                    <div className="text-xs font-semibold text-[#5B6B62]">
+                      {bi('মোবাইল নম্বর', 'Mobile number')}
+                    </div>
                     {!editingSelfMobile && (
                       <div className="mt-0.5 text-base font-semibold text-[#14201A] tabular-nums">
                         {member.mobile ? (
@@ -668,7 +701,9 @@ export const MemberDetailPage: React.FC = () => {
                             {member.mobile}
                           </a>
                         ) : (
-                          <span className="text-[#5B6B62] font-medium">দেওয়া হয়নি</span>
+                          <span className="text-[#5B6B62] font-medium">
+                            {bi('দেওয়া হয়নি', 'Not provided')}
+                          </span>
                         )}
                       </div>
                     )}
@@ -681,7 +716,7 @@ export const MemberDetailPage: React.FC = () => {
                     onClick={handleStartSelfMobile}
                     className="min-h-[38px] px-3 rounded-xl bg-[#EAF4EE] hover:bg-[#D9ECE1] text-[#0B5D3B] text-xs font-semibold shrink-0 cursor-pointer"
                   >
-                    বদলান
+                    {bi('বদলান', 'Change')}
                   </button>
                 )}
               </div>
@@ -713,7 +748,7 @@ export const MemberDetailPage: React.FC = () => {
                       className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
                     >
                       {savingSelfMobile && <Loader2 className="w-4 h-4 animate-spin" />}
-                      <span>সংরক্ষণ করুন</span>
+                      <span>{t('common.save')}</span>
                     </button>
                     <button
                       type="button"
@@ -721,7 +756,7 @@ export const MemberDetailPage: React.FC = () => {
                       onClick={handleCancelSelfMobile}
                       className="min-h-[44px] px-4 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] text-sm font-semibold cursor-pointer"
                     >
-                      বাতিল
+                      {t('common.cancel')}
                     </button>
                   </div>
                 </form>
@@ -732,10 +767,14 @@ export const MemberDetailPage: React.FC = () => {
             <div className="px-5 py-4 flex items-start gap-3">
               <BedDouble className="w-5 h-5 text-[#0B5D3B] shrink-0 mt-0.5" />
               <div className="min-w-0">
-                <div className="text-xs font-semibold text-[#5B6B62]">রুম ও বেড</div>
+                <div className="text-xs font-semibold text-[#5B6B62]">
+                  {bi('রুম ও বেড', 'Room & bed')}
+                </div>
                 <div className="mt-0.5 text-base font-semibold text-[#14201A]">
                   {roomBedText || (
-                    <span className="text-[#5B6B62] font-medium">ঠিক করা হয়নি</span>
+                    <span className="text-[#5B6B62] font-medium">
+                      {bi('ঠিক করা হয়নি', 'Not assigned')}
+                    </span>
                   )}
                 </div>
               </div>
@@ -746,10 +785,10 @@ export const MemberDetailPage: React.FC = () => {
               <Calendar className="w-5 h-5 text-[#0B5D3B] shrink-0 mt-0.5" />
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-[#5B6B62]">
-                  যোগ দেওয়ার তারিখ
+                  {bi('যোগ দেওয়ার তারিখ', 'Join date')}
                 </div>
                 <div className="mt-0.5 text-base font-semibold text-[#14201A] tabular-nums">
-                  {formatDisplayDate(member.joinDate)}
+                  {formatDisplayDate(member.joinDate, lang)}
                 </div>
               </div>
             </div>
@@ -760,10 +799,10 @@ export const MemberDetailPage: React.FC = () => {
                 <Calendar className="w-5 h-5 text-[#DC2626] shrink-0 mt-0.5" />
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-[#5B6B62]">
-                    ছেড়ে যাওয়ার তারিখ
+                    {bi('ছেড়ে যাওয়ার তারিখ', 'Leave date')}
                   </div>
                   <div className="mt-0.5 text-base font-semibold text-[#14201A] tabular-nums">
-                    {formatDisplayDate(member.leaveDate)}
+                    {formatDisplayDate(member.leaveDate, lang)}
                   </div>
                 </div>
               </div>
@@ -774,7 +813,7 @@ export const MemberDetailPage: React.FC = () => {
               <Smartphone className="w-5 h-5 text-[#0B5D3B] shrink-0 mt-0.5" />
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-[#5B6B62]">
-                  অ্যাপে যোগ দিয়েছেন
+                  {bi('অ্যাপে যোগ দিয়েছেন', 'Joined app')}
                 </div>
                 <div className="mt-0.5 text-base font-semibold text-[#14201A] tabular-nums">
                   {member.isOffline ? (
@@ -792,7 +831,9 @@ export const MemberDetailPage: React.FC = () => {
             noValidate
             className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 sm:p-6 space-y-4"
           >
-            <h3 className="text-base sm:text-lg font-bold text-[#14201A]">তথ্য বদলান</h3>
+            <h3 className="text-base sm:text-lg font-bold text-[#14201A]">
+              {bi('তথ্য বদলান', 'Edit details')}
+            </h3>
 
             {editError && (
               <div
@@ -809,7 +850,7 @@ export const MemberDetailPage: React.FC = () => {
                 htmlFor="edit-member-name"
                 className="block text-sm font-semibold text-[#14201A] mb-1.5"
               >
-                নাম <span className="text-[#DC2626]">*</span>
+                {bi('নাম', 'Name')} <span className="text-[#DC2626]">*</span>
               </label>
               <input
                 id="edit-member-name"
@@ -828,7 +869,7 @@ export const MemberDetailPage: React.FC = () => {
                 htmlFor="edit-member-mobile"
                 className="block text-sm font-semibold text-[#14201A] mb-1.5"
               >
-                মোবাইল নম্বর
+                {bi('মোবাইল নম্বর', 'Mobile number')}
               </label>
               <input
                 id="edit-member-mobile"
@@ -848,7 +889,7 @@ export const MemberDetailPage: React.FC = () => {
                   htmlFor="edit-member-room"
                   className="block text-sm font-semibold text-[#14201A] mb-1.5"
                 >
-                  রুম
+                  {bi('রুম', 'Room')}
                 </label>
                 <select
                   id="edit-member-room"
@@ -857,7 +898,7 @@ export const MemberDetailPage: React.FC = () => {
                   disabled={savingEdit}
                   className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-[#14201A] text-base focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
                 >
-                  <option value="">রুম নেই</option>
+                  <option value="">{bi('রুম নেই', 'No room')}</option>
                   {rooms.map((room) => (
                     <option key={room.id} value={room.id}>
                       {room.name}
@@ -871,7 +912,7 @@ export const MemberDetailPage: React.FC = () => {
                   htmlFor="edit-member-bed"
                   className="block text-sm font-semibold text-[#14201A] mb-1.5"
                 >
-                  বেড
+                  {bi('বেড', 'Bed')}
                 </label>
                 <input
                   id="edit-member-bed"
@@ -890,7 +931,7 @@ export const MemberDetailPage: React.FC = () => {
                 htmlFor="edit-member-joindate"
                 className="block text-sm font-semibold text-[#14201A] mb-1.5"
               >
-                যোগ দেওয়ার তারিখ
+                {bi('যোগ দেওয়ার তারিখ', 'Join date')}
               </label>
               <input
                 id="edit-member-joindate"
@@ -911,7 +952,7 @@ export const MemberDetailPage: React.FC = () => {
                 className="flex-1 min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
               >
                 {savingEdit && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>সংরক্ষণ করুন</span>
+                <span>{t('common.save')}</span>
               </button>
               <button
                 type="button"
@@ -919,7 +960,7 @@ export const MemberDetailPage: React.FC = () => {
                 onClick={handleCancelEdit}
                 className="flex-1 min-h-[48px] px-5 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
               >
-                বাতিল
+                {t('common.cancel')}
               </button>
             </div>
           </form>
@@ -933,7 +974,7 @@ export const MemberDetailPage: React.FC = () => {
                 <KeyRound className="w-5 h-5" />
               </div>
               <h3 className="text-base sm:text-lg font-bold text-[#14201A]">
-                অ্যাপ অ্যাকাউন্ট যুক্ত করুন
+                {bi('অ্যাপ অ্যাকাউন্ট যুক্ত করুন', 'Link app account')}
               </h3>
             </div>
 
@@ -955,7 +996,10 @@ export const MemberDetailPage: React.FC = () => {
                     {claimCodeData.code}
                   </div>
                   <div className="mt-1.5 text-xs font-semibold text-[#5B6B62] tabular-nums">
-                    মেয়াদ: {formatTimestampDhakaDate(claimCodeData.expiresAt)} পর্যন্ত
+                    {bi(
+                      `মেয়াদ: ${formatTimestampDhakaDate(claimCodeData.expiresAt)} পর্যন্ত`,
+                      `Valid until: ${formatTimestampDhakaDate(claimCodeData.expiresAt)}`
+                    )}
                   </div>
                 </div>
 
@@ -971,7 +1015,7 @@ export const MemberDetailPage: React.FC = () => {
                     ) : (
                       <Copy className="w-4 h-4" />
                     )}
-                    <span>কপি করুন</span>
+                    <span>{bi('কপি করুন', 'Copy')}</span>
                   </button>
 
                   <button
@@ -981,7 +1025,7 @@ export const MemberDetailPage: React.FC = () => {
                     className="min-h-[48px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-semibold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <Share2 className="w-4 h-4" />
-                    <span>শেয়ার করুন</span>
+                    <span>{bi('শেয়ার করুন', 'Share')}</span>
                   </button>
                 </div>
 
@@ -993,7 +1037,7 @@ export const MemberDetailPage: React.FC = () => {
                     className="min-h-[42px] px-3 rounded-xl text-sm font-semibold text-[#0B5D3B] hover:bg-[#EAF4EE] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <RefreshCw className="w-4 h-4" />
-                    <span>নতুন কোড বানান</span>
+                    <span>{bi('নতুন কোড বানান', 'Generate new code')}</span>
                   </button>
 
                   <button
@@ -1003,7 +1047,7 @@ export const MemberDetailPage: React.FC = () => {
                     className="min-h-[42px] px-3 rounded-xl text-sm font-semibold text-[#DC2626] hover:bg-[#FEF2F2] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <XCircle className="w-4 h-4" />
-                    <span>কোড বাতিল করুন</span>
+                    <span>{bi('কোড বাতিল করুন', 'Cancel code')}</span>
                   </button>
                 </div>
               </div>
@@ -1015,7 +1059,7 @@ export const MemberDetailPage: React.FC = () => {
                 className="w-full min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
               >
                 {claimWorking && <Loader2 className="w-5 h-5 animate-spin" />}
-                <span>দাবির কোড বানান</span>
+                <span>{bi('দাবির কোড বানান', 'Generate claim code')}</span>
               </button>
             )}
           </section>
@@ -1026,7 +1070,7 @@ export const MemberDetailPage: React.FC = () => {
           <section className="pt-2">
             {isManagerMember ? (
               <div className="rounded-2xl bg-white border border-[#E3E9E4] px-5 py-4 text-sm font-medium text-[#5B6B62]">
-                ম্যানেজার বদল পরের ধাপে আসছে।
+                {bi('মেস ম্যানেজার এখান থেকে মেস ছাড়তে পারবেন না।', 'Mess manager cannot leave the mess from here.')}
               </div>
             ) : member.status === 'active' ? (
               <div className="rounded-2xl bg-white border border-[#DC2626]/25 p-5">
@@ -1068,7 +1112,7 @@ export const MemberDetailPage: React.FC = () => {
         >
           <div className="w-full max-w-sm rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-6 space-y-4">
             <h2 className="text-lg font-bold text-[#14201A]">
-              মেস ছেড়েছেন বলে চিহ্নিত করুন
+              {bi('মেস ছেড়েছেন বলে চিহ্নিত করুন', 'Mark as left')}
             </h2>
 
             {leaveError && (
@@ -1085,7 +1129,7 @@ export const MemberDetailPage: React.FC = () => {
                 htmlFor="member-leave-date"
                 className="block text-sm font-semibold text-[#14201A] mb-1.5"
               >
-                ছেড়ে যাওয়ার তারিখ
+                {bi('ছেড়ে যাওয়ার তারিখ', 'Leave date')}
               </label>
               <input
                 id="member-leave-date"
@@ -1107,7 +1151,7 @@ export const MemberDetailPage: React.FC = () => {
                 className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
               >
                 {statusSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>নিশ্চিত করুন</span>
+                <span>{bi('নিশ্চিত করুন', 'Confirm')}</span>
               </button>
               <button
                 type="button"
@@ -1115,7 +1159,7 @@ export const MemberDetailPage: React.FC = () => {
                 onClick={() => setLeaveModalOpen(false)}
                 className="flex-1 min-h-[48px] px-4 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
               >
-                বাতিল
+                {t('common.cancel')}
               </button>
             </div>
           </div>
@@ -1131,7 +1175,10 @@ export const MemberDetailPage: React.FC = () => {
         >
           <div className="w-full max-w-sm rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-6 space-y-5">
             <h2 className="text-lg font-bold text-[#14201A]">
-              {member.name}-কে আবার সক্রিয় করবেন?
+              {bi(
+                `${member.name}-কে আবার সক্রিয় করবেন?`,
+                `Reactivate ${member.name}?`
+              )}
             </h2>
 
             <div className="flex flex-col sm:flex-row gap-2.5">
@@ -1142,7 +1189,7 @@ export const MemberDetailPage: React.FC = () => {
                 className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
               >
                 {statusSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>আবার সক্রিয় করুন</span>
+                <span>{bi('আবার সক্রিয় করুন', 'Reactivate')}</span>
               </button>
               <button
                 type="button"
@@ -1150,7 +1197,7 @@ export const MemberDetailPage: React.FC = () => {
                 onClick={() => setReactivateModalOpen(false)}
                 className="flex-1 min-h-[48px] px-4 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
               >
-                বাতিল
+                {t('common.cancel')}
               </button>
             </div>
           </div>

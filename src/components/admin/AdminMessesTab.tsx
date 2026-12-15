@@ -31,6 +31,7 @@ import {
 } from '../../lib/adminService';
 import { formatTaka } from '../../lib/bazarEngine';
 import { formatMealRate } from '../../lib/hisabEngine';
+import { getSafeUiErrorMessage } from '../../lib/authErrors';
 
 interface AdminMessesTabProps {
   actorUid: string;
@@ -218,7 +219,7 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
       await openMessDetail(updatedMess);
     } catch (err) {
       setStatusError(
-        err instanceof Error ? err.message : 'পরিবর্তন সংরক্ষণ করা যায়নি।'
+        getSafeUiErrorMessage(err, 'পরিবর্তন সংরক্ষণ করা যায়নি।')
       );
     } finally {
       setStatusSaving(false);
@@ -261,7 +262,7 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
       await openMessDetail(detail.mess);
     } catch (err) {
       setTransferError(
-        err instanceof Error ? err.message : 'ম্যানেজার বদল করা যায়নি।'
+        getSafeUiErrorMessage(err, 'ম্যানেজার বদল করা যায়নি।')
       );
     } finally {
       setTransferSaving(false);

@@ -19,8 +19,9 @@ import {
 import type { MessMember } from '../lib/messService';
 import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
+import { usePreferences } from '../contexts/PreferencesContext';
 import { appendAuditLog } from '../lib/auditService';
-import { LOCKED_MONTH_TOAST } from '../lib/monthCloseEngine';
+import { getLockedMonthToast } from '../lib/monthCloseEngine';
 
 interface MealRangeSheetProps {
   open: boolean;
@@ -49,6 +50,7 @@ export const MealRangeSheet: React.FC<MealRangeSheetProps> = ({
 }) => {
   const { user, profile } = useAuth();
   const { selectedMess, monthsByKey } = useMess();
+  const { lang, t, bi } = usePreferences();
   const monthStartDay = selectedMess?.monthStartDay ?? 1;
   const maxFutureYMD = addDaysYMD(todayYMD, MAX_FUTURE_MEAL_DAYS);
   const enabledMeals = getEnabledMeals(settings);
@@ -94,31 +96,38 @@ export const MealRangeSheet: React.FC<MealRangeSheetProps> = ({
     setError(null);
   };
 
+  const mealLabelFull = (meal: MealType): string => {
+    if (lang === 'en') {
+      return meal === 'breakfast' ? 'Breakfast' : meal === 'lunch' ? 'Lunch' : 'Dinner';
+    }
+    return MEAL_LABELS[meal].full;
+  };
+
   const handlePreparePlan = async (e: React.FormEvent) => {
     e.preventDefault();
     if (planning || committing || !targetMember) return;
 
     if (!isValidYMD(fromDate) || !isValidYMD(toDate)) {
-      setError('সঠিক তারিখ দিন।');
+      setError(bi('সঠিক তারিখ দিন।', 'Please enter valid dates.'));
       return;
     }
     if (fromDate > toDate) {
-      setError('শেষ তারিখ শুরুর তারিখের আগে হতে পারে না।');
+      setError(bi('শেষ তারিখ শুরুর তারিখের আগে হতে পারে না।', 'End date cannot be before start date.'));
       return;
     }
     const spanDays = diffDaysYMD(fromDate, toDate) + 1;
     if (spanDays > 62) {
-      setError('একবারে সর্বোচ্চ 62 দিনের মিল বদলানো যাবে।');
+      setError(bi('একবারে সর্বোচ্চ 62 দিনের মিল বদলানো যাবে।', 'You can change up to 62 days at once.'));
       return;
     }
     if (!isManager && (fromDate < todayYMD || toDate > maxFutureYMD)) {
-      setError('আজ থেকে আগামী 30 দিনের মধ্যে তারিখ বাছুন।');
+      setError(bi('আজ থেকে আগামী 30 দিনের মধ্যে তারিখ বাছুন।', 'Pick dates within the next 30 days.'));
       return;
     }
 
     const anyMealChecked = enabledMeals.some((m) => selectedMeals[m]);
     if (!anyMealChecked) {
-      setError('অন্তত একটি বেলা বাছুন।');
+      setError(bi('অন্তত একটি বেলা বাছুন।', 'Select at least one meal.'));
       return;
     }
 
@@ -144,7 +153,7 @@ export const MealRangeSheet: React.FC<MealRangeSheetProps> = ({
       });
 
       if (plan.targetDates.length === 0) {
-        setError('এই তারিখগুলোতে কোনো পরিবর্তনযোগ্য মিল নেই।');
+        setError(bi('এই তারিখগুলোতে কোনো পরিবর্তনযোগ্য মিল নেই।', 'No editable meals found in these dates.'));
         setPendingPlan(null);
         return;
       }
@@ -154,7 +163,7 @@ export const MealRangeSheet: React.FC<MealRangeSheetProps> = ({
         return monthsByKey.get(mk)?.status === 'closed';
       });
       if (touchesClosedMonth) {
-        setError(LOCKED_MONTH_TOAST);
+        setError(getLockedMonthToast(lang));
         setPendingPlan(null);
         return;
       }
@@ -162,7 +171,7 @@ export const MealRangeSheet: React.FC<MealRangeSheetProps> = ({
       setPendingPlan(plan);
     } catch (err) {
       console.error('Failed to prepare meal range:', err);
-      setError('তথ্য যাচাই করা যায়নি। আবার চেষ্টা করুন।');
+      setError(bi('তথ্য যাচাই করা যায়নি। আবার চেষ্টা করুন।', 'Could not verify dates. Please try again.'));
     } finally {
       setPlanning(false);
     }
@@ -176,7 +185,7 @@ export const MealRangeSheet: React.FC<MealRangeSheetProps> = ({
       return monthsByKey.get(mk)?.status === 'closed';
     });
     if (touchesClosedMonth) {
-      setError(LOCKED_MONTH_TOAST);
+      setError(getLockedMonthToast(lang));
       setPendingPlan(null);
       return;
     }
@@ -218,7 +227,7 @@ export const MealRangeSheet: React.FC<MealRangeSheetProps> = ({
       onClose();
     } catch (err) {
       console.error('Commit meal range failed:', err);
-      setError('মিল সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।');
+      setError(bi('মিল সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।', 'Could not save meals. Please try again.'));
     } finally {
       setCommitting(false);
     }
@@ -230,7 +239,7 @@ export const MealRangeSheet: React.FC<MealRangeSheetProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="একসাথে বন্ধ বা চালু"
+      aria-label={bi('একসাথে বন্ধ বা চালু', 'Bulk meal update')}
       className="fixed inset-0 z-50 bg-black/45 px-4 flex items-end sm:items-center justify-center"
       onClick={() => !busy && onClose()}
     >
@@ -241,11 +250,13 @@ export const MealRangeSheet: React.FC<MealRangeSheetProps> = ({
         <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E3E9E4]">
           <div className="flex items-center gap-2">
             <CalendarRange className="w-5 h-5 text-[#0B5D3B]" />
-            <h2 className="text-lg font-bold text-[#14201A]">একসাথে বন্ধ/চালু</h2>
+            <h2 className="text-lg font-bold text-[#14201A]">
+              {bi('একসাথে বন্ধ/চালু', 'Bulk ON / OFF')}
+            </h2>
           </div>
           <button
             type="button"
-            aria-label="বন্ধ করুন"
+            aria-label={t('common.close')}
             disabled={busy}
             onClick={onClose}
             className="w-9 h-9 rounded-xl text-[#5B6B62] hover:bg-[#F7F8F5] flex items-center justify-center cursor-pointer"
@@ -268,12 +279,14 @@ export const MealRangeSheet: React.FC<MealRangeSheetProps> = ({
           <div className="mt-5 space-y-5">
             <div className="rounded-2xl bg-[#F7F8F5] border border-[#E3E9E4] p-5 text-center">
               <p className="text-lg font-bold text-[#14201A] leading-snug tabular-nums">
-                {pendingPlan.targetDates.length} দিনের মিল{' '}
-                {turnOn ? 'চালু' : 'বন্ধ'} হবে। ঠিক আছে?
+                {bi(
+                  `${pendingPlan.targetDates.length} দিনের মিল ${turnOn ? 'চালু' : 'বন্ধ'} হবে। ঠিক আছে?`,
+                  `Turn ${turnOn ? 'ON' : 'OFF'} meals for ${pendingPlan.targetDates.length} days?`
+                )}
               </p>
               {isManager && targetMember && (
                 <p className="mt-1.5 text-sm font-semibold text-[#5B6B62]">
-                  সদস্য: {targetMember.name}
+                  {bi('সদস্য', 'Member')}: {targetMember.name}
                 </p>
               )}
             </div>
@@ -290,7 +303,7 @@ export const MealRangeSheet: React.FC<MealRangeSheetProps> = ({
                 }`}
               >
                 {committing && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>নিশ্চিত করুন</span>
+                <span>{bi('নিশ্চিত করুন', 'Confirm')}</span>
               </button>
               <button
                 type="button"
@@ -298,7 +311,7 @@ export const MealRangeSheet: React.FC<MealRangeSheetProps> = ({
                 onClick={() => setPendingPlan(null)}
                 className="flex-1 min-h-[48px] px-4 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
               >
-                বাতিল
+                {t('common.cancel')}
               </button>
             </div>
           </div>
@@ -311,7 +324,7 @@ export const MealRangeSheet: React.FC<MealRangeSheetProps> = ({
                   htmlFor="range-member-select"
                   className="block text-sm font-semibold text-[#14201A] mb-1.5"
                 >
-                  সদস্য
+                  {t('common.member')}
                 </label>
                 <select
                   id="range-member-select"
@@ -323,7 +336,7 @@ export const MealRangeSheet: React.FC<MealRangeSheetProps> = ({
                   {members.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.name}
-                      {m.isOffline ? ' (অফলাইন)' : ''}
+                      {m.isOffline ? ` (${t('common.offline')})` : ''}
                     </option>
                   ))}
                 </select>
@@ -337,7 +350,7 @@ export const MealRangeSheet: React.FC<MealRangeSheetProps> = ({
                   htmlFor="range-from-date"
                   className="block text-sm font-semibold text-[#14201A] mb-1.5"
                 >
-                  শুরুর তারিখ
+                  {bi('শুরুর তারিখ', 'From date')}
                 </label>
                 <input
                   id="range-from-date"
@@ -357,7 +370,7 @@ export const MealRangeSheet: React.FC<MealRangeSheetProps> = ({
                   htmlFor="range-to-date"
                   className="block text-sm font-semibold text-[#14201A] mb-1.5"
                 >
-                  শেষ তারিখ
+                  {bi('শেষ তারিখ', 'To date')}
                 </label>
                 <input
                   id="range-to-date"
@@ -376,7 +389,7 @@ export const MealRangeSheet: React.FC<MealRangeSheetProps> = ({
             {/* Meal Checkboxes */}
             <div>
               <span className="block text-sm font-semibold text-[#14201A] mb-2">
-                কোন বেলা
+                {bi('কোন বেলা', 'Select meals')}
               </span>
               <div className="grid grid-cols-3 gap-2">
                 {enabledMeals.map((meal) => {
@@ -393,7 +406,7 @@ export const MealRangeSheet: React.FC<MealRangeSheetProps> = ({
                           : 'bg-white border-[#E3E9E4] text-[#5B6B62]'
                       }`}
                     >
-                      {MEAL_LABELS[meal].full}
+                      {mealLabelFull(meal)}
                     </button>
                   );
                 })}
@@ -403,7 +416,7 @@ export const MealRangeSheet: React.FC<MealRangeSheetProps> = ({
             {/* Action Toggle: বন্ধ করুন vs চালু করুন */}
             <div>
               <span className="block text-sm font-semibold text-[#14201A] mb-2">
-                কী করবেন
+                {bi('কী করবেন', 'Action')}
               </span>
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -416,7 +429,7 @@ export const MealRangeSheet: React.FC<MealRangeSheetProps> = ({
                       : 'bg-white border-[#E3E9E4] text-[#5B6B62]'
                   }`}
                 >
-                  বন্ধ করুন
+                  {bi('বন্ধ করুন', 'Turn OFF')}
                 </button>
                 <button
                   type="button"
@@ -428,7 +441,7 @@ export const MealRangeSheet: React.FC<MealRangeSheetProps> = ({
                       : 'bg-white border-[#E3E9E4] text-[#5B6B62]'
                   }`}
                 >
-                  চালু করুন
+                  {bi('চালু করুন', 'Turn ON')}
                 </button>
               </div>
             </div>
@@ -440,7 +453,7 @@ export const MealRangeSheet: React.FC<MealRangeSheetProps> = ({
                 className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
               >
                 {planning && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>প্রয়োগ করুন</span>
+                <span>{bi('প্রয়োগ করুন', 'Apply')}</span>
               </button>
               <button
                 type="button"
@@ -448,7 +461,7 @@ export const MealRangeSheet: React.FC<MealRangeSheetProps> = ({
                 onClick={onClose}
                 className="sm:w-28 min-h-[48px] px-4 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
               >
-                বাতিল
+                {t('common.cancel')}
               </button>
             </div>
           </form>

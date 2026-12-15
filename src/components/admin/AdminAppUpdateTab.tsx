@@ -15,6 +15,7 @@ import {
   saveAppUpdateSettings,
   type AppUpdateSettingsDoc,
 } from '../../lib/adminService';
+import { getSafeUiErrorMessage } from '../../lib/authErrors';
 
 interface AdminAppUpdateTabProps {
   actorEmail: string;
@@ -115,9 +116,7 @@ export const AdminAppUpdateTab: React.FC<AdminAppUpdateTabProps> = ({
       applyFromDoc(updated);
       showToast('অ্যাপ আপডেট সেটিংস সংরক্ষিত হয়েছে ✓');
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'সেটিংস সংরক্ষণ করা যায়নি।'
-      );
+      setError(getSafeUiErrorMessage(err, 'সেটিংস সংরক্ষণ করা যায়নি।'));
     } finally {
       setSaving(false);
     }

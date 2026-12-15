@@ -171,7 +171,7 @@ export const LoginPage: React.FC = () => {
         navigate(redirectTarget, { replace: true });
       }
     } catch (error) {
-      const mapped = mapAuthError(error, 'google');
+      const mapped = mapAuthError(error, 'google', lang);
       setErrorMessage(mapped.message);
     } finally {
       setBusyAction('none');
@@ -208,7 +208,7 @@ export const LoginPage: React.FC = () => {
         )
       );
     } catch (error) {
-      const mapped = mapAuthError(error, 'reset');
+      const mapped = mapAuthError(error, 'reset', lang);
       setErrorMessage(mapped.message);
     } finally {
       setBusyAction('none');
@@ -272,10 +272,20 @@ export const LoginPage: React.FC = () => {
       if (mode === 'signup' && code === 'auth/email-already-in-use') {
         const methods = await checkEmailProviders(trimmedEmail);
         if (methods.includes('password') && !methods.includes('google.com')) {
-          setErrorMessage('এই ইমেইলে আগেই অ্যাকাউন্ট আছে। লগইন ট্যাবে গিয়ে লগইন করুন।');
+          setErrorMessage(
+            bi(
+              lang,
+              'এই ইমেইলে আগেই অ্যাকাউন্ট আছে। লগইন ট্যাবে গিয়ে লগইন করুন।',
+              'An account already exists with this email. Switch to the Log in tab to sign in.'
+            )
+          );
         } else {
           setErrorMessage(
-            'এই ইমেইলে Google অ্যাকাউন্ট আছে। আগে Google দিয়ে লগইন করুন — তারপর পাসওয়ার্ড সেট করে দুভাবেই লগইন করতে পারবেন।'
+            bi(
+              lang,
+              'এই ইমেইলে Google অ্যাকাউন্ট আছে। আগে Google দিয়ে লগইন করুন — তারপর পাসওয়ার্ড সেট করে দুভাবেই লগইন করতে পারবেন।',
+              'This email uses a Google account. Sign in with Google first, then set a password to use either method.'
+            )
           );
           setSuggestGoogleLink(true);
         }
@@ -288,16 +298,20 @@ export const LoginPage: React.FC = () => {
         const methods = await checkEmailProviders(trimmedEmail);
         if (methods.includes('google.com') && !methods.includes('password')) {
           setErrorMessage(
-            'এই অ্যাকাউন্টটি Google দিয়ে খোলা হয়েছে। আগে Google দিয়ে লগইন করে পাসওয়ার্ড সেট করুন।'
+            bi(
+              lang,
+              'এই অ্যাকাউন্টটি Google দিয়ে খোলা হয়েছে। আগে Google দিয়ে লগইন করে পাসওয়ার্ড সেট করুন।',
+              'This account was created with Google. Sign in with Google first to set a password.'
+            )
           );
           setSuggestGoogleLink(true);
         } else {
-          const mapped = mapAuthError(error, 'login');
+          const mapped = mapAuthError(error, 'login', lang);
           setErrorMessage(mapped.message);
           setSuggestSignup(Boolean(mapped.suggestSignup));
         }
       } else {
-        const mapped = mapAuthError(error, mode);
+        const mapped = mapAuthError(error, mode, lang);
         setErrorMessage(mapped.message);
         setSuggestGoogleLink(Boolean(mapped.suggestGoogleLink));
         setSuggestSignup(Boolean(mapped.suggestSignup));

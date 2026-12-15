@@ -28,11 +28,11 @@ import {
   type MessMonthRange,
 } from '../lib/dateUtils';
 import {
-  BAZAR_SOURCE_LABELS,
   computeBazarSummary,
   filterBazarEntries,
   formatBazarDateGroupLabel,
   formatTaka,
+  getBazarSourceLabel,
   groupBazarByDate,
   type BazarEntry,
   type BazarFilter,
@@ -43,9 +43,13 @@ import {
   fetchShoppingList,
   rejectBazarEntry,
 } from '../lib/bazarService';
-import type { MessMember, MessWithRole } from '../lib/messService';
+import {
+  buildMemberLookupById,
+  type MessMember,
+  type MessWithRole,
+} from '../lib/messService';
 import { appendAuditLog } from '../lib/auditService';
-import { LOCKED_MONTH_TOAST } from '../lib/monthCloseEngine';
+import { getLockedMonthToast } from '../lib/monthCloseEngine';
 import { notifyBazarDecision } from '../lib/notificationService';
 import { BazarDetailSheet } from './BazarDetailSheet';
 import { BazarEntrySheet } from './BazarEntrySheet';
@@ -58,18 +62,18 @@ interface BazarTabViewProps {
 
 const INITIAL_VISIBLE_DATE_GROUPS = 10;
 
-const FILTER_OPTIONS: { id: BazarFilter; label: string }[] = [
-  { id: 'all', label: 'সব' },
-  { id: 'fund', label: 'ফান্ড' },
-  { id: 'own', label: 'নিজের পকেট' },
-  { id: 'mine', label: 'আমার বাজার' },
+const FILTER_OPTIONS: { id: BazarFilter; bn: string; en: string }[] = [
+  { id: 'all', bn: 'সব', en: 'All' },
+  { id: 'fund', bn: 'ফান্ড', en: 'Fund' },
+  { id: 'own', bn: 'নিজের পকেট', en: 'Own pocket' },
+  { id: 'mine', bn: 'আমার বাজার', en: 'My bazar' },
 ];
 
 export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => {
   const { user, profile } = useAuth();
   const { monthsByKey } = useMess();
   const { isOnline, outboxItems } = useOfflineSync();
-  const { t, bi } = usePreferences();
+  const { lang, t, bi } = usePreferences();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -127,11 +131,16 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
       setEntries(list);
     } catch (err) {
       console.error('Failed to load bazar entries:', err);
-      setLoadError('বাজারের তথ্য লোড করা যায়নি। আবার চেষ্টা করুন।');
+      setLoadError(
+        bi(
+          'বাজারের তথ্য লোড করা যায়নি। আবার চেষ্টা করুন।',
+          'Could not load bazar entries. Please try again.'
+        )
+      );
     } finally {
       setLoading(false);
     }
-  }, [mess.id, monthRange.startDate, monthRange.endDate]);
+  }, [mess.id, monthRange.startDate, monthRange.endDate, bi]);
 
   const loadShoppingCounts = useCallback(async () => {
     try {
@@ -172,13 +181,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
     void loadShoppingCounts();
   }, [loadShoppingCounts]);
 
-  const memberById = useMemo(() => {
-    const map = new Map<string, MessMember>();
-    for (const m of members) {
-      map.set(m.id, m);
-    }
-    return map;
-  }, [members]);
+  const memberById = useMemo(() => buildMemberLookupById(members), [members]);
 
   const isActiveMember = mess.myStatus === 'active';
   const isActiveManager = mess.myRole === 'manager' && isActiveMember;
@@ -207,13 +210,34 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
     [entries]
   );
 
-  const filteredEntries = useMemo(() => {
-    const base = filterBazarEntries(entries, activeFilter, user?.uid ?? null);
-    if (!memberFilterId) return base;
-    return base.filter((e) => e.memberId === memberFilterId);
-  }, [entries, activeFilter, user?.uid, memberFilterId]);
+  const myMemberObj = useMemo(
+    () => (user?.uid ? memberById.get(user.uid) ?? null : null),
+    [memberById, user?.uid]
+  );
 
   const filteredMemberObj = memberFilterId ? memberById.get(memberFilterId) ?? null : null;
+
+  const filteredEntries = useMemo(() => {
+    let base: BazarEntry[];
+    if (activeFilter === 'mine') {
+      const uid = user?.uid ?? null;
+      const prevId = myMemberObj?.previousMemberId ?? null;
+      base = uid
+        ? entries.filter((e) => e.memberId === uid || (prevId ? e.memberId === prevId : false))
+        : [];
+    } else {
+      base = filterBazarEntries(entries, activeFilter, user?.uid ?? null);
+    }
+    if (!memberFilterId) return base;
+    const matchIds = new Set<string>([memberFilterId]);
+    if (filteredMemberObj) {
+      matchIds.add(filteredMemberObj.id);
+      if (filteredMemberObj.previousMemberId) {
+        matchIds.add(filteredMemberObj.previousMemberId);
+      }
+    }
+    return base.filter((e) => matchIds.has(e.memberId));
+  }, [entries, activeFilter, user?.uid, myMemberObj, memberFilterId, filteredMemberObj]);
 
   const clearMemberFilter = () => {
     const next = new URLSearchParams(searchParams);
@@ -243,7 +267,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
 
   const handleOpenAdd = () => {
     if (isMonthClosed) {
-      showToast(LOCKED_MONTH_TOAST);
+      showToast(getLockedMonthToast(lang));
       return;
     }
     setEditingEntry(null);
@@ -252,7 +276,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
 
   const handleOpenEdit = (entry: BazarEntry) => {
     if (isMonthClosed) {
-      showToast(LOCKED_MONTH_TOAST);
+      showToast(getLockedMonthToast(lang));
       return;
     }
     setEditingEntry(entry);
@@ -274,7 +298,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
       return;
     }
     if (isMonthClosed) {
-      showToast(LOCKED_MONTH_TOAST);
+      showToast(getLockedMonthToast(lang));
       return;
     }
     if (!user || !isActiveManager || pendingBusyId) return;
@@ -323,7 +347,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
       return;
     }
     if (isMonthClosed) {
-      showToast(LOCKED_MONTH_TOAST);
+      showToast(getLockedMonthToast(lang));
       return;
     }
     if (!user || !isActiveManager || pendingBusyId) return;
@@ -380,7 +404,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
         <div className="flex items-center gap-1 min-w-0">
           <button
             type="button"
-            aria-label="আগের মাস"
+            aria-label={bi('আগের মাস', 'Previous month')}
             onClick={() => handleShiftMonth(-1)}
             className="w-11 h-11 rounded-xl text-[#14201A] hover:bg-[#F7F8F5] flex items-center justify-center shrink-0 cursor-pointer"
           >
@@ -395,7 +419,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
 
           <button
             type="button"
-            aria-label="পরের মাস"
+            aria-label={bi('পরের মাস', 'Next month')}
             onClick={() => handleShiftMonth(1)}
             className="w-11 h-11 rounded-xl text-[#14201A] hover:bg-[#F7F8F5] flex items-center justify-center shrink-0 cursor-pointer"
           >
@@ -410,14 +434,14 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
               onClick={handleJumpCurrentMonth}
               className="min-h-[38px] px-3 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] hover:bg-[#DCECE3] text-xs font-bold transition-colors cursor-pointer"
             >
-              এই মাস
+              {bi('এই মাস', 'This month')}
             </button>
           )}
 
           {isActiveManager && (
             <button
               type="button"
-              aria-label="বাজার সেটিংস"
+              aria-label={bi('বাজার সেটিংস', 'Bazar settings')}
               onClick={() => navigate(`/app/bazar-settings${messQuery}`)}
               className="w-11 h-11 rounded-xl text-[#5B6B62] hover:bg-[#F7F8F5] hover:text-[#0B5D3B] flex items-center justify-center transition-colors cursor-pointer"
             >
@@ -549,7 +573,10 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
         <section className="rounded-2xl bg-[#FFFBEB] border-2 border-[#D97706]/40 shadow-soft overflow-hidden">
           <div className="px-5 py-3.5 border-b border-[#D97706]/25 flex items-center justify-between gap-2">
             <h2 className="text-sm sm:text-base font-bold text-[#92400E] tabular-nums">
-              অনুমোদনের অপেক্ষায় ({pendingEntries.length})
+              {bi(
+                `অনুমোদনের অপেক্ষায় (${pendingEntries.length})`,
+                `Awaiting approval (${pendingEntries.length})`
+              )}
             </h2>
             <span className="text-xs font-bold text-[#B45309] tabular-nums">
               {formatTaka(summary.pendingAmount)}
@@ -570,7 +597,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-[#5B6B62]">
                         <span className="text-[#14201A] font-bold">
-                          {shopper?.name ?? 'সদস্য'}
+                          {shopper?.name ?? bi('সদস্য', 'Member')}
                         </span>
                         <span>·</span>
                         <span className="tabular-nums">
@@ -584,7 +611,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
                               : 'text-[#C2410C]'
                           }
                         >
-                          {BAZAR_SOURCE_LABELS[entry.source].short}
+                          {getBazarSourceLabel(entry.source, 'short', lang)}
                         </span>
                       </div>
                       <p className="mt-1 text-sm font-medium text-[#14201A] line-clamp-2 break-words">
@@ -615,7 +642,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
                       ) : (
                         <Check className="w-4 h-4" />
                       )}
-                      <span>অনুমোদন করুন</span>
+                      <span>{bi('অনুমোদন করুন', 'Approve')}</span>
                     </button>
                     <button
                       type="button"
@@ -633,7 +660,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
                       ) : (
                         <X className="w-4 h-4" />
                       )}
-                      <span>বাতিল করুন</span>
+                      <span>{bi('বাতিল করুন', 'Reject')}</span>
                     </button>
                   </div>
                 </div>
@@ -646,7 +673,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
       {/* 5. Filter Chips */}
       <div
         role="tablist"
-        aria-label="বাজার ফিল্টার"
+        aria-label={bi('বাজার ফিল্টার', 'Bazar filter')}
         className="flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1"
       >
         {FILTER_OPTIONS.map((opt) => {
@@ -667,7 +694,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
                   : 'bg-white border border-[#E3E9E4] text-[#5B6B62] hover:bg-[#EAF4EE] hover:text-[#0B5D3B]'
               }`}
             >
-              {opt.label}
+              {bi(opt.bn, opt.en)}
             </button>
           );
         })}
@@ -677,7 +704,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
       {memberFilterId && (
         <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#FFF7ED] border border-[#F97316]/25 px-4 py-2.5">
           <span className="text-sm font-bold text-[#C2410C] truncate">
-            ফিল্টার: {filteredMemberObj?.name ?? 'সদস্য'}
+            {bi('ফিল্টার', 'Filter')}: {filteredMemberObj?.name ?? bi('সদস্য', 'Member')}
           </span>
           <button
             type="button"
@@ -685,7 +712,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
             className="min-h-[36px] px-3 rounded-xl bg-white border border-[#F97316]/25 text-xs font-bold text-[#C2410C] hover:bg-[#FFF7ED] inline-flex items-center gap-1 shrink-0 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
-            <span>সব দেখুন</span>
+            <span>{t('common.viewAll')}</span>
           </button>
         </div>
       )}
@@ -699,7 +726,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
             onClick={() => void loadMonthData()}
             className="min-h-[44px] px-5 rounded-xl bg-[#0B5D3B] text-white text-sm font-bold cursor-pointer"
           >
-            আবার চেষ্টা করুন
+            {t('common.retry')}
           </button>
         </section>
       ) : loading ? (
@@ -714,8 +741,8 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
           </div>
           <p className="text-base font-bold text-[#14201A]">
             {entries.length === 0
-              ? 'এই মাসে এখনো বাজার যোগ করা হয়নি।'
-              : 'এই ফিল্টারে কোনো বাজার পাওয়া যায়নি।'}
+              ? bi('এই মাসে এখনো বাজার যোগ করা হয়নি।', 'No bazar entries added this month yet.')
+              : bi('এই ফিল্টারে কোনো বাজার পাওয়া যায়নি।', 'No bazar entries match this filter.')}
           </p>
           {entries.length === 0 && isActiveMember && !isFutureMonth && !isMonthClosed && (
             <button
@@ -724,7 +751,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
               className="mt-4 min-h-[44px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>প্রথম বাজার যোগ করুন</span>
+              <span>{bi('প্রথম বাজার যোগ করুন', 'Add first bazar')}</span>
             </button>
           )}
         </section>
@@ -738,7 +765,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
               {/* Date Group Header */}
               <div className="px-4 sm:px-5 py-3 bg-[#F7F8F5] border-b border-[#E3E9E4] flex items-center justify-between gap-3">
                 <h3 className="text-xs sm:text-sm font-bold text-[#14201A] tabular-nums">
-                  {formatBazarDateGroupLabel(group.date, todayYMD)}
+                  {formatBazarDateGroupLabel(group.date, todayYMD, lang)}
                 </h3>
                 <span className="text-xs sm:text-sm font-extrabold text-[#0B5D3B] tabular-nums">
                   {formatTaka(group.dayTotal)}
@@ -749,7 +776,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
               <div className="divide-y divide-[#E3E9E4]">
                 {group.entries.map((entry) => {
                   const shopper = memberById.get(entry.memberId);
-                  const shopperName = shopper?.name ?? 'অজানা সদস্য';
+                  const shopperName = shopper?.name ?? bi('অজানা সদস্য', 'Unknown member');
                   const initial =
                     shopperName.trim().slice(0, 1).toUpperCase() || 'স';
                   const isCancelled =
@@ -800,18 +827,18 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
                                   : 'bg-[#FFF7ED] text-[#C2410C]'
                               }`}
                             >
-                              {BAZAR_SOURCE_LABELS[entry.source].short}
+                              {getBazarSourceLabel(entry.source, 'short', lang)}
                             </span>
 
                             {isPending && (
                               <span className="rounded-full bg-[#FFFBEB] text-[#B45309] border border-[#D97706]/30 px-2 py-0.5 text-[11px] font-bold">
-                                অপেক্ষমাণ
+                                {bi('অপেক্ষমাণ', 'Pending')}
                               </span>
                             )}
 
                             {isCancelled && (
                               <span className="rounded-full bg-[#FEF2F2] text-[#DC2626] px-2 py-0.5 text-[11px] font-bold">
-                                বাতিল
+                                {bi('বাতিল', 'Voided')}
                               </span>
                             )}
                           </div>
@@ -846,7 +873,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
               }
               className="w-full min-h-[48px] rounded-xl bg-white border border-[#E3E9E4] hover:bg-[#EAF4EE] text-[#0B5D3B] font-bold text-sm transition-colors cursor-pointer"
             >
-              আরও দেখুন
+              {bi('আরও দেখুন', 'Show more')}
             </button>
           )}
         </div>
@@ -864,7 +891,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
           </span>
           <span className="min-w-0">
             <span className="block text-[15px] font-bold text-[#14201A]">
-              বাজারের লিস্ট
+              {bi('বাজারের লিস্ট', 'Shopping list')}
             </span>
             <span className="block text-xs font-semibold text-[#5B6B62] tabular-nums">
               {shoppingBadgeLabel}

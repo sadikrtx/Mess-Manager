@@ -7,6 +7,7 @@ import {
   getWeekdayIndex,
   parseYMDParts,
 } from '../lib/dateUtils';
+import { usePreferences } from '../contexts/PreferencesContext';
 
 interface MealDatePickerModalProps {
   open: boolean;
@@ -16,7 +17,8 @@ interface MealDatePickerModalProps {
   onClose: () => void;
 }
 
-const WEEKDAY_HEADERS = ['রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহ', 'শুক্র', 'শনি'] as const;
+const WEEKDAY_HEADERS_BN = ['রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহ', 'শুক্র', 'শনি'] as const;
+const WEEKDAY_HEADERS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 
 export const MealDatePickerModal: React.FC<MealDatePickerModalProps> = ({
   open,
@@ -25,6 +27,7 @@ export const MealDatePickerModal: React.FC<MealDatePickerModalProps> = ({
   onSelectDate,
   onClose,
 }) => {
+  const { lang, t, bi } = usePreferences();
   const initialParts = parseYMDParts(selectedDate);
   const [viewYear, setViewYear] = useState(initialParts.year);
   const [viewMonth, setViewMonth] = useState(initialParts.month);
@@ -46,6 +49,8 @@ export const MealDatePickerModal: React.FC<MealDatePickerModalProps> = ({
 
   if (!open) return null;
 
+  const weekdayHeaders = lang === 'en' ? WEEKDAY_HEADERS_EN : WEEKDAY_HEADERS_BN;
+
   const shiftMonth = (delta: number) => {
     const total = viewYear * 12 + (viewMonth - 1) + delta;
     const nextYear = Math.floor(total / 12);
@@ -58,7 +63,7 @@ export const MealDatePickerModal: React.FC<MealDatePickerModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="তারিখ বাছুন"
+      aria-label={bi('তারিখ বাছুন', 'Select date')}
       className="fixed inset-0 z-50 bg-black/45 px-4 flex items-center justify-center"
       onClick={onClose}
     >
@@ -67,10 +72,12 @@ export const MealDatePickerModal: React.FC<MealDatePickerModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E3E9E4]">
-          <h2 className="text-base font-bold text-[#14201A]">তারিখ বাছুন</h2>
+          <h2 className="text-base font-bold text-[#14201A]">
+            {bi('তারিখ বাছুন', 'Select date')}
+          </h2>
           <button
             type="button"
-            aria-label="বন্ধ করুন"
+            aria-label={t('common.close')}
             onClick={onClose}
             className="w-9 h-9 rounded-xl text-[#5B6B62] hover:bg-[#F7F8F5] flex items-center justify-center cursor-pointer"
           >
@@ -82,7 +89,7 @@ export const MealDatePickerModal: React.FC<MealDatePickerModalProps> = ({
         <div className="mt-4 flex items-center justify-between">
           <button
             type="button"
-            aria-label="আগের মাস"
+            aria-label={bi('আগের মাস', 'Previous month')}
             onClick={() => shiftMonth(-1)}
             className="w-10 h-10 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] flex items-center justify-center text-[#14201A] cursor-pointer"
           >
@@ -95,7 +102,7 @@ export const MealDatePickerModal: React.FC<MealDatePickerModalProps> = ({
 
           <button
             type="button"
-            aria-label="পরের মাস"
+            aria-label={bi('পরের মাস', 'Next month')}
             onClick={() => shiftMonth(1)}
             className="w-10 h-10 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] flex items-center justify-center text-[#14201A] cursor-pointer"
           >
@@ -105,7 +112,7 @@ export const MealDatePickerModal: React.FC<MealDatePickerModalProps> = ({
 
         {/* Weekday Headers */}
         <div className="mt-4 grid grid-cols-7 gap-1 text-center">
-          {WEEKDAY_HEADERS.map((wd) => (
+          {weekdayHeaders.map((wd) => (
             <div key={wd} className="text-[11px] font-semibold text-[#5B6B62] py-1">
               {wd}
             </div>
@@ -156,14 +163,14 @@ export const MealDatePickerModal: React.FC<MealDatePickerModalProps> = ({
             }}
             className="min-h-[42px] px-4 rounded-xl bg-[#EAF4EE] hover:bg-[#D9ECE1] text-[#0B5D3B] text-sm font-semibold cursor-pointer"
           >
-            আজকের তারিখ
+            {bi('আজকের তারিখ', 'Today')}
           </button>
           <button
             type="button"
             onClick={onClose}
             className="min-h-[42px] px-4 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] text-sm font-semibold cursor-pointer"
           >
-            বাতিল
+            {t('common.cancel')}
           </button>
         </div>
       </div>

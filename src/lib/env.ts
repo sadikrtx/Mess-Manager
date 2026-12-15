@@ -1,17 +1,4 @@
-import defaultFirebaseConfig from '../../firebase-applet-config.json';
-
 export type AppEnvironment = 'test' | 'production';
-
-export interface FirebaseWebConfig {
-  projectId: string;
-  appId: string;
-  apiKey: string;
-  authDomain: string;
-  firestoreDatabaseId: string;
-  storageBucket?: string;
-  messagingSenderId?: string;
-  measurementId?: string;
-}
 
 const TEST_HOST_MARKERS = [
   'test',
@@ -72,14 +59,6 @@ export function detectEnvironment(hostnameOverride?: string): AppEnvironment {
 export const APP_ENV: AppEnvironment = detectEnvironment();
 export const IS_TEST_ENV: boolean = APP_ENV === 'test';
 export const ENV_BAR_HEIGHT_PX = IS_TEST_ENV ? 28 : 0;
-
-/**
- * Centralized Firebase config provider.
- * A separate production Firebase config can be dropped in here later without touching any screen.
- */
-export function getFirebaseConfig(): FirebaseWebConfig {
-  return defaultFirebaseConfig as FirebaseWebConfig;
-}
 
 /**
  * Formats document.title with the [TEST] prefix in test/preview environments.

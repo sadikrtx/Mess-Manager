@@ -30,6 +30,7 @@ import {
   type PlatformAuditItem,
   type PlatformStaffMember,
 } from '../../lib/adminService';
+import { getSafeUiErrorMessage } from '../../lib/authErrors';
 
 interface AdminStaffTabProps {
   actorEmail: string;
@@ -126,9 +127,7 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({ actorEmail }) => {
       setNewRole('support');
       await Promise.all([loadStaff(), loadAudit(auditLimit)]);
     } catch (err) {
-      setAddError(
-        err instanceof Error ? err.message : 'স্টাফ যোগ করা যায়নি।'
-      );
+      setAddError(getSafeUiErrorMessage(err, 'স্টাফ যোগ করা যায়নি।'));
     } finally {
       setAdding(false);
     }
@@ -151,7 +150,7 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({ actorEmail }) => {
       await Promise.all([loadStaff(), loadAudit(auditLimit)]);
     } catch (err) {
       showToast(
-        err instanceof Error ? err.message : 'স্ট্যাটাস পরিবর্তন করা যায়নি।',
+        getSafeUiErrorMessage(err, 'স্ট্যাটাস পরিবর্তন করা যায়নি।'),
         'error'
       );
     } finally {
@@ -172,7 +171,7 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({ actorEmail }) => {
       await Promise.all([loadStaff(), loadAudit(auditLimit)]);
     } catch (err) {
       showToast(
-        err instanceof Error ? err.message : 'স্টাফ সরানো যায়নি।',
+        getSafeUiErrorMessage(err, 'স্টাফ সরানো যায়নি।'),
         'error'
       );
     } finally {

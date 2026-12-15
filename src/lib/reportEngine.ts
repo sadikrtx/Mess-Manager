@@ -19,7 +19,7 @@ import type {
   MonthSnapshot,
   SettlementChoice,
 } from './monthCloseEngine';
-import type { MessMember } from './messService';
+import { buildMemberLookupById, type MessMember } from './messService';
 
 export type ReportType = 'full' | 'personal' | 'bazar';
 
@@ -38,11 +38,15 @@ export function buildFrozenHisabView(
   view: HisabComputationResult;
   settlementsByMemberId: Map<string, SettlementChoice>;
 } {
-  const liveById = new Map(liveMembers.map((m) => [m.id, m]));
+  const liveByAnyId = buildMemberLookupById(liveMembers);
   const settlementsByMemberId = new Map<string, SettlementChoice>();
   const rows: MemberHisabRow[] = snapshot.members.map((sm) => {
+    const live = liveByAnyId.get(sm.memberId);
+    const resolvedMemberId = live?.id ?? sm.memberId;
     settlementsByMemberId.set(sm.memberId, sm.settlement);
-    const live = liveById.get(sm.memberId);
+    if (resolvedMemberId !== sm.memberId) {
+      settlementsByMemberId.set(resolvedMemberId, sm.settlement);
+    }
     const memberObj: MessMember = live
       ? {
           ...live,
@@ -77,7 +81,7 @@ export function buildFrozenHisabView(
       sm.balance === 0;
 
     return {
-      memberId: sm.memberId,
+      memberId: resolvedMemberId,
       member: memberObj,
       ownMeals: sm.ownMeals,
       guestMeals: sm.guestMeals,
@@ -229,8 +233,10 @@ export function formatFullReportTextSummary(params: {
   messName: string;
   monthLabel: string;
   hisab: HisabComputationResult;
+  lang?: 'bn' | 'en';
 }): string {
-  const { messName, monthLabel, hisab } = params;
+  const { messName, monthLabel, hisab, lang = 'bn' } = params;
+  const en = lang === 'en';
   const rateText = hisab.hasNoMeals
     ? '—'
     : hisab.hasNoBazar
@@ -238,12 +244,16 @@ export function formatFullReportTextSummary(params: {
       : formatCompactMealRate(hisab.mealRate);
 
   const lines: string[] = [
-    `${messName} — ${monthLabel} হিসাব`,
-    `মোট বাজার: ${formatTaka(hisab.totalBazar)} | মোট মিল: ${formatMealNumber(hisab.totalMeals)} | মিল রেট: ${rateText}`,
+    en ? `${messName} — ${monthLabel} Hisab` : `${messName} — ${monthLabel} হিসাব`,
+    en
+      ? `Total Bazar: ${formatTaka(hisab.totalBazar)} | Total meals: ${formatMealNumber(hisab.totalMeals)} | Meal rate: ${rateText}`
+      : `মোট বাজার: ${formatTaka(hisab.totalBazar)} | মোট মিল: ${formatMealNumber(hisab.totalMeals)} | মিল রেট: ${rateText}`,
   ];
 
   for (const row of hisab.members) {
-    lines.push(`${row.member.name}: ${formatBalanceLabel(row.balance, 'মিলেছে')}`);
+    lines.push(
+      `${row.member.name}: ${formatBalanceLabel(row.balance, en ? 'Settled' : 'মিলেছে', lang)}`
+    );
   }
 
   lines.push('— Mess Manager');
@@ -251,7 +261,7 @@ export function formatFullReportTextSummary(params: {
 }
 
 /**
- * Bangla summary text for WhatsApp / clipboard sharing of a Personal Report.
+ * Summary text for WhatsApp / clipboard sharing of a Personal Report.
  */
 export function formatPersonalReportTextSummary(params: {
   messName: string;
@@ -259,24 +269,44 @@ export function formatPersonalReportTextSummary(params: {
   row: MemberHisabRow;
   mealRate: number | null;
   hasNoBazar: boolean;
+  lang?: 'bn' | 'en';
 }): string {
-  const { messName, monthLabel, row, mealRate, hasNoBazar } = params;
+  const { messName, monthLabel, row, mealRate, hasNoBazar, lang = 'bn' } = params;
+  const en = lang === 'en';
   const rateText = hasNoBazar ? '৳0' : formatCompactMealRate(mealRate);
   const lines: string[] = [
-    `${messName} — ${monthLabel} ব্যক্তিগত হিসাব`,
-    `সদস্য: ${row.member.name}`,
-    `মোট মিল: ${formatMealNumber(row.totalMeals)} (রেট ${rateText}) | মিল খরচ: ${formatTaka(row.mealCost)}`,
+    en
+      ? `${messName} — ${monthLabel} Personal Hisab`
+      : `${messName} — ${monthLabel} ব্যক্তিগত হিসাব`,
+    en ? `Member: ${row.member.name}` : `সদস্য: ${row.member.name}`,
+    en
+      ? `Total meals: ${formatMealNumber(row.totalMeals)} (Rate ${rateText}) | Meal cost: ${formatTaka(row.mealCost)}`
+      : `মোট মিল: ${formatMealNumber(row.totalMeals)} (রেট ${rateText}) | মিল খরচ: ${formatTaka(row.mealCost)}`,
   ];
   if (row.fixedShare > 0) {
-    lines.push(`ফিক্সড খরচ ভাগ: ${formatTaka(row.fixedShare)}`);
-  }
-  lines.push(`মোট জমা ও পরিশোধ: ${formatTaka(row.totalCredit)}`);
-  if (row.carry !== 0) {
     lines.push(
-      `আগের মাসের বাকি: ${row.carry > 0 ? `পাবে ${formatTaka(row.carry)}` : `দিবে ${formatTaka(Math.abs(row.carry))}`}`
+      en
+        ? `Fixed cost share: ${formatTaka(row.fixedShare)}`
+        : `ফিক্সড খরচ ভাগ: ${formatTaka(row.fixedShare)}`
     );
   }
-  lines.push(`শেষ হিসাব: ${formatBalanceLabel(row.balance, 'হিসাব মিলেছে')}`);
+  lines.push(
+    en
+      ? `Total deposit & credit: ${formatTaka(row.totalCredit)}`
+      : `মোট জমা ও পরিশোধ: ${formatTaka(row.totalCredit)}`
+  );
+  if (row.carry !== 0) {
+    lines.push(
+      en
+        ? `Previous month balance: ${row.carry > 0 ? `Will get ${formatTaka(row.carry)}` : `Will pay ${formatTaka(Math.abs(row.carry))}`}`
+        : `আগের মাসের বাকি: ${row.carry > 0 ? `পাবে ${formatTaka(row.carry)}` : `দিবে ${formatTaka(Math.abs(row.carry))}`}`
+    );
+  }
+  lines.push(
+    en
+      ? `Final balance: ${formatBalanceLabel(row.balance, 'Settled', 'en')}`
+      : `শেষ হিসাব: ${formatBalanceLabel(row.balance, 'হিসাব মিলেছে', 'bn')}`
+  );
   lines.push('— Mess Manager');
   return lines.join('\n');
 }
@@ -361,12 +391,18 @@ export function formatBazarReportTextSummary(params: {
   messName: string;
   monthLabel: string;
   data: BazarReportData;
+  lang?: 'bn' | 'en';
 }): string {
-  const { messName, monthLabel, data } = params;
+  const { messName, monthLabel, data, lang = 'bn' } = params;
+  const en = lang === 'en';
   const lines: string[] = [
-    `${messName} — ${monthLabel} বাজার রিপোর্ট`,
-    `মোট বাজার: ${formatTaka(data.totalAmount)} (${data.entryCount}টি এন্ট্রি)`,
-    `ফান্ড থেকে: ${formatTaka(data.fundTotal)} | নিজের পকেট: ${formatTaka(data.ownTotal)}`,
+    en ? `${messName} — ${monthLabel} Bazar Report` : `${messName} — ${monthLabel} বাজার রিপোর্ট`,
+    en
+      ? `Total Bazar: ${formatTaka(data.totalAmount)} (${data.entryCount} entries)`
+      : `মোট বাজার: ${formatTaka(data.totalAmount)} (${data.entryCount}টি এন্ট্রি)`,
+    en
+      ? `From Fund: ${formatTaka(data.fundTotal)} | Own pocket: ${formatTaka(data.ownTotal)}`
+      : `ফান্ড থেকে: ${formatTaka(data.fundTotal)} | নিজের পকেট: ${formatTaka(data.ownTotal)}`,
     '— Mess Manager',
   ];
   return lines.join('\n');
@@ -484,8 +520,20 @@ export function computeMonthComparison(params: {
   prevMonthLabel: string;
   prevIsClosed: boolean;
   myMemberId?: string | null;
+  myPreviousMemberId?: string | null;
+  lang?: 'bn' | 'en';
 }): MonthComparisonResult | null {
-  const { currentHisab, previousHisab, prevMonthLabel, prevIsClosed, myMemberId } = params;
+  const {
+    currentHisab,
+    previousHisab,
+    prevMonthLabel,
+    prevIsClosed,
+    myMemberId,
+    myPreviousMemberId,
+    lang = 'bn',
+  } = params;
+  const en = lang === 'en';
+  const sameText = en ? 'Same' : 'সমান';
 
   if (!previousHisab || previousHisab.isEmptyMonth) {
     return null;
@@ -505,7 +553,7 @@ export function computeMonthComparison(params: {
 
   metrics.push({
     id: 'mealRate',
-    label: 'মিল রেট',
+    label: en ? 'Meal rate' : 'মিল রেট',
     currentValue: curRate,
     previousValue: prevRate,
     currentText:
@@ -516,7 +564,7 @@ export function computeMonthComparison(params: {
       currentHisab.mealRate === null || previousHisab.mealRate === null
         ? '—'
         : rateDir === 'same'
-          ? 'সমান'
+          ? sameText
           : `${rateDir === 'up' ? '▲' : '▼'} ${formatCompactMealRate(Math.abs(rateDiff))}`,
     direction: rateDir,
     tone: rateTone,
@@ -531,14 +579,14 @@ export function computeMonthComparison(params: {
   const bazarBars = calcBarPcts(currentHisab.totalBazar, previousHisab.totalBazar);
   metrics.push({
     id: 'totalBazar',
-    label: 'মোট বাজার',
+    label: en ? 'Total Bazar' : 'মোট বাজার',
     currentValue: currentHisab.totalBazar,
     previousValue: previousHisab.totalBazar,
     currentText: formatTaka(currentHisab.totalBazar),
     previousText: formatTaka(previousHisab.totalBazar),
     diffText:
       bazarDir === 'same'
-        ? 'সমান'
+        ? sameText
         : `${bazarDir === 'up' ? '▲' : '▼'} ${formatTaka(Math.abs(bazarDiff))}`,
     direction: bazarDir,
     tone: bazarDir === 'up' ? 'bad' : bazarDir === 'down' ? 'good' : 'neutral',
@@ -554,14 +602,14 @@ export function computeMonthComparison(params: {
   const mealsBars = calcBarPcts(currentHisab.totalMeals, previousHisab.totalMeals);
   metrics.push({
     id: 'totalMeals',
-    label: 'মোট মিল',
+    label: en ? 'Total meals' : 'মোট মিল',
     currentValue: currentHisab.totalMeals,
     previousValue: previousHisab.totalMeals,
     currentText: formatMealNumber(currentHisab.totalMeals),
     previousText: formatMealNumber(previousHisab.totalMeals),
     diffText:
       mealsDir === 'same'
-        ? 'সমান'
+        ? sameText
         : `${mealsDir === 'up' ? '▲' : '▼'} ${formatMealNumber(Math.abs(mealsDiff))}`,
     direction: mealsDir,
     tone: 'neutral',
@@ -581,14 +629,14 @@ export function computeMonthComparison(params: {
   );
   metrics.push({
     id: 'totalFixed',
-    label: 'ফিক্সড খরচ',
+    label: en ? 'Fixed costs' : 'ফিক্সড খরচ',
     currentValue: currentHisab.monthFixedCostsTotal,
     previousValue: previousHisab.monthFixedCostsTotal,
     currentText: formatTaka(currentHisab.monthFixedCostsTotal),
     previousText: formatTaka(previousHisab.monthFixedCostsTotal),
     diffText:
       fixedDir === 'same'
-        ? 'সমান'
+        ? sameText
         : `${fixedDir === 'up' ? '▲' : '▼'} ${formatTaka(Math.abs(fixedDiff))}`,
     direction: fixedDir,
     tone: fixedDir === 'up' ? 'bad' : fixedDir === 'down' ? 'good' : 'neutral',
@@ -599,16 +647,20 @@ export function computeMonthComparison(params: {
   // Optional personal balance comparison for member view
   let myBalance: MyBalanceComparison | null = null;
   if (myMemberId) {
-    const curRow = currentHisab.byMemberId.get(myMemberId);
-    const prevRow = previousHisab.byMemberId.get(myMemberId);
+    const curRow =
+      currentHisab.byMemberId.get(myMemberId) ??
+      (myPreviousMemberId ? currentHisab.byMemberId.get(myPreviousMemberId) : undefined);
+    const prevRow =
+      previousHisab.byMemberId.get(myMemberId) ??
+      (myPreviousMemberId ? previousHisab.byMemberId.get(myPreviousMemberId) : undefined);
     if (curRow || prevRow) {
       const cb = curRow?.balance ?? 0;
       const pb = prevRow?.balance ?? 0;
       myBalance = {
         currentBalance: cb,
         previousBalance: pb,
-        currentLabel: formatBalanceLabel(cb, 'হিসাব মিলেছে'),
-        previousLabel: formatBalanceLabel(pb, 'হিসাব মিলেছে'),
+        currentLabel: formatBalanceLabel(cb, en ? 'Settled' : 'হিসাব মিলেছে', lang),
+        previousLabel: formatBalanceLabel(pb, en ? 'Settled' : 'হিসাব মিলেছে', lang),
         diff: roundHalfUpTaka(cb - pb),
       };
     }

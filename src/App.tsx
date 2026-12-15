@@ -1,7 +1,9 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { EnvironmentBanner } from './components/EnvironmentBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { ProductionMaintenanceScreen } from './components/ProductionMaintenanceScreen';
 import { UserAccountGuard } from './components/UserAccountGuard';
+import { IS_FIREBASE_CONFIGURED } from './config/firebase';
 import { AuthProvider } from './contexts/AuthContext';
 import { MessProvider } from './contexts/MessContext';
 import { NotificationProvider } from './contexts/NotificationContext';
@@ -32,6 +34,10 @@ import { SettingsPage } from './pages/SettingsPage';
 import { ShoppingListPage } from './pages/ShoppingListPage';
 
 export default function App() {
+  if (!IS_FIREBASE_CONFIGURED) {
+    return <ProductionMaintenanceScreen />;
+  }
+
   return (
     <ErrorBoundary>
       <AuthProvider>

@@ -66,6 +66,7 @@ export interface MealEligibleMember {
   isOffline: boolean;
   joinDate: string;
   leaveDate: string | null;
+  previousMemberId?: string | null;
 }
 
 export type MemberDateEligibility = 'eligible' | 'not_joined' | 'left';
@@ -138,6 +139,19 @@ export const MEAL_LABELS: Record<MealType, { full: string; short: string }> = {
 
 export function mealEntryKey(dateYMD: string, memberId: string): string {
   return `${dateYMD}_${memberId}`;
+}
+
+export function resolveMemberMealEntry(
+  entriesByKey: ReadonlyMap<string, MealEntry>,
+  dateYMD: string,
+  member: Pick<MealEligibleMember, 'id' | 'previousMemberId'>
+): MealEntry | undefined {
+  const direct = entriesByKey.get(mealEntryKey(dateYMD, member.id));
+  if (direct) return direct;
+  if (member.previousMemberId) {
+    return entriesByKey.get(mealEntryKey(dateYMD, member.previousMemberId));
+  }
+  return undefined;
 }
 
 export function isValidMealWeight(value: unknown): value is MealWeight {
@@ -390,7 +404,7 @@ export function computeDaySummary(
   };
 
   for (const member of members) {
-    const entry = entriesByKey.get(mealEntryKey(dateYMD, member.id));
+    const entry = resolveMemberMealEntry(entriesByKey, dateYMD, member);
     const resolved = resolveMemberDayMeal(member, dateYMD, entry, settings);
     byMemberId.set(member.id, resolved);
 
@@ -445,7 +459,7 @@ export function computeMonthSummary<T extends MealEligibleMember>(
     let guestMeals = 0;
 
     for (const dateYMD of dates) {
-      const entry = entriesByKey.get(mealEntryKey(dateYMD, member.id));
+      const entry = resolveMemberMealEntry(entriesByKey, dateYMD, member);
       const resolved = resolveMemberDayMeal(member, dateYMD, entry, settings);
       if (resolved.eligibility !== 'eligible') continue;
 

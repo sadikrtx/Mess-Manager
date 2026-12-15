@@ -238,7 +238,7 @@ export const AppShellPage: React.FC = () => {
     profile?.name ||
     user.displayName ||
     user.email?.split('@')[0] ||
-    'বন্ধু';
+    bi('বন্ধু', 'Friend');
   const displayEmail = profile?.email || user.email || '';
   const photoURL = !avatarLoadError
     ? profile?.photoURL || user.photoURL || undefined

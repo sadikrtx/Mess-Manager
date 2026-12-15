@@ -26,6 +26,7 @@ import {
   type AdminUserMembershipItem,
   type AdminUserSummary,
 } from '../../lib/adminService';
+import { getSafeUiErrorMessage } from '../../lib/authErrors';
 
 interface AdminUsersTabProps {
   actorUid: string;
@@ -195,7 +196,7 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
       await loadData();
     } catch (err) {
       setModalError(
-        err instanceof Error ? err.message : 'পরিবর্তন সংরক্ষণ করা যায়নি।'
+        getSafeUiErrorMessage(err, 'পরিবর্তন সংরক্ষণ করা যায়নি।')
       );
     } finally {
       setSaving(false);

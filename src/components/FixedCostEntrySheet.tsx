@@ -32,7 +32,10 @@ import {
   computeRoomFixedCostShares,
   FINANCE_CONSTRAINTS,
   FIXED_COST_CATEGORIES,
+  getFixedCostCategoryLabel,
   getFixedCostTitle,
+  getPaidFromLabel,
+  getSplitRuleLabel,
   SPLIT_RULE_LABELS,
   validateCustomFixedCostShares,
   validateFixedCostMeta,
@@ -45,10 +48,16 @@ import {
 } from '../lib/financeEngine';
 import { createFixedCost, updateFixedCost } from '../lib/financeService';
 import { appendAuditLog } from '../lib/auditService';
-import { LOCKED_MONTH_TOAST } from '../lib/monthCloseEngine';
-import type { MessMember, MessRoom, MessWithRole } from '../lib/messService';
+import { getLockedMonthToast } from '../lib/monthCloseEngine';
+import {
+  buildMemberLookupById,
+  type MessMember,
+  type MessRoom,
+  type MessWithRole,
+} from '../lib/messService';
 import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
+import { usePreferences } from '../contexts/PreferencesContext';
 import { useToast } from '../contexts/ToastContext';
 import { FixedCostCategoryIcon } from './FixedCostCategoryIcon';
 
@@ -80,6 +89,7 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
 }) => {
   const { user, profile } = useAuth();
   const { monthsByKey } = useMess();
+  const { lang, bi, t } = usePreferences();
   const { showToast } = useToast();
   const todayYMD = getTodayDhakaYMD();
 
@@ -104,11 +114,7 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
     [members]
   );
 
-  const memberById = useMemo(() => {
-    const map = new Map<string, MessMember>();
-    for (const m of members) map.set(m.id, m);
-    return map;
-  }, [members]);
+  const memberById = useMemo(() => buildMemberLookupById(members), [members]);
 
   // Present members for the selected mess-month
   const presentMembers = useMemo(() => {
@@ -131,8 +137,9 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
         rooms,
         monthStart: selectedMonth.startDate,
         monthEnd: selectedMonth.endDate,
+        lang,
       }),
-    [members, rooms, selectedMonth.startDate, selectedMonth.endDate]
+    [members, rooms, selectedMonth.startDate, selectedMonth.endDate, lang]
   );
 
   // Initialize form whenever opened
@@ -237,6 +244,7 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
         roomAmounts: roomAmountsList,
         monthStart: selectedMonth.startDate,
         monthEnd: selectedMonth.endDate,
+        lang,
       }),
     [
       parsedAmount,
@@ -245,6 +253,7 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
       roomAmountsList,
       selectedMonth.startDate,
       selectedMonth.endDate,
+      lang,
     ]
   );
 
@@ -264,8 +273,8 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
   );
 
   const customValidation = useMemo(
-    () => validateCustomFixedCostShares(parsedAmount, customSharesList),
-    [parsedAmount, customSharesList]
+    () => validateCustomFixedCostShares(parsedAmount, customSharesList, lang),
+    [parsedAmount, customSharesList, lang]
   );
 
   // Pre-fill custom inputs from equal split when switching to custom if empty
@@ -330,15 +339,21 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
       paidDate,
       todayYMD,
       note,
+      lang,
     });
 
     if (metaCheck.error || metaCheck.parsedAmount === null) {
-      setFormError(metaCheck.error ?? 'তথ্য সঠিকভাবে পূরণ করুন।');
+      setFormError(
+        metaCheck.error ??
+          bi('তথ্য সঠিকভাবে পূরণ করুন।', 'Please fill in the fields correctly.')
+      );
       return;
     }
 
     if (presentMembers.length === 0) {
-      setFormError('এই মাসে কোনো সক্রিয় সদস্য পাওয়া যায়নি।');
+      setFormError(
+        bi('এই মাসে কোনো সক্রিয় সদস্য পাওয়া যায়নি।', 'No active members found in this month.')
+      );
       return;
     }
 
@@ -349,7 +364,7 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
       finalShares = equalShares;
     } else if (splitRule === 'room') {
       if (roomsDisabled) {
-        setFormError('আগে রুম যোগ করুন।');
+        setFormError(bi('আগে রুম যোগ করুন।', 'Add rooms first.'));
         return;
       }
       if (roomResult.error) {
@@ -360,7 +375,10 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
       finalRoomAmounts = roomAmountsList;
     } else {
       if (!customValidation.valid) {
-        setFormError(customValidation.error ?? 'সদস্যদের ভাগের যোগফল মিলছে না।');
+        setFormError(
+          customValidation.error ??
+            bi('সদস্যদের ভাগের যোগফল মিলছে না।', "Member shares don't add up to total.")
+        );
         return;
       }
       finalShares = customSharesList;
@@ -370,7 +388,7 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
       monthsByKey.get(selectedMonth.monthKey)?.status === 'closed' ||
       (editingCost && monthsByKey.get(editingCost.monthKey)?.status === 'closed')
     ) {
-      setFormError(LOCKED_MONTH_TOAST);
+      setFormError(getLockedMonthToast(lang));
       return;
     }
 
@@ -427,7 +445,9 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
           after: `${formatTaka(metaCheck.parsedAmount)} (${SPLIT_RULE_LABELS[splitRule].short})`,
         });
         showToast(
-          isDraftConfirm ? 'খরচ নিশ্চিত করা হয়েছে ✓' : 'বদল সংরক্ষণ হয়েছে ✓'
+          isDraftConfirm
+            ? bi('খরচ নিশ্চিত করা হয়েছে ✓', 'Expense confirmed ✓')
+            : bi('বদল সংরক্ষণ হয়েছে ✓', 'Changes saved ✓')
         );
       } else {
         await createFixedCost({
@@ -458,14 +478,19 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
           before: null,
           after: formatTaka(metaCheck.parsedAmount),
         });
-        showToast('ফিক্সড খরচ যোগ হয়েছে ✓');
+        showToast(bi('ফিক্সড খরচ যোগ হয়েছে ✓', 'Fixed cost added ✓'));
       }
 
       onSaved(selectedMonth.monthKey);
       onClose();
     } catch (err) {
       console.error('Failed to save fixed cost:', err);
-      setFormError('খরচ সংরক্ষণ করা যায়নি। আপনার লেখা তথ্য রাখা আছে, আবার চেষ্টা করুন।');
+      setFormError(
+        bi(
+          'খরচ সংরক্ষণ করা যায়নি। আপনার লেখা তথ্য রাখা আছে, আবার চেষ্টা করুন।',
+          'Could not save fixed cost. Your inputs are kept — please try again.'
+        )
+      );
     } finally {
       setSaving(false);
     }
@@ -496,16 +521,16 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
             className="text-lg font-bold text-[#14201A]"
           >
             {isDraftConfirm
-              ? 'খসড়া যাচাই ও নিশ্চিত করুন'
+              ? bi('খসড়া যাচাই ও নিশ্চিত করুন', 'Review & confirm draft')
               : isEditMode
-                ? 'ফিক্সড খরচ বদলান'
-                : 'ফিক্সড খরচ যোগ করুন'}
+                ? bi('ফিক্সড খরচ বদলান', 'Edit fixed cost')
+                : bi('ফিক্সড খরচ যোগ করুন', 'Add fixed cost')}
           </h2>
           <button
             type="button"
             disabled={saving}
             onClick={onClose}
-            aria-label="বন্ধ করুন"
+            aria-label={t('common.close')}
             className="w-10 h-10 rounded-xl text-[#5B6B62] hover:bg-[#F7F8F5] flex items-center justify-center cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -531,7 +556,7 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
           {/* 1. Category Chips Grid */}
           <div>
             <span className="block text-sm font-bold text-[#14201A] mb-2">
-              খরচের ধরন
+              {bi('খরচের ধরন', 'Expense category')}
             </span>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {FIXED_COST_CATEGORIES.map((cat) => {
@@ -555,7 +580,9 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
                       category={cat.id}
                       className="w-4 h-4 shrink-0"
                     />
-                    <span className="truncate">{cat.label}</span>
+                    <span className="truncate">
+                      {getFixedCostCategoryLabel(cat.id, lang)}
+                    </span>
                   </button>
                 );
               })}
@@ -565,7 +592,10 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
               <input
                 type="text"
                 maxLength={FINANCE_CONSTRAINTS.CUSTOM_NAME_MAX}
-                placeholder="খরচের নাম লিখুন (যেমন: সার্ভিস চার্জ)"
+                placeholder={bi(
+                  'খরচের নাম লিখুন (যেমন: সার্ভিস চার্জ)',
+                  'Expense name (e.g. Service charge)'
+                )}
                 value={customName}
                 disabled={saving}
                 onChange={(e) => {
@@ -583,7 +613,7 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
               htmlFor="fc-amount-input"
               className="block text-sm font-bold text-[#14201A] mb-2"
             >
-              কত টাকা
+              {bi('কত টাকা', 'Amount')}
             </label>
             <div className="relative flex items-center">
               <span
@@ -612,13 +642,13 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
           {/* 3. কোন মাসের (Mess-Month Picker) */}
           <div>
             <span className="block text-sm font-bold text-[#14201A] mb-2">
-              কোন মাসের
+              {bi('কোন মাসের', 'Which month')}
             </span>
             <div className="rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] px-2 py-1.5 flex items-center justify-between gap-2">
               <button
                 type="button"
                 disabled={saving}
-                aria-label="আগের মাস"
+                aria-label={bi('আগের মাস', 'Previous month')}
                 onClick={() =>
                   setSelectedMonth((prev) =>
                     shiftMessMonth(prev.startDate, mess.monthStartDay, -1)
@@ -634,7 +664,7 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
               <button
                 type="button"
                 disabled={saving}
-                aria-label="পরের মাস"
+                aria-label={bi('পরের মাস', 'Next month')}
                 onClick={() =>
                   setSelectedMonth((prev) =>
                     shiftMessMonth(prev.startDate, mess.monthStartDay, 1)
@@ -650,16 +680,16 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
           {/* 4. টাকা কোথা থেকে দেওয়া হয়েছে (3 Cards) */}
           <div>
             <span className="block text-sm font-bold text-[#14201A] mb-2">
-              টাকা কোথা থেকে দেওয়া হয়েছে
+              {bi('টাকা কোথা থেকে দেওয়া হয়েছে', 'Paid from')}
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {(
                 [
-                  { id: 'fund', label: 'মেস ফান্ড থেকে', icon: Wallet },
-                  { id: 'manager', label: 'ম্যানেজারের পকেট থেকে', icon: UserCheck },
-                  { id: 'member', label: 'সদস্যের পকেট থেকে', icon: Users },
+                  { id: 'fund', icon: Wallet },
+                  { id: 'manager', icon: UserCheck },
+                  { id: 'member', icon: Users },
                 ] as const
-              ).map(({ id, label, icon: Icon }) => {
+              ).map(({ id, icon: Icon }) => {
                 const active = paidFrom === id;
                 return (
                   <button
@@ -686,7 +716,7 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
                       {active && <Check className="w-4 h-4 text-white shrink-0" />}
                     </div>
                     <span className="text-xs sm:text-sm font-bold leading-snug">
-                      {label}
+                      {getPaidFromLabel(id, 'full', lang)}
                     </span>
                   </button>
                 );
@@ -696,7 +726,7 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
             {paidFrom === 'member' && (
               <div className="mt-3">
                 <span className="block text-xs font-bold text-[#5B6B62] mb-1.5">
-                  কোন সদস্য টাকা দিয়েছেন?
+                  {bi('কোন সদস্য টাকা দিয়েছেন?', 'Which member paid?')}
                 </span>
                 <div className="flex flex-wrap gap-1.5">
                   {activeMembers.map((m) => {
@@ -728,7 +758,7 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
           {/* 5. ভাগের নিয়ম (3 Rows + Live Preview) */}
           <div className="space-y-3">
             <span className="block text-sm font-bold text-[#14201A]">
-              ভাগের নিয়ম
+              {bi('ভাগের নিয়ম', 'Split rule')}
             </span>
 
             <div className="space-y-2">
@@ -746,7 +776,7 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
                 <span className="flex items-center gap-2.5">
                   <Users className="w-5 h-5 text-[#0B5D3B] shrink-0" />
                   <span className="text-sm sm:text-base font-bold">
-                    সবার সমান ভাগ
+                    {getSplitRuleLabel('equal', 'full', lang)}
                   </span>
                 </span>
                 {splitRule === 'equal' && (
@@ -773,11 +803,11 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
                   <BedDouble className="w-5 h-5 text-[#0B5D3B] shrink-0" />
                   <span className="min-w-0">
                     <span className="block text-sm sm:text-base font-bold">
-                      রুম অনুযায়ী ভাগ
+                      {getSplitRuleLabel('room', 'full', lang)}
                     </span>
                     {roomsDisabled && (
                       <span className="block text-xs font-semibold text-[#D97706]">
-                        আগে রুম যোগ করুন।
+                        {bi('আগে রুম যোগ করুন।', 'Add rooms first.')}
                       </span>
                     )}
                   </span>
@@ -803,7 +833,7 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
                 <span className="flex items-center gap-2.5">
                   <SlidersHorizontal className="w-5 h-5 text-[#0B5D3B] shrink-0" />
                   <span className="text-sm sm:text-base font-bold">
-                    নিজে পরিমাণ বসান
+                    {getSplitRuleLabel('custom', 'full', lang)}
                   </span>
                 </span>
                 {splitRule === 'custom' && (
@@ -819,7 +849,7 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
               <div className="rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-[#14201A]">
-                    প্রতি রুমের পরিমাণ বসান
+                    {bi('প্রতি রুমের পরিমাণ বসান', 'Enter amount per room')}
                   </span>
                   {parsedAmount > 0 && (
                     <button
@@ -829,7 +859,7 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
                       }
                       className="text-xs font-bold text-[#0B5D3B] hover:underline cursor-pointer"
                     >
-                      সমান ভাগ বসান
+                      {bi('সমান ভাগ বসান', 'Split equally')}
                     </button>
                   )}
                 </div>
@@ -845,7 +875,7 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
                           {group.label}
                         </div>
                         <div className="text-xs text-[#5B6B62] tabular-nums">
-                          {group.occupants.length} জন
+                          {bi(`${group.occupants.length} জন`, `${group.occupants.length} members`)}
                         </div>
                       </div>
                       <div className="relative w-32 shrink-0">
@@ -885,7 +915,9 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
             {splitRule === 'custom' && (
               <div className="rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2 text-xs font-bold tabular-nums">
-                  <span className="text-[#14201A]">সদস্যদের ভাগ বসান</span>
+                  <span className="text-[#14201A]">
+                    {bi('সদস্যদের ভাগ বসান', 'Enter member shares')}
+                  </span>
                   <span
                     className={
                       customValidation.valid
@@ -893,7 +925,7 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
                         : 'text-[#DC2626]'
                     }
                   >
-                    যোগফল: {formatTaka(customValidation.sum)} /{' '}
+                    {bi('যোগফল:', 'Sum:')} {formatTaka(customValidation.sum)} /{' '}
                     {formatTaka(parsedAmount)}
                   </span>
                 </div>
@@ -944,9 +976,9 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
             {splitRule !== 'custom' && parsedAmount > 0 && previewShares.length > 0 && (
               <div className="rounded-xl bg-[#EAF4EE]/60 border border-[#0B5D3B]/15 p-4 space-y-2">
                 <div className="flex items-center justify-between text-xs font-bold text-[#063D27] tabular-nums">
-                  <span>সদস্য অনুযায়ী ভাগ (প্রিভিউ)</span>
+                  <span>{bi('সদস্য অনুযায়ী ভাগ (প্রিভিউ)', 'Share preview by member')}</span>
                   <span>
-                    মোট:{' '}
+                    {bi('মোট:', 'Total:')}{' '}
                     {formatTaka(
                       previewShares.reduce((a, s) => roundTaka(a + s.share), 0)
                     )}
@@ -961,9 +993,9 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
                         className="py-1.5 flex items-center justify-between gap-2 text-xs sm:text-sm"
                       >
                         <span className="font-semibold text-[#14201A] truncate">
-                          {m?.name ?? 'সদস্য'}
+                          {m?.name ?? bi('সদস্য', 'Member')}
                           <span className="ml-1.5 text-xs text-[#5B6B62] tabular-nums">
-                            ({s.daysPresent} দিন)
+                            ({s.daysPresent} {bi('দিন', 'days')})
                           </span>
                         </span>
                         <span className="font-extrabold text-[#0B5D3B] tabular-nums shrink-0">
@@ -981,7 +1013,7 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
           <div className="rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] px-4 py-3.5 flex items-center justify-between gap-3">
             <span className="flex items-center gap-2.5 text-sm font-bold text-[#14201A]">
               <Repeat className="w-4 h-4 text-[#0B5D3B] shrink-0" />
-              <span>প্রতি মাসে একই খরচ</span>
+              <span>{bi('প্রতি মাসে একই খরচ', 'Same cost every month')}</span>
             </span>
             <button
               type="button"
@@ -995,7 +1027,7 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
                   : 'bg-white border border-[#D8E2DC] text-[#5B6B62]'
               }`}
             >
-              {recurring ? 'হ্যাঁ' : 'না'}
+              {recurring ? bi('হ্যাঁ', 'Yes') : bi('না', 'No')}
             </button>
           </div>
 
@@ -1006,8 +1038,10 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
                 htmlFor="fc-paid-date"
                 className="block text-sm font-bold text-[#14201A] mb-1.5"
               >
-                পরিশোধের তারিখ{' '}
-                <span className="font-normal text-[#5B6B62]">(ঐচ্ছিক)</span>
+                {bi('পরিশোধের তারিখ', 'Paid date')}{' '}
+                <span className="font-normal text-[#5B6B62]">
+                  {bi('(ঐচ্ছিক)', '(optional)')}
+                </span>
               </label>
               <input
                 id="fc-paid-date"
@@ -1025,13 +1059,16 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
                 htmlFor="fc-note-input"
                 className="block text-sm font-bold text-[#14201A] mb-1.5"
               >
-                নোট <span className="font-normal text-[#5B6B62]">(ঐচ্ছিক)</span>
+                {bi('নোট', 'Note')}{' '}
+                <span className="font-normal text-[#5B6B62]">
+                  {bi('(ঐচ্ছিক)', '(optional)')}
+                </span>
               </label>
               <input
                 id="fc-note-input"
                 type="text"
                 maxLength={FINANCE_CONSTRAINTS.NOTE_MAX}
-                placeholder="কোনো তথ্য থাকলে লিখুন"
+                placeholder={bi('কোনো তথ্য থাকলে লিখুন', 'Add any details')}
                 value={note}
                 disabled={saving}
                 onChange={(e) => setNote(e.target.value)}
@@ -1050,8 +1087,8 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
               {saving && <Loader2 className="w-5 h-5 animate-spin" />}
               <span>
                 {isDraftConfirm
-                  ? 'নিশ্চিত ও সংরক্ষণ করুন'
-                  : 'সংরক্ষণ করুন'}
+                  ? bi('নিশ্চিত ও সংরক্ষণ করুন', 'Confirm & save')
+                  : t('common.save')}
               </span>
             </button>
             <button
@@ -1060,7 +1097,7 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
               onClick={onClose}
               className="sm:w-32 min-h-[48px] px-5 rounded-xl border border-[#E3E9E4] bg-white hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
             >
-              বাতিল
+              {t('common.cancel')}
             </button>
           </div>
         </form>

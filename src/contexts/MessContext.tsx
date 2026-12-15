@@ -4,6 +4,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { useAuth } from './AuthContext';
@@ -11,6 +12,7 @@ import {
   fetchMessMembers,
   fetchMessRooms,
   fetchUserMesses,
+  reconcileClaimedMemberOpenRecords,
   type MessMember,
   type MessRoom,
   type MessWithRole,
@@ -267,6 +269,30 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
     () => messes.find((m) => m.id === selectedMessId) ?? null,
     [messes, selectedMessId]
   );
+
+  // Best-effort manager background reconciliation of open-month records after an offline member claims an account
+  const reconciledSignaturesRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!uid || !selectedMess || selectedMess.myRole !== 'manager' || selectedMess.myStatus !== 'active' || selectedMess.deactivated) {
+      return;
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    const claimed = members.filter((m) => Boolean(m.previousMemberId));
+    if (claimed.length === 0) return;
+
+    const sig = `${selectedMess.id}:${claimed.map((c) => `${c.previousMemberId}->${c.id}`).sort().join(',')}`;
+    if (reconciledSignaturesRef.current.has(sig)) return;
+    reconciledSignaturesRef.current.add(sig);
+
+    void reconcileClaimedMemberOpenRecords({
+      messId: selectedMess.id,
+      monthStartDay: selectedMess.monthStartDay,
+      members,
+      monthsByKey,
+      dutySettings: selectedMess.dutySettings,
+      managerUid: uid,
+    });
+  }, [uid, selectedMess, members, monthsByKey]);
 
   const value = useMemo<MessContextValue>(
     () => ({

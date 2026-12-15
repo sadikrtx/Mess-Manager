@@ -9,15 +9,17 @@ import { formatTaka, sanitizeTakaTyping } from '../lib/bazarEngine';
 import {
   DEPOSIT_METHOD_CHIPS,
   FINANCE_CONSTRAINTS,
+  getDepositMethodLabel,
   validateDepositForm,
   type DepositEntry,
 } from '../lib/financeEngine';
 import { createDeposit, updateDeposit } from '../lib/financeService';
 import { appendAuditLog } from '../lib/auditService';
-import { LOCKED_MONTH_TOAST } from '../lib/monthCloseEngine';
-import type { MessMember, MessWithRole } from '../lib/messService';
+import { getLockedMonthToast } from '../lib/monthCloseEngine';
+import { buildMemberLookupById, type MessMember, type MessWithRole } from '../lib/messService';
 import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
+import { usePreferences } from '../contexts/PreferencesContext';
 import { useToast } from '../contexts/ToastContext';
 
 interface DepositEntrySheetProps {
@@ -43,20 +45,22 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
 }) => {
   const { user, profile } = useAuth();
   const { monthsByKey } = useMess();
+  const { lang, bi, t } = usePreferences();
   const { showToast } = useToast();
   const todayYMD = getTodayDhakaYMD();
 
+  const memberById = useMemo(() => buildMemberLookupById(members), [members]);
+
   const selectableMembers = useMemo(() => {
     const active = members.filter((m) => m.status === 'active');
-    if (
-      editingDeposit &&
-      !active.some((m) => m.id === editingDeposit.memberId)
-    ) {
-      const original = members.find((m) => m.id === editingDeposit.memberId);
-      if (original) return [...active, original];
+    if (editingDeposit) {
+      const original = memberById.get(editingDeposit.memberId);
+      if (original && !active.some((m) => m.id === original.id)) {
+        return [...active, original];
+      }
     }
     return active;
-  }, [members, editingDeposit]);
+  }, [members, memberById, editingDeposit]);
 
   const defaultDate = useMemo(() => {
     if (viewedMonthEnd < todayYMD) return viewedMonthEnd;
@@ -77,7 +81,8 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
     if (!open) return;
 
     if (editingDeposit) {
-      setMemberId(editingDeposit.memberId);
+      const resolvedMember = memberById.get(editingDeposit.memberId);
+      setMemberId(resolvedMember?.id ?? editingDeposit.memberId);
       setAmountRaw(String(editingDeposit.amount));
       setDate(editingDeposit.date);
       const isStandard = (DEPOSIT_METHOD_CHIPS as readonly string[]).includes(
@@ -103,7 +108,7 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
       setNote('');
       setFormError(null);
     }
-  }, [open, editingDeposit, defaultDate]);
+  }, [open, editingDeposit, defaultDate, memberById]);
 
   useEffect(() => {
     if (!open) return;
@@ -133,10 +138,14 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
       method: resolvedMethod,
       todayYMD,
       note,
+      lang,
     });
 
     if (validation.error || validation.parsedAmount === null) {
-      setFormError(validation.error ?? 'তথ্য সঠিকভাবে পূরণ করুন।');
+      setFormError(
+        validation.error ??
+          bi('তথ্য সঠিকভাবে পূরণ করুন।', 'Please fill in all details correctly.')
+      );
       return;
     }
 
@@ -148,7 +157,7 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
       monthsByKey.get(targetMonthKey)?.status === 'closed' ||
       (origMonthKey && monthsByKey.get(origMonthKey)?.status === 'closed')
     ) {
-      setFormError(LOCKED_MONTH_TOAST);
+      setFormError(getLockedMonthToast(lang));
       return;
     }
 
@@ -158,7 +167,7 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
       members.find((m) => m.uid === managerUid)?.name ||
       'ম্যানেজার';
     const targetMemberName =
-      members.find((m) => m.id === memberId)?.name ?? 'সদস্য';
+      memberById.get(memberId)?.name ?? 'সদস্য';
 
     setSaving(true);
     setFormError(null);
@@ -185,7 +194,7 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
           before: `${formatTaka(editingDeposit.amount)} (${editingDeposit.method})`,
           after: `${formatTaka(validation.parsedAmount)} (${resolvedMethod})`,
         });
-        showToast('বদল সংরক্ষণ হয়েছে ✓');
+        showToast(bi('বদল সংরক্ষণ হয়েছে ✓', 'Changes saved ✓'));
         onSaved(date);
         onClose();
       } else {
@@ -209,13 +218,18 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
           before: null,
           after: formatTaka(validation.parsedAmount),
         });
-        showToast('জমা যোগ হয়েছে ✓');
+        showToast(bi('জমা যোগ হয়েছে ✓', 'Deposit added ✓'));
         onSaved(date);
         onClose();
       }
     } catch (err) {
       console.error('Failed to save deposit:', err);
-      setFormError('জমা সংরক্ষণ করা যায়নি। আপনার লেখা তথ্য রাখা আছে, আবার চেষ্টা করুন।');
+      setFormError(
+        bi(
+          'জমা সংরক্ষণ করা যায়নি। আপনার লেখা তথ্য রাখা আছে, আবার চেষ্টা করুন।',
+          'Could not save deposit. Your input is preserved, please try again.'
+        )
+      );
     } finally {
       setSaving(false);
     }
@@ -238,13 +252,15 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
             id="deposit-sheet-title"
             className="text-lg font-bold text-[#14201A]"
           >
-            {isEditMode ? 'জমা বদলান' : 'জমা যোগ করুন'}
+            {isEditMode
+              ? bi('জমা বদলান', 'Edit deposit')
+              : bi('জমা যোগ করুন', 'Add deposit')}
           </h2>
           <button
             type="button"
             disabled={saving}
             onClick={onClose}
-            aria-label="বন্ধ করুন"
+            aria-label={t('common.close')}
             className="w-10 h-10 rounded-xl text-[#5B6B62] hover:bg-[#F7F8F5] hover:text-[#14201A] flex items-center justify-center cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -270,7 +286,7 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
           {/* 1. কে জমা দিয়েছেন (default none — manager must choose) */}
           <div>
             <label className="block text-sm font-bold text-[#14201A] mb-2">
-              কে জমা দিয়েছেন
+              {bi('কে জমা দিয়েছেন', 'Deposited by')}
             </label>
             <div className="flex flex-wrap gap-2">
               {selectableMembers.map((m) => {
@@ -318,7 +334,7 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
                             : 'bg-white text-[#5B6B62] border border-[#E3E9E4]'
                         }`}
                       >
-                        অফলাইন
+                        {bi('অফলাইন', 'Offline')}
                       </span>
                     )}
                   </button>
@@ -333,7 +349,7 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
               htmlFor="deposit-amount-input"
               className="block text-sm font-bold text-[#14201A] mb-2"
             >
-              কত টাকা
+              {bi('কত টাকা', 'Amount')}
             </label>
             <div className="relative flex items-center">
               <span
@@ -365,7 +381,7 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
               htmlFor="deposit-date-input"
               className="block text-sm font-bold text-[#14201A] mb-2"
             >
-              তারিখ
+              {bi('তারিখ', 'Date')}
             </label>
             <input
               id="deposit-date-input"
@@ -385,7 +401,7 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
           {/* 4. মাধ্যম */}
           <div>
             <span className="block text-sm font-bold text-[#14201A] mb-2">
-              কীভাবে দিয়েছেন
+              {bi('কীভাবে দিয়েছেন', 'Payment method')}
             </span>
             <div className="flex flex-wrap gap-2">
               {DEPOSIT_METHOD_CHIPS.map((chip) => {
@@ -402,7 +418,7 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
                         : 'bg-[#F7F8F5] border border-[#E3E9E4] text-[#14201A] hover:bg-[#EAF4EE]'
                     }`}
                   >
-                    {chip}
+                    {getDepositMethodLabel(chip, lang)}
                   </button>
                 );
               })}
@@ -411,7 +427,10 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
               <input
                 type="text"
                 maxLength={FINANCE_CONSTRAINTS.METHOD_MAX}
-                placeholder="মাধ্যম লিখুন (যেমন: রকেট / হাতে নগদ)"
+                placeholder={bi(
+                  'মাধ্যম লিখুন (যেমন: রকেট / হাতে নগদ)',
+                  'Enter method (e.g. Rocket / Hand cash)'
+                )}
                 value={customMethod}
                 disabled={saving}
                 onChange={(e) => setCustomMethod(e.target.value)}
@@ -426,13 +445,16 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
               htmlFor="deposit-note-input"
               className="block text-sm font-bold text-[#14201A] mb-2"
             >
-              নোট <span className="font-normal text-[#5B6B62]">(ঐচ্ছিক)</span>
+              {bi('নোট', 'Note')}{' '}
+              <span className="font-normal text-[#5B6B62]">
+                ({bi('ঐচ্ছিক', 'optional')})
+              </span>
             </label>
             <input
               id="deposit-note-input"
               type="text"
               maxLength={FINANCE_CONSTRAINTS.NOTE_MAX}
-              placeholder="কোনো তথ্য থাকলে লিখুন"
+              placeholder={bi('কোনো তথ্য থাকলে লিখুন', 'Add any note if needed')}
               value={note}
               disabled={saving}
               onChange={(e) => setNote(e.target.value)}
@@ -448,7 +470,11 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
               className="flex-1 min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-bold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
             >
               {saving && <Loader2 className="w-5 h-5 animate-spin" />}
-              <span>{isEditMode ? 'বদল সংরক্ষণ করুন' : 'জমা সংরক্ষণ করুন'}</span>
+              <span>
+                {isEditMode
+                  ? bi('বদল সংরক্ষণ করুন', 'Save changes')
+                  : bi('জমা সংরক্ষণ করুন', 'Save deposit')}
+              </span>
             </button>
             <button
               type="button"
@@ -456,7 +482,7 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
               onClick={onClose}
               className="sm:w-32 min-h-[48px] px-5 rounded-xl border border-[#E3E9E4] bg-white hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
             >
-              বাতিল
+              {t('common.cancel')}
             </button>
           </div>
         </form>

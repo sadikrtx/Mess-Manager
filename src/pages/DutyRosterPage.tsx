@@ -28,20 +28,19 @@ import { useToast } from '../contexts/ToastContext';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import {
   addDaysYMD,
-  formatDateHeaderBangla,
   formatDisplayDate,
   formatShortDayMonth,
-  getBanglaWeekday,
   getTodayDhakaYMD,
   isValidYMD,
 } from '../lib/dateUtils';
-import { formatDateHeaderLocalized } from '../lib/i18n';
+import { formatDateHeaderLocalized, formatWeekdayLocalized } from '../lib/i18n';
 import { notifyTomorrowDuty } from '../lib/notificationService';
 import {
   buildDutyOverrideId,
   computeSkipOverride,
   computeUpcomingDutyDays,
   DUTY_TYPE_LABELS,
+  getDutyTypeLabel,
   type DutyDayResolution,
   type DutyOverride,
   type DutySettings,
@@ -75,7 +74,7 @@ export const DutyRosterPage: React.FC = () => {
   const [activeType, setActiveType] = useState<DutyType>('bazar');
   const [overrides, setOverrides] = useState<DutyOverride[]>([]);
   const [loadingOverrides, setLoadingOverrides] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
 
   // Action states
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -113,6 +112,20 @@ export const DutyRosterPage: React.FC = () => {
     return map;
   }, [members]);
 
+  const myMember = useMemo(
+    () => (user ? members.find((m) => m.uid === user.uid || m.id === user.uid) ?? null : null),
+    [members, user]
+  );
+
+  const isMyMemberId = (id: string | null | undefined) => {
+    if (!id || !user) return false;
+    if (id === user.uid) return true;
+    if (myMember && (id === myMember.id || (myMember.previousMemberId && id === myMember.previousMemberId))) {
+      return true;
+    }
+    return false;
+  };
+
   // Subscribe to duty overrides (active members only; left members cannot read dutyOverrides)
   useEffect(() => {
     if (!selectedMess || !user || isLeftMember) {
@@ -122,18 +135,18 @@ export const DutyRosterPage: React.FC = () => {
     }
 
     setLoadingOverrides(true);
-    setLoadError(null);
+    setLoadError(false);
 
     const unsub = subscribeDutyOverrides(
       selectedMess.id,
       (list) => {
         setOverrides(list);
         setLoadingOverrides(false);
-        setLoadError(null);
+        setLoadError(false);
       },
       (err) => {
         console.error('Failed to subscribe duty overrides:', err);
-        setLoadError('ডিউটি রোস্টার লোড করা যায়নি। আবার চেষ্টা করুন।');
+        setLoadError(true);
         setLoadingOverrides(false);
       }
     );
@@ -329,10 +342,10 @@ export const DutyRosterPage: React.FC = () => {
         actorName: profile?.name || user.displayName || 'সদস্য',
         actorRole: isActiveManager ? 'manager' : 'member',
       });
-      showToast(!day.done ? 'ডিউটি শেষ চিহ্নিত হয়েছে ✓' : 'শেষ চিহ্ন সরানো হয়েছে');
+      showToast(!day.done ? bi('ডিউটি শেষ চিহ্নিত হয়েছে ✓', 'Duty marked done ✓') : bi('শেষ চিহ্ন সরানো হয়েছে', 'Done mark removed'));
     } catch (err) {
       console.error('Mark duty done failed:', err);
-      showToast('আপডেট করা যায়নি। আবার চেষ্টা করুন।', 'error');
+      showToast(bi('আপডেট করা যায়নি। আবার চেষ্টা করুন।', 'Could not update. Try again.'), 'error');
     } finally {
       setBusyKey(null);
     }
@@ -372,7 +385,7 @@ export const DutyRosterPage: React.FC = () => {
       }
       setSkipConfirmDay(null);
       if (nextMemberId) {
-        const nextName = membersById.get(nextMemberId)?.name ?? 'পরের সদস্য';
+        const nextName = membersById.get(nextMemberId)?.name ?? bi('পরের সদস্য', 'next member');
         showToast(bi(`ডিউটি ${nextName}-এর কাছে গেছে ✓`, `Duty assigned to ${nextName} ✓`));
       } else {
         showToast(bi('আজ ডিউটির কেউ নেই', 'No one on duty for this day'));
@@ -388,7 +401,7 @@ export const DutyRosterPage: React.FC = () => {
   const openSwapModal = (preselectDate?: string) => {
     const swappable = upcomingDays.filter((d) => d.memberId !== null);
     if (swappable.length < 2) {
-      showToast('বদল করার জন্য কমপক্ষে দুটি নির্ধারিত দিন লাগবে।', 'error');
+      showToast(bi('বদল করার জন্য কমপক্ষে দুটি নির্ধারিত দিন লাগবে।', 'At least two scheduled days are needed to swap.'), 'error');
       return;
     }
     const first =
@@ -490,12 +503,12 @@ export const DutyRosterPage: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate(`/app${messQuery}`)}
-              aria-label="হোমে ফিরে যান"
+              aria-label={t('common.back')}
               className="w-10 h-10 -ml-2 rounded-xl hover:bg-[#F7F8F5] text-[#14201A] flex items-center justify-center shrink-0 cursor-pointer"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
-            <h1 className="text-lg font-bold text-[#14201A]">ডিউটি রোস্টার</h1>
+            <h1 className="text-lg font-bold text-[#14201A]">{bi('ডিউটি রোস্টার', 'Duty Roster')}</h1>
           </div>
         </header>
         <main className="max-w-[760px] w-full mx-auto px-4 py-8">
@@ -504,10 +517,10 @@ export const DutyRosterPage: React.FC = () => {
               <ClipboardList className="w-6 h-6" />
             </span>
             <h2 className="text-base font-bold text-[#14201A]">
-              ডিউটি রোস্টার দেখানো হচ্ছে না
+              {bi('ডিউটি রোস্টার দেখানো হচ্ছে না', 'Duty roster unavailable')}
             </h2>
             <p className="text-sm text-[#5B6B62] max-w-sm mx-auto">
-              ছেড়ে যাওয়া সদস্যদের জন্য বর্তমান ডিউটি রোস্টার প্রযোজ্য নয়।
+              {bi('ছেড়ে যাওয়া সদস্যদের জন্য বর্তমান ডিউটি রোস্টার প্রযোজ্য নয়।', 'Current duty roster is not shown for left members.')}
             </p>
           </section>
         </main>
@@ -519,10 +532,11 @@ export const DutyRosterPage: React.FC = () => {
     isActiveManager || selectedMess.dutySettings.cleaning.enabled;
   const skipPreview = skipConfirmDay ? computeSkipOverride(skipConfirmDay) : null;
   const skipNextName = skipPreview?.nextMemberId
-    ? (membersById.get(skipPreview.nextMemberId)?.name ?? 'পরের সদস্য')
+    ? (membersById.get(skipPreview.nextMemberId)?.name ?? bi('পরের সদস্য', 'next member'))
     : null;
 
   const isRosterConfigured = Boolean(todayDuty && todayDuty.configured);
+  const isTodayMine = Boolean(todayDuty && isMyMemberId(todayDuty.memberId));
 
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
@@ -533,7 +547,7 @@ export const DutyRosterPage: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate(`/app${messQuery}`)}
-              aria-label="হোমে ফিরে যান"
+              aria-label={t('common.back')}
               className="w-10 h-10 -ml-2 rounded-xl hover:bg-[#F7F8F5] text-[#14201A] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-5 h-5" />
@@ -570,7 +584,7 @@ export const DutyRosterPage: React.FC = () => {
         {showCleaningTab && (
           <div
             role="tablist"
-            aria-label="ডিউটির ধরন"
+            aria-label={bi('ডিউটির ধরন', 'Duty type')}
             className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-white border border-[#E3E9E4]"
           >
             <button
@@ -585,7 +599,7 @@ export const DutyRosterPage: React.FC = () => {
               }`}
             >
               <ShoppingBasket className="w-4 h-4" />
-              <span>বাজার ডিউটি</span>
+              <span>{getDutyTypeLabel('bazar', lang)}</span>
             </button>
             <button
               type="button"
@@ -599,10 +613,10 @@ export const DutyRosterPage: React.FC = () => {
               }`}
             >
               <Sparkles className="w-4 h-4" />
-              <span>পরিষ্কার ডিউটি</span>
+              <span>{getDutyTypeLabel('cleaning', lang)}</span>
               {!selectedMess.dutySettings.cleaning.enabled && (
                 <span className="rounded-full bg-[#F1F5F2] text-[#5B6B62] px-1.5 py-0.5 text-[10px] font-semibold">
-                  বন্ধ
+                  {bi('বন্ধ', 'Off')}
                 </span>
               )}
             </button>
@@ -612,7 +626,7 @@ export const DutyRosterPage: React.FC = () => {
         {loadingOverrides && (
           <div className="rounded-2xl bg-white border border-[#E3E9E4] p-8 flex flex-col items-center justify-center gap-3 text-[#5B6B62]">
             <Loader2 className="w-6 h-6 animate-spin text-[#0B5D3B]" />
-            <p className="text-sm font-medium">ডিউটি রোস্টার লোড হচ্ছে...</p>
+            <p className="text-sm font-medium">{bi('ডিউটি রোস্টার লোড হচ্ছে...', 'Loading duty roster...')}</p>
           </div>
         )}
 
@@ -622,7 +636,9 @@ export const DutyRosterPage: React.FC = () => {
             className="rounded-2xl bg-[#FEF2F2] border border-[#DC2626]/25 p-5 flex items-start gap-2.5 text-[#DC2626]"
           >
             <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-            <p className="text-sm font-semibold">{loadError}</p>
+            <p className="text-sm font-semibold">
+              {bi('ডিউটি রোস্টার লোড করা যায়নি। আবার চেষ্টা করুন।', 'Could not load duty roster. Please try again.')}
+            </p>
           </div>
         )}
 
@@ -638,13 +654,13 @@ export const DutyRosterPage: React.FC = () => {
             </span>
             <h2 className="text-base sm:text-lg font-bold text-[#14201A]">
               {!currentConfig?.enabled
-                ? `${DUTY_TYPE_LABELS[activeType]} এখন বন্ধ আছে`
-                : `${DUTY_TYPE_LABELS[activeType]} রোস্টার এখনো সেট করা হয়নি`}
+                ? bi(`${getDutyTypeLabel(activeType, 'bn')} এখন বন্ধ আছে`, `${getDutyTypeLabel(activeType, 'en')} is turned off`)
+                : bi(`${getDutyTypeLabel(activeType, 'bn')} রোস্টার এখনো সেট করা হয়নি`, `${getDutyTypeLabel(activeType, 'en')} roster not set yet`)}
             </h2>
             <p className="text-xs sm:text-sm text-[#5B6B62] max-w-sm mx-auto leading-relaxed">
               {isActiveManager
-                ? 'সদস্যদের তালিকা ও ক্রম ঠিক করে দিলে প্রতিদিন কার পালা তা সবাই হোমে দেখতে পাবে।'
-                : 'ম্যানেজার রোস্টার সেট করলে এখানে প্রতিদিনের ডিউটি দেখা যাবে।'}
+                ? bi('সদস্যদের তালিকা ও ক্রম ঠিক করে দিলে প্রতিদিন কার পালা তা সবাই হোমে দেখতে পাবে।', 'Set the member list and order so everyone can see daily duty on Home.')
+                : bi('ম্যানেজার রোস্টার সেট করলে এখানে প্রতিদিনের ডিউটি দেখা যাবে।', 'Daily duties will appear here once the manager sets up the roster.')}
             </p>
             {isActiveManager && (
               <div className="pt-2">
@@ -654,7 +670,7 @@ export const DutyRosterPage: React.FC = () => {
                   className="min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center gap-2 transition-colors cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>রোস্টার সেট করুন</span>
+                  <span>{bi('রোস্টার সেট করুন', 'Set up roster')}</span>
                 </button>
               </div>
             )}
@@ -667,7 +683,7 @@ export const DutyRosterPage: React.FC = () => {
             {/* 1. Big Today Card */}
             <section
               className={`rounded-2xl bg-white shadow-soft p-5 sm:p-6 space-y-4 ${
-                todayDuty.memberId === user.uid
+                isTodayMine
                   ? 'border-2 border-[#0B5D3B]'
                   : 'border border-[#E3E9E4]'
               }`}
@@ -680,30 +696,31 @@ export const DutyRosterPage: React.FC = () => {
                       : bi('আজকের পরিষ্কার ডিউটি', "Today's cleaning duty")}
                   </div>
                   <div className="text-sm font-semibold text-[#5B6B62] tabular-nums mt-0.5">
-                    {lang === 'en'
-                      ? formatDateHeaderLocalized(todayYMD, 'en')
-                      : formatDateHeaderBangla(todayYMD)}
+                    {formatDateHeaderLocalized(todayYMD, lang)}
                   </div>
                 </div>
 
-                {todayDuty.memberId === user.uid && (
+                {isTodayMine && (
                   <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-3 py-1 text-xs font-bold">
-                    আমার ডিউটি
+                    {bi('আমার ডিউটি', 'My duty')}
                   </span>
                 )}
               </div>
 
               {todayDuty.beforeStart ? (
                 <div className="rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] p-4 text-sm text-[#5B6B62] font-medium">
-                  রোস্টার শুরু হবে {formatDisplayDate(currentConfig?.startDate)} থেকে।
+                  {bi(
+                    `রোস্টার শুরু হবে ${formatDisplayDate(currentConfig?.startDate)} থেকে।`,
+                    `Roster starts on ${formatDisplayDate(currentConfig?.startDate)}.`
+                  )}
                 </div>
               ) : todayDuty.allSkipped ? (
                 <div className="rounded-xl bg-[#FFFBEB] border border-[#D97706]/30 p-4 flex items-center gap-3 text-[#92400E]">
                   <UserX className="w-5 h-5 shrink-0 text-[#D97706]" />
                   <div>
-                    <div className="text-base font-bold">আজ ডিউটির কেউ নেই</div>
+                    <div className="text-base font-bold">{bi('আজ ডিউটির কেউ নেই', 'No one on duty today')}</div>
                     <div className="text-xs text-[#92400E]/85 mt-0.5">
-                      সবাই আজ স্কিপ করেছেন। আগামীকাল থেকে রোটেশন স্বাভাবিকভাবে চলবে।
+                      {bi('সবাই আজ স্কিপ করেছেন। আগামীকাল থেকে রোটেশন স্বাভাবিকভাবে চলবে।', 'Everyone skipped today. Rotation will resume normally tomorrow.')}
                     </div>
                   </div>
                 </div>
@@ -728,7 +745,7 @@ export const DutyRosterPage: React.FC = () => {
                         </span>
                         {todayDuty.member.isOffline && (
                           <span className="rounded-full bg-[#F1F5F2] text-[#5B6B62] px-2 py-0.5 text-[11px] font-semibold">
-                            অফলাইন
+                            {t('common.offline')}
                           </span>
                         )}
                       </div>
@@ -743,7 +760,7 @@ export const DutyRosterPage: React.FC = () => {
                   {todayDuty.done && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-3 py-1.5 text-xs font-bold shrink-0">
                       <CheckCircle2 className="w-4 h-4" />
-                      শেষ ✓
+                      {bi('শেষ ✓', 'Done ✓')}
                     </span>
                   )}
                 </div>
@@ -752,7 +769,7 @@ export const DutyRosterPage: React.FC = () => {
               {/* Action Buttons on Today Card */}
               {!todayDuty.beforeStart && !todayDuty.allSkipped && todayDuty.memberId && (
                 <>
-                  {(isActiveManager || todayDuty.memberId === user.uid) && (
+                  {(isActiveManager || isTodayMine) && (
                     <div className="pt-2 border-t border-[#E3E9E4] flex flex-wrap gap-2.5">
                       {(!todayDuty.done || isActiveManager) && (
                         <button
@@ -774,7 +791,9 @@ export const DutyRosterPage: React.FC = () => {
                             <Check className="w-4 h-4" />
                           )}
                           <span>
-                            {todayDuty.done ? 'শেষ চিহ্ন সরান' : 'ডিউটি শেষ ✓'}
+                            {todayDuty.done
+                              ? bi('শেষ চিহ্ন সরান', 'Unmark done')
+                              : bi('ডিউটি শেষ ✓', 'Mark done ✓')}
                           </span>
                         </button>
                       )}
@@ -789,7 +808,7 @@ export const DutyRosterPage: React.FC = () => {
                           className="flex-1 min-w-[130px] min-h-[48px] px-4 rounded-xl border border-[#D97706]/40 bg-[#FFFBEB] hover:bg-[#FEF3C7] text-[#92400E] font-bold text-sm inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer"
                         >
                           <UserMinus className="w-4 h-4" />
-                          <span>আজ পারব না</span>
+                          <span>{bi('আজ পারব না', 'Skip today')}</span>
                         </button>
                       )}
                     </div>
@@ -803,7 +822,7 @@ export const DutyRosterPage: React.FC = () => {
               <div className="px-5 py-4 border-b border-[#E3E9E4] flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <Calendar className="w-4 h-4 text-[#0B5D3B]" />
-                  <h2 className="text-base font-bold text-[#14201A]">আগামী ৭ দিন</h2>
+                  <h2 className="text-base font-bold text-[#14201A]">{bi('আগামী ৭ দিন', 'Next 7 days')}</h2>
                 </div>
                 {isActiveManager && (
                   <button
@@ -812,14 +831,14 @@ export const DutyRosterPage: React.FC = () => {
                     className="min-h-[36px] px-3 rounded-xl bg-[#EAF4EE] hover:bg-[#0B5D3B] text-[#0B5D3B] hover:text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <ArrowLeftRight className="w-3.5 h-3.5" />
-                    <span>দুই দিন বদলান</span>
+                    <span>{bi('দুই দিন বদলান', 'Swap days')}</span>
                   </button>
                 )}
               </div>
 
               <div className="divide-y divide-[#E3E9E4]">
                 {nextSevenDays.map((day) => {
-                  const isMine = day.memberId === user.uid;
+                  const isMine = isMyMemberId(day.memberId);
                   const canSkip =
                     !day.done &&
                     !day.allSkipped &&
@@ -840,15 +859,15 @@ export const DutyRosterPage: React.FC = () => {
                             {formatShortDayMonth(day.date)}
                           </div>
                           <div className="text-[11px] font-medium text-[#5B6B62]">
-                            {getBanglaWeekday(day.date)}
+                            {formatWeekdayLocalized(day.date, lang)}
                           </div>
                         </div>
 
                         {day.beforeStart ? (
-                          <span className="text-xs text-[#5B6B62]">শুরু হয়নি</span>
+                          <span className="text-xs text-[#5B6B62]">{bi('শুরু হয়নি', 'Not started')}</span>
                         ) : day.allSkipped ? (
                           <span className="text-xs font-semibold text-[#B45309]">
-                            ডিউটির কেউ নেই
+                            {bi('ডিউটির কেউ নেই', 'No one on duty')}
                           </span>
                         ) : day.member ? (
                           <div className="flex items-center gap-2.5 min-w-0">
@@ -876,17 +895,17 @@ export const DutyRosterPage: React.FC = () => {
                                 </span>
                                 {isMine && (
                                   <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-2 py-0.5 text-[10px] font-bold">
-                                    আমার
+                                    {bi('আমার', 'Mine')}
                                   </span>
                                 )}
                                 {day.isSwapped && (
                                   <span className="rounded-full bg-[#FFF7ED] text-[#C2410C] px-2 py-0.5 text-[10px] font-semibold">
-                                    বদলানো
+                                    {bi('বদলানো', 'Swapped')}
                                   </span>
                                 )}
                                 {day.done && (
                                   <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-2 py-0.5 text-[10px] font-bold">
-                                    শেষ ✓
+                                    {bi('শেষ ✓', 'Done ✓')}
                                   </span>
                                 )}
                               </div>
@@ -900,8 +919,8 @@ export const DutyRosterPage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => openSwapModal(day.date)}
-                            aria-label="দিন বদলান"
-                            title="দিন বদলান"
+                            aria-label={bi('দিন বদলান', 'Swap day')}
+                            title={bi('দিন বদলান', 'Swap day')}
                             className="w-9 h-9 rounded-xl border border-[#E3E9E4] hover:bg-[#EAF4EE] text-[#5B6B62] hover:text-[#0B5D3B] flex items-center justify-center transition-colors cursor-pointer"
                           >
                             <ArrowLeftRight className="w-4 h-4" />
@@ -913,7 +932,7 @@ export const DutyRosterPage: React.FC = () => {
                             onClick={() => setSkipConfirmDay(day)}
                             className="min-h-[36px] px-2.5 rounded-xl border border-[#D97706]/35 bg-[#FFFBEB] hover:bg-[#FEF3C7] text-[#92400E] text-xs font-bold transition-colors cursor-pointer"
                           >
-                            পারব না
+                            {bi('পারব না', 'Skip')}
                           </button>
                         )}
                       </div>
@@ -928,11 +947,13 @@ export const DutyRosterPage: React.FC = () => {
               <div className="px-5 py-4 border-b border-[#E3E9E4] flex items-center justify-between gap-2">
                 <div>
                   <h2 className="text-base font-bold text-[#14201A]">
-                    রোটেশনের ক্রম (প্রতিদিন একজন)
+                    {bi('রোটেশনের ক্রম (প্রতিদিন একজন)', 'Rotation order (1 per day)')}
                   </h2>
                   <p className="text-xs text-[#5B6B62] tabular-nums mt-0.5">
-                    মোট {activeRotationMembers.length} জন · শুরু:{' '}
-                    {formatDisplayDate(currentConfig?.startDate)}
+                    {bi(
+                      `মোট ${activeRotationMembers.length} জন · শুরু: ${formatDisplayDate(currentConfig?.startDate)}`,
+                      `Total ${activeRotationMembers.length} · Starts: ${formatDisplayDate(currentConfig?.startDate)}`
+                    )}
                   </p>
                 </div>
                 {isActiveManager && (
@@ -941,7 +962,7 @@ export const DutyRosterPage: React.FC = () => {
                     onClick={openSettingsEditor}
                     className="text-xs font-bold text-[#0B5D3B] hover:underline cursor-pointer"
                   >
-                    ক্রম বদলান
+                    {bi('ক্রম বদলান', 'Edit order')}
                   </button>
                 )}
               </div>
@@ -974,13 +995,13 @@ export const DutyRosterPage: React.FC = () => {
                         </span>
                         {m.isOffline && (
                           <span className="rounded-full bg-[#F1F5F2] text-[#5B6B62] px-2 py-0.5 text-[10px] font-semibold">
-                            অফলাইন
+                            {t('common.offline')}
                           </span>
                         )}
                       </div>
                       {isToday && (
                         <span className="rounded-full bg-[#0B5D3B] text-white px-2.5 py-0.5 text-[11px] font-bold shrink-0">
-                          আজ
+                          {t('common.today')}
                         </span>
                       )}
                     </li>
@@ -1006,15 +1027,30 @@ export const DutyRosterPage: React.FC = () => {
           <div className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-6 pb-8 sm:p-6 space-y-4">
             <h3 id="skip-duty-title" className="text-lg font-bold text-[#14201A]">
               {skipConfirmDay.date === todayYMD
-                ? 'আজকের ডিউটি স্কিপ করবেন?'
-                : `${formatShortDayMonth(skipConfirmDay.date)}-এর ডিউটি স্কিপ করবেন?`}
+                ? bi('আজকের ডিউটি স্কিপ করবেন?', "Skip today's duty?")
+                : bi(
+                    `${formatShortDayMonth(skipConfirmDay.date)}-এর ডিউটি স্কিপ করবেন?`,
+                    `Skip duty for ${formatShortDayMonth(skipConfirmDay.date)}?`
+                  )}
             </h3>
             <p className="text-sm text-[#5B6B62] leading-relaxed">
               {skipNextName ? (
+                lang === 'en' ? (
+                  <>
+                    This day&apos;s duty will pass to{' '}
+                    <strong className="text-[#14201A]">{skipNextName}</strong>, and the rotation will continue from the next person afterward.
+                  </>
+                ) : (
+                  <>
+                    এই দিনের ডিউটি{' '}
+                    <strong className="text-[#14201A]">{skipNextName}</strong>-এর কাছে
+                    যাবে এবং পরের দিন থেকে রোটেশন তাঁর পরের সদস্য থেকে চলবে।
+                  </>
+                )
+              ) : lang === 'en' ? (
                 <>
-                  এই দিনের ডিউটি{' '}
-                  <strong className="text-[#14201A]">{skipNextName}</strong>-এর কাছে
-                  যাবে এবং পরের দিন থেকে রোটেশন তাঁর পরের সদস্য থেকে চলবে।
+                  Everyone else has already skipped. Skipping now will mark this day as{' '}
+                  <strong className="text-[#92400E]">“No one on duty”</strong>.
                 </>
               ) : (
                 <>
@@ -1032,7 +1068,7 @@ export const DutyRosterPage: React.FC = () => {
                 className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#D97706] hover:bg-[#B45309] text-white font-bold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
               >
                 {busyKey && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>হ্যাঁ, স্কিপ করুন</span>
+                <span>{bi('হ্যাঁ, স্কিপ করুন', 'Yes, skip')}</span>
               </button>
               <button
                 type="button"
@@ -1040,7 +1076,7 @@ export const DutyRosterPage: React.FC = () => {
                 onClick={() => setSkipConfirmDay(null)}
                 className="flex-1 min-h-[48px] px-4 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
               >
-                বাতিল
+                {t('common.cancel')}
               </button>
             </div>
           </div>
@@ -1061,13 +1097,13 @@ export const DutyRosterPage: React.FC = () => {
           <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E3E9E4]">
               <h3 id="swap-duty-title" className="text-lg font-bold text-[#14201A]">
-                দুই দিনের ডিউটি বদলান
+                {bi('দুই দিনের ডিউটি বদলান', 'Swap two duty days')}
               </h3>
               <button
                 type="button"
                 disabled={swapping}
                 onClick={() => setSwapModalOpen(false)}
-                aria-label="বন্ধ করুন"
+                aria-label={t('common.close')}
                 className="w-9 h-9 rounded-xl hover:bg-[#F7F8F5] text-[#5B6B62] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -1080,7 +1116,7 @@ export const DutyRosterPage: React.FC = () => {
                   htmlFor="swap-day-a"
                   className="block text-sm font-semibold text-[#14201A] mb-1.5"
                 >
-                  প্রথম দিন
+                  {bi('প্রথম দিন', 'First day')}
                 </label>
                 <select
                   id="swap-day-a"
@@ -1093,7 +1129,7 @@ export const DutyRosterPage: React.FC = () => {
                     .filter((d) => d.memberId !== null)
                     .map((d) => (
                       <option key={d.date} value={d.date}>
-                        {formatShortDayMonth(d.date)} ({getBanglaWeekday(d.date)}) —{' '}
+                        {formatShortDayMonth(d.date)} ({formatWeekdayLocalized(d.date, lang)}) —{' '}
                         {d.member?.name}
                       </option>
                     ))}
@@ -1105,7 +1141,7 @@ export const DutyRosterPage: React.FC = () => {
                   htmlFor="swap-day-b"
                   className="block text-sm font-semibold text-[#14201A] mb-1.5"
                 >
-                  দ্বিতীয় দিন
+                  {bi('দ্বিতীয় দিন', 'Second day')}
                 </label>
                 <select
                   id="swap-day-b"
@@ -1118,7 +1154,7 @@ export const DutyRosterPage: React.FC = () => {
                     .filter((d) => d.memberId !== null)
                     .map((d) => (
                       <option key={d.date} value={d.date}>
-                        {formatShortDayMonth(d.date)} ({getBanglaWeekday(d.date)}) —{' '}
+                        {formatShortDayMonth(d.date)} ({formatWeekdayLocalized(d.date, lang)}) —{' '}
                         {d.member?.name}
                       </option>
                     ))}
@@ -1126,7 +1162,7 @@ export const DutyRosterPage: React.FC = () => {
               </div>
 
               <p className="text-xs text-[#5B6B62]">
-                শুধু এই দুটি দিনের দায়িত্ব অদলবদল হবে; বাকি দিনের রোটেশন একই থাকবে।
+                {bi('শুধু এই দুটি দিনের দায়িত্ব অদলবদল হবে; বাকি দিনের রোটেশন একই থাকবে।', 'Only these two days will be swapped; the rest of the rotation stays unchanged.')}
               </p>
             </div>
 
@@ -1138,7 +1174,7 @@ export const DutyRosterPage: React.FC = () => {
                 className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-bold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
               >
                 {swapping && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>বদল নিশ্চিত করুন</span>
+                <span>{bi('বদল নিশ্চিত করুন', 'Confirm swap')}</span>
               </button>
               <button
                 type="button"
@@ -1146,7 +1182,7 @@ export const DutyRosterPage: React.FC = () => {
                 onClick={() => setSwapModalOpen(false)}
                 className="flex-1 min-h-[48px] px-4 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
               >
-                বাতিল
+                {t('common.cancel')}
               </button>
             </div>
           </div>
@@ -1167,13 +1203,13 @@ export const DutyRosterPage: React.FC = () => {
           <div className="w-full sm:max-w-lg max-h-[90dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
             <div className="px-5 py-4 border-b border-[#E3E9E4] flex items-center justify-between gap-2 shrink-0">
               <h2 id="duty-settings-title" className="text-lg font-bold text-[#14201A]">
-                {DUTY_TYPE_LABELS[activeType]} সেটিংস
+                {getDutyTypeLabel(activeType, lang)} {t('nav.settings')}
               </h2>
               <button
                 type="button"
                 disabled={savingSettings}
                 onClick={() => setSettingsOpen(false)}
-                aria-label="বন্ধ করুন"
+                aria-label={t('common.close')}
                 className="w-9 h-9 rounded-xl hover:bg-[#F7F8F5] text-[#5B6B62] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -1185,10 +1221,10 @@ export const DutyRosterPage: React.FC = () => {
               <div className="rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] px-4 py-3 flex items-center justify-between gap-3">
                 <div>
                   <div className="text-sm font-bold text-[#14201A]">
-                    {DUTY_TYPE_LABELS[activeType]} চালু রাখুন
+                    {bi(`${getDutyTypeLabel(activeType, 'bn')} চালু রাখুন`, `Enable ${getDutyTypeLabel(activeType, 'en')}`)}
                   </div>
                   <div className="text-xs text-[#5B6B62]">
-                    বন্ধ থাকলে সদস্যদের হোমে এই ডিউটি দেখাবে না
+                    {bi('বন্ধ থাকলে সদস্যদের হোমে এই ডিউটি দেখাবে না', 'Hidden from member Home when turned off')}
                   </div>
                 </div>
                 <button
@@ -1213,7 +1249,7 @@ export const DutyRosterPage: React.FC = () => {
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-[#14201A]">
-                    রোটেশনের সদস্য ও ক্রম ({draftParticipants.length} জন)
+                    {bi(`রোটেশনের সদস্য ও ক্রম (${draftParticipants.length} জন)`, `Rotation members & order (${draftParticipants.length})`)}
                   </h3>
                   {draftParticipants.length < activeMembers.length && (
                     <button
@@ -1221,7 +1257,7 @@ export const DutyRosterPage: React.FC = () => {
                       onClick={handleAddAllActive}
                       className="text-xs font-bold text-[#0B5D3B] hover:underline cursor-pointer"
                     >
-                      সবাইকে যোগ করুন
+                      {bi('সবাইকে যোগ করুন', 'Add all')}
                     </button>
                   )}
                 </div>
@@ -1246,7 +1282,7 @@ export const DutyRosterPage: React.FC = () => {
                             </span>
                             {m.isOffline && (
                               <span className="rounded-full bg-[#F1F5F2] text-[#5B6B62] px-1.5 py-0.5 text-[10px] font-semibold">
-                                অফলাইন
+                                {t('common.offline')}
                               </span>
                             )}
                           </div>
@@ -1255,7 +1291,7 @@ export const DutyRosterPage: React.FC = () => {
                               type="button"
                               disabled={idx === 0}
                               onClick={() => handleMoveParticipant(idx, -1)}
-                              aria-label="উপরে নিন"
+                              aria-label={bi('উপরে নিন', 'Move up')}
                               className="w-8 h-8 rounded-lg border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] flex items-center justify-center disabled:opacity-30 cursor-pointer"
                             >
                               <ArrowUp className="w-3.5 h-3.5" />
@@ -1264,7 +1300,7 @@ export const DutyRosterPage: React.FC = () => {
                               type="button"
                               disabled={idx === draftParticipants.length - 1}
                               onClick={() => handleMoveParticipant(idx, 1)}
-                              aria-label="নিচে নিন"
+                              aria-label={bi('নিচে নিন', 'Move down')}
                               className="w-8 h-8 rounded-lg border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] flex items-center justify-center disabled:opacity-30 cursor-pointer"
                             >
                               <ArrowDown className="w-3.5 h-3.5" />
@@ -1272,7 +1308,7 @@ export const DutyRosterPage: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => handleToggleParticipant(id)}
-                              aria-label="সদস্য সরান"
+                              aria-label={bi('সদস্য সরান', 'Remove member')}
                               className="w-8 h-8 rounded-lg hover:bg-[#FEF2F2] text-[#5B6B62] hover:text-[#DC2626] flex items-center justify-center cursor-pointer"
                             >
                               <X className="w-4 h-4" />
@@ -1284,7 +1320,7 @@ export const DutyRosterPage: React.FC = () => {
                   </div>
                 ) : (
                   <p className="text-xs text-[#5B6B62] rounded-xl bg-[#F7F8F5] p-3">
-                    নিচ থেকে সক্রিয় সদস্য (অফলাইন সদস্যসহ) বেছে নিন।
+                    {bi('নিচ থেকে সক্রিয় সদস্য (অফলাইন সদস্যসহ) বেছে নিন।', 'Select active members (including offline members) below.')}
                   </p>
                 )}
 
@@ -1292,7 +1328,7 @@ export const DutyRosterPage: React.FC = () => {
                 {activeMembers.some((m) => !draftParticipants.includes(m.id)) && (
                   <div className="pt-1 space-y-1.5">
                     <div className="text-xs font-semibold text-[#5B6B62]">
-                      যোগ করার মতো সক্রিয় সদস্য:
+                      {bi('যোগ করার মতো সক্রিয় সদস্য:', 'Active members to add:')}
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {activeMembers
@@ -1320,7 +1356,7 @@ export const DutyRosterPage: React.FC = () => {
                     htmlFor="duty-start-date"
                     className="block text-sm font-semibold text-[#14201A] mb-1.5"
                   >
-                    শুরুর তারিখ
+                    {bi('শুরুর তারিখ', 'Start date')}
                   </label>
                   <input
                     id="duty-start-date"
@@ -1337,7 +1373,7 @@ export const DutyRosterPage: React.FC = () => {
                     htmlFor="duty-start-person"
                     className="block text-sm font-semibold text-[#14201A] mb-1.5"
                   >
-                    শুরুর দিনে কার ডিউটি
+                    {bi('শুরুর দিনে কার ডিউটি', 'First on duty')}
                   </label>
                   <select
                     id="duty-start-person"
@@ -1351,7 +1387,7 @@ export const DutyRosterPage: React.FC = () => {
                     className="w-full min-h-[48px] px-3 rounded-xl bg-white border border-[#E3E9E4] text-sm font-semibold text-[#14201A] focus:outline-none focus:border-[#0B5D3B] disabled:opacity-50"
                   >
                     {draftParticipants.length === 0 ? (
-                      <option value={0}>সদস্য যোগ করুন</option>
+                      <option value={0}>{bi('সদস্য যোগ করুন', 'Add members')}</option>
                     ) : (
                       draftParticipants.map((id, idx) => (
                         <option key={id} value={idx}>
@@ -1373,7 +1409,12 @@ export const DutyRosterPage: React.FC = () => {
                     className="w-full min-h-[44px] px-4 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-xs sm:text-sm font-bold text-[#5B6B62] hover:text-[#14201A] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <RotateCcw className="w-4 h-4" />
-                    <span>আজ ({formatShortDayMonth(todayYMD)}) থেকে ১ নম্বর সদস্য দিয়ে রিসেট করুন</span>
+                    <span>
+                      {bi(
+                        `আজ (${formatShortDayMonth(todayYMD)}) থেকে ১ নম্বর সদস্য দিয়ে রিসেট করুন`,
+                        `Reset from today (${formatShortDayMonth(todayYMD)}) with #1`
+                      )}
+                    </span>
                   </button>
                 </div>
               )}
@@ -1387,7 +1428,7 @@ export const DutyRosterPage: React.FC = () => {
                 className="flex-1 min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-bold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
               >
                 {savingSettings && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>সংরক্ষণ করুন</span>
+                <span>{t('common.save')}</span>
               </button>
               <button
                 type="button"
@@ -1395,7 +1436,7 @@ export const DutyRosterPage: React.FC = () => {
                 onClick={() => setSettingsOpen(false)}
                 className="flex-1 min-h-[48px] px-5 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
               >
-                বাতিল
+                {t('common.cancel')}
               </button>
             </div>
           </div>

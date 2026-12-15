@@ -57,7 +57,7 @@ function getInitials(name: string): string {
 export const NoticesPage: React.FC = () => {
   const { user, profile, authReady } = useAuth();
   const { selectedMess, members, messesLoading } = useMess();
-  const { t, bi } = usePreferences();
+  const { lang, t, bi } = usePreferences();
   const { showToast } = useToast();
   const isOnline = useOnlineStatus();
   const navigate = useNavigate();
@@ -65,7 +65,7 @@ export const NoticesPage: React.FC = () => {
 
   const [notices, setNotices] = useState<Notice[]>([]);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [showExpired, setShowExpired] = useState(false);
 
@@ -103,18 +103,18 @@ export const NoticesPage: React.FC = () => {
     }
 
     setLoading(true);
-    setLoadError(null);
+    setLoadError(false);
 
     const unsub = subscribeMessNotices(
       selectedMess.id,
       (list) => {
         setNotices(list);
         setLoading(false);
-        setLoadError(null);
+        setLoadError(false);
       },
       (err) => {
         console.error('Failed to subscribe notices:', err);
-        setLoadError('নোটিশ লোড করা যায়নি। আবার চেষ্টা করুন।');
+        setLoadError(true);
         setLoading(false);
       }
     );
@@ -178,15 +178,15 @@ export const NoticesPage: React.FC = () => {
     const cleanExpires = expiresAt.trim();
 
     if (!cleanTitle) {
-      setFormError('নোটিশের শিরোনাম লিখুন।');
+      setFormError(bi('নোটিশের শিরোনাম লিখুন।', 'Please enter a notice title.'));
       return;
     }
     if (!cleanBody) {
-      setFormError('নোটিশের বিবরণ লিখুন।');
+      setFormError(bi('নোটিশের বিবরণ লিখুন।', 'Please enter notice details.'));
       return;
     }
     if (cleanExpires && !isValidYMD(cleanExpires)) {
-      setFormError('সঠিক তারিখ দিন।');
+      setFormError(bi('সঠিক তারিখ দিন।', 'Please enter a valid date.'));
       return;
     }
 
@@ -206,7 +206,7 @@ export const NoticesPage: React.FC = () => {
           pinned,
           expiresAt: cleanExpires || null,
         });
-        showToast('নোটিশ বদলানো হয়েছে ✓');
+        showToast(bi('নোটিশ বদলানো হয়েছে ✓', 'Notice updated ✓'));
       } else {
         const createdId = await createNotice({
           messId: selectedMess.id,
@@ -229,7 +229,7 @@ export const NoticesPage: React.FC = () => {
       setFormOpen(false);
     } catch (err) {
       console.error('Save notice failed:', err);
-      setFormError('নোটিশ সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।');
+      setFormError(bi('নোটিশ সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।', 'Could not save notice. Try again.'));
     } finally {
       setSaving(false);
     }
@@ -297,10 +297,10 @@ export const NoticesPage: React.FC = () => {
         noticeId: notice.id,
         uid: user.uid,
       });
-      showToast('দেখেছি চিহ্নিত হয়েছে ✓');
+      showToast(bi('দেখেছি চিহ্নিত হয়েছে ✓', 'Marked as seen ✓'));
     } catch (err) {
       console.error('Acknowledge notice failed:', err);
-      showToast('চিহ্নিত করা যায়নি। আবার চেষ্টা করুন।', 'error');
+      showToast(bi('চিহ্নিত করা যায়নি। আবার চেষ্টা করুন।', 'Could not mark as seen. Try again.'), 'error');
     } finally {
       setAckingId(null);
     }
@@ -349,7 +349,7 @@ export const NoticesPage: React.FC = () => {
     const seenStats = isActiveManager
       ? computeNoticeSeenStats(notice, members)
       : null;
-    const postedTime = formatTimestampDhakaDateTime(notice.createdAt);
+    const postedTime = formatTimestampDhakaDateTime(notice.createdAt, lang);
 
     const isPlatform = notice.source === 'platform';
 
@@ -372,7 +372,7 @@ export const NoticesPage: React.FC = () => {
             {isPlatform && (
               <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF7ED] border border-[#F97316]/35 text-[#C2410C] px-2.5 py-0.5 text-[11px] font-bold">
                 <Megaphone className="w-3 h-3" />
-                {notice.senderName || 'Mess Manager টিম'}
+                {notice.senderName || bi('Mess Manager টিম', 'Mess Manager Team')}
               </span>
             )}
             {notice.pinned && !isExpiredSection && !isPlatform && (
@@ -552,7 +552,7 @@ export const NoticesPage: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate(`/app${messQuery}`)}
-              aria-label="হোমে ফিরে যান"
+              aria-label={t('common.back')}
               className="w-10 h-10 -ml-2 rounded-xl hover:bg-[#F7F8F5] text-[#14201A] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-5 h-5" />
@@ -598,7 +598,9 @@ export const NoticesPage: React.FC = () => {
             className="rounded-2xl bg-[#FEF2F2] border border-[#DC2626]/25 p-5 flex items-start gap-2.5 text-[#DC2626]"
           >
             <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-            <p className="text-sm font-semibold">{loadError}</p>
+            <p className="text-sm font-semibold">
+              {bi('নোটিশ লোড করা যায়নি। আবার চেষ্টা করুন।', 'Could not load notices. Please try again.')}
+            </p>
           </div>
         )}
 

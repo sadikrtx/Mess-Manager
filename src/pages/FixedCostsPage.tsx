@@ -23,7 +23,7 @@ import { useMess } from '../contexts/MessContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { useToast } from '../contexts/ToastContext';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
-import { bi, UI_PHRASE_EN_MAP } from '../lib/i18n';
+import { bi } from '../lib/i18n';
 import {
   getMessMonthRange,
   getMessMonthRangeFromKey,
@@ -36,17 +36,17 @@ import { formatTaka } from '../lib/bazarEngine';
 import {
   computeFixedCostsMonthSummary,
   getFixedCostTitle,
-  PAID_FROM_LABELS,
-  SPLIT_RULE_LABELS,
+  getPaidFromLabel,
+  getSplitRuleLabel,
   type FixedCostEntry,
 } from '../lib/financeEngine';
 import {
   copyFixedCostsAsDrafts,
   fetchFixedCostsForMonth,
 } from '../lib/financeService';
-import type { MessMember } from '../lib/messService';
+import { buildMemberLookupById } from '../lib/messService';
 import { appendAuditLog } from '../lib/auditService';
-import { LOCKED_MONTH_TOAST } from '../lib/monthCloseEngine';
+import { getLockedMonthToast } from '../lib/monthCloseEngine';
 
 export const FixedCostsPage: React.FC = () => {
   const { user, profile, authReady } = useAuth();
@@ -75,7 +75,7 @@ export const FixedCostsPage: React.FC = () => {
   const [costs, setCosts] = useState<FixedCostEntry[]>([]);
   const [prevMonthCosts, setPrevMonthCosts] = useState<FixedCostEntry[]>([]);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
   const [copying, setCopying] = useState(false);
 
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -97,7 +97,7 @@ export const FixedCostsPage: React.FC = () => {
   const loadMonthCosts = useCallback(async () => {
     if (!selectedMess) return;
     setLoading(true);
-    setLoadError(null);
+    setLoadError(false);
     const prevRange = shiftMessMonth(
       monthRange.startDate,
       selectedMess.monthStartDay,
@@ -112,17 +112,11 @@ export const FixedCostsPage: React.FC = () => {
       setPrevMonthCosts(prevList);
     } catch (err) {
       console.error('Failed to load fixed costs:', err);
-      setLoadError(
-        bi(
-          lang,
-          'ফিক্সড খরচ লোড করা যায়নি। আবার চেষ্টা করুন।',
-          'Could not load fixed costs. Please try again.'
-        )
-      );
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
-  }, [selectedMess, monthRange.startDate, monthRange.monthKey, lang]);
+  }, [selectedMess, monthRange.startDate, monthRange.monthKey]);
 
   useEffect(() => {
     if (selectedMess) {
@@ -130,13 +124,17 @@ export const FixedCostsPage: React.FC = () => {
     }
   }, [selectedMess, loadMonthCosts]);
 
-  const memberById = useMemo(() => {
-    const map = new Map<string, MessMember>();
-    for (const m of members) map.set(m.id, m);
-    return map;
-  }, [members]);
+  const memberById = useMemo(() => buildMemberLookupById(members), [members]);
 
-  const summary = useMemo(() => computeFixedCostsMonthSummary(costs), [costs]);
+  const myMember = useMemo(
+    () => (user ? members.find((m) => m.uid === user.uid) ?? null : null),
+    [members, user]
+  );
+
+  const summary = useMemo(
+    () => computeFixedCostsMonthSummary(costs, lang),
+    [costs, lang]
+  );
 
   const nonVoidCount = useMemo(
     () => costs.filter((c) => c.status !== 'void').length,
@@ -185,7 +183,7 @@ export const FixedCostsPage: React.FC = () => {
       return;
     }
     if (isMonthClosed) {
-      showToast(LOCKED_MONTH_TOAST);
+      showToast(getLockedMonthToast(lang));
       return;
     }
     if (!canCopyLastMonth || copying) return;
@@ -337,12 +335,7 @@ export const FixedCostsPage: React.FC = () => {
                       category={cat.category}
                       className="w-3.5 h-3.5 text-[#0B5D3B]"
                     />
-                    <span>
-                      {lang === 'en'
-                        ? (UI_PHRASE_EN_MAP[cat.label] ?? cat.label)
-                        : cat.label}
-                      :
-                    </span>
+                    <span>{cat.label}:</span>
                     <span className="text-[#0B5D3B]">{formatTaka(cat.total)}</span>
                   </span>
                 ))}
@@ -378,7 +371,7 @@ export const FixedCostsPage: React.FC = () => {
                   return;
                 }
                 if (isMonthClosed) {
-                  showToast(LOCKED_MONTH_TOAST);
+                  showToast(getLockedMonthToast(lang));
                   return;
                 }
                 setEditingCost(null);
@@ -430,7 +423,13 @@ export const FixedCostsPage: React.FC = () => {
           <section className="rounded-2xl bg-white border border-[#E3E9E4] p-6 text-center space-y-3">
             <div className="inline-flex items-center gap-2 text-sm font-semibold text-[#DC2626]">
               <AlertCircle className="w-4 h-4" />
-              <span>{loadError}</span>
+              <span>
+                {bi(
+                  lang,
+                  'ফিক্সড খরচ লোড করা যায়নি। আবার চেষ্টা করুন।',
+                  'Could not load fixed costs. Please try again.'
+                )}
+              </span>
             </div>
             <div>
                 <button
@@ -463,7 +462,7 @@ export const FixedCostsPage: React.FC = () => {
         ) : (
           <div className="space-y-3">
             {costs.map((cost) => {
-              const title = getFixedCostTitle(cost);
+              const title = getFixedCostTitle(cost, lang);
               const isDraft = cost.status === 'draft';
               const isVoid = cost.status === 'void';
               const paidByMember = cost.paidByMemberId
@@ -471,10 +470,17 @@ export const FixedCostsPage: React.FC = () => {
                 : null;
               const paidShort =
                 cost.paidFrom === 'member' && paidByMember
-                  ? `${paidByMember.name}-এর পকেট`
-                  : PAID_FROM_LABELS[cost.paidFrom].short;
+                  ? lang === 'en'
+                    ? `${paidByMember.name}'s pocket`
+                    : `${paidByMember.name}-এর পকেট`
+                  : getPaidFromLabel(cost.paidFrom, 'short', lang);
               const myShareObj = cost.shares.find(
-                (s) => s.memberId === user.uid
+                (s) =>
+                  s.memberId === user.uid ||
+                  (myMember &&
+                    (s.memberId === myMember.id ||
+                      (myMember.previousMemberId &&
+                        s.memberId === myMember.previousMemberId)))
               );
 
               return (
@@ -521,14 +527,10 @@ export const FixedCostsPage: React.FC = () => {
                                 : 'bg-[#FFF7ED] text-[#C2410C]'
                             }`}
                           >
-                            {lang === 'en' && cost.paidFrom === 'fund'
-                              ? 'From Fund'
-                              : lang === 'en' && paidByMember
-                                ? `${paidByMember.name}'s pocket`
-                                : paidShort}
+                            {paidShort}
                           </span>
                           <span className="rounded-full bg-[#F7F8F5] border border-[#E3E9E4] text-[#5B6B62] px-2.5 py-0.5 text-[11px] font-semibold">
-                            {SPLIT_RULE_LABELS[cost.splitRule].short}
+                            {getSplitRuleLabel(cost.splitRule, 'short', lang)}
                           </span>
                           {cost.recurring && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF7ED] text-[#C2410C] px-2 py-0.5 text-[11px] font-bold">
@@ -608,7 +610,7 @@ export const FixedCostsPage: React.FC = () => {
             return;
           }
           if (isMonthClosed) {
-            showToast(LOCKED_MONTH_TOAST);
+            showToast(getLockedMonthToast(lang));
             return;
           }
           setEditingCost(c);

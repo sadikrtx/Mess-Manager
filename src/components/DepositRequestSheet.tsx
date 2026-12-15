@@ -5,6 +5,7 @@ import { sanitizeTakaTyping } from '../lib/bazarEngine';
 import {
   DEPOSIT_METHOD_CHIPS,
   FINANCE_CONSTRAINTS,
+  getDepositMethodLabel,
   validateDepositRequestForm,
 } from '../lib/financeEngine';
 import { createDepositRequest } from '../lib/financeService';
@@ -32,7 +33,7 @@ export const DepositRequestSheet: React.FC<DepositRequestSheetProps> = ({
 }) => {
   const { selectedMess, members } = useMess();
   const { isOnline, enqueueOfflineWrite } = useOfflineSync();
-  const { bi } = usePreferences();
+  const { lang, bi, t } = usePreferences();
   const { showToast } = useToast();
   const todayYMD = getTodayDhakaYMD();
   const yesterdayYMD = addDaysYMD(todayYMD, -1);
@@ -81,10 +82,14 @@ export const DepositRequestSheet: React.FC<DepositRequestSheetProps> = ({
       method: resolvedMethod,
       todayYMD,
       note,
+      lang,
     });
 
     if (validation.error || validation.parsedAmount === null) {
-      setFormError(validation.error ?? 'তথ্য সঠিকভাবে পূরণ করুন।');
+      setFormError(
+        validation.error ??
+          bi('তথ্য সঠিকভাবে পূরণ করুন।', 'Please fill in all details correctly.')
+      );
       return;
     }
 
@@ -175,13 +180,13 @@ export const DepositRequestSheet: React.FC<DepositRequestSheetProps> = ({
             id="deposit-request-title"
             className="text-lg font-bold text-[#14201A]"
           >
-            জমা জানান
+            {bi('জমা জানান', 'Report deposit')}
           </h2>
           <button
             type="button"
             disabled={saving}
             onClick={onClose}
-            aria-label="বন্ধ করুন"
+            aria-label={t('common.close')}
             className="w-10 h-10 rounded-xl text-[#5B6B62] hover:bg-[#F7F8F5] hover:text-[#14201A] flex items-center justify-center cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -209,7 +214,7 @@ export const DepositRequestSheet: React.FC<DepositRequestSheetProps> = ({
               htmlFor="req-amount-input"
               className="block text-sm font-bold text-[#14201A] mb-2"
             >
-              কত টাকা দিয়েছেন
+              {bi('কত টাকা দিয়েছেন', 'Amount paid')}
             </label>
             <div className="relative flex items-center">
               <span
@@ -241,7 +246,7 @@ export const DepositRequestSheet: React.FC<DepositRequestSheetProps> = ({
               htmlFor="req-date-input"
               className="block text-sm font-bold text-[#14201A] mb-2"
             >
-              তারিখ
+              {bi('তারিখ', 'Date')}
             </label>
             <input
               id="req-date-input"
@@ -258,14 +263,17 @@ export const DepositRequestSheet: React.FC<DepositRequestSheetProps> = ({
               className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-base font-semibold text-[#14201A] tabular-nums focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
             />
             <p className="mt-1.5 text-xs font-medium text-[#5B6B62]">
-              শুধু আজ বা গতকালের তারিখ দেওয়া যাবে।
+              {bi(
+                'শুধু আজ বা গতকালের তারিখ দেওয়া যাবে।',
+                'Only today or yesterday is allowed.'
+              )}
             </p>
           </div>
 
           {/* Method */}
           <div>
             <span className="block text-sm font-bold text-[#14201A] mb-2">
-              কীভাবে দিয়েছেন
+              {bi('কীভাবে দিয়েছেন', 'Payment method')}
             </span>
             <div className="flex flex-wrap gap-2">
               {DEPOSIT_METHOD_CHIPS.map((chip) => {
@@ -282,7 +290,7 @@ export const DepositRequestSheet: React.FC<DepositRequestSheetProps> = ({
                         : 'bg-[#F7F8F5] border border-[#E3E9E4] text-[#14201A] hover:bg-[#EAF4EE]'
                     }`}
                   >
-                    {chip}
+                    {getDepositMethodLabel(chip, lang)}
                   </button>
                 );
               })}
@@ -291,7 +299,7 @@ export const DepositRequestSheet: React.FC<DepositRequestSheetProps> = ({
               <input
                 type="text"
                 maxLength={FINANCE_CONSTRAINTS.METHOD_MAX}
-                placeholder="মাধ্যম লিখুন"
+                placeholder={bi('মাধ্যম লিখুন', 'Enter payment method')}
                 value={customMethod}
                 disabled={saving}
                 onChange={(e) => setCustomMethod(e.target.value)}
@@ -306,13 +314,19 @@ export const DepositRequestSheet: React.FC<DepositRequestSheetProps> = ({
               htmlFor="req-note-input"
               className="block text-sm font-bold text-[#14201A] mb-2"
             >
-              নোট <span className="font-normal text-[#5B6B62]">(ঐচ্ছিক)</span>
+              {bi('নোট', 'Note')}{' '}
+              <span className="font-normal text-[#5B6B62]">
+                ({bi('ঐচ্ছিক', 'optional')})
+              </span>
             </label>
             <input
               id="req-note-input"
               type="text"
               maxLength={FINANCE_CONSTRAINTS.NOTE_MAX}
-              placeholder="যেমন: বিকাশের শেষ ৪ সংখ্যা বা হাতে দিয়েছি"
+              placeholder={bi(
+                'যেমন: বিকাশের শেষ ৪ সংখ্যা বা হাতে দিয়েছি',
+                'e.g. Last 4 digits of bKash or paid by hand'
+              )}
               value={note}
               disabled={saving}
               onChange={(e) => setNote(e.target.value)}
@@ -321,7 +335,10 @@ export const DepositRequestSheet: React.FC<DepositRequestSheetProps> = ({
           </div>
 
           <div className="rounded-xl bg-[#FFFBEB] border border-[#D97706]/30 px-3.5 py-3 text-xs sm:text-sm font-medium text-[#92400E]">
-            ম্যানেজার নিশ্চিত না করা পর্যন্ত এটি ফান্ড বা হিসাবে যোগ হবে না।
+            {bi(
+              'ম্যানেজার নিশ্চিত না করা পর্যন্ত এটি ফান্ড বা হিসাবে যোগ হবে না।',
+              'This will not count toward fund balance or Hisab until confirmed by the manager.'
+            )}
           </div>
 
           <div className="flex flex-col sm:flex-row gap-2.5 pt-2 pb-safe">
@@ -331,7 +348,7 @@ export const DepositRequestSheet: React.FC<DepositRequestSheetProps> = ({
               className="flex-1 min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-bold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
             >
               {saving && <Loader2 className="w-5 h-5 animate-spin" />}
-              <span>ম্যানেজারকে জানান</span>
+              <span>{bi('ম্যানেজারকে জানান', 'Notify manager')}</span>
             </button>
             <button
               type="button"
@@ -339,7 +356,7 @@ export const DepositRequestSheet: React.FC<DepositRequestSheetProps> = ({
               onClick={onClose}
               className="sm:w-32 min-h-[48px] px-5 rounded-xl border border-[#E3E9E4] bg-white hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
             >
-              বাতিল
+              {t('common.cancel')}
             </button>
           </div>
         </form>

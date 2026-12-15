@@ -19,6 +19,7 @@ import {
   type AdminMessSummary,
   type PlatformBroadcastDoc,
 } from '../../lib/adminService';
+import { getSafeUiErrorMessage } from '../../lib/authErrors';
 import { formatDisplayDate, getTodayDhakaYMD } from '../../lib/dateUtils';
 
 interface AdminBroadcastsTabProps {
@@ -158,9 +159,7 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
       setExpiresAt('');
       await loadAll();
     } catch (err) {
-      setFormError(
-        err instanceof Error ? err.message : 'ঘোষণা পাঠানো যায়নি।'
-      );
+      setFormError(getSafeUiErrorMessage(err, 'ঘোষণা পাঠানো যায়নি।'));
     } finally {
       setSending(false);
     }
@@ -180,7 +179,7 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
       await loadAll();
     } catch (err) {
       showToast(
-        err instanceof Error ? err.message : 'ঘোষণা বাতিল করা যায়নি।',
+        getSafeUiErrorMessage(err, 'ঘোষণা বাতিল করা যায়নি।'),
         'error'
       );
     } finally {

@@ -12,6 +12,7 @@ import { notifyMonthStatusChanged } from '../lib/notificationService';
 import { useMess } from '../contexts/MessContext';
 import { useOfflineSync } from '../contexts/OfflineSyncContext';
 import { usePreferences } from '../contexts/PreferencesContext';
+import { getSafeUiErrorMessage } from '../lib/authErrors';
 
 interface MonthReopenSheetProps {
   open: boolean;
@@ -38,7 +39,7 @@ export const MonthReopenSheet: React.FC<MonthReopenSheetProps> = ({
 }) => {
   const { members } = useMess();
   const { isOnline } = useOfflineSync();
-  const { t } = usePreferences();
+  const { t, bi, lang } = usePreferences();
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,7 +62,7 @@ export const MonthReopenSheet: React.FC<MonthReopenSheetProps> = ({
 
   if (!open || !existingRecord) return null;
 
-  const guard = canReopenMonth(monthRange.monthKey, monthsByKey);
+  const guard = canReopenMonth(monthRange.monthKey, monthsByKey, lang);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -71,7 +72,7 @@ export const MonthReopenSheet: React.FC<MonthReopenSheetProps> = ({
       return;
     }
 
-    const validationErr = validateReopenReason(reason);
+    const validationErr = validateReopenReason(reason, lang);
     if (validationErr) {
       setError(validationErr);
       return;
@@ -101,11 +102,16 @@ export const MonthReopenSheet: React.FC<MonthReopenSheetProps> = ({
       onClose();
     } catch (err) {
       console.error('Reopen month failed:', err);
-      const msg =
-        err instanceof Error && err.message
-          ? err.message
-          : 'মাস আবার খোলা যায়নি। আবার চেষ্টা করুন।';
-      setError(msg);
+      setError(
+        getSafeUiErrorMessage(
+          err,
+          bi(
+            'মাস আবার খোলা যায়নি। আবার চেষ্টা করুন।',
+            'Could not reopen the month. Please try again.'
+          ),
+          lang
+        )
+      );
     } finally {
       setSubmitting(false);
     }
@@ -129,14 +135,14 @@ export const MonthReopenSheet: React.FC<MonthReopenSheetProps> = ({
               id="reopen-month-title"
               className="text-lg font-bold text-[#14201A] truncate"
             >
-              মাস আবার খুলুন — {monthRange.label}
+              {t('hisab.reopenMonth')} — {monthRange.label}
             </h2>
           </div>
           <button
             type="button"
             disabled={submitting}
             onClick={onClose}
-            aria-label="বন্ধ করুন"
+            aria-label={t('common.close')}
             className="w-10 h-10 rounded-xl text-[#5B6B62] hover:bg-[#F7F8F5] flex items-center justify-center shrink-0 cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -156,7 +162,10 @@ export const MonthReopenSheet: React.FC<MonthReopenSheetProps> = ({
             <div className="rounded-2xl bg-[#FFFBEB] border border-[#D97706]/30 p-3.5 text-xs sm:text-sm font-medium text-[#92400E] flex items-start gap-2.5">
               <AlertTriangle className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" />
               <span>
-                মাস আবার খুললে পরের মাসে নেওয়া &ldquo;আগের মাসের বাকি&rdquo; সাময়িকভাবে সরে যাবে। ঠিক করে আবার বন্ধ করলে নতুন হিসাব পরের মাসে যোগ হবে। পুরোনো বন্ধ হিসাব ইতিহাসে থেকে যাবে।
+                {bi(
+                  'মাস আবার খুললে পরের মাসে নেওয়া “আগের মাসের বাকি” সাময়িকভাবে সরে যাবে। ঠিক করে আবার বন্ধ করলে নতুন হিসাব পরের মাসে যোগ হবে। পুরোনো বন্ধ হিসাব ইতিহাসে থেকে যাবে।',
+                  'Reopening temporarily removes the carry-forward from the next month. Once closed again, the updated balance will carry forward, and the old snapshot stays in history.'
+                )}
               </span>
             </div>
           )}
@@ -176,7 +185,7 @@ export const MonthReopenSheet: React.FC<MonthReopenSheetProps> = ({
               htmlFor="reopen-reason-input"
               className="block text-sm font-semibold text-[#14201A] mb-1.5"
             >
-              মাস খোলার কারণ <span className="text-[#DC2626]">*</span>
+              {bi('মাস খোলার কারণ', 'Reason for reopening')} <span className="text-[#DC2626]">*</span>
             </label>
             <textarea
               id="reopen-reason-input"
@@ -184,7 +193,10 @@ export const MonthReopenSheet: React.FC<MonthReopenSheetProps> = ({
               required
               disabled={submitting || !guard.allowed}
               maxLength={MONTH_CLOSE_CONSTRAINTS.REOPEN_REASON_MAX}
-              placeholder="যেমন: বাজারের একটি বিল ভুল ছিল, ঠিক করতে হবে"
+              placeholder={bi(
+                'যেমন: বাজারের একটি বিল ভুল ছিল, ঠিক করতে হবে',
+                'e.g. Need to fix a bazar entry amount'
+              )}
               value={reason}
               onChange={(e) => {
                 setReason(e.target.value);
@@ -205,7 +217,7 @@ export const MonthReopenSheet: React.FC<MonthReopenSheetProps> = ({
               className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
             >
               {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>মাস আবার খুলুন</span>
+              <span>{t('hisab.reopenMonth')}</span>
             </button>
             <button
               type="button"
@@ -213,7 +225,7 @@ export const MonthReopenSheet: React.FC<MonthReopenSheetProps> = ({
               onClick={onClose}
               className="sm:w-28 min-h-[48px] px-4 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base cursor-pointer"
             >
-              বাতিল
+              {t('common.cancel')}
             </button>
           </div>
         </form>

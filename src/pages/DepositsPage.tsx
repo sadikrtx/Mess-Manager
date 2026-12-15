@@ -41,6 +41,7 @@ import {
 import {
   computeMemberMonthDeposits,
   formatSignedTaka,
+  getDepositMethodLabel,
   groupDepositsByDate,
   type DepositEntry,
   type DepositRequestEntry,
@@ -51,16 +52,16 @@ import {
   fetchFundBalanceSnapshot,
   rejectDepositRequest,
 } from '../lib/financeService';
-import type { MessMember } from '../lib/messService';
+import { buildMemberLookupById, type MessMember } from '../lib/messService';
 import { appendAuditLog } from '../lib/auditService';
-import { LOCKED_MONTH_TOAST } from '../lib/monthCloseEngine';
+import { getLockedMonthToast } from '../lib/monthCloseEngine';
 import { notifyDepositDecision } from '../lib/notificationService';
 
 export const DepositsPage: React.FC = () => {
   const { user, profile, authReady } = useAuth();
   const { selectedMess, members, monthsByKey, messesLoading } = useMess();
   const { isOnline, outboxItems } = useOfflineSync();
-  const { t, bi } = usePreferences();
+  const { lang, t, bi } = usePreferences();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
@@ -85,7 +86,7 @@ export const DepositsPage: React.FC = () => {
   const [depositsUpToMonth, setDepositsUpToMonth] = useState<DepositEntry[]>([]);
   const [requests, setRequests] = useState<DepositRequestEntry[]>([]);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
 
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [editingDeposit, setEditingDeposit] = useState<DepositEntry | null>(null);
@@ -108,7 +109,7 @@ export const DepositsPage: React.FC = () => {
   const loadData = useCallback(async () => {
     if (!selectedMess) return;
     setLoading(true);
-    setLoadError(null);
+    setLoadError(false);
     try {
       const snap = await fetchFundBalanceSnapshot(selectedMess.id, monthRange);
       setSummary(snap.summary);
@@ -116,7 +117,7 @@ export const DepositsPage: React.FC = () => {
       setRequests(snap.depositRequests);
     } catch (err) {
       console.error('Failed to load deposits & fund balance:', err);
-      setLoadError('জমার তথ্য লোড করা যায়নি। আবার চেষ্টা করুন।');
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -128,11 +129,12 @@ export const DepositsPage: React.FC = () => {
     }
   }, [selectedMess, loadData]);
 
-  const memberById = useMemo(() => {
-    const map = new Map<string, MessMember>();
-    for (const m of members) map.set(m.id, m);
-    return map;
-  }, [members]);
+  const memberById = useMemo(() => buildMemberLookupById(members), [members]);
+
+  const myMember = useMemo(
+    () => (user ? members.find((m) => m.uid === user.uid) ?? null : null),
+    [members, user]
+  );
 
   const monthDeposits = useMemo(
     () =>
@@ -153,10 +155,21 @@ export const DepositsPage: React.FC = () => {
     [members, depositsUpToMonth, monthRange.startDate, monthRange.endDate]
   );
 
+  const filterTargetIds = useMemo(() => {
+    if (!memberFilterId) return null;
+    const ids = new Set<string>([memberFilterId]);
+    const matched = memberById.get(memberFilterId);
+    if (matched) {
+      ids.add(matched.id);
+      if (matched.previousMemberId) ids.add(matched.previousMemberId);
+    }
+    return ids;
+  }, [memberFilterId, memberById]);
+
   const filteredMonthDeposits = useMemo(() => {
-    if (!memberFilterId) return monthDeposits;
-    return monthDeposits.filter((d) => d.memberId === memberFilterId);
-  }, [monthDeposits, memberFilterId]);
+    if (!filterTargetIds) return monthDeposits;
+    return monthDeposits.filter((d) => filterTargetIds.has(d.memberId));
+  }, [monthDeposits, filterTargetIds]);
 
   const depositDateGroups = useMemo(
     () => groupDepositsByDate(filteredMonthDeposits),
@@ -176,15 +189,23 @@ export const DepositsPage: React.FC = () => {
     [requests]
   );
 
-  const myRequests = useMemo(
-    () => (user ? requests.filter((r) => r.memberId === user.uid) : []),
-    [requests, user]
-  );
+  const myRequests = useMemo(() => {
+    if (!user) return [];
+    const prevId = myMember?.previousMemberId ?? null;
+    return requests.filter(
+      (r) => r.memberId === user.uid || (prevId !== null && r.memberId === prevId)
+    );
+  }, [requests, user, myMember?.previousMemberId]);
 
   const memberHistoryList = useMemo(() => {
     if (!historyMember) return [];
+    const prevId = historyMember.previousMemberId ?? null;
     return depositsUpToMonth
-      .filter((d) => d.memberId === historyMember.id)
+      .filter(
+        (d) =>
+          d.memberId === historyMember.id ||
+          (prevId !== null && d.memberId === prevId)
+      )
       .sort((a, b) => {
         if (b.date !== a.date) return b.date.localeCompare(a.date);
         return (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0);
@@ -253,7 +274,7 @@ export const DepositsPage: React.FC = () => {
       selectedMess.monthStartDay
     ).monthKey;
     if (isMonthClosed || monthsByKey.get(reqMonthKey)?.status === 'closed') {
-      showToast(LOCKED_MONTH_TOAST);
+      showToast(getLockedMonthToast(lang));
       return;
     }
     if (!isActiveManager || reqBusyId) return;
@@ -306,7 +327,7 @@ export const DepositsPage: React.FC = () => {
       selectedMess.monthStartDay
     ).monthKey;
     if (isMonthClosed || monthsByKey.get(reqMonthKey)?.status === 'closed') {
-      showToast(LOCKED_MONTH_TOAST);
+      showToast(getLockedMonthToast(lang));
       return;
     }
     if (!isActiveManager || reqBusyId) return;
@@ -365,7 +386,7 @@ export const DepositsPage: React.FC = () => {
           <button
             type="button"
             onClick={() => navigate(`/app${messQuery}`)}
-            aria-label="হোমে ফিরুন"
+            aria-label={t('common.back')}
             className="w-11 h-11 -ml-2 rounded-xl text-[#14201A] hover:bg-[#F7F8F5] flex items-center justify-center shrink-0 cursor-pointer"
           >
             <ArrowLeft className="w-5 h-5" />
@@ -389,7 +410,7 @@ export const DepositsPage: React.FC = () => {
           <div className="flex items-center gap-1 min-w-0">
             <button
               type="button"
-              aria-label="আগের মাস"
+              aria-label={bi('আগের মাস', 'Previous month')}
               onClick={() =>
                 setMonthRange((prev) =>
                   shiftMessMonth(prev.startDate, selectedMess.monthStartDay, -1)
@@ -408,7 +429,7 @@ export const DepositsPage: React.FC = () => {
 
             <button
               type="button"
-              aria-label="পরের মাস"
+              aria-label={bi('পরের মাস', 'Next month')}
               onClick={() =>
                 setMonthRange((prev) =>
                   shiftMessMonth(prev.startDate, selectedMess.monthStartDay, 1)
@@ -426,7 +447,7 @@ export const DepositsPage: React.FC = () => {
               onClick={() => setMonthRange(currentMonthRange)}
               className="min-h-[38px] px-3 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] hover:bg-[#DCECE3] text-xs font-bold shrink-0 cursor-pointer"
             >
-              এই মাস
+              {bi('এই মাস', 'This month')}
             </button>
           )}
         </section>
@@ -447,7 +468,7 @@ export const DepositsPage: React.FC = () => {
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="text-xs sm:text-sm font-bold text-[#5B6B62]">
-                মেস ফান্ডে আছে
+                {bi('মেস ফান্ডে আছে', 'Mess Fund balance')}
               </div>
               <div
                 className={`mt-1 text-3xl sm:text-4xl font-extrabold tracking-tight tabular-nums ${
@@ -474,26 +495,28 @@ export const DepositsPage: React.FC = () => {
           {summary?.isNegative && (
             <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#FEF2F2] border border-[#DC2626]/25 px-3 py-1 text-xs font-bold text-[#DC2626]">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-              <span>ফান্ডে টাকা কম আছে</span>
+              <span>{bi('ফান্ডে টাকা কম আছে', 'Fund balance is negative')}</span>
             </div>
           )}
 
           {/* Formula Breakdown (Always visible — no magic numbers) */}
           <div className="mt-4 pt-4 border-t border-[#E3E9E4] space-y-1.5 text-xs sm:text-sm font-semibold text-[#5B6B62] tabular-nums">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span>মোট জমা: {formatTaka(summary?.totalDeposits ?? 0)}</span>
-              <span className="text-[#CBD5CF]">·</span>
               <span>
-                ফান্ড থেকে বাজার: {formatTaka(summary?.totalFundBazar ?? 0)}
+                {bi('মোট জমা:', 'Total deposits:')} {formatTaka(summary?.totalDeposits ?? 0)}
               </span>
               <span className="text-[#CBD5CF]">·</span>
               <span>
-                ফান্ড থেকে ফিক্সড খরচ:{' '}
+                {bi('ফান্ড থেকে বাজার:', 'Fund bazar:')} {formatTaka(summary?.totalFundBazar ?? 0)}
+              </span>
+              <span className="text-[#CBD5CF]">·</span>
+              <span>
+                {bi('ফান্ড থেকে ফিক্সড খরচ:', 'Fund fixed costs:')}{' '}
                 {formatTaka(summary?.totalFundFixedCosts ?? 0)}
               </span>
             </div>
             <div className="text-[#0B5D3B] font-bold">
-              এই মাসে জমা: {formatTaka(summary?.monthDeposits ?? 0)}
+              {bi('এই মাসে জমা:', 'This month deposits:')} {formatTaka(summary?.monthDeposits ?? 0)}
             </div>
           </div>
         </section>
@@ -505,7 +528,7 @@ export const DepositsPage: React.FC = () => {
             aria-disabled={isMonthClosed}
             onClick={() => {
               if (isMonthClosed) {
-                showToast(LOCKED_MONTH_TOAST);
+                showToast(getLockedMonthToast(lang));
                 return;
               }
               setEditingDeposit(null);
@@ -522,7 +545,7 @@ export const DepositsPage: React.FC = () => {
             ) : (
               <Plus className="w-5 h-5" strokeWidth={2.5} />
             )}
-            <span>জমা যোগ করুন</span>
+            <span>{bi('জমা যোগ করুন', 'Add deposit')}</span>
           </button>
         )}
 
@@ -532,7 +555,7 @@ export const DepositsPage: React.FC = () => {
             aria-disabled={isMonthClosed || isCurrentMonthClosed}
             onClick={() => {
               if (isMonthClosed || isCurrentMonthClosed) {
-                showToast(LOCKED_MONTH_TOAST);
+                showToast(getLockedMonthToast(lang));
                 return;
               }
               setRequestSheetOpen(true);
@@ -548,7 +571,7 @@ export const DepositsPage: React.FC = () => {
             ) : (
               <Send className="w-4 h-4" />
             )}
-            <span>জমা জানান</span>
+            <span>{bi('জমা জানান', 'Report deposit')}</span>
           </button>
         )}
 
@@ -557,7 +580,7 @@ export const DepositsPage: React.FC = () => {
           <section className="rounded-2xl bg-[#FFFBEB] border-2 border-[#D97706]/40 shadow-soft overflow-hidden">
             <div className="px-5 py-3.5 border-b border-[#D97706]/25 flex items-center justify-between gap-2">
               <h2 className="text-sm sm:text-base font-bold text-[#92400E] tabular-nums">
-                জমা নিশ্চিতকরণের অনুরোধ ({pendingRequests.length})
+                {bi('জমা নিশ্চিতকরণের অনুরোধ', 'Pending deposit requests')} ({pendingRequests.length})
               </h2>
             </div>
 
@@ -570,13 +593,13 @@ export const DepositsPage: React.FC = () => {
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="text-sm font-bold text-[#14201A]">
-                          {m?.name ?? 'সদস্য'}
+                          {m?.name ?? bi('সদস্য', 'Member')}
                         </div>
                         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs font-semibold text-[#5B6B62] tabular-nums">
-                          <span>{formatDisplayDate(req.date)}</span>
+                          <span>{formatDisplayDate(req.date, lang)}</span>
                           <span>·</span>
                           <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-2 py-0.5">
-                            {req.method}
+                            {getDepositMethodLabel(req.method, lang)}
                           </span>
                         </div>
                         {req.note && (
@@ -609,7 +632,7 @@ export const DepositsPage: React.FC = () => {
                         ) : (
                           <Check className="w-4 h-4" />
                         )}
-                        <span>নিশ্চিত করুন</span>
+                        <span>{t('common.confirm')}</span>
                       </button>
                       <button
                         type="button"
@@ -627,7 +650,7 @@ export const DepositsPage: React.FC = () => {
                         ) : (
                           <X className="w-4 h-4" />
                         )}
-                        <span>বাতিল করুন</span>
+                        <span>{bi('বাতিল করুন', 'Reject')}</span>
                       </button>
                     </div>
                   </div>
@@ -665,7 +688,7 @@ export const DepositsPage: React.FC = () => {
                         </span>
                       </div>
                       <div className="mt-0.5 text-xs font-medium text-[#5B6B62] tabular-nums">
-                        {formatDisplayDate(q.date)} · {q.method}
+                        {formatDisplayDate(q.date, lang)} · {getDepositMethodLabel(q.method, lang)}
                       </div>
                     </div>
                   </div>
@@ -680,10 +703,10 @@ export const DepositsPage: React.FC = () => {
                       : 'bg-[#FFFBEB] text-[#B45309] border border-[#D97706]/30';
                 const badgeLabel =
                   req.status === 'confirmed'
-                    ? 'নিশ্চিত'
+                    ? bi('নিশ্চিত', 'Confirmed')
                     : req.status === 'rejected'
-                      ? 'বাতিল'
-                      : 'অপেক্ষমাণ';
+                      ? bi('বাতিল', 'Rejected')
+                      : bi('অপেক্ষমাণ', 'Pending');
 
                 return (
                   <div
@@ -702,7 +725,7 @@ export const DepositsPage: React.FC = () => {
                         </span>
                       </div>
                       <div className="mt-0.5 text-xs font-medium text-[#5B6B62] tabular-nums">
-                        {formatDisplayDate(req.date)} · {req.method}
+                        {formatDisplayDate(req.date, lang)} · {getDepositMethodLabel(req.method, lang)}
                       </div>
                     </div>
                   </div>
@@ -717,10 +740,10 @@ export const DepositsPage: React.FC = () => {
           <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
             <div className="px-5 py-3.5 border-b border-[#E3E9E4] flex items-center justify-between">
               <h2 className="text-base font-bold text-[#14201A]">
-                সদস্য অনুযায়ী এই মাসের জমা
+                {bi('সদস্য অনুযায়ী এই মাসের জমা', 'Deposits by member this month')}
               </h2>
               <span className="text-xs font-semibold text-[#5B6B62] tabular-nums">
-                {memberMonthRows.length} জন
+                {memberMonthRows.length} {bi('জন', 'members')}
               </span>
             </div>
 
@@ -755,7 +778,7 @@ export const DepositsPage: React.FC = () => {
                           </span>
                           {member.isOffline && (
                             <span className="rounded-full bg-[#F1F5F2] text-[#5B6B62] px-2 py-0.5 text-[10px] font-semibold">
-                              অফলাইন
+                              {bi('অফলাইন', 'Offline')}
                             </span>
                           )}
                         </div>
@@ -765,8 +788,11 @@ export const DepositsPage: React.FC = () => {
                           }`}
                         >
                           {isZero
-                            ? 'জমা দেননি'
-                            : `এই মাসে জমা ${formatTaka(monthTotal)}`}
+                            ? bi('জমা দেননি', 'Not deposited')
+                            : bi(
+                                `এই মাসে জমা ${formatTaka(monthTotal)}`,
+                                `Deposited this month: ${formatTaka(monthTotal)}`
+                              )}
                         </div>
                       </div>
                     </div>
@@ -790,7 +816,7 @@ export const DepositsPage: React.FC = () => {
         {memberFilterId && (
           <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#EAF4EE] border border-[#0B5D3B]/20 px-4 py-2.5">
             <span className="text-sm font-bold text-[#0B5D3B] truncate">
-              ফিল্টার: {filteredMemberObj?.name ?? 'সদস্য'}
+              {bi('ফিল্টার:', 'Filter:')} {filteredMemberObj?.name ?? bi('সদস্য', 'Member')}
             </span>
             <button
               type="button"
@@ -798,7 +824,7 @@ export const DepositsPage: React.FC = () => {
               className="min-h-[36px] px-3 rounded-xl bg-white border border-[#0B5D3B]/20 text-xs font-bold text-[#0B5D3B] hover:bg-[#F7F8F5] inline-flex items-center gap-1 shrink-0 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
-              <span>সব দেখুন</span>
+              <span>{bi('সব দেখুন', 'Show all')}</span>
             </button>
           </div>
         )}
@@ -808,7 +834,12 @@ export const DepositsPage: React.FC = () => {
           <section className="rounded-2xl bg-white border border-[#E3E9E4] p-6 text-center space-y-3">
             <div className="inline-flex items-center gap-2 text-sm font-semibold text-[#DC2626]">
               <AlertCircle className="w-4 h-4" />
-              <span>{loadError}</span>
+              <span>
+                {bi(
+                  'জমার তথ্য লোড করা যায়নি। আবার চেষ্টা করুন।',
+                  'Could not load deposits. Please try again.'
+                )}
+              </span>
             </div>
             <div>
               <button
@@ -816,7 +847,7 @@ export const DepositsPage: React.FC = () => {
                 onClick={() => void loadData()}
                 className="min-h-[44px] px-5 rounded-xl bg-[#0B5D3B] text-white text-sm font-bold cursor-pointer"
               >
-                আবার চেষ্টা করুন
+                {t('common.retry')}
               </button>
             </div>
           </section>
@@ -832,8 +863,8 @@ export const DepositsPage: React.FC = () => {
             </div>
             <p className="text-base font-bold text-[#14201A]">
               {memberFilterId
-                ? 'এই মাসে এই সদস্যের কোনো জমা নেই।'
-                : 'এই মাসে এখনো জমা যোগ করা হয়নি।'}
+                ? bi('এই মাসে এই সদস্যের কোনো জমা নেই।', 'No deposits for this member this month.')
+                : bi('এই মাসে এখনো জমা যোগ করা হয়নি।', 'No deposits added this month yet.')}
             </p>
           </section>
         ) : (
@@ -845,7 +876,7 @@ export const DepositsPage: React.FC = () => {
               >
                 <div className="px-4 sm:px-5 py-3 bg-[#F7F8F5] border-b border-[#E3E9E4] flex items-center justify-between gap-3">
                   <h3 className="text-xs sm:text-sm font-bold text-[#14201A] tabular-nums">
-                    {formatBazarDateGroupLabel(group.date, todayYMD)}
+                    {formatBazarDateGroupLabel(group.date, todayYMD, lang)}
                   </h3>
                   <span className="text-xs sm:text-sm font-extrabold text-[#0B5D3B] tabular-nums">
                     +{formatTaka(group.dayTotal)}
@@ -855,7 +886,7 @@ export const DepositsPage: React.FC = () => {
                 <div className="divide-y divide-[#E3E9E4]">
                   {group.entries.map((dep) => {
                     const m = memberById.get(dep.memberId);
-                    const name = m?.name ?? 'অজানা সদস্য';
+                    const name = m?.name ?? bi('অজানা সদস্য', 'Unknown member');
                     const initial = name.trim().slice(0, 1).toUpperCase() || 'স';
                     const isVoid = dep.status === 'void';
                     return (
@@ -890,16 +921,16 @@ export const DepositsPage: React.FC = () => {
                             </div>
                             <div className="mt-1 flex flex-wrap items-center gap-1.5">
                               <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-2.5 py-0.5 text-[11px] font-bold">
-                                {dep.method}
+                                {getDepositMethodLabel(dep.method, lang)}
                               </span>
                               {isVoid && (
                                 <span className="rounded-full bg-[#FEF2F2] text-[#DC2626] px-2 py-0.5 text-[11px] font-bold">
-                                  বাতিল
+                                  {bi('বাতিল', 'Voided')}
                                 </span>
                               )}
                               {!isVoid && dep.updatedAt && (
                                 <span className="text-[11px] font-semibold text-[#5B6B62]">
-                                  বদলানো হয়েছে
+                                  {bi('বদলানো হয়েছে', 'Edited')}
                                 </span>
                               )}
                             </div>
@@ -944,17 +975,20 @@ export const DepositsPage: React.FC = () => {
             <div className="px-5 py-4 border-b border-[#E3E9E4] flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <h2 className="text-lg font-bold text-[#14201A] truncate">
-                  {historyMember.name} — জমার ইতিহাস
+                  {historyMember.name} — {bi('জমার ইতিহাস', 'Deposit history')}
                 </h2>
                 <div className="text-xs font-bold text-[#0B5D3B] tabular-nums">
-                  মোট নিশ্চিত জমা ({monthRange.label} পর্যন্ত):{' '}
+                  {bi(
+                    `মোট নিশ্চিত জমা (${monthRange.label} পর্যন্ত):`,
+                    `Total confirmed deposits (up to ${monthRange.label}):`
+                  )}{' '}
                   {formatTaka(memberHistoryTotal)}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setHistoryMember(null)}
-                aria-label="বন্ধ করুন"
+                aria-label={t('common.close')}
                 className="w-10 h-10 rounded-xl text-[#5B6B62] hover:bg-[#F7F8F5] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -964,7 +998,7 @@ export const DepositsPage: React.FC = () => {
             <div className="flex-1 overflow-y-auto divide-y divide-[#E3E9E4]">
               {memberHistoryList.length === 0 ? (
                 <div className="p-8 text-center text-sm font-semibold text-[#5B6B62]">
-                  এখনো কোনো জমা নেই।
+                  {bi('এখনো কোনো জমা নেই।', 'No deposits yet.')}
                 </div>
               ) : (
                 memberHistoryList.map((dep) => {
@@ -983,9 +1017,9 @@ export const DepositsPage: React.FC = () => {
                     >
                       <div className="min-w-0">
                         <div className="text-sm font-bold text-[#14201A] tabular-nums">
-                          {formatDisplayDate(dep.date)}
+                          {formatDisplayDate(dep.date, lang)}
                           <span className="ml-2 text-xs font-semibold text-[#0B5D3B]">
-                            ({dep.method})
+                            ({getDepositMethodLabel(dep.method, lang)})
                           </span>
                         </div>
                         {dep.note && (
@@ -1046,7 +1080,7 @@ export const DepositsPage: React.FC = () => {
         onClose={() => setDetailDeposit(null)}
         onRequestEdit={(dep) => {
           if (isMonthClosed) {
-            showToast(LOCKED_MONTH_TOAST);
+            showToast(getLockedMonthToast(lang));
             return;
           }
           setEditingDeposit(dep);

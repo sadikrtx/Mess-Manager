@@ -2,9 +2,11 @@ import React, { useState } from 'react';
 import { LogOut, ShieldAlert } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { useAuth } from '../contexts/AuthContext';
+import { usePreferences } from '../contexts/PreferencesContext';
 
 export const DeactivatedAccountScreen: React.FC = () => {
   const { profile, user, logout } = useAuth();
+  const { bi } = usePreferences();
   const [loggingOut, setLoggingOut] = useState(false);
 
   const handleLogout = async () => {
@@ -29,16 +31,21 @@ export const DeactivatedAccountScreen: React.FC = () => {
 
         <div className="space-y-2">
           <h1 className="text-xl font-bold text-[#14201A]">
-            আপনার অ্যাকাউন্টটি সাময়িকভাবে বন্ধ আছে
+            {bi('আপনার অ্যাকাউন্টটি সাময়িকভাবে বন্ধ আছে', 'Your account is temporarily deactivated')}
           </h1>
           <p className="text-sm text-[#5B6B62] leading-relaxed">
-            এই অ্যাকাউন্ট থেকে এখন মেস ম্যানেজার ব্যবহার করা যাচ্ছে না। আপনার কোনো ডেটা মুছে ফেলা হয়নি। পুনরায় চালু করতে সাপোর্ট টিমের সাথে যোগাযোগ করুন।
+            {bi(
+              'এই অ্যাকাউন্ট থেকে এখন মেস ম্যানেজার ব্যবহার করা যাচ্ছে না। আপনার কোনো ডেটা মুছে ফেলা হয়নি। পুনরায় চালু করতে সাপোর্ট টিমের সাথে যোগাযোগ করুন।',
+              'Mess Manager cannot be used with this account right now. None of your data has been deleted. Contact support to reactivate.'
+            )}
           </p>
         </div>
 
         {profile?.deactivatedReason && (
           <div className="rounded-xl bg-[#FFFBEB] border border-[#D97706]/30 px-4 py-3 text-left">
-            <div className="text-xs font-bold text-[#92400E] mb-1">কারণ</div>
+            <div className="text-xs font-bold text-[#92400E] mb-1">
+              {bi('কারণ', 'Reason')}
+            </div>
             <p className="text-sm text-[#14201A] break-words">
               {profile.deactivatedReason}
             </p>
@@ -47,7 +54,7 @@ export const DeactivatedAccountScreen: React.FC = () => {
 
         {user?.email && (
           <p className="text-xs text-[#5B6B62] tabular-nums break-all">
-            অ্যাকাউন্ট: {user.email}
+            {bi('অ্যাকাউন্ট:', 'Account:')} {user.email}
           </p>
         )}
 
@@ -58,7 +65,11 @@ export const DeactivatedAccountScreen: React.FC = () => {
           className="w-full min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-bold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
         >
           <LogOut className="w-4 h-4" />
-          <span>{loggingOut ? 'লগআউট হচ্ছে...' : 'লগআউট করুন'}</span>
+          <span>
+            {loggingOut
+              ? bi('লগআউট হচ্ছে...', 'Logging out...')
+              : bi('লগআউট করুন', 'Log out')}
+          </span>
         </button>
       </div>
     </div>

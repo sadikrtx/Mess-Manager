@@ -12,7 +12,7 @@
  * Security Rules (`firestore.rules`).
  */
 export const SUPER_ADMIN_EMAILS: readonly string[] = [
-  'owner-super-admin@example.com',
+  'sadikrtx3060@gmail.com',
 ];
 
 /**

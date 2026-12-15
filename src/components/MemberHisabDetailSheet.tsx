@@ -19,6 +19,7 @@ import {
   formatOpeningBalanceTag,
   type SettlementChoice,
 } from '../lib/monthCloseEngine';
+import { usePreferences } from '../contexts/PreferencesContext';
 
 interface MemberHisabDetailSheetProps {
   open: boolean;
@@ -68,6 +69,7 @@ export const MemberHisabDetailSheet: React.FC<MemberHisabDetailSheetProps> = ({
   settlement = null,
 }) => {
   const navigate = useNavigate();
+  const { lang, bi, t } = usePreferences();
 
   useEffect(() => {
     if (!open) return;
@@ -142,12 +144,12 @@ export const MemberHisabDetailSheet: React.FC<MemberHisabDetailSheetProps> = ({
                 </h2>
                 {member.isOffline && (
                   <span className="rounded-full bg-[#F1F5F2] text-[#5B6B62] px-2 py-0.5 text-[11px] font-semibold">
-                    অফলাইন
+                    {bi('অফলাইন', 'Offline')}
                   </span>
                 )}
                 {member.status === 'left' && (
                   <span className="rounded-full bg-[#FFFBEB] text-[#B45309] border border-[#D97706]/25 px-2 py-0.5 text-[11px] font-semibold">
-                    ছেড়ে গেছেন
+                    {bi('ছেড়ে গেছেন', 'Left')}
                   </span>
                 )}
               </div>
@@ -160,7 +162,7 @@ export const MemberHisabDetailSheet: React.FC<MemberHisabDetailSheetProps> = ({
           <button
             type="button"
             onClick={onClose}
-            aria-label="বন্ধ করুন"
+            aria-label={t('common.close')}
             className="w-10 h-10 rounded-xl text-[#5B6B62] hover:bg-[#F7F8F5] hover:text-[#14201A] flex items-center justify-center shrink-0 cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -173,17 +175,19 @@ export const MemberHisabDetailSheet: React.FC<MemberHisabDetailSheetProps> = ({
           <div className="rounded-2xl bg-[#F7F8F5] border border-[#E3E9E4] px-4 py-3.5 space-y-2">
             <div className="flex items-center justify-between gap-3">
               <span className="text-sm font-semibold text-[#5B6B62]">
-                মাসের হিসাব
+                {bi('মাসের হিসাব', 'Monthly Hisab')}
               </span>
               <span
                 className={`rounded-full px-3.5 py-1.5 text-base font-extrabold tabular-nums ${balanceBadgeClass}`}
               >
-                {formatBalanceLabel(row.balance, 'হিসাব মিলেছে')}
+                {formatBalanceLabel(row.balance, 'হিসাব মিলেছে', lang)}
               </span>
             </div>
             {settlement && row.balance !== 0 && (
               <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E3E9E4] text-xs">
-                <span className="text-[#5B6B62] font-medium">নিষ্পত্তি</span>
+                <span className="text-[#5B6B62] font-medium">
+                  {bi('নিষ্পত্তি', 'Settlement')}
+                </span>
                 <span
                   className={`rounded-full px-2.5 py-0.5 font-bold ${
                     settlement === 'carry'
@@ -192,8 +196,8 @@ export const MemberHisabDetailSheet: React.FC<MemberHisabDetailSheetProps> = ({
                   }`}
                 >
                   {settlement === 'carry'
-                    ? 'পরের মাসে যাবে'
-                    : 'নগদে মিটিয়ে দেওয়া হয়েছে'}
+                    ? bi('পরের মাসে যাবে', 'Carried forward')
+                    : bi('নগদে মিটিয়ে দেওয়া হয়েছে', 'Settled in cash')}
                 </span>
               </div>
             )}
@@ -202,13 +206,15 @@ export const MemberHisabDetailSheet: React.FC<MemberHisabDetailSheetProps> = ({
           {/* খরচ (Cost) Section */}
           <section className="rounded-2xl border border-[#E3E9E4] bg-white overflow-hidden">
             <div className="px-4 py-3 bg-[#F7F8F5] border-b border-[#E3E9E4]">
-              <h3 className="text-sm font-bold text-[#14201A]">খরচ</h3>
+              <h3 className="text-sm font-bold text-[#14201A]">
+                {bi('খরচ', 'Costs')}
+              </h3>
             </div>
             <div className="px-4 py-3.5 space-y-3 text-sm">
               {/* Own Meals */}
               <div className="flex items-baseline justify-between gap-3">
                 <span className="text-[#14201A] tabular-nums">
-                  নিজের মিল {formatMealNumber(row.ownMeals)} × {rateText}
+                  {bi('নিজের মিল', 'Own meals')} {formatMealNumber(row.ownMeals)} × {rateText}
                 </span>
                 <span className="font-semibold text-[#14201A] tabular-nums shrink-0">
                   {formatTaka(row.ownMealCost)}
@@ -219,7 +225,7 @@ export const MemberHisabDetailSheet: React.FC<MemberHisabDetailSheetProps> = ({
               {row.guestMeals > 0 && (
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="text-[#14201A] tabular-nums">
-                    অতিথির মিল {formatMealNumber(row.guestMeals)} × {rateText}
+                    {bi('অতিথির মিল', 'Guest meals')} {formatMealNumber(row.guestMeals)} × {rateText}
                   </span>
                   <span className="font-semibold text-[#14201A] tabular-nums shrink-0">
                     {formatTaka(row.guestMealCost)}
@@ -230,7 +236,9 @@ export const MemberHisabDetailSheet: React.FC<MemberHisabDetailSheetProps> = ({
               {/* Fixed Costs Share + Sub-lines */}
               <div className="space-y-1.5">
                 <div className="flex items-baseline justify-between gap-3">
-                  <span className="text-[#14201A]">ফিক্সড খরচের ভাগ</span>
+                  <span className="text-[#14201A]">
+                    {bi('ফিক্সড খরচের ভাগ', 'Fixed cost share')}
+                  </span>
                   <span className="font-semibold text-[#14201A] tabular-nums shrink-0">
                     {formatTaka(row.fixedShare)}
                   </span>
@@ -254,7 +262,9 @@ export const MemberHisabDetailSheet: React.FC<MemberHisabDetailSheetProps> = ({
 
               {/* Total Cost */}
               <div className="pt-2.5 border-t border-[#E3E9E4] flex items-baseline justify-between gap-3 text-base">
-                <span className="font-bold text-[#14201A]">মোট খরচ</span>
+                <span className="font-bold text-[#14201A]">
+                  {bi('মোট খরচ', 'Total cost')}
+                </span>
                 <span className="font-extrabold text-[#14201A] tabular-nums shrink-0">
                   {formatTaka(row.totalCost)}
                 </span>
@@ -265,11 +275,15 @@ export const MemberHisabDetailSheet: React.FC<MemberHisabDetailSheetProps> = ({
           {/* জমা (Credit) Section */}
           <section className="rounded-2xl border border-[#E3E9E4] bg-white overflow-hidden">
             <div className="px-4 py-3 bg-[#F7F8F5] border-b border-[#E3E9E4]">
-              <h3 className="text-sm font-bold text-[#14201A]">জমা</h3>
+              <h3 className="text-sm font-bold text-[#14201A]">
+                {bi('জমা', 'Credits')}
+              </h3>
             </div>
             <div className="px-4 py-3.5 space-y-3 text-sm">
               <div className="flex items-baseline justify-between gap-3">
-                <span className="text-[#14201A]">জমা দিয়েছেন</span>
+                <span className="text-[#14201A]">
+                  {bi('জমা দিয়েছেন', 'Cash deposited')}
+                </span>
                 <span className="font-semibold text-[#14201A] tabular-nums shrink-0">
                   {formatTaka(row.deposits)}
                 </span>
@@ -277,7 +291,9 @@ export const MemberHisabDetailSheet: React.FC<MemberHisabDetailSheetProps> = ({
 
               {row.ownBazarPaid > 0 && (
                 <div className="flex items-baseline justify-between gap-3">
-                  <span className="text-[#14201A]">নিজের পকেট থেকে বাজার</span>
+                  <span className="text-[#14201A]">
+                    {bi('নিজের পকেট থেকে বাজার', 'Own-pocket bazar')}
+                  </span>
                   <span className="font-semibold text-[#14201A] tabular-nums shrink-0">
                     {formatTaka(row.ownBazarPaid)}
                   </span>
@@ -287,7 +303,7 @@ export const MemberHisabDetailSheet: React.FC<MemberHisabDetailSheetProps> = ({
               {row.ownFixedPaid > 0 && (
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="text-[#14201A]">
-                    নিজের পকেট থেকে ফিক্সড খরচ
+                    {bi('নিজের পকেট থেকে ফিক্সড খরচ', 'Own-pocket fixed cost')}
                   </span>
                   <span className="font-semibold text-[#14201A] tabular-nums shrink-0">
                     {formatTaka(row.ownFixedPaid)}
@@ -296,7 +312,9 @@ export const MemberHisabDetailSheet: React.FC<MemberHisabDetailSheetProps> = ({
               )}
 
               <div className="pt-2.5 border-t border-[#E3E9E4] flex items-baseline justify-between gap-3 text-base">
-                <span className="font-bold text-[#14201A]">মোট জমা</span>
+                <span className="font-bold text-[#14201A]">
+                  {bi('মোট জমা', 'Total credit')}
+                </span>
                 <span className="font-extrabold text-[#0B5D3B] tabular-nums shrink-0">
                   {formatTaka(row.totalCredit)}
                 </span>
@@ -308,14 +326,14 @@ export const MemberHisabDetailSheet: React.FC<MemberHisabDetailSheetProps> = ({
           {row.carry !== 0 && (
             <section className="rounded-2xl border border-[#E3E9E4] bg-white px-4 py-3.5 flex items-baseline justify-between gap-3 text-sm">
               <span className="font-semibold text-[#14201A]">
-                আগের মাসের বাকি
+                {bi('আগের মাসের বাকি', 'Previous month carry')}
               </span>
               <span
                 className={`font-extrabold tabular-nums shrink-0 ${
                   row.carry > 0 ? 'text-[#0B5D3B]' : 'text-[#DC2626]'
                 }`}
               >
-                {formatOpeningBalanceTag(row.carry)}
+                {formatOpeningBalanceTag(row.carry, lang)}
               </span>
             </section>
           )}
@@ -324,20 +342,20 @@ export const MemberHisabDetailSheet: React.FC<MemberHisabDetailSheetProps> = ({
           <section
             className={`rounded-2xl border px-4 py-3.5 text-sm sm:text-base font-bold tabular-nums ${resultBgClass}`}
           >
-            মোট জমা {formatTaka(row.totalCredit)} − মোট খরচ{' '}
+            {bi('মোট জমা', 'Total credit')} {formatTaka(row.totalCredit)} − {bi('মোট খরচ', 'Total cost')}{' '}
             {formatTaka(row.totalCost)}
             {row.carry > 0
-              ? ` + আগের বাকি ${formatTaka(row.carry)}`
+              ? ` + ${bi('আগের বাকি', 'Prev carry')} ${formatTaka(row.carry)}`
               : row.carry < 0
-                ? ` − আগের বাকি ${formatTaka(Math.abs(row.carry))}`
+                ? ` − ${bi('আগের বাকি', 'Prev due')} ${formatTaka(Math.abs(row.carry))}`
                 : ''}{' '}
-            = {formatBalanceLabel(row.balance, 'হিসাব মিলেছে')}
+            = {formatBalanceLabel(row.balance, 'হিসাব মিলেছে', lang)}
           </section>
 
           {/* Read-Only Quick Links */}
           <section className="space-y-2">
             <div className="text-xs font-bold text-[#5B6B62]">
-              বিস্তারিত দেখুন
+              {bi('বিস্তারিত দেখুন', 'View details')}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <button
@@ -347,7 +365,7 @@ export const MemberHisabDetailSheet: React.FC<MemberHisabDetailSheetProps> = ({
               >
                 <span className="inline-flex items-center gap-2">
                   <UtensilsCrossed className="w-4 h-4 text-[#0B5D3B] shrink-0" />
-                  <span>মিল দেখুন</span>
+                  <span>{bi('মিল দেখুন', 'View meals')}</span>
                 </span>
                 <ChevronRight className="w-4 h-4 text-[#5B6B62] shrink-0" />
               </button>
@@ -359,7 +377,7 @@ export const MemberHisabDetailSheet: React.FC<MemberHisabDetailSheetProps> = ({
               >
                 <span className="inline-flex items-center gap-2">
                   <Wallet className="w-4 h-4 text-[#0B5D3B] shrink-0" />
-                  <span>জমা দেখুন</span>
+                  <span>{bi('জমা দেখুন', 'View deposits')}</span>
                 </span>
                 <ChevronRight className="w-4 h-4 text-[#5B6B62] shrink-0" />
               </button>
@@ -371,7 +389,7 @@ export const MemberHisabDetailSheet: React.FC<MemberHisabDetailSheetProps> = ({
               >
                 <span className="inline-flex items-center gap-2">
                   <ShoppingBasket className="w-4 h-4 text-[#F97316] shrink-0" />
-                  <span>বাজার দেখুন</span>
+                  <span>{bi('বাজার দেখুন', 'View bazar')}</span>
                 </span>
                 <ChevronRight className="w-4 h-4 text-[#5B6B62] shrink-0" />
               </button>

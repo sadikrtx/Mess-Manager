@@ -52,7 +52,7 @@ import {
 import { fetchMealsForDate, saveMealEntry } from '../lib/mealService';
 import type { MessMember, MessWithRole } from '../lib/messService';
 import { appendAuditLog } from '../lib/auditService';
-import { LOCKED_MONTH_TOAST } from '../lib/monthCloseEngine';
+import { getLockedMonthToast } from '../lib/monthCloseEngine';
 import { notifyGuestMealAdded } from '../lib/notificationService';
 import { ClosedMonthLockBanner } from './ClosedMonthLockBanner';
 import { MealDatePickerModal } from './MealDatePickerModal';
@@ -108,7 +108,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
   const { user, profile } = useAuth();
   const { monthsByKey } = useMess();
   const { isOnline, outboxItems, enqueueOfflineWrite } = useOfflineSync();
-  const { lang, bi } = usePreferences();
+  const { lang, t, bi } = usePreferences();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -164,7 +164,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
       .catch((err) => {
         console.error('Failed to fetch meals for date:', err);
         if (active) {
-          showToast('মিলের তথ্য লোড করা যায়নি।');
+          showToast(bi('মিলের তথ্য লোড করা যায়নি।', 'Could not load meals.'));
         }
       })
       .finally(() => {
@@ -174,7 +174,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
     return () => {
       active = false;
     };
-  }, [mess.id, selectedDate, settings, showToast]);
+  }, [mess.id, selectedDate, settings, showToast, bi]);
 
   useEffect(() => {
     return () => {
@@ -303,7 +303,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
   ) => {
     if (!user) return;
     if (isMonthClosed) {
-      showToast(LOCKED_MONTH_TOAST);
+      showToast(getLockedMonthToast(lang));
       return;
     }
     const key = mealEntryKey(selectedDate, targetMember.id);
@@ -454,7 +454,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
 
   const handleToggleMeal = (member: MessMember, meal: MealType) => {
     if (isMonthClosed) {
-      showToast(LOCKED_MONTH_TOAST);
+      showToast(getLockedMonthToast(lang));
       return;
     }
     if (!canMemberEditMeal(member, meal)) return;
@@ -478,7 +478,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
 
   const handleStepGuest = (member: MessMember, meal: MealType, delta: number) => {
     if (isMonthClosed) {
-      showToast(LOCKED_MONTH_TOAST);
+      showToast(getLockedMonthToast(lang));
       return;
     }
     if (!canMemberEditMeal(member, meal)) return;
@@ -541,7 +541,10 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
       return changed ? next : prev;
     });
     showToast(
-      `${daysCount} দিনের মিল ${turnOn ? 'চালু' : 'বন্ধ'} হয়েছে ✓`
+      bi(
+        `${daysCount} দিনের মিল ${turnOn ? 'চালু' : 'বন্ধ'} হয়েছে ✓`,
+        `Meals turned ${turnOn ? 'ON' : 'OFF'} for ${daysCount} days ✓`
+      )
     );
   };
 
@@ -578,6 +581,13 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
       return meal === 'breakfast' ? 'Breakfast' : meal === 'lunch' ? 'Lunch' : 'Dinner';
     }
     return MEAL_LABELS[meal].full;
+  };
+
+  const mealLabelShort = (meal: MealType) => {
+    if (lang === 'en') {
+      return meal === 'breakfast' ? 'B' : meal === 'lunch' ? 'L' : 'D';
+    }
+    return MEAL_LABELS[meal].short;
   };
 
   return (
@@ -731,7 +741,8 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                 {idx > 0 && <span className="text-white/40">·</span>}
                 <span className="inline-flex items-center gap-1">
                   <span>
-                    {mealLabelFull(meal)} {slot.total} {bi('জন', '')}
+                    {mealLabelFull(meal)} {slot.total}
+                    {lang === 'bn' ? ' জন' : ''}
                   </span>
                   {slot.guests > 0 && (
                     <span className="rounded-full bg-[#F97316] text-white px-2 py-0.5 text-[11px] font-bold">
@@ -854,7 +865,10 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                       <div className="inline-flex items-center gap-1.5 rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] p-1">
                         <button
                           type="button"
-                          aria-label={`${MEAL_LABELS[meal].full} অতিথি কমান`}
+                          aria-label={bi(
+                            `${mealLabelFull(meal)} অতিথি কমান`,
+                            `Decrease ${mealLabelFull(meal)} guests`
+                          )}
                           aria-disabled={!editable || guestCount <= 0}
                           disabled={(!editable && !isMonthClosed) || (!isMonthClosed && guestCount <= 0)}
                           onClick={() => handleStepGuest(myMember, meal, -1)}
@@ -871,7 +885,10 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                         </span>
                         <button
                           type="button"
-                          aria-label={`${MEAL_LABELS[meal].full} অতিথি বাড়ান`}
+                          aria-label={bi(
+                            `${mealLabelFull(meal)} অতিথি বাড়ান`,
+                            `Increase ${mealLabelFull(meal)} guests`
+                          )}
                           aria-disabled={!editable || guestCount >= MAX_GUESTS_PER_MEAL}
                           disabled={(!editable && !isMonthClosed) || (!isMonthClosed && guestCount >= MAX_GUESTS_PER_MEAL)}
                           onClick={() => handleStepGuest(myMember, meal, 1)}
@@ -900,7 +917,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
           aria-disabled={isMonthClosed}
           onClick={() => {
             if (isMonthClosed) {
-              showToast(LOCKED_MONTH_TOAST);
+              showToast(getLockedMonthToast(lang));
               return;
             }
             setRangeSheetOpen(true);
@@ -916,7 +933,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
           ) : (
             <CalendarRange className="w-5 h-5" />
           )}
-          <span>একসাথে বন্ধ/চালু</span>
+          <span>{bi('একসাথে বন্ধ/চালু', 'Bulk ON / OFF')}</span>
         </button>
       )}
 
@@ -924,9 +941,11 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
       <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
         <div className="px-5 py-4 border-b border-[#E3E9E4] flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <h2 className="text-base sm:text-lg font-bold text-[#14201A]">সবার মিল</h2>
+            <h2 className="text-base sm:text-lg font-bold text-[#14201A]">
+              {bi('সবার মিল', "Everyone's meals")}
+            </h2>
             <span className="text-xs font-semibold text-[#5B6B62] tabular-nums">
-              ({eligibleMembers.length} জন)
+              ({bi(`${eligibleMembers.length} জন`, `${eligibleMembers.length}`)})
             </span>
           </div>
 
@@ -937,7 +956,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="নাম খুঁজুন"
+                placeholder={bi('নাম খুঁজুন', 'Search name')}
                 className="w-full min-h-[40px] pl-9 pr-3 rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] text-sm text-[#14201A] focus:outline-none focus:bg-white focus:border-[#0B5D3B]"
               />
             </div>
@@ -981,8 +1000,8 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                           </span>
                           {editedByManager && (
                             <span
-                              title="ম্যানেজার বদলেছেন"
-                              aria-label="ম্যানেজার বদলেছেন"
+                              title={bi('ম্যানেজার বদলেছেন', 'Edited by manager')}
+                              aria-label={bi('ম্যানেজার বদলেছেন', 'Edited by manager')}
                               className="w-2 h-2 rounded-full bg-[#F97316] shrink-0"
                             />
                           )}
@@ -990,12 +1009,12 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                         <div className="mt-0.5 flex flex-wrap items-center gap-1">
                           {member.isOffline && (
                             <span className="rounded-full bg-[#F7F8F5] border border-[#E3E9E4] text-[#5B6B62] px-2 py-0.5 text-[10px] font-semibold">
-                              অফলাইন
+                              {t('common.offline')}
                             </span>
                           )}
                           {totalMemberGuests > 0 && (
                             <span className="rounded-full bg-[#FFF7ED] text-[#C2410C] border border-[#F97316]/25 px-2 py-0.5 text-[10px] font-bold tabular-nums">
-                              অতিথি +{totalMemberGuests}
+                              {bi('অতিথি', 'Guest')} +{totalMemberGuests}
                             </span>
                           )}
                           {isActiveManager && (
@@ -1004,7 +1023,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                               aria-disabled={isMonthClosed}
                               onClick={() => {
                                 if (isMonthClosed) {
-                                  showToast(LOCKED_MONTH_TOAST);
+                                  showToast(getLockedMonthToast(lang));
                                   return;
                                 }
                                 setGuestModalMemberId(member.id);
@@ -1020,7 +1039,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                               ) : (
                                 <UserPlus className="w-3 h-3" />
                               )}
-                              <span>অতিথি</span>
+                              <span>{bi('অতিথি', 'Guest')}</span>
                             </button>
                           )}
                         </div>
@@ -1038,7 +1057,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                             type="button"
                             aria-disabled={!editable}
                             disabled={!editable && !isMonthClosed}
-                            aria-label={`${member.name} ${MEAL_LABELS[meal].full} ${isOn ? 'চালু' : 'বন্ধ'}`}
+                            aria-label={`${member.name} ${mealLabelFull(meal)} ${isOn ? bi('চালু', 'ON') : bi('বন্ধ', 'OFF')}`}
                             onClick={() => handleToggleMeal(member, meal)}
                             className={`w-10 h-10 rounded-xl text-xs font-bold flex items-center justify-center transition-colors ${
                               isOn
@@ -1052,7 +1071,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                                   : 'cursor-default opacity-80'
                             }`}
                           >
-                            {MEAL_LABELS[meal].short}
+                            {mealLabelShort(meal)}
                           </button>
                         );
                       })}
@@ -1065,7 +1084,9 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
               {ineligibleMembers.map((member) => {
                 const resolved = daySummary.byMemberId.get(member.id);
                 const statusLabel =
-                  resolved?.eligibility === 'not_joined' ? 'যোগ দেননি' : 'ছেড়ে গেছেন';
+                  resolved?.eligibility === 'not_joined'
+                    ? bi('যোগ দেননি', 'Not joined')
+                    : t('common.left');
                 return (
                   <div
                     key={member.id}
@@ -1094,14 +1115,14 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                     : 'grid-cols-[minmax(0,1.6fr)_repeat(2,96px)_96px_68px]'
                 }`}
               >
-                <div>সদস্য</div>
+                <div>{t('common.member')}</div>
                 {enabledMeals.map((meal) => (
                   <div key={meal} className="text-center">
-                    {MEAL_LABELS[meal].full}
+                    {mealLabelFull(meal)}
                   </div>
                 ))}
-                <div className="text-center">অতিথি</div>
-                <div className="text-right">মোট</div>
+                <div className="text-center">{bi('অতিথি', 'Guest')}</div>
+                <div className="text-right">{bi('মোট', 'Total')}</div>
               </div>
 
               <div className="divide-y divide-[#E3E9E4]">
@@ -1136,19 +1157,19 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                             </span>
                             {member.role === 'manager' && (
                               <span className="rounded-full bg-[#FFF7ED] text-[#F97316] border border-[#F97316]/25 px-2 py-0.5 text-[10px] font-semibold shrink-0">
-                                ম্যানেজার
+                                {t('common.manager')}
                               </span>
                             )}
                             {member.isOffline && (
                               <span className="rounded-full bg-[#F7F8F5] border border-[#E3E9E4] text-[#5B6B62] px-2 py-0.5 text-[10px] font-semibold shrink-0">
-                                অফলাইন
+                                {t('common.offline')}
                               </span>
                             )}
                           </div>
                           {editedByManager && (
                             <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#C2410C]">
                               <span className="w-1.5 h-1.5 rounded-full bg-[#F97316]" />
-                              <span>ম্যানেজার বদলেছেন</span>
+                              <span>{bi('ম্যানেজার বদলেছেন', 'Edited by manager')}</span>
                             </div>
                           )}
                         </div>
@@ -1163,7 +1184,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                               type="button"
                               aria-disabled={!editable}
                               disabled={!editable && !isMonthClosed}
-                              aria-label={`${member.name} ${MEAL_LABELS[meal].full} ${isOn ? 'চালু' : 'বন্ধ'}`}
+                              aria-label={`${member.name} ${mealLabelFull(meal)} ${isOn ? bi('চালু', 'ON') : bi('বন্ধ', 'OFF')}`}
                               onClick={() => handleToggleMeal(member, meal)}
                               className={`min-w-[68px] h-9 px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors ${
                                 isOn
@@ -1178,7 +1199,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                               }`}
                             >
                               {isMonthClosed && <Lock className="w-3 h-3" />}
-                              <span>{isOn ? 'চালু' : 'বন্ধ'}</span>
+                              <span>{isOn ? bi('চালু', 'ON') : bi('বন্ধ', 'OFF')}</span>
                             </button>
                           </div>
                         );
@@ -1191,7 +1212,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                             aria-disabled={isMonthClosed}
                             onClick={() => {
                               if (isMonthClosed) {
-                                showToast(LOCKED_MONTH_TOAST);
+                                showToast(getLockedMonthToast(lang));
                                 return;
                               }
                               setGuestModalMemberId(member.id);
@@ -1232,7 +1253,9 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                 {ineligibleMembers.map((member) => {
                   const resolved = daySummary.byMemberId.get(member.id);
                   const statusLabel =
-                    resolved?.eligibility === 'not_joined' ? 'যোগ দেননি' : 'ছেড়ে গেছেন';
+                    resolved?.eligibility === 'not_joined'
+                      ? bi('যোগ দেননি', 'Not joined')
+                      : t('common.left');
                   return (
                     <div
                       key={member.id}
@@ -1263,7 +1286,9 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
         className="w-full min-h-[64px] px-5 py-4 rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/40 shadow-soft flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
       >
         <div className="min-w-0">
-          <div className="text-base font-bold text-[#14201A]">এই মাসের মিল</div>
+          <div className="text-base font-bold text-[#14201A]">
+            {bi('এই মাসের মিল', 'This month meals')}
+          </div>
           <div className="mt-0.5 text-xs font-semibold text-[#5B6B62] tabular-nums">
             {currentMonthRange.label}
           </div>
@@ -1299,7 +1324,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="অতিথির মিল"
+          aria-label={bi('অতিথির মিল', 'Guest meals')}
           className="fixed inset-0 z-50 bg-black/45 px-4 flex items-center justify-center"
           onClick={() => setGuestModalMemberId(null)}
         >
@@ -1310,12 +1335,12 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
             <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E3E9E4]">
               <div className="min-w-0">
                 <h3 className="text-base font-bold text-[#14201A] truncate">
-                  অতিথির মিল — {guestModalMember.name}
+                  {bi('অতিথির মিল', 'Guest meals')} — {guestModalMember.name}
                 </h3>
               </div>
               <button
                 type="button"
-                aria-label="বন্ধ করুন"
+                aria-label={t('common.close')}
                 onClick={() => setGuestModalMemberId(null)}
                 className="w-9 h-9 rounded-xl text-[#5B6B62] hover:bg-[#F7F8F5] flex items-center justify-center cursor-pointer"
               >
@@ -1332,7 +1357,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                     className="flex items-center justify-between gap-3"
                   >
                     <span className="text-sm font-bold text-[#14201A]">
-                      {MEAL_LABELS[meal].full}
+                      {mealLabelFull(meal)}
                     </span>
                     <div className="inline-flex items-center gap-1.5 rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] p-1">
                       <button
@@ -1365,7 +1390,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
               onClick={() => setGuestModalMemberId(null)}
               className="w-full min-h-[48px] rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base transition-colors cursor-pointer"
             >
-              সম্পন্ন
+              {bi('সম্পন্ন', 'Done')}
             </button>
           </div>
         </div>

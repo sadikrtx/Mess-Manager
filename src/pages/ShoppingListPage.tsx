@@ -34,14 +34,14 @@ export const ShoppingListPage: React.FC = () => {
   const { user, profile, authReady } = useAuth();
   const { selectedMess, members, messesLoading } = useMess();
   const { isOnline, outboxItems, enqueueOfflineWrite } = useOfflineSync();
-  const { t, bi } = usePreferences();
+  const { lang, t, bi } = usePreferences();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
 
   const [items, setItems] = useState<ShoppingListItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
 
   const [newText, setNewText] = useState('');
   const [newQty, setNewQty] = useState('');
@@ -53,13 +53,13 @@ export const ShoppingListPage: React.FC = () => {
   const loadList = useCallback(async () => {
     if (!selectedMess) return;
     setLoading(true);
-    setLoadError(null);
+    setLoadError(false);
     try {
       const list = await fetchShoppingList(selectedMess.id);
       setItems(list);
     } catch (err) {
       console.error('Failed to fetch shopping list:', err);
-      setLoadError('বাজারের লিস্ট লোড করা যায়নি। আবার চেষ্টা করুন।');
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -279,18 +279,19 @@ export const ShoppingListPage: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate(`/app/bazar${messQuery}`)}
-              aria-label="পিছনে যান"
+              aria-label={t('common.back')}
               className="w-11 h-11 -ml-2 rounded-xl text-[#14201A] hover:bg-[#F7F8F5] flex items-center justify-center shrink-0 cursor-pointer"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
             <div className="min-w-0">
               <h1 className="text-lg font-bold text-[#14201A] truncate">
-                বাজারের লিস্ট
+                {t('home.shoppingList')}
               </h1>
               <p className="text-xs font-medium text-[#5B6B62] truncate tabular-nums">
                 {selectedMess.name}
-                {items.length > 0 && ` · ${uncheckedItems.length}টি বাকি`}
+                {items.length > 0 &&
+                  ` · ${bi(`${uncheckedItems.length}টি বাকি`, `${uncheckedItems.length} left`)}`}
               </p>
             </div>
           </div>
@@ -315,7 +316,9 @@ export const ShoppingListPage: React.FC = () => {
           <section className="rounded-2xl bg-white border border-[#E3E9E4] p-6 text-center space-y-3">
             <div className="inline-flex items-center gap-2 text-sm font-semibold text-[#DC2626]">
               <AlertCircle className="w-4 h-4" />
-              <span>{loadError}</span>
+              <span>
+                {bi('বাজারের লিস্ট লোড করা যায়নি। আবার চেষ্টা করুন।', 'Could not load shopping list. Please try again.')}
+              </span>
             </div>
             <div>
               <button
@@ -323,7 +326,7 @@ export const ShoppingListPage: React.FC = () => {
                 onClick={() => void loadList()}
                 className="min-h-[44px] px-5 rounded-xl bg-[#0B5D3B] text-white text-sm font-bold cursor-pointer"
               >
-                আবার চেষ্টা করুন
+                {t('common.retry')}
               </button>
             </div>
           </section>
@@ -338,7 +341,7 @@ export const ShoppingListPage: React.FC = () => {
               <ClipboardList className="w-7 h-7" strokeWidth={1.9} />
             </div>
             <p className="text-base font-bold text-[#14201A]">
-              লিস্ট খালি। যা লাগবে লিখে রাখুন।
+              {bi('লিস্ট খালি। যা লাগবে লিখে রাখুন।', 'List is empty. Add items needed.')}
             </p>
           </section>
         ) : (
@@ -377,7 +380,7 @@ export const ShoppingListPage: React.FC = () => {
                             )}
                           </span>
                           <span className="block mt-0.5 text-xs font-medium text-[#5B6B62]">
-                            যোগ করেছেন: {item.addedByName}
+                            {bi('যোগ করেছেন:', 'Added by:')} {item.addedByName}
                           </span>
                         </span>
                       </button>
@@ -386,7 +389,7 @@ export const ShoppingListPage: React.FC = () => {
                         <button
                           type="button"
                           disabled={isBusy}
-                          aria-label="মুছে ফেলুন"
+                          aria-label={bi('মুছে ফেলুন', 'Delete')}
                           onClick={() => void handleDelete(item)}
                           className="w-10 h-10 rounded-xl text-[#5B6B62] hover:bg-[#FEF2F2] hover:text-[#DC2626] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
                         >
@@ -403,7 +406,7 @@ export const ShoppingListPage: React.FC = () => {
             {doneItems.length > 0 && (
               <section className="space-y-2">
                 <div className="px-1 text-xs font-bold text-[#5B6B62] tabular-nums">
-                  কেনা হয়েছে ({doneItems.length})
+                  {bi(`কেনা হয়েছে (${doneItems.length})`, `Purchased (${doneItems.length})`)}
                 </div>
                 <div className="rounded-2xl bg-white/80 border border-[#E3E9E4] divide-y divide-[#E3E9E4] overflow-hidden">
                   {doneItems.map((item) => {
@@ -439,9 +442,9 @@ export const ShoppingListPage: React.FC = () => {
                               )}
                             </span>
                             <span className="block mt-0.5 text-xs font-medium text-[#5B6B62] tabular-nums">
-                              কিনেছেন: {item.doneByName ?? 'সদস্য'}
+                              {bi('কিনেছেন:', 'Bought by:')} {item.doneByName ?? t('common.member')}
                               {item.doneAt &&
-                                ` · ${formatTimestampDhakaDateTime(item.doneAt)}`}
+                                ` · ${formatTimestampDhakaDateTime(item.doneAt, lang)}`}
                             </span>
                           </span>
                         </button>
@@ -450,7 +453,7 @@ export const ShoppingListPage: React.FC = () => {
                           <button
                             type="button"
                             disabled={isBusy}
-                            aria-label="মুছে ফেলুন"
+                            aria-label={bi('মুছে ফেলুন', 'Delete')}
                             onClick={() => void handleDelete(item)}
                             className="w-10 h-10 rounded-xl text-[#5B6B62] hover:bg-[#FEF2F2] hover:text-[#DC2626] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
                           >
@@ -477,7 +480,7 @@ export const ShoppingListPage: React.FC = () => {
             <input
               type="text"
               maxLength={BAZAR_CONSTRAINTS.SHOPPING_TEXT_MAX}
-              placeholder="কী লাগবে? (যেমন: পেঁয়াজ)"
+              placeholder={bi('কী লাগবে? (যেমন: পেঁয়াজ)', 'What is needed? (e.g. Onions)')}
               value={newText}
               disabled={adding}
               onChange={(e) => setNewText(e.target.value)}
@@ -486,7 +489,7 @@ export const ShoppingListPage: React.FC = () => {
             <input
               type="text"
               maxLength={BAZAR_CONSTRAINTS.SHOPPING_QTY_MAX}
-              placeholder="পরিমাণ"
+              placeholder={bi('পরিমাণ', 'Qty')}
               value={newQty}
               disabled={adding}
               onChange={(e) => setNewQty(e.target.value)}
@@ -495,7 +498,7 @@ export const ShoppingListPage: React.FC = () => {
             <button
               type="submit"
               disabled={adding || !newText.trim()}
-              aria-label="যোগ করুন"
+              aria-label={bi('যোগ করুন', 'Add')}
               className="min-w-[48px] min-h-[48px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-bold inline-flex items-center justify-center transition-colors disabled:opacity-50 cursor-pointer shrink-0"
             >
               {adding ? (
@@ -522,10 +525,13 @@ export const ShoppingListPage: React.FC = () => {
         >
           <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl space-y-4">
             <h2 className="text-lg font-bold text-[#14201A]">
-              কেনা জিনিস মুছবেন?
+              {bi('কেনা জিনিস মুছবেন?', 'Clear purchased items?')}
             </h2>
             <p className="text-sm text-[#5B6B62] tabular-nums">
-              কেনা হয়ে যাওয়া {doneItems.length}টি আইটেম লিস্ট থেকে মুছে ফেলা হবে।
+              {bi(
+                `কেনা হয়ে যাওয়া ${doneItems.length}টি আইটেম লিস্ট থেকে মুছে ফেলা হবে।`,
+                `${doneItems.length} purchased items will be removed from the list.`
+              )}
             </p>
             <div className="flex gap-2.5 pt-1">
               <button
@@ -535,7 +541,7 @@ export const ShoppingListPage: React.FC = () => {
                 className="flex-1 min-h-[46px] px-4 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
               >
                 {clearing && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>মুছে ফেলুন</span>
+                <span>{bi('মুছে ফেলুন', 'Remove')}</span>
               </button>
               <button
                 type="button"
@@ -543,7 +549,7 @@ export const ShoppingListPage: React.FC = () => {
                 onClick={() => setClearModalOpen(false)}
                 className="flex-1 min-h-[46px] px-4 rounded-xl border border-[#E3E9E4] bg-white hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-sm cursor-pointer"
               >
-                বাতিল
+                {t('common.cancel')}
               </button>
             </div>
           </div>

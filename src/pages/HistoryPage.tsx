@@ -25,8 +25,8 @@ import { useMess } from '../contexts/MessContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import {
-  AUDIT_TYPE_LABELS,
   fetchAuditLogs,
+  getAuditTypeLabel,
   type AuditLogEntry,
   type AuditLogType,
 } from '../lib/auditService';
@@ -39,17 +39,17 @@ import {
 
 type HistoryFilter = 'all' | AuditLogType;
 
-const FILTER_OPTIONS: Array<{ key: HistoryFilter; label: string }> = [
-  { key: 'all', label: 'সব' },
-  { key: 'meal', label: AUDIT_TYPE_LABELS.meal },
-  { key: 'bazar', label: AUDIT_TYPE_LABELS.bazar },
-  { key: 'deposit', label: AUDIT_TYPE_LABELS.deposit },
-  { key: 'fixed', label: AUDIT_TYPE_LABELS.fixed },
-  { key: 'member', label: AUDIT_TYPE_LABELS.member },
-  { key: 'month', label: AUDIT_TYPE_LABELS.month },
-  { key: 'notice', label: AUDIT_TYPE_LABELS.notice },
-  { key: 'duty', label: AUDIT_TYPE_LABELS.duty },
-  { key: 'settings', label: AUDIT_TYPE_LABELS.settings },
+const FILTER_KEYS: HistoryFilter[] = [
+  'all',
+  'meal',
+  'bazar',
+  'deposit',
+  'fixed',
+  'member',
+  'month',
+  'notice',
+  'duty',
+  'settings',
 ];
 
 const PAGE_SIZE = 25;
@@ -120,14 +120,14 @@ function getTypeStyle(type: AuditLogType): {
 export const HistoryPage: React.FC = () => {
   const { user, authReady } = useAuth();
   const { selectedMess, messesLoading } = useMess();
-  const { bi } = usePreferences();
+  const { lang, bi, t } = usePreferences();
   const isOnline = useOnlineStatus();
   const navigate = useNavigate();
   const location = useLocation();
 
   const [entries, setEntries] = useState<AuditLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
   const [activeFilter, setActiveFilter] = useState<HistoryFilter>('all');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
@@ -140,7 +140,7 @@ export const HistoryPage: React.FC = () => {
   const loadHistory = useCallback(async () => {
     if (!selectedMess || !user) return;
     setLoading(true);
-    setLoadError(null);
+    setLoadError(false);
     try {
       const list = await fetchAuditLogs({
         messId: selectedMess.id,
@@ -151,7 +151,7 @@ export const HistoryPage: React.FC = () => {
       setEntries(list);
     } catch (err) {
       console.error('Failed to load audit log history:', err);
-      setLoadError('ইতিহাস লোড করা যায়নি। আবার চেষ্টা করুন।');
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -191,13 +191,13 @@ export const HistoryPage: React.FC = () => {
     for (const [dateYMD, items] of byDate.entries()) {
       groups.push({
         dateYMD,
-        label: formatBazarDateGroupLabel(dateYMD, todayYMD),
+        label: formatBazarDateGroupLabel(dateYMD, todayYMD, lang),
         items,
       });
     }
 
     return groups;
-  }, [visibleEntries, todayYMD]);
+  }, [visibleEntries, todayYMD, lang]);
 
   // Offline viewing allowed from Firestore cache
 
@@ -235,7 +235,7 @@ export const HistoryPage: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate(`/app/more${messQuery}`)}
-              aria-label="ফিরে যান"
+              aria-label={t('common.back')}
               className="w-10 h-10 -ml-2 rounded-xl hover:bg-[#F7F8F5] text-[#14201A] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-5 h-5" />
@@ -269,19 +269,21 @@ export const HistoryPage: React.FC = () => {
         {/* Horizontal Filter Chips */}
         <div
           role="tablist"
-          aria-label="ইতিহাস ফিল্টার"
+          aria-label={bi('ইতিহাস ফিল্টার', 'History filter')}
           className="flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1"
         >
-          {FILTER_OPTIONS.map((opt) => {
-            const active = activeFilter === opt.key;
+          {FILTER_KEYS.map((key) => {
+            const active = activeFilter === key;
+            const label =
+              key === 'all' ? bi('সব', 'All') : getAuditTypeLabel(key, lang);
             return (
               <button
-                key={opt.key}
+                key={key}
                 type="button"
                 role="tab"
                 aria-selected={active}
                 onClick={() => {
-                  setActiveFilter(opt.key);
+                  setActiveFilter(key);
                   setVisibleCount(PAGE_SIZE);
                 }}
                 className={`shrink-0 min-h-[40px] px-3.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
@@ -290,7 +292,7 @@ export const HistoryPage: React.FC = () => {
                     : 'bg-white border border-[#E3E9E4] text-[#5B6B62] hover:bg-[#EAF4EE]/60 hover:text-[#14201A]'
                 }`}
               >
-                {opt.label}
+                {label}
               </button>
             );
           })}
@@ -301,7 +303,10 @@ export const HistoryPage: React.FC = () => {
           <div className="rounded-2xl bg-[#EAF4EE]/70 border border-[#0B5D3B]/15 px-4 py-3 flex items-start gap-2.5 text-xs sm:text-sm text-[#063D27]">
             <Info className="w-4 h-4 text-[#0B5D3B] shrink-0 mt-0.5" />
             <p className="font-medium leading-relaxed">
-              আপনার হিসাব, নোটিশ, ডিউটি, মাস বন্ধ/খোলা ও মেস সেটিংসের ইতিহাস দেখাচ্ছে।
+              {bi(
+                'আপনার হিসাব, নোটিশ, ডিউটি, মাস বন্ধ/খোলা ও মেস সেটিংসের ইতিহাস দেখাচ্ছে।',
+                'Showing history for your entries, notices, duty roster, month close/reopen, and mess settings.'
+              )}
             </p>
           </div>
         )}
@@ -310,7 +315,7 @@ export const HistoryPage: React.FC = () => {
         {loading && entries.length === 0 && (
           <div className="rounded-2xl bg-white border border-[#E3E9E4] p-8 flex flex-col items-center justify-center gap-3 text-[#5B6B62]">
             <Loader2 className="w-6 h-6 animate-spin text-[#0B5D3B]" />
-            <p className="text-sm font-medium">ইতিহাস লোড হচ্ছে...</p>
+            <p className="text-sm font-medium">{bi('ইতিহাস লোড হচ্ছে...', 'Loading history...')}</p>
           </div>
         )}
 
@@ -322,14 +327,16 @@ export const HistoryPage: React.FC = () => {
           >
             <div className="flex items-start gap-2.5 text-[#DC2626]">
               <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-              <p className="text-sm font-semibold">{loadError}</p>
+              <p className="text-sm font-semibold">
+                {bi('ইতিহাস লোড করা যায়নি। আবার চেষ্টা করুন।', 'Could not load history. Please try again.')}
+              </p>
             </div>
             <button
               type="button"
               onClick={() => void loadHistory()}
               className="min-h-[44px] px-4 rounded-xl bg-white border border-[#DC2626]/30 text-[#DC2626] text-sm font-semibold hover:bg-[#FEF2F2] transition-colors cursor-pointer"
             >
-              আবার চেষ্টা করুন
+              {t('common.retry')}
             </button>
           </div>
         )}
@@ -342,11 +349,14 @@ export const HistoryPage: React.FC = () => {
             </span>
             <h2 className="text-base font-bold text-[#14201A]">
               {entries.length === 0
-                ? 'এখনো কোনো ইতিহাস নেই।'
-                : 'এই ফিল্টারে কোনো ইতিহাস নেই।'}
+                ? bi('এখনো কোনো ইতিহাস নেই।', 'No history yet.')
+                : bi('এই ফিল্টারে কোনো ইতিহাস নেই।', 'No history in this filter.')}
             </h2>
             <p className="text-xs sm:text-sm text-[#5B6B62] max-w-sm mx-auto leading-relaxed">
-              বাজার, জমা, ফিক্সড খরচ, মাস বন্ধ/খোলা এবং গুরুত্বপূর্ণ বদলের রেকর্ড এখানে জমা থাকবে।
+              {bi(
+                'বাজার, জমা, ফিক্সড খরচ, মাস বন্ধ/খোলা এবং গুরুত্বপূর্ণ বদলের রেকর্ড এখানে জমা থাকবে।',
+                'Records of bazar, deposits, fixed costs, month close/reopen, and important changes will appear here.'
+              )}
             </p>
           </section>
         )}
@@ -363,7 +373,7 @@ export const HistoryPage: React.FC = () => {
                 <div className="space-y-2.5">
                   {group.items.map((entry) => {
                     const style = getTypeStyle(entry.type);
-                    const timeLabel = formatTimestampDhakaDateTime(entry.at);
+                    const timeLabel = formatTimestampDhakaDateTime(entry.at, lang);
                     const hasDiff = Boolean(entry.before || entry.after);
 
                     return (
@@ -391,16 +401,16 @@ export const HistoryPage: React.FC = () => {
                                     : 'bg-[#F1F5F2] text-[#5B6B62]'
                                 }`}
                               >
-                                {entry.actorRole === 'manager' ? 'ম্যানেজার' : 'সদস্য'}
+                                {entry.actorRole === 'manager' ? t('role.manager') : t('role.member')}
                               </span>
                               <span
                                 className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${style.badgeClass}`}
                               >
-                                {AUDIT_TYPE_LABELS[entry.type]}
+                                {getAuditTypeLabel(entry.type, lang)}
                               </span>
                             </div>
 
-                            {/* Human-readable Bangla action text */}
+                            {/* Human-readable action text */}
                             <p className="text-sm text-[#14201A] font-medium leading-relaxed break-words">
                               {entry.text}
                             </p>
@@ -430,7 +440,7 @@ export const HistoryPage: React.FC = () => {
                               {entry.monthKey && (
                                 <>
                                   {timeLabel && <span className="text-[#CBD5CF]">·</span>}
-                                  <span>মাস: {entry.monthKey}</span>
+                                  <span>{bi('মাস:', 'Month:')} {entry.monthKey}</span>
                                 </>
                               )}
                             </div>
@@ -450,7 +460,10 @@ export const HistoryPage: React.FC = () => {
                   onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
                   className="w-full min-h-[48px] rounded-xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/40 hover:bg-[#EAF4EE]/40 text-sm font-bold text-[#0B5D3B] transition-colors cursor-pointer"
                 >
-                  আরও দেখুন ({filteredEntries.length - visibleCount}টি বাকি)
+                  {bi(
+                    `আরও দেখুন (${filteredEntries.length - visibleCount}টি বাকি)`,
+                    `Show more (${filteredEntries.length - visibleCount} more)`
+                  )}
                 </button>
               </div>
             )}

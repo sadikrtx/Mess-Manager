@@ -11,7 +11,11 @@ import {
   roundTaka,
   type BazarEntry,
 } from './bazarEngine';
-import type { MessMember, MessRoom } from './messService';
+import {
+  buildMemberAliasMap,
+  type MessMember,
+  type MessRoom,
+} from './messService';
 
 export type DepositStatus = 'confirmed' | 'void';
 export type DepositRequestStatus = 'pending' | 'confirmed' | 'rejected';
@@ -191,11 +195,98 @@ export const PAID_FROM_LABELS: Record<FixedCostPaidFrom, { short: string; full: 
   member: { short: 'সদস্যের পকেট', full: 'সদস্যের পকেট থেকে' },
 };
 
-export function getFixedCostTitle(cost: Pick<FixedCostEntry, 'category' | 'customName'>): string {
+export function getFixedCostCategoryLabel(
+  category: FixedCostCategory,
+  lang: 'bn' | 'en' = 'bn'
+): string {
+  if (lang === 'en') {
+    switch (category) {
+      case 'rent':
+        return 'Room rent';
+      case 'gas':
+        return 'Gas';
+      case 'electricity':
+        return 'Electricity';
+      case 'wifi':
+        return 'WiFi';
+      case 'bua':
+        return 'Bua / Maid';
+      case 'water':
+        return 'Water';
+      case 'garbage':
+        return 'Garbage';
+      case 'other':
+        return 'Other';
+    }
+  }
+  return FIXED_COST_CATEGORY_LABELS[category] ?? 'অন্যান্য';
+}
+
+export function getSplitRuleLabel(
+  rule: FixedCostSplitRule,
+  variant: 'short' | 'full' = 'short',
+  lang: 'bn' | 'en' = 'bn'
+): string {
+  if (lang === 'en') {
+    switch (rule) {
+      case 'equal':
+        return variant === 'full' ? 'Split equally' : 'Equal';
+      case 'room':
+        return variant === 'full' ? 'Split by room' : 'By room';
+      case 'custom':
+        return variant === 'full' ? 'Enter custom amounts' : 'Custom';
+    }
+  }
+  return SPLIT_RULE_LABELS[rule][variant];
+}
+
+export function getPaidFromLabel(
+  paidFrom: FixedCostPaidFrom,
+  variant: 'short' | 'full' = 'short',
+  lang: 'bn' | 'en' = 'bn'
+): string {
+  if (lang === 'en') {
+    switch (paidFrom) {
+      case 'fund':
+        return variant === 'full' ? 'From Mess Fund' : 'Fund';
+      case 'manager':
+        return variant === 'full' ? "From Manager's pocket" : "Manager's pocket";
+      case 'member':
+        return variant === 'full' ? "From Member's pocket" : "Member's pocket";
+    }
+  }
+  return PAID_FROM_LABELS[paidFrom][variant];
+}
+
+export function getDepositMethodLabel(
+  method: string,
+  lang: 'bn' | 'en' = 'bn'
+): string {
+  if (lang !== 'en') return method;
+  switch (method) {
+    case 'নগদ':
+      return 'Cash';
+    case 'বিকাশ':
+      return 'bKash';
+    case 'নগদ (মোবাইল)':
+      return 'Nagad (Mobile)';
+    case 'ব্যাংক':
+      return 'Bank';
+    case 'অন্যান্য':
+      return 'Other';
+    default:
+      return method;
+  }
+}
+
+export function getFixedCostTitle(
+  cost: Pick<FixedCostEntry, 'category' | 'customName'>,
+  lang: 'bn' | 'en' = 'bn'
+): string {
   if (cost.category === 'other' && cost.customName?.trim()) {
     return cost.customName.trim();
   }
-  return FIXED_COST_CATEGORY_LABELS[cost.category] ?? 'অন্যান্য';
+  return getFixedCostCategoryLabel(cost.category, lang);
 }
 
 /**
@@ -284,13 +375,15 @@ export function computeMemberMonthDeposits(params: {
   monthStartDate: string;
   monthEndDate: string;
 }): MemberMonthDepositRow[] {
+  const aliasMap = buildMemberAliasMap(params.members);
   const byMember = new Map<string, { total: number; count: number }>();
 
   for (const dep of params.deposits) {
     if (dep.status !== 'confirmed') continue;
     if (dep.date < params.monthStartDate || dep.date > params.monthEndDate) continue;
-    const prev = byMember.get(dep.memberId) ?? { total: 0, count: 0 };
-    byMember.set(dep.memberId, {
+    const resolvedMemberId = aliasMap.get(dep.memberId) ?? dep.memberId;
+    const prev = byMember.get(resolvedMemberId) ?? { total: 0, count: 0 };
+    byMember.set(resolvedMemberId, {
       total: roundTaka(prev.total + dep.amount),
       count: prev.count + 1,
     });
@@ -482,6 +575,7 @@ export function buildRoomGroupsForMonth(params: {
   rooms: MessRoom[];
   monthStart: string;
   monthEnd: string;
+  lang?: 'bn' | 'en';
 }): RoomGroupInfo[] {
   const validRoomIds = new Set(params.rooms.map((r) => r.id));
   const byRoom = new Map<string, { member: MessMember; daysPresent: number }[]>();
@@ -516,7 +610,7 @@ export function buildRoomGroupsForMonth(params: {
   if (unassigned.length > 0) {
     groups.push({
       roomId: NO_ROOM_GROUP_ID,
-      label: 'রুম নেই',
+      label: params.lang === 'en' ? 'No room' : 'রুম নেই',
       isNoRoomGroup: true,
       occupants: unassigned,
     });
@@ -538,12 +632,15 @@ export function computeRoomFixedCostShares(params: {
   monthStart: string;
   monthEnd: string;
   managerMemberId?: string | null;
+  lang?: 'bn' | 'en';
 }): { shares: FixedCostShare[]; error: string | null } {
+  const en = params.lang === 'en';
   const groups = buildRoomGroupsForMonth({
     members: params.members,
     rooms: params.rooms,
     monthStart: params.monthStart,
     monthEnd: params.monthEnd,
+    lang: params.lang,
   });
 
   const amountByRoomId = new Map<string, number>();
@@ -570,7 +667,9 @@ export function computeRoomFixedCostShares(params: {
     if (roomAmt > 0 && group.occupants.length === 0) {
       return {
         shares: [],
-        error: `"${group.label}"-এ এই মাসে কোনো সদস্য নেই — পরিমাণ 0 দিন বা সদস্য যোগ করুন।`,
+        error: en
+          ? `"${group.label}" has no members this month — enter 0 or add members.`
+          : `"${group.label}"-এ এই মাসে কোনো সদস্য নেই — পরিমাণ 0 দিন বা সদস্য যোগ করুন।`,
       };
     }
 
@@ -591,7 +690,9 @@ export function computeRoomFixedCostShares(params: {
     const absLabel = formatTaka(Math.abs(diff));
     return {
       shares: allShares,
-      error: `রুমের মোট মিলছে না: ${absLabel} ${diff < 0 ? 'কম' : 'বেশি'}`,
+      error: en
+        ? `Room total mismatch: ${absLabel} ${diff < 0 ? 'short' : 'extra'}`
+        : `রুমের মোট মিলছে না: ${absLabel} ${diff < 0 ? 'কম' : 'বেশি'}`,
     };
   }
 
@@ -603,8 +704,10 @@ export function computeRoomFixedCostShares(params: {
  */
 export function validateCustomFixedCostShares(
   totalAmount: number,
-  shares: FixedCostShare[]
+  shares: FixedCostShare[],
+  lang: 'bn' | 'en' = 'bn'
 ): { valid: boolean; sum: number; diff: number; error: string | null } {
+  const en = lang === 'en';
   let sum = 0;
   for (const s of shares) {
     if (!Number.isFinite(s.share) || s.share < 0) {
@@ -612,7 +715,9 @@ export function validateCustomFixedCostShares(
         valid: false,
         sum: 0,
         diff: -totalAmount,
-        error: 'সদস্যের ভাগে ঋণাত্মক সংখ্যা দেওয়া যাবে না।',
+        error: en
+          ? 'Member shares cannot be negative.'
+          : 'সদস্যের ভাগে ঋণাত্মক সংখ্যা দেওয়া যাবে না।',
       };
     }
     sum = roundTaka(sum + s.share);
@@ -626,7 +731,9 @@ export function validateCustomFixedCostShares(
       valid: false,
       sum,
       diff,
-      error: `মোট মিলছে না: ${absLabel} ${diff < 0 ? 'কম' : 'বেশি'}`,
+      error: en
+        ? `Total mismatch: ${absLabel} ${diff < 0 ? 'short' : 'extra'}`
+        : `মোট মিলছে না: ${absLabel} ${diff < 0 ? 'কম' : 'বেশি'}`,
     };
   }
 
@@ -638,7 +745,8 @@ export function validateCustomFixedCostShares(
  * Drafts and voided costs are strictly excluded from `confirmedTotal` and `byCategory`.
  */
 export function computeFixedCostsMonthSummary(
-  costs: FixedCostEntry[]
+  costs: FixedCostEntry[],
+  lang: 'bn' | 'en' = 'bn'
 ): FixedCostsMonthSummary {
   let confirmedTotal = 0;
   let confirmedCount = 0;
@@ -672,7 +780,7 @@ export function computeFixedCostsMonthSummary(
     const rec = catTotals.get(cat.id)!;
     return {
       category: cat.id,
-      label: cat.label,
+      label: getFixedCostCategoryLabel(cat.id, lang),
       total: rec.total,
       count: rec.count,
     };
@@ -689,7 +797,7 @@ export function computeFixedCostsMonthSummary(
 }
 
 /* ============================================================================
- * Form Validators (Bangla Errors)
+ * Form Validators (Bangla & English Errors)
  * ========================================================================== */
 
 export function validateDepositForm(params: {
@@ -699,36 +807,62 @@ export function validateDepositForm(params: {
   method: string;
   todayYMD: string;
   note?: string;
+  lang?: 'bn' | 'en';
 }): { error: string | null; parsedAmount: number | null } {
+  const en = params.lang === 'en';
   if (!params.memberId.trim()) {
-    return { error: 'কোন সদস্য জমা দিয়েছেন নির্বাচন করুন।', parsedAmount: null };
+    return {
+      error: en ? 'Please select which member deposited.' : 'কোন সদস্য জমা দিয়েছেন নির্বাচন করুন।',
+      parsedAmount: null,
+    };
   }
 
   const parsed = parseTakaInput(params.amountRaw);
   if (parsed.value === null) {
     if (parsed.reason === 'decimals') {
-      return { error: 'দশমিকের পর সর্বোচ্চ 2 সংখ্যা দিন।', parsedAmount: null };
+      return {
+        error: en ? 'Enter at most 2 decimal places.' : 'দশমিকের পর সর্বোচ্চ 2 সংখ্যা দিন।',
+        parsedAmount: null,
+      };
     }
     if (parsed.reason === 'max') {
-      return { error: 'টাকার পরিমাণ খুব বেশি।', parsedAmount: null };
+      return {
+        error: en ? 'Amount is too large.' : 'টাকার পরিমাণ খুব বেশি।',
+        parsedAmount: null,
+      };
     }
-    return { error: 'টাকার পরিমাণ দিন।', parsedAmount: null };
+    return {
+      error: en ? 'Please enter the amount.' : 'টাকার পরিমাণ দিন।',
+      parsedAmount: null,
+    };
   }
 
   if (!isValidYMD(params.date) || params.date > params.todayYMD) {
-    return { error: 'ভবিষ্যতের তারিখ দেওয়া যাবে না।', parsedAmount: null };
+    return {
+      error: en ? 'Future dates are not allowed.' : 'ভবিষ্যতের তারিখ দেওয়া যাবে না।',
+      parsedAmount: null,
+    };
   }
 
   const cleanMethod = params.method.trim();
   if (!cleanMethod) {
-    return { error: 'টাকা দেওয়ার মাধ্যম নির্বাচন করুন।', parsedAmount: null };
+    return {
+      error: en ? 'Please select payment method.' : 'টাকা দেওয়ার মাধ্যম নির্বাচন করুন।',
+      parsedAmount: null,
+    };
   }
   if (cleanMethod.length > FINANCE_CONSTRAINTS.METHOD_MAX) {
-    return { error: 'মাধ্যমের নাম খুব লম্বা।', parsedAmount: null };
+    return {
+      error: en ? 'Method name is too long.' : 'মাধ্যমের নাম খুব লম্বা।',
+      parsedAmount: null,
+    };
   }
 
   if (params.note && params.note.trim().length > FINANCE_CONSTRAINTS.NOTE_MAX) {
-    return { error: 'নোট 300 অক্ষরের মধ্যে রাখুন।', parsedAmount: null };
+    return {
+      error: en ? 'Keep the note within 300 characters.' : 'নোট 300 অক্ষরের মধ্যে রাখুন।',
+      parsedAmount: null,
+    };
   }
 
   return { error: null, parsedAmount: parsed.value };
@@ -740,36 +874,58 @@ export function validateDepositRequestForm(params: {
   method: string;
   todayYMD: string;
   note?: string;
+  lang?: 'bn' | 'en';
 }): { error: string | null; parsedAmount: number | null } {
+  const en = params.lang === 'en';
   const parsed = parseTakaInput(params.amountRaw);
   if (parsed.value === null) {
     if (parsed.reason === 'decimals') {
-      return { error: 'দশমিকের পর সর্বোচ্চ 2 সংখ্যা দিন।', parsedAmount: null };
+      return {
+        error: en ? 'Enter at most 2 decimal places.' : 'দশমিকের পর সর্বোচ্চ 2 সংখ্যা দিন।',
+        parsedAmount: null,
+      };
     }
     if (parsed.reason === 'max') {
-      return { error: 'টাকার পরিমাণ খুব বেশি।', parsedAmount: null };
+      return {
+        error: en ? 'Amount is too large.' : 'টাকার পরিমাণ খুব বেশি।',
+        parsedAmount: null,
+      };
     }
-    return { error: 'টাকার পরিমাণ দিন।', parsedAmount: null };
+    return {
+      error: en ? 'Please enter the amount.' : 'টাকার পরিমাণ দিন।',
+      parsedAmount: null,
+    };
   }
 
   const yesterdayYMD = addDaysYMD(params.todayYMD, -1);
   if (!isValidYMD(params.date) || params.date > params.todayYMD) {
-    return { error: 'ভবিষ্যতের তারিখ দেওয়া যাবে না।', parsedAmount: null };
+    return {
+      error: en ? 'Future dates are not allowed.' : 'ভবিষ্যতের তারিখ দেওয়া যাবে না।',
+      parsedAmount: null,
+    };
   }
   if (params.date !== params.todayYMD && params.date !== yesterdayYMD) {
     return {
-      error: 'জমা জানানোর তারিখ শুধু আজ বা গতকাল হতে পারে।',
+      error: en
+        ? 'Deposit request date must be today or yesterday.'
+        : 'জমা জানানোর তারিখ শুধু আজ বা গতকাল হতে পারে।',
       parsedAmount: null,
     };
   }
 
   const cleanMethod = params.method.trim();
   if (!cleanMethod) {
-    return { error: 'টাকা দেওয়ার মাধ্যম নির্বাচন করুন।', parsedAmount: null };
+    return {
+      error: en ? 'Please select payment method.' : 'টাকা দেওয়ার মাধ্যম নির্বাচন করুন।',
+      parsedAmount: null,
+    };
   }
 
   if (params.note && params.note.trim().length > FINANCE_CONSTRAINTS.NOTE_MAX) {
-    return { error: 'নোট 300 অক্ষরের মধ্যে রাখুন।', parsedAmount: null };
+    return {
+      error: en ? 'Keep the note within 300 characters.' : 'নোট 300 অক্ষরের মধ্যে রাখুন।',
+      parsedAmount: null,
+    };
   }
 
   return { error: null, parsedAmount: parsed.value };
@@ -785,38 +941,64 @@ export function validateFixedCostMeta(params: {
   paidDate: string;
   todayYMD: string;
   note?: string;
+  lang?: 'bn' | 'en';
 }): { error: string | null; parsedAmount: number | null } {
+  const en = params.lang === 'en';
   if (params.category === 'other' && !params.customName.trim()) {
-    return { error: 'খরচের নাম লিখুন।', parsedAmount: null };
+    return {
+      error: en ? 'Please enter expense name.' : 'খরচের নাম লিখুন।',
+      parsedAmount: null,
+    };
   }
 
   const parsed = parseTakaInput(params.amountRaw);
   if (parsed.value === null) {
     if (parsed.reason === 'decimals') {
-      return { error: 'দশমিকের পর সর্বোচ্চ 2 সংখ্যা দিন।', parsedAmount: null };
+      return {
+        error: en ? 'Enter at most 2 decimal places.' : 'দশমিকের পর সর্বোচ্চ 2 সংখ্যা দিন।',
+        parsedAmount: null,
+      };
     }
     if (parsed.reason === 'max') {
-      return { error: 'টাকার পরিমাণ খুব বেশি।', parsedAmount: null };
+      return {
+        error: en ? 'Amount is too large.' : 'টাকার পরিমাণ খুব বেশি।',
+        parsedAmount: null,
+      };
     }
-    return { error: 'টাকার পরিমাণ দিন।', parsedAmount: null };
+    return {
+      error: en ? 'Please enter the amount.' : 'টাকার পরিমাণ দিন।',
+      parsedAmount: null,
+    };
   }
 
   if (!isValidMonthKey(params.monthKey)) {
-    return { error: 'সঠিক মাস নির্বাচন করুন।', parsedAmount: null };
+    return {
+      error: en ? 'Please select a valid month.' : 'সঠিক মাস নির্বাচন করুন।',
+      parsedAmount: null,
+    };
   }
 
   if (params.paidFrom === 'member' && !params.paidByMemberId?.trim()) {
-    return { error: 'কোন সদস্য টাকা দিয়েছেন নির্বাচন করুন।', parsedAmount: null };
+    return {
+      error: en ? 'Please select which member paid.' : 'কোন সদস্য টাকা দিয়েছেন নির্বাচন করুন।',
+      parsedAmount: null,
+    };
   }
 
   if (params.paidDate.trim()) {
     if (!isValidYMD(params.paidDate) || params.paidDate > params.todayYMD) {
-      return { error: 'ভবিষ্যতের তারিখ দেওয়া যাবে না।', parsedAmount: null };
+      return {
+        error: en ? 'Future dates are not allowed.' : 'ভবিষ্যতের তারিখ দেওয়া যাবে না।',
+        parsedAmount: null,
+      };
     }
   }
 
   if (params.note && params.note.trim().length > FINANCE_CONSTRAINTS.NOTE_MAX) {
-    return { error: 'নোট 300 অক্ষরের মধ্যে রাখুন।', parsedAmount: null };
+    return {
+      error: en ? 'Keep the note within 300 characters.' : 'নোট 300 অক্ষরের মধ্যে রাখুন।',
+      parsedAmount: null,
+    };
   }
 
   return { error: null, parsedAmount: parsed.value };

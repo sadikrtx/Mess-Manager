@@ -19,7 +19,7 @@ import {
   BAZAR_CONSTRAINTS,
   BAZAR_SOURCE_LABELS,
   formatTaka,
-  QUICK_BAZAR_ITEMS,
+  getQuickBazarItems,
   sanitizeTakaTyping,
   validateBazarForm,
   type BazarEntry,
@@ -30,10 +30,14 @@ import {
   updateBazarEntry,
 } from '../lib/bazarService';
 import { appendAuditLog } from '../lib/auditService';
-import { LOCKED_MONTH_TOAST } from '../lib/monthCloseEngine';
+import { getLockedMonthToast } from '../lib/monthCloseEngine';
 import { notifyBazarNeedsApproval } from '../lib/notificationService';
 import { generateClientEntryId } from '../lib/offlineSyncEngine';
-import type { MessMember, MessWithRole } from '../lib/messService';
+import {
+  buildMemberLookupById,
+  type MessMember,
+  type MessWithRole,
+} from '../lib/messService';
 import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
 import { useOfflineSync } from '../contexts/OfflineSyncContext';
@@ -68,26 +72,25 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
   const { user, profile } = useAuth();
   const { monthsByKey } = useMess();
   const { isOnline, enqueueOfflineWrite } = useOfflineSync();
-  const { t, bi } = usePreferences();
+  const { lang, t, bi } = usePreferences();
   const { showToast } = useToast();
   const isActiveManager =
     mess.myRole === 'manager' && mess.myStatus === 'active';
   const todayYMD = getTodayDhakaYMD();
   const yesterdayYMD = addDaysYMD(todayYMD, -1);
 
+  const memberById = useMemo(() => buildMemberLookupById(members), [members]);
+
   const selectableMembers = useMemo(() => {
     const active = members.filter((m) => m.status === 'active');
-    if (
-      editingEntry &&
-      !active.some((m) => m.id === editingEntry.memberId)
-    ) {
-      const original = members.find((m) => m.id === editingEntry.memberId);
-      if (original) {
+    if (editingEntry) {
+      const original = memberById.get(editingEntry.memberId);
+      if (original && !active.some((m) => m.id === original.id)) {
         return [...active, original];
       }
     }
     return active;
-  }, [members, editingEntry]);
+  }, [members, editingEntry, memberById]);
 
   const myMember = useMemo(
     () => members.find((m) => m.uid === actorUid) ?? null,
@@ -186,10 +189,13 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
       todayYMD,
       isManager: isActiveManager,
       note,
+      lang,
     });
 
     if (validation.error || validation.parsedAmount === null) {
-      setFormError(validation.error ?? 'তথ্য সঠিকভাবে পূরণ করুন।');
+      setFormError(
+        validation.error ?? bi('তথ্য সঠিকভাবে পূরণ করুন।', 'Please fill in all required details.')
+      );
       return;
     }
 
@@ -202,7 +208,7 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
       monthsByKey.get(targetMonthKey)?.status === 'closed' ||
       (origMonthKey && monthsByKey.get(origMonthKey)?.status === 'closed')
     ) {
-      setFormError(LOCKED_MONTH_TOAST);
+      setFormError(getLockedMonthToast(lang));
       return;
     }
 
@@ -214,7 +220,7 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
     const actorRole = isActiveManager ? 'manager' : 'member';
     const targetMemberId = isActiveManager ? memberId : actorUid;
     const targetMemberName =
-      members.find((m) => m.id === targetMemberId)?.name ?? 'সদস্য';
+      memberById.get(targetMemberId)?.name ?? 'সদস্য';
 
     setSaving(true);
     setFormError(null);
@@ -342,8 +348,9 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
 
   const lockedMemberName =
     myMember?.name ||
-    members.find((m) => m.id === actorUid)?.name ||
-    'আপনি';
+    memberById.get(actorUid)?.name ||
+    bi('আপনি', 'You');
+  const quickItems = getQuickBazarItems(lang);
 
   return (
     <div
@@ -362,13 +369,15 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
             id="bazar-sheet-title"
             className="text-lg font-bold text-[#14201A]"
           >
-            {isEditMode ? 'বাজার বদলান' : 'বাজার যোগ করুন'}
+            {isEditMode
+              ? bi('বাজার বদলান', 'Edit bazar')
+              : bi('বাজার যোগ করুন', 'Add bazar')}
           </h2>
           <button
             type="button"
             disabled={saving}
             onClick={onClose}
-            aria-label="বন্ধ করুন"
+            aria-label={t('common.close')}
             className="w-10 h-10 rounded-xl text-[#5B6B62] hover:bg-[#F7F8F5] hover:text-[#14201A] flex items-center justify-center cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -394,7 +403,7 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
           {/* 1. কে বাজার করেছেন */}
           <div>
             <label className="block text-sm font-bold text-[#14201A] mb-2">
-              কে বাজার করেছেন
+              {bi('কে বাজার করেছেন', 'Who shopped')}
             </label>
             {isActiveManager ? (
               <div className="flex flex-wrap gap-2">
@@ -440,7 +449,7 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
                               : 'bg-white text-[#5B6B62] border border-[#E3E9E4]'
                           }`}
                         >
-                          অফলাইন
+                          {t('common.offline')}
                         </span>
                       )}
                     </button>
@@ -450,7 +459,7 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
             ) : (
               <div className="min-h-[48px] px-3.5 rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] flex items-center justify-between text-sm font-semibold text-[#14201A]">
                 <span>{lockedMemberName}</span>
-                <span className="text-xs font-semibold text-[#5B6B62]">আপনি</span>
+                <span className="text-xs font-semibold text-[#5B6B62]">{bi('আপনি', 'You')}</span>
               </div>
             )}
           </div>
@@ -461,7 +470,7 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
               htmlFor="bazar-amount-input"
               className="block text-sm font-bold text-[#14201A] mb-2"
             >
-              কত টাকা
+              {bi('কত টাকা', 'Amount')}
             </label>
             <div className="relative flex items-center">
               <span
@@ -493,13 +502,16 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
               htmlFor="bazar-items-input"
               className="block text-sm font-bold text-[#14201A] mb-2"
             >
-              কী কী কিনেছেন
+              {bi('কী কী কিনেছেন', 'Items bought')}
             </label>
             <textarea
               id="bazar-items-input"
               rows={3}
               maxLength={BAZAR_CONSTRAINTS.ITEMS_MAX}
-              placeholder="চাল 5 কেজি, ডিম 30টা, তেল 1 লিটার"
+              placeholder={bi(
+                'চাল 5 কেজি, ডিম 30টা, তেল 1 লিটার',
+                'Rice 5 kg, Eggs 30 pcs, Oil 1 L'
+              )}
               value={items}
               disabled={saving}
               onChange={(e) => {
@@ -509,7 +521,7 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
               className="w-full p-3.5 rounded-xl bg-white border border-[#E3E9E4] text-base text-[#14201A] placeholder:text-[#5B6B62]/65 focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15 resize-none"
             />
             <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {QUICK_BAZAR_ITEMS.map((chip) => (
+              {quickItems.map((chip) => (
                 <button
                   key={chip}
                   type="button"
@@ -527,7 +539,7 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
           {/* 4. টাকা কোথা থেকে */}
           <div>
             <span className="block text-sm font-bold text-[#14201A] mb-2">
-              টাকা কোথা থেকে
+              {bi('টাকা কোথা থেকে', 'Payment source')}
             </span>
             <div className="grid grid-cols-2 gap-2.5">
               <button
@@ -549,7 +561,7 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
                   {source === 'fund' && <Check className="w-4 h-4 text-white" />}
                 </div>
                 <span className="mt-2 text-sm font-bold leading-snug">
-                  মেস ফান্ড থেকে
+                  {bi('মেস ফান্ড থেকে', 'From Mess Fund')}
                 </span>
               </button>
 
@@ -572,7 +584,7 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
                   {source === 'own' && <Check className="w-4 h-4 text-white" />}
                 </div>
                 <span className="mt-2 text-sm font-bold leading-snug">
-                  নিজের পকেট থেকে
+                  {bi('নিজের পকেট থেকে', 'From own pocket')}
                 </span>
               </button>
             </div>
@@ -584,7 +596,7 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
               htmlFor="bazar-date-input"
               className="block text-sm font-bold text-[#14201A] mb-2"
             >
-              তারিখ
+              {bi('তারিখ', 'Date')}
             </label>
             <input
               id="bazar-date-input"
@@ -602,7 +614,10 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
             />
             {!isActiveManager && (
               <p className="mt-1.5 text-xs font-medium text-[#5B6B62]">
-                সদস্যরা শুধু আজ বা গতকালের তারিখ দিতে পারবেন।
+                {bi(
+                  'সদস্যরা শুধু আজ বা গতকালের তারিখ দিতে পারবেন।',
+                  'Members can only select today or yesterday.'
+                )}
               </p>
             )}
           </div>
@@ -613,13 +628,16 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
               htmlFor="bazar-note-input"
               className="block text-sm font-bold text-[#14201A] mb-2"
             >
-              নোট <span className="font-normal text-[#5B6B62]">(ঐচ্ছিক)</span>
+              {bi('নোট', 'Note')}{' '}
+              <span className="font-normal text-[#5B6B62]">
+                {bi('(ঐচ্ছিক)', '(Optional)')}
+              </span>
             </label>
             <input
               id="bazar-note-input"
               type="text"
               maxLength={BAZAR_CONSTRAINTS.NOTE_MAX}
-              placeholder="কোনো বাড়তি তথ্য থাকলে লিখুন"
+              placeholder={bi('কোনো বাড়তি তথ্য থাকলে লিখুন', 'Any extra note (optional)')}
               value={note}
               disabled={saving}
               onChange={(e) => setNote(e.target.value)}
@@ -655,7 +673,11 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
               className="flex-1 min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-bold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
             >
               {saving && <Loader2 className="w-5 h-5 animate-spin" />}
-              <span>{isEditMode ? 'বদল সংরক্ষণ করুন' : 'বাজার সংরক্ষণ করুন'}</span>
+              <span>
+                {isEditMode
+                  ? bi('বদল সংরক্ষণ করুন', 'Save changes')
+                  : bi('বাজার সংরক্ষণ করুন', 'Save bazar')}
+              </span>
             </button>
             <button
               type="button"
@@ -663,7 +685,7 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
               onClick={onClose}
               className="sm:w-32 min-h-[48px] px-5 rounded-xl border border-[#E3E9E4] bg-white hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
             >
-              বাতিল
+              {t('common.cancel')}
             </button>
           </div>
         </form>

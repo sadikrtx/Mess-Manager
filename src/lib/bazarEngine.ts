@@ -94,10 +94,37 @@ export const QUICK_BAZAR_ITEMS = [
   'গ্যাস',
 ] as const;
 
+export const QUICK_BAZAR_ITEMS_EN = [
+  'Rice',
+  'Lentils',
+  'Oil',
+  'Eggs',
+  'Chicken',
+  'Fish',
+  'Vegetables',
+  'Gas',
+] as const;
+
+export function getQuickBazarItems(lang: 'bn' | 'en' = 'bn'): readonly string[] {
+  return lang === 'en' ? QUICK_BAZAR_ITEMS_EN : QUICK_BAZAR_ITEMS;
+}
+
 export const BAZAR_SOURCE_LABELS: Record<BazarSource, { full: string; short: string }> = {
   fund: { full: 'মেস ফান্ড থেকে', short: 'ফান্ড' },
   own: { full: 'নিজের পকেট থেকে', short: 'নিজের পকেট' },
 };
+
+export function getBazarSourceLabel(
+  source: BazarSource,
+  variant: 'full' | 'short' = 'short',
+  lang: 'bn' | 'en' = 'bn'
+): string {
+  if (lang === 'en') {
+    if (source === 'fund') return variant === 'full' ? 'From Mess Fund' : 'Fund';
+    return variant === 'full' ? 'From own pocket' : 'Own pocket';
+  }
+  return BAZAR_SOURCE_LABELS[source][variant];
+}
 
 export const BAZAR_STATUS_LABELS: Record<BazarStatus, string> = {
   approved: 'অনুমোদিত',
@@ -105,6 +132,24 @@ export const BAZAR_STATUS_LABELS: Record<BazarStatus, string> = {
   void: 'বাতিল করা হয়েছে',
   rejected: 'বাতিল করা হয়েছে',
 };
+
+export function getBazarStatusLabel(
+  status: BazarStatus,
+  lang: 'bn' | 'en' = 'bn'
+): string {
+  if (lang === 'en') {
+    switch (status) {
+      case 'approved':
+        return 'Approved';
+      case 'pending':
+        return 'Pending';
+      case 'void':
+      case 'rejected':
+        return 'Voided';
+    }
+  }
+  return BAZAR_STATUS_LABELS[status];
+}
 
 export function roundTaka(value: number): number {
   return Math.round(value * 100) / 100;
@@ -281,14 +326,18 @@ export function groupBazarByDate(entries: BazarEntry[]): BazarDateGroup[] {
 }
 
 /**
- * Formats date group heading: "আজ, 16 Dec", "গতকাল, 15 Dec", or "14 Dec 2026".
+ * Formats date group heading: "আজ, 16 Dec" / "Today, 16 Dec", "গতকাল, 15 Dec" / "Yesterday, 15 Dec", or "14 Dec 2026".
  */
-export function formatBazarDateGroupLabel(dateYMD: string, todayYMD: string): string {
+export function formatBazarDateGroupLabel(
+  dateYMD: string,
+  todayYMD: string,
+  lang: 'bn' | 'en' = 'bn'
+): string {
   if (dateYMD === todayYMD) {
-    return `আজ, ${formatShortDayMonth(dateYMD)}`;
+    return `${lang === 'en' ? 'Today' : 'আজ'}, ${formatShortDayMonth(dateYMD)}`;
   }
   if (dateYMD === addDaysYMD(todayYMD, -1)) {
-    return `গতকাল, ${formatShortDayMonth(dateYMD)}`;
+    return `${lang === 'en' ? 'Yesterday' : 'গতকাল'}, ${formatShortDayMonth(dateYMD)}`;
   }
   return formatDisplayDate(dateYMD);
 }
@@ -329,7 +378,7 @@ export function canEditBazarEntry(params: {
 }
 
 /**
- * Validates Add/Edit Bazar form inputs and returns a clean Bangla error message or null.
+ * Validates Add/Edit Bazar form inputs and returns a clean error message or null.
  */
 export function validateBazarForm(params: {
   memberId: string;
@@ -339,46 +388,74 @@ export function validateBazarForm(params: {
   todayYMD: string;
   isManager: boolean;
   note?: string;
+  lang?: 'bn' | 'en';
 }): { error: string | null; parsedAmount: number | null } {
+  const en = params.lang === 'en';
   if (!params.memberId.trim()) {
-    return { error: 'কে বাজার করেছেন নির্বাচন করুন।', parsedAmount: null };
+    return {
+      error: en ? 'Please select who did the bazar.' : 'কে বাজার করেছেন নির্বাচন করুন।',
+      parsedAmount: null,
+    };
   }
 
   const parsed = parseTakaInput(params.amountRaw);
   if (parsed.value === null) {
     if (parsed.reason === 'decimals') {
-      return { error: 'দশমিকের পর সর্বোচ্চ 2 সংখ্যা দিন।', parsedAmount: null };
+      return {
+        error: en ? 'Enter at most 2 decimal places.' : 'দশমিকের পর সর্বোচ্চ 2 সংখ্যা দিন।',
+        parsedAmount: null,
+      };
     }
     if (parsed.reason === 'max') {
-      return { error: 'টাকার পরিমাণ খুব বেশি।', parsedAmount: null };
+      return {
+        error: en ? 'Amount is too large.' : 'টাকার পরিমাণ খুব বেশি।',
+        parsedAmount: null,
+      };
     }
-    return { error: 'টাকার পরিমাণ দিন।', parsedAmount: null };
+    return {
+      error: en ? 'Please enter the amount.' : 'টাকার পরিমাণ দিন।',
+      parsedAmount: null,
+    };
   }
 
   const cleanItems = params.items.trim();
   if (!cleanItems) {
-    return { error: 'কী কিনেছেন লিখুন।', parsedAmount: null };
+    return {
+      error: en ? 'Please enter what was bought.' : 'কী কিনেছেন লিখুন।',
+      parsedAmount: null,
+    };
   }
   if (cleanItems.length > BAZAR_CONSTRAINTS.ITEMS_MAX) {
-    return { error: 'আইটেমের তালিকা খুব লম্বা।', parsedAmount: null };
+    return {
+      error: en ? 'Item list is too long.' : 'আইটেমের তালিকা খুব লম্বা।',
+      parsedAmount: null,
+    };
   }
 
   if (!isValidYMD(params.date) || params.date > params.todayYMD) {
-    return { error: 'ভবিষ্যতের তারিখ দেওয়া যাবে না।', parsedAmount: null };
+    return {
+      error: en ? 'Future dates are not allowed.' : 'ভবিষ্যতের তারিখ দেওয়া যাবে না।',
+      parsedAmount: null,
+    };
   }
 
   if (!params.isManager) {
     const yesterdayYMD = addDaysYMD(params.todayYMD, -1);
     if (params.date !== params.todayYMD && params.date !== yesterdayYMD) {
       return {
-        error: 'সদস্যরা শুধু আজ বা গতকালের বাজার যোগ করতে পারবেন।',
+        error: en
+          ? 'Members can only add bazar entries for today or yesterday.'
+          : 'সদস্যরা শুধু আজ বা গতকালের বাজার যোগ করতে পারবেন।',
         parsedAmount: null,
       };
     }
   }
 
   if (params.note && params.note.trim().length > BAZAR_CONSTRAINTS.NOTE_MAX) {
-    return { error: 'নোট 300 অক্ষরের মধ্যে রাখুন।', parsedAmount: null };
+    return {
+      error: en ? 'Keep the note within 300 characters.' : 'নোট 300 অক্ষরের মধ্যে রাখুন।',
+      parsedAmount: null,
+    };
   }
 
   return { error: null, parsedAmount: parsed.value };

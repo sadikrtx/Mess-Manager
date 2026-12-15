@@ -20,7 +20,7 @@ import {
   buildOpeningBalancesMap,
   type MonthRecord,
 } from './monthCloseEngine';
-import type { MessMember } from './messService';
+import { buildMemberAliasMap, type MessMember } from './messService';
 
 export type HisabBalanceStatus = 'pabe' | 'dibe' | 'settled';
 
@@ -153,7 +153,7 @@ export function formatWholeTaka(amount: number): string {
  */
 export function formatBalanceLabel(
   balance: number,
-  zeroLabel: 'মিলেছে' | 'হিসাব মিলেছে' = 'হিসাব মিলেছে',
+  zeroLabel: 'মিলেছে' | 'হিসাব মিলেছে' | 'Settled' = 'হিসাব মিলেছে',
   lang: 'bn' | 'en' = 'bn'
 ): string {
   const whole = roundHalfUpTaka(balance);
@@ -172,12 +172,20 @@ function readCarryForMember(
   carryByMemberId?: ReadonlyMap<string, number> | Record<string, number>
 ): number {
   if (carryByMemberId) {
-    const val =
+    const getter =
       typeof (carryByMemberId as ReadonlyMap<string, number>).get === 'function'
-        ? (carryByMemberId as ReadonlyMap<string, number>).get(member.id)
-        : (carryByMemberId as Record<string, number>)[member.id];
-    if (typeof val === 'number' && Number.isFinite(val)) {
-      return val;
+        ? (id: string) => (carryByMemberId as ReadonlyMap<string, number>).get(id)
+        : (id: string) => (carryByMemberId as Record<string, number>)[id];
+
+    const directVal = getter(member.id);
+    if (typeof directVal === 'number' && Number.isFinite(directVal)) {
+      return directVal;
+    }
+    if (member.previousMemberId) {
+      const aliasVal = getter(member.previousMemberId);
+      if (typeof aliasVal === 'number' && Number.isFinite(aliasVal)) {
+        return aliasVal;
+      }
     }
   }
   const dynamicMember = member as MessMember & {
@@ -250,6 +258,8 @@ export function computeHisab(params: {
       : undefined);
 
   const { startDate, endDate, monthKey } = monthRange;
+  const aliasMap = buildMemberAliasMap(members);
+  const resolveMemberId = (id: string): string => aliasMap.get(id) ?? id;
   const managerMemberId = findManagerMemberId(members);
 
   // 1. Prompt 4 shared month meal calculation (default-ON, join/leave bounds, guests included once)
@@ -283,9 +293,10 @@ export function computeHisab(params: {
       fundBazar += amt;
     } else {
       ownBazar += amt;
+      const resolvedId = resolveMemberId(b.memberId);
       ownBazarByMemberId.set(
-        b.memberId,
-        (ownBazarByMemberId.get(b.memberId) ?? 0) + amt
+        resolvedId,
+        (ownBazarByMemberId.get(resolvedId) ?? 0) + amt
       );
     }
   }
@@ -300,9 +311,10 @@ export function computeHisab(params: {
     if (dep.date < startDate || dep.date > endDate) continue;
     const amt = Number.isFinite(dep.amount) && dep.amount > 0 ? dep.amount : 0;
     monthDeposits += amt;
+    const resolvedId = resolveMemberId(dep.memberId);
     depositsByMemberId.set(
-      dep.memberId,
-      (depositsByMemberId.get(dep.memberId) ?? 0) + amt
+      resolvedId,
+      (depositsByMemberId.get(resolvedId) ?? 0) + amt
     );
   }
 
@@ -337,13 +349,16 @@ export function computeHisab(params: {
       monthFundFixedCosts += amt;
     } else if (fc.paidFrom === 'member') {
       if (fc.paidByMemberId) {
+        const resolvedPaidBy = resolveMemberId(fc.paidByMemberId);
         ownFixedPaidByMemberId.set(
-          fc.paidByMemberId,
-          (ownFixedPaidByMemberId.get(fc.paidByMemberId) ?? 0) + amt
+          resolvedPaidBy,
+          (ownFixedPaidByMemberId.get(resolvedPaidBy) ?? 0) + amt
         );
       }
     } else if (fc.paidFrom === 'manager') {
-      const creditId = fc.paidByMemberId || managerMemberId;
+      const creditId = fc.paidByMemberId
+        ? resolveMemberId(fc.paidByMemberId)
+        : managerMemberId;
       if (creditId) {
         ownFixedPaidByMemberId.set(
           creditId,
@@ -356,17 +371,18 @@ export function computeHisab(params: {
     for (const s of fc.shares) {
       const shareAmt = Number.isFinite(s.share) && s.share > 0 ? s.share : 0;
       if (shareAmt <= 0) continue;
-      const list = fixedBreakdownByMemberId.get(s.memberId) ?? [];
+      const resolvedShareMemberId = resolveMemberId(s.memberId);
+      const list = fixedBreakdownByMemberId.get(resolvedShareMemberId) ?? [];
       list.push({
         costId: fc.id,
         category: fc.category,
         title,
         share: shareAmt,
       });
-      fixedBreakdownByMemberId.set(s.memberId, list);
+      fixedBreakdownByMemberId.set(resolvedShareMemberId, list);
       fixedShareTotalByMemberId.set(
-        s.memberId,
-        (fixedShareTotalByMemberId.get(s.memberId) ?? 0) + shareAmt
+        resolvedShareMemberId,
+        (fixedShareTotalByMemberId.get(resolvedShareMemberId) ?? 0) + shareAmt
       );
     }
   }

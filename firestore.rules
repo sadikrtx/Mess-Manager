@@ -113,7 +113,7 @@ service cloud.firestore {
     // Prompt 11: Super Admin allowlist — MUST match lowercase SUPER_ADMIN_EMAILS in src/lib/adminConfig.ts
     // Replace the placeholder below with your real lowercase owner email(s) before deploying to production.
     function superAdminEmails() {
-      return ['owner-super-admin@example.com'];
+      return ['sadikrtx3060@gmail.com'];
     }
 
     function isValidEmailDocId(val) {
@@ -741,7 +741,8 @@ service cloud.firestore {
         && (!('mobile' in offline) || data.mobile == offline.mobile)
         && (!('roomId' in offline) ? data.roomId == null : data.roomId == offline.roomId)
         && (!('bed' in offline) || data.bed == offline.bed)
-        && (!('leaveDate' in offline) || data.leaveDate == offline.leaveDate);
+        && (!('leaveDate' in offline) || data.leaveDate == offline.leaveDate)
+        && (!('previousMemberId' in data) || data.previousMemberId == claim.memberId);
     }
 
     // Validation Blueprint: UserSettings (Prompt 12)
@@ -908,7 +909,8 @@ service cloud.firestore {
           'createdAt',
           'updatedAt',
           'activeClaimCode',
-          'claimedFromCode'
+          'claimedFromCode',
+          'previousMemberId'
         ])
         && (data.uid == null || (data.uid is string && data.uid == memberId && isValidId(data.uid)))
         && data.name is string
@@ -930,6 +932,7 @@ service cloud.firestore {
         && (!('updatedAt' in data) || data.updatedAt is timestamp)
         && (!('activeClaimCode' in data) || data.activeClaimCode == null || isValidInviteCode(data.activeClaimCode))
         && (!('claimedFromCode' in data) || data.claimedFromCode == null || isValidInviteCode(data.claimedFromCode))
+        && (!('previousMemberId' in data) || data.previousMemberId == null || isValidId(data.previousMemberId))
         && (!(data.role == 'manager' && 'status' in data && data.status == 'left'));
     }
 

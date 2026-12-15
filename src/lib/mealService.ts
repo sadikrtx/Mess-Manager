@@ -22,6 +22,7 @@ import {
   mealEntryKey,
   normalizeMealSettings,
   resolveMemberDayMeal,
+  resolveMemberMealEntry,
   type MealEligibleMember,
   type MealEntry,
   type MealGuests,
@@ -271,7 +272,7 @@ export function buildMealRangePlan(params: {
       continue;
     }
 
-    const existing = params.existingEntries.get(mealEntryKey(dateYMD, params.member.id));
+    const existing = resolveMemberMealEntry(params.existingEntries, dateYMD, params.member);
     const current = resolveMemberDayMeal(params.member, dateYMD, existing, params.settings);
 
     const canTouchBreakfast =

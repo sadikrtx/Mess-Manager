@@ -132,7 +132,7 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
   const [rawSnapshot, setRawSnapshot] = useState<HisabRawSnapshot | null>(() =>
     getCachedHisabSnapshot(mess.id, resolveInitialRange())
   );
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<boolean>(false);
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
 
   // Month close / reopen / versions sheets
@@ -142,7 +142,7 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
 
   const isActiveManager =
     mess.myRole === 'manager' && mess.myStatus === 'active';
-  const managerName = profile?.name || user?.displayName || 'ম্যানেজার';
+  const managerName = profile?.name || user?.displayName || bi('ম্যানেজার', 'Manager');
 
   // Reset viewed month whenever selected mess or URL ?month changes
   useEffect(() => {
@@ -162,7 +162,7 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
 
   // Live Firestore subscription for selected month
   useEffect(() => {
-    setLoadError(null);
+    setLoadError(false);
     const cached = getCachedHisabSnapshot(mess.id, monthRange);
     setRawSnapshot(cached);
 
@@ -174,7 +174,7 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
         setRawSnapshot(snap);
       },
       onError: () => {
-        setLoadError('হিসাব লোড করা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।');
+        setLoadError(true);
       },
     });
 
@@ -289,6 +289,8 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
       prevMonthLabel: prevMonthState.prevRange.label,
       prevIsClosed: prevMonthState.prevIsClosed,
       myMemberId: myMember?.id ?? null,
+      myPreviousMemberId: myMember?.previousMemberId ?? null,
+      lang,
     });
   }, [
     hisab,
@@ -296,6 +298,8 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
     prevMonthState.prevRange.label,
     prevMonthState.prevIsClosed,
     myMember?.id,
+    myMember?.previousMemberId,
+    lang,
   ]);
 
   const myRow = useMemo(() => {
@@ -388,7 +392,7 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
         <button
           type="button"
           onClick={handlePrevMonth}
-          aria-label="আগের মাস"
+          aria-label={bi('আগের মাস', 'Previous month')}
           className="w-11 h-11 rounded-xl text-[#14201A] hover:bg-[#F7F8F5] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
         >
           <ChevronLeft className="w-5 h-5" />
@@ -466,7 +470,12 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
           className="rounded-2xl bg-[#FEF2F2] border border-[#DC2626]/25 px-4 py-3.5 text-sm font-medium text-[#DC2626] flex items-start gap-2.5"
         >
           <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-          <span>{loadError}</span>
+          <span>
+            {bi(
+              'হিসাব লোড করা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।',
+              'Could not load Hisab. Please check your connection and try again.'
+            )}
+          </span>
         </div>
       )}
 
@@ -662,7 +671,7 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
           </div>
         ) : !hisab || hisab.members.length === 0 ? (
           <div className="px-5 py-8 text-center text-sm text-[#5B6B62]">
-            এই মাসে কোনো সদস্যের হিসাব নেই।
+            {bi('এই মাসে কোনো সদস্যের হিসাব নেই।', 'No member Hisab records this month.')}
           </div>
         ) : (
           <>
@@ -689,12 +698,12 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
                           </span>
                           {row.member.isOffline && (
                             <span className="rounded-full bg-[#F1F5F2] text-[#5B6B62] px-2 py-0.5 text-[10px] font-semibold">
-                              অফলাইন
+                              {bi('অফলাইন', 'Offline')}
                             </span>
                           )}
                           {row.member.status === 'left' && (
                             <span className="rounded-full bg-[#FFFBEB] text-[#B45309] border border-[#D97706]/25 px-2 py-0.5 text-[10px] font-semibold">
-                              ছেড়ে গেছেন
+                              {bi('ছেড়ে গেছেন', 'Left')}
                             </span>
                           )}
                         </div>
@@ -763,12 +772,12 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
                                 </span>
                                 {row.member.isOffline && (
                                   <span className="rounded-full bg-[#F1F5F2] text-[#5B6B62] px-2 py-0.5 text-[11px] font-semibold">
-                                    অফলাইন
+                                    {bi('অফলাইন', 'Offline')}
                                   </span>
                                 )}
                                 {row.member.status === 'left' && (
                                   <span className="rounded-full bg-[#FFFBEB] text-[#B45309] border border-[#D97706]/25 px-2 py-0.5 text-[11px] font-semibold">
-                                    ছেড়ে গেছেন
+                                    {bi('ছেড়ে গেছেন', 'Left')}
                                   </span>
                                 )}
                               </div>
@@ -954,7 +963,7 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
           existingRecord={monthRecord}
           managerUid={user.uid}
           managerName={managerName}
-          onClosed={() => showToast('মাস বন্ধ হয়েছে ✓')}
+          onClosed={() => showToast(bi('মাস বন্ধ হয়েছে ✓', 'Month closed ✓'))}
         />
       )}
 
@@ -969,7 +978,7 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
           monthsByKey={monthsByKey}
           managerUid={user.uid}
           managerName={managerName}
-          onReopened={() => showToast('মাস আবার খোলা হয়েছে ✓')}
+          onReopened={() => showToast(bi('মাস আবার খোলা হয়েছে ✓', 'Month reopened ✓'))}
         />
       )}
 

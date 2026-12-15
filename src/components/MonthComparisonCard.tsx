@@ -1,5 +1,6 @@
 import React from 'react';
 import { ArrowLeftRight } from 'lucide-react';
+import { usePreferences } from '../contexts/PreferencesContext';
 import type { MonthComparisonResult } from '../lib/reportEngine';
 
 interface MonthComparisonCardProps {
@@ -11,6 +12,8 @@ export const MonthComparisonCard: React.FC<MonthComparisonCardProps> = ({
   comparison,
   currentMonthLabel,
 }) => {
+  const { bi } = usePreferences();
+
   return (
     <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -20,10 +23,10 @@ export const MonthComparisonCard: React.FC<MonthComparisonCardProps> = ({
           </span>
           <div className="min-w-0">
             <h2 className="text-base font-bold text-[#14201A] leading-snug">
-              আগের মাসের সাথে তুলনা
+              {bi('আগের মাসের সাথে তুলনা', 'Previous month comparison')}
             </h2>
             <p className="text-xs font-medium text-[#5B6B62] tabular-nums">
-              {currentMonthLabel} বনাম {comparison.prevMonthLabel}
+              {currentMonthLabel} {bi('বনাম', 'vs')} {comparison.prevMonthLabel}
             </p>
           </div>
         </div>
@@ -31,18 +34,21 @@ export const MonthComparisonCard: React.FC<MonthComparisonCardProps> = ({
         <div className="flex items-center gap-3 text-[11px] font-semibold text-[#5B6B62] shrink-0">
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-[#0B5D3B]" />
-            এই মাস
+            {bi('এই মাস', 'This month')}
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-[#CBD5CF]" />
-            আগের মাস
+            {bi('আগের মাস', 'Previous month')}
           </span>
         </div>
       </div>
 
       {!comparison.prevIsClosed && (
         <p className="text-xs font-medium text-[#5B6B62] bg-[#F7F8F5] border border-[#E3E9E4] rounded-xl px-3 py-2">
-          আগের মাস এখনো বন্ধ হয়নি — চলতি হিসাব অনুযায়ী তুলনা দেখাচ্ছে।
+          {bi(
+            'আগের মাস এখনো বন্ধ হয়নি — চলতি হিসাব অনুযায়ী তুলনা দেখাচ্ছে।',
+            'Previous month is not closed yet — showing live comparison.'
+          )}
         </p>
       )}
 
@@ -64,7 +70,7 @@ export const MonthComparisonCard: React.FC<MonthComparisonCardProps> = ({
                   <span className="text-[#0B5D3B]">{metric.currentText}</span>
                 </span>
                 <span className="text-xs font-semibold text-[#5B6B62]">
-                  আগের মাস {metric.previousText}
+                  {bi('আগের মাস', 'Prev')} {metric.previousText}
                   {metric.diffText !== '—' && (
                     <>
                       {', '}
@@ -99,7 +105,9 @@ export const MonthComparisonCard: React.FC<MonthComparisonCardProps> = ({
       {/* Member Personal Balance Comparison */}
       {comparison.myBalance && (
         <div className="pt-3.5 border-t border-[#E3E9E4] flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm tabular-nums">
-          <span className="font-bold text-[#14201A]">আমার হিসাব</span>
+          <span className="font-bold text-[#14201A]">
+            {bi('আমার হিসাব', 'My Hisab')}
+          </span>
           <div className="flex flex-wrap items-center gap-2">
             <span
               className={`font-bold ${
@@ -110,11 +118,11 @@ export const MonthComparisonCard: React.FC<MonthComparisonCardProps> = ({
                     : 'text-[#5B6B62]'
               }`}
             >
-              এই মাস: {comparison.myBalance.currentLabel}
+              {bi('এই মাস', 'This month')}: {comparison.myBalance.currentLabel}
             </span>
             <span className="text-[#CBD5CF]">·</span>
             <span className="font-semibold text-[#5B6B62]">
-              আগের মাস: {comparison.myBalance.previousLabel}
+              {bi('আগের মাস', 'Prev month')}: {comparison.myBalance.previousLabel}
             </span>
           </div>
         </div>

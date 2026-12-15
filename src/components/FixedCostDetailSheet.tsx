@@ -20,15 +20,20 @@ import { formatTaka, roundTaka } from '../lib/bazarEngine';
 import {
   FINANCE_CONSTRAINTS,
   getFixedCostTitle,
-  PAID_FROM_LABELS,
-  SPLIT_RULE_LABELS,
+  getPaidFromLabel,
+  getSplitRuleLabel,
   type FixedCostEntry,
 } from '../lib/financeEngine';
 import { confirmFixedCostDraft, voidFixedCost } from '../lib/financeService';
 import { appendAuditLog } from '../lib/auditService';
-import { LOCKED_MONTH_TOAST } from '../lib/monthCloseEngine';
-import type { MessMember, MessWithRole } from '../lib/messService';
+import { getLockedMonthToast } from '../lib/monthCloseEngine';
+import {
+  buildMemberLookupById,
+  type MessMember,
+  type MessWithRole,
+} from '../lib/messService';
 import { useAuth } from '../contexts/AuthContext';
+import { usePreferences } from '../contexts/PreferencesContext';
 import { useToast } from '../contexts/ToastContext';
 import { FixedCostCategoryIcon } from './FixedCostCategoryIcon';
 
@@ -54,6 +59,7 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
   onMutated,
 }) => {
   const { user, profile } = useAuth();
+  const { lang, bi, t } = usePreferences();
   const { showToast } = useToast();
   const [confirmVoid, setConfirmVoid] = useState(false);
   const [reason, setReason] = useState('');
@@ -79,22 +85,24 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
 
   const isActiveManager =
     mess.myRole === 'manager' && mess.myStatus === 'active';
-  const title = getFixedCostTitle(cost);
+  const title = getFixedCostTitle(cost, lang);
   const monthRange = getMessMonthRangeFromKey(
     cost.monthKey,
     mess.monthStartDay
   );
 
-  const memberById = new Map<string, MessMember>();
-  for (const m of members) memberById.set(m.id, m);
+  const memberById = buildMemberLookupById(members);
+  const myMember = members.find((m) => m.uid === actorUid) ?? null;
 
   const paidByMember = cost.paidByMemberId
     ? memberById.get(cost.paidByMemberId)
     : null;
   const paidFromLabel =
     cost.paidFrom === 'member' && paidByMember
-      ? `${paidByMember.name}-এর পকেট থেকে`
-      : PAID_FROM_LABELS[cost.paidFrom].full;
+      ? lang === 'en'
+        ? `From ${paidByMember.name}'s pocket`
+        : `${paidByMember.name}-এর পকেট থেকে`
+      : getPaidFromLabel(cost.paidFrom, 'full', lang);
 
   const creator = memberById.get(cost.createdBy) ?? null;
   const updater = cost.updatedBy ? memberById.get(cost.updatedBy) ?? null : null;
@@ -112,7 +120,7 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
 
   const handleQuickConfirmDraft = async () => {
     if (isMonthClosed) {
-      showToast(LOCKED_MONTH_TOAST);
+      showToast(getLockedMonthToast(lang));
       return;
     }
     if (busy || !isActiveManager) return;
@@ -135,12 +143,12 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
         before: 'খসড়া',
         after: 'নিশ্চিত',
       });
-      showToast('খরচ নিশ্চিত করা হয়েছে ✓');
+      showToast(bi('খরচ নিশ্চিত করা হয়েছে ✓', 'Expense confirmed ✓'));
       onMutated();
       onClose();
     } catch (err) {
       console.error('Confirm draft failed:', err);
-      setActionError('নিশ্চিত করা যায়নি। আবার চেষ্টা করুন।');
+      setActionError(bi('নিশ্চিত করা যায়নি। আবার চেষ্টা করুন।', 'Could not confirm. Please try again.'));
     } finally {
       setBusy(false);
     }
@@ -148,7 +156,7 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
 
   const handleConfirmVoid = async () => {
     if (isMonthClosed) {
-      showToast(LOCKED_MONTH_TOAST);
+      showToast(getLockedMonthToast(lang));
       return;
     }
     if (busy || !isActiveManager) return;
@@ -172,12 +180,12 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
         before: formatTaka(cost.amount),
         after: 'বাতিল',
       });
-      showToast('ফিক্সড খরচ বাতিল করা হয়েছে');
+      showToast(bi('ফিক্সড খরচ বাতিল করা হয়েছে', 'Fixed cost voided'));
       onMutated();
       onClose();
     } catch (err) {
       console.error('Void fixed cost failed:', err);
-      setActionError('বাতিল করা যায়নি। আবার চেষ্টা করুন।');
+      setActionError(bi('বাতিল করা যায়নি। আবার চেষ্টা করুন।', 'Could not void. Please try again.'));
     } finally {
       setBusy(false);
     }
@@ -211,7 +219,7 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
             type="button"
             disabled={busy}
             onClick={onClose}
-            aria-label="বন্ধ করুন"
+            aria-label={t('common.close')}
             className="w-10 h-10 rounded-xl text-[#5B6B62] hover:bg-[#F7F8F5] flex items-center justify-center cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -258,10 +266,10 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
                 }`}
               >
                 {isDraft
-                  ? 'খসড়া — যাচাই করুন'
+                  ? bi('খসড়া — যাচাই করুন', 'Draft — verify')
                   : isVoid
-                    ? 'বাতিল করা হয়েছে'
-                    : 'নিশ্চিত'}
+                    ? bi('বাতিল করা হয়েছে', 'Voided')
+                    : bi('নিশ্চিত', 'Confirmed')}
               </span>
             </div>
 
@@ -271,18 +279,18 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
                 <span>{paidFromLabel}</span>
               </span>
               <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-3 py-1 text-xs font-bold">
-                {SPLIT_RULE_LABELS[cost.splitRule].full}
+                {getSplitRuleLabel(cost.splitRule, 'full', lang)}
               </span>
               {cost.recurring && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF7ED] text-[#C2410C] px-2.5 py-1 text-xs font-bold">
                   <Repeat className="w-3 h-3" />
-                  <span>প্রতি মাসে</span>
+                  <span>{bi('প্রতি মাসে', 'Recurring')}</span>
                 </span>
               )}
               {cost.paidDate && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-white border border-[#E3E9E4] px-2.5 py-1 text-xs font-semibold text-[#5B6B62] tabular-nums">
                   <Calendar className="w-3 h-3" />
-                  <span>{formatDisplayDate(cost.paidDate)}</span>
+                  <span>{formatDisplayDate(cost.paidDate, lang)}</span>
                 </span>
               )}
             </div>
@@ -291,7 +299,9 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
           {/* Note */}
           {cost.note && (
             <div>
-              <div className="text-xs font-bold text-[#5B6B62] mb-1">নোট</div>
+              <div className="text-xs font-bold text-[#5B6B62] mb-1">
+                {bi('নোট', 'Note')}
+              </div>
               <p className="text-sm font-medium text-[#14201A] break-words bg-[#F7F8F5] rounded-xl p-3 border border-[#E3E9E4]">
                 {cost.note}
               </p>
@@ -302,19 +312,25 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
           <div className="rounded-2xl bg-white border border-[#E3E9E4] overflow-hidden">
             <div className="px-4 py-3 bg-[#F7F8F5] border-b border-[#E3E9E4] flex items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-[#14201A]">
-                কার ভাগে কত টাকা
+                {bi('কার ভাগে কত টাকা', 'Member shares')}
               </h3>
               <span className="text-xs font-extrabold text-[#0B5D3B] tabular-nums">
-                মোট: {formatTaka(sharesSum)}
+                {bi('মোট:', 'Total:')} {formatTaka(sharesSum)}
               </span>
             </div>
 
             <div className="divide-y divide-[#E3E9E4]">
               {cost.shares.map((s) => {
                 const m = memberById.get(s.memberId);
-                const name = m?.name ?? 'অজানা সদস্য';
-                const initial = name.trim().slice(0, 1).toUpperCase() || 'স';
-                const isMe = m?.uid === actorUid || s.memberId === actorUid;
+                const name = m?.name ?? bi('অজানা সদস্য', 'Unknown member');
+                const initial = name.trim().slice(0, 1).toUpperCase() || 'M';
+                const isMe =
+                  m?.uid === actorUid ||
+                  s.memberId === actorUid ||
+                  Boolean(
+                    myMember?.previousMemberId &&
+                      s.memberId === myMember.previousMemberId
+                  );
 
                 return (
                   <div
@@ -343,13 +359,13 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
                           </span>
                           {isMe && (
                             <span className="rounded-full bg-[#0B5D3B] text-white px-2 py-0.5 text-[10px] font-bold">
-                              আমার ভাগ
+                              {bi('আমার ভাগ', 'My share')}
                             </span>
                           )}
                         </div>
                         {cost.splitRule !== 'custom' && (
                           <div className="text-xs font-medium text-[#5B6B62] tabular-nums">
-                            উপস্থিত: {s.daysPresent} দিন
+                            {bi(`উপস্থিত: ${s.daysPresent} দিন`, `Present: ${s.daysPresent} days`)}
                           </div>
                         )}
                       </div>
@@ -367,7 +383,9 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
           {/* Void Reason */}
           {isVoid && cost.voidReason && (
             <div className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3.5 text-sm text-[#991B1B]">
-              <span className="font-bold">বাতিলের কারণ: </span>
+              <span className="font-bold">
+                {bi('বাতিলের কারণ: ', 'Void reason: ')}
+              </span>
               <span>{cost.voidReason}</span>
             </div>
           )}
@@ -375,26 +393,26 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
           {/* Audit Trail */}
           <div className="pt-3 border-t border-[#E3E9E4] space-y-1 text-xs text-[#5B6B62]">
             <div>
-              যোগ করেছেন:{' '}
+              {bi('যোগ করেছেন:', 'Added by:')}{' '}
               <span className="font-semibold text-[#14201A]">
-                {creator?.name ?? 'ম্যানেজার'}
+                {creator?.name ?? bi('ম্যানেজার', 'Manager')}
               </span>
               {cost.createdAt && (
                 <span className="tabular-nums">
                   {' '}
-                  · {formatTimestampDhakaDateTime(cost.createdAt)}
+                  · {formatTimestampDhakaDateTime(cost.createdAt, lang)}
                 </span>
               )}
             </div>
             {wasEdited && cost.updatedAt && (
               <div>
                 <span className="font-semibold text-[#0B5D3B]">
-                  বদলানো হয়েছে
+                  {bi('বদলানো হয়েছে', 'Edited')}
                 </span>
                 {updater && <span> ({updater.name})</span>}
                 <span className="tabular-nums">
                   {' '}
-                  · {formatTimestampDhakaDateTime(cost.updatedAt)}
+                  · {formatTimestampDhakaDateTime(cost.updatedAt, lang)}
                 </span>
               </div>
             )}
@@ -404,12 +422,12 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
           {confirmVoid && isActiveManager && (
             <div className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/25 p-4 space-y-3">
               <div className="text-sm font-bold text-[#991B1B]">
-                এই ফিক্সড খরচ বাতিল করতে চান?
+                {bi('এই ফিক্সড খরচ বাতিল করতে চান?', 'Void this fixed cost?')}
               </div>
               <input
                 type="text"
                 maxLength={FINANCE_CONSTRAINTS.VOID_REASON_MAX}
-                placeholder="কারণ লিখুন (ঐচ্ছিক)"
+                placeholder={bi('কারণ লিখুন (ঐচ্ছিক)', 'Reason (optional)')}
                 value={reason}
                 disabled={busy}
                 onChange={(e) => setReason(e.target.value)}
@@ -423,7 +441,7 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
                   className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
                 >
                   {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <span>বাতিল নিশ্চিত করুন</span>
+                  <span>{bi('বাতিল নিশ্চিত করুন', 'Confirm void')}</span>
                 </button>
                 <button
                   type="button"
@@ -434,7 +452,7 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
                   }}
                   className="min-h-[44px] px-4 rounded-xl bg-white border border-[#E3E9E4] text-[#14201A] font-semibold text-sm cursor-pointer"
                 >
-                  ফিরে যান
+                  {t('common.back')}
                 </button>
               </div>
             </div>
@@ -461,7 +479,7 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
                   ) : (
                     <Check className="w-4 h-4" />
                   )}
-                  <span>নিশ্চিত করুন</span>
+                  <span>{bi('নিশ্চিত করুন', 'Confirm')}</span>
                 </button>
               )}
 
@@ -470,7 +488,7 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
                 disabled={busy}
                 onClick={() => {
                   if (isMonthClosed) {
-                    showToast(LOCKED_MONTH_TOAST);
+                    showToast(getLockedMonthToast(lang));
                     return;
                   }
                   onClose();
@@ -487,7 +505,7 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
                 ) : (
                   <Pencil className="w-4 h-4 text-[#0B5D3B]" />
                 )}
-                <span>বদলান</span>
+                <span>{t('common.edit')}</span>
               </button>
 
               <button
@@ -495,7 +513,7 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
                 disabled={busy}
                 onClick={() => {
                   if (isMonthClosed) {
-                    showToast(LOCKED_MONTH_TOAST);
+                    showToast(getLockedMonthToast(lang));
                     return;
                   }
                   setConfirmVoid(true);
@@ -511,7 +529,7 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
                 ) : (
                   <Ban className="w-4 h-4" />
                 )}
-                <span>বাতিল করুন</span>
+                <span>{bi('বাতিল করুন', 'Void')}</span>
               </button>
             </div>
           )}

@@ -11,6 +11,7 @@ import {
 } from './dateUtils';
 
 export type AppLanguage = 'bn' | 'en';
+export type AppLang = AppLanguage;
 export type AppTheme = 'light' | 'dark' | 'system';
 export type ResolvedTheme = 'light' | 'dark';
 export type NotificationCategory = 'notice' | 'bazar' | 'deposit' | 'duty' | 'month';
@@ -192,6 +193,8 @@ const DICTIONARY = {
 
   // Common actions & states
   'common.save': { bn: 'সংরক্ষণ করুন', en: 'Save' },
+  'common.edit': { bn: 'বদলান', en: 'Edit' },
+  'common.confirm': { bn: 'নিশ্চিত করুন', en: 'Confirm' },
   'common.cancel': { bn: 'বাতিল', en: 'Cancel' },
   'common.close': { bn: 'বন্ধ করুন', en: 'Close' },
   'common.back': { bn: 'ফিরে যান', en: 'Back' },

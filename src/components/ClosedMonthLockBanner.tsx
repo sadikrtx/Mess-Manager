@@ -1,5 +1,6 @@
 import React from 'react';
 import { Lock } from 'lucide-react';
+import { usePreferences } from '../contexts/PreferencesContext';
 import {
   formatClosedMonthBanner,
   type MonthRecord,
@@ -14,6 +15,8 @@ export const ClosedMonthLockBanner: React.FC<ClosedMonthLockBannerProps> = ({
   record,
   compact = false,
 }) => {
+  const { lang } = usePreferences();
+
   return (
     <div
       role="status"
@@ -25,7 +28,7 @@ export const ClosedMonthLockBanner: React.FC<ClosedMonthLockBannerProps> = ({
         <Lock className="w-4 h-4 text-[#FDBA74]" />
       </span>
       <span className="font-semibold leading-snug tabular-nums">
-        {formatClosedMonthBanner(record)}
+        {formatClosedMonthBanner(record, lang)}
       </span>
     </div>
   );

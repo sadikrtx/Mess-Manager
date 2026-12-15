@@ -28,6 +28,13 @@ export class ErrorBoundary extends React.Component<
       return this.props.children;
     }
 
+    let isEn = false;
+    try {
+      isEn = localStorage.getItem('mm_active_lang') === 'en';
+    } catch {
+      isEn = false;
+    }
+
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col items-center justify-center px-6 py-12 text-center">
         <div className="mb-8">
@@ -38,7 +45,7 @@ export class ErrorBoundary extends React.Component<
             <AlertTriangle className="w-6 h-6" />
           </div>
           <h1 className="text-lg font-bold text-[#14201A]">
-            কিছু একটা সমস্যা হয়েছে।
+            {isEn ? 'Something went wrong.' : 'কিছু একটা সমস্যা হয়েছে।'}
           </h1>
           <button
             type="button"
@@ -46,7 +53,7 @@ export class ErrorBoundary extends React.Component<
             className="mt-6 w-full min-h-[48px] rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base px-5 inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
           >
             <RefreshCw className="w-5 h-5" />
-            পেইজ রিলোড করুন
+            {isEn ? 'Reload page' : 'পেইজ রিলোড করুন'}
           </button>
         </div>
       </div>

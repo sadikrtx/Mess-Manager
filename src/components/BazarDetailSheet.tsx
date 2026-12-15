@@ -19,10 +19,11 @@ import {
 } from '../lib/dateUtils';
 import {
   BAZAR_CONSTRAINTS,
-  BAZAR_SOURCE_LABELS,
   BAZAR_STATUS_LABELS,
   canEditBazarEntry,
   formatTaka,
+  getBazarSourceLabel,
+  getBazarStatusLabel,
   type BazarEntry,
 } from '../lib/bazarEngine';
 import {
@@ -31,9 +32,13 @@ import {
   voidBazarEntry,
 } from '../lib/bazarService';
 import { appendAuditLog } from '../lib/auditService';
-import { LOCKED_MONTH_TOAST } from '../lib/monthCloseEngine';
+import { getLockedMonthToast } from '../lib/monthCloseEngine';
 import { notifyBazarDecision } from '../lib/notificationService';
-import type { MessMember, MessWithRole } from '../lib/messService';
+import {
+  buildMemberLookupById,
+  type MessMember,
+  type MessWithRole,
+} from '../lib/messService';
 import { useAuth } from '../contexts/AuthContext';
 import { useOfflineSync } from '../contexts/OfflineSyncContext';
 import { usePreferences } from '../contexts/PreferencesContext';
@@ -62,7 +67,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
 }) => {
   const { user, profile } = useAuth();
   const { isOnline } = useOfflineSync();
-  const { t, bi } = usePreferences();
+  const { lang, t, bi } = usePreferences();
   const { showToast } = useToast();
   const [confirmMode, setConfirmMode] = useState<'none' | 'void' | 'reject'>('none');
   const [reason, setReason] = useState('');
@@ -98,17 +103,14 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
   const isActiveManager = mess.myRole === 'manager' && isActiveMember;
   const todayYMD = getTodayDhakaYMD();
 
-  const shopper = members.find((m) => m.id === entry.memberId) ?? null;
-  const shopperName = shopper?.name ?? 'অজানা সদস্য';
+  const memberById = buildMemberLookupById(members);
+  const shopper = memberById.get(entry.memberId) ?? null;
+  const shopperName = shopper?.name ?? bi('অজানা সদস্য', 'Unknown member');
   const shopperInitial = shopperName.trim().slice(0, 1).toUpperCase() || 'স';
 
-  const creator = members.find((m) => m.id === entry.createdBy) ?? null;
-  const updater = entry.updatedBy
-    ? members.find((m) => m.id === entry.updatedBy) ?? null
-    : null;
-  const approver = entry.approvedBy
-    ? members.find((m) => m.id === entry.approvedBy) ?? null
-    : null;
+  const creator = memberById.get(entry.createdBy) ?? null;
+  const updater = entry.updatedBy ? memberById.get(entry.updatedBy) ?? null : null;
+  const approver = entry.approvedBy ? memberById.get(entry.approvedBy) ?? null : null;
 
   const allowEdit = canEditBazarEntry({
     entry,
@@ -135,7 +137,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
       return;
     }
     if (isMonthClosed) {
-      showToast(LOCKED_MONTH_TOAST);
+      showToast(getLockedMonthToast(lang));
       return;
     }
     if (busy || !isActiveManager) return;
@@ -184,7 +186,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
       return;
     }
     if (isMonthClosed) {
-      showToast(LOCKED_MONTH_TOAST);
+      showToast(getLockedMonthToast(lang));
       return;
     }
     if (busy || !isActiveManager) return;
@@ -268,13 +270,13 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
               id="bazar-detail-title"
               className="text-lg font-bold text-[#14201A]"
             >
-              বাজারের বিবরণ
+              {bi('বাজারের বিবরণ', 'Bazar details')}
             </h2>
             <button
               type="button"
               disabled={busy}
               onClick={onClose}
-              aria-label="বন্ধ করুন"
+              aria-label={t('common.close')}
               className="w-10 h-10 rounded-xl text-[#5B6B62] hover:bg-[#F7F8F5] hover:text-[#14201A] flex items-center justify-center cursor-pointer"
             >
               <X className="w-5 h-5" />
@@ -298,7 +300,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <span className="text-xs font-semibold text-[#5B6B62]">
-                    মোট খরচ
+                    {bi('মোট খরচ', 'Total amount')}
                   </span>
                   <div
                     className={`mt-0.5 text-3xl font-extrabold tabular-nums ${
@@ -314,7 +316,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
                 <span
                   className={`rounded-full px-3 py-1 text-xs font-bold shrink-0 ${statusPillClass}`}
                 >
-                  {BAZAR_STATUS_LABELS[entry.status]}
+                  {getBazarStatusLabel(entry.status, lang)}
                 </span>
               </div>
 
@@ -327,7 +329,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
                   }`}
                 >
                   <Wallet className="w-3.5 h-3.5" />
-                  <span>{BAZAR_SOURCE_LABELS[entry.source].full}</span>
+                  <span>{getBazarSourceLabel(entry.source, 'full', lang)}</span>
                 </span>
 
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-white border border-[#E3E9E4] px-3 py-1 text-xs font-semibold text-[#5B6B62] tabular-nums">
@@ -353,7 +355,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
               )}
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-[#5B6B62]">
-                  বাজার করেছেন
+                  {bi('বাজার করেছেন', 'Shopped by')}
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-base font-bold text-[#14201A] truncate">
@@ -361,7 +363,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
                   </span>
                   {shopper?.isOffline && (
                     <span className="rounded-full bg-[#F1F5F2] text-[#5B6B62] px-2 py-0.5 text-[11px] font-semibold">
-                      অফলাইন
+                      {t('common.offline')}
                     </span>
                   )}
                 </div>
@@ -371,7 +373,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
             {/* Items */}
             <div>
               <div className="text-xs font-bold text-[#5B6B62] mb-1.5">
-                কী কী কেনা হয়েছে
+                {bi('কী কী কেনা হয়েছে', 'Items bought')}
               </div>
               <p className="text-base font-medium text-[#14201A] whitespace-pre-wrap break-words leading-relaxed bg-[#F7F8F5] rounded-xl p-3.5 border border-[#E3E9E4]">
                 {entry.items}
@@ -381,7 +383,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
             {/* Note */}
             {entry.note && (
               <div>
-                <div className="text-xs font-bold text-[#5B6B62] mb-1">নোট</div>
+                <div className="text-xs font-bold text-[#5B6B62] mb-1">{bi('নোট', 'Note')}</div>
                 <p className="text-sm font-medium text-[#14201A] break-words">
                   {entry.note}
                 </p>
@@ -392,7 +394,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
             {entry.receiptUrl && (
               <div>
                 <div className="text-xs font-bold text-[#5B6B62] mb-1.5">
-                  রসিদের ছবি
+                  {bi('রসিদের ছবি', 'Receipt photo')}
                 </div>
                 <button
                   type="button"
@@ -401,7 +403,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
                 >
                   <img
                     src={entry.receiptUrl}
-                    alt="রসিদের ছবি"
+                    alt={bi('রসিদের ছবি', 'Receipt photo')}
                     className="w-full max-h-52 object-cover"
                   />
                 </button>
@@ -411,7 +413,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
             {/* Void / Reject Reason */}
             {isCancelled && entry.voidReason && (
               <div className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3.5 text-sm text-[#991B1B]">
-                <span className="font-bold">বাতিলের কারণ: </span>
+                <span className="font-bold">{bi('বাতিলের কারণ: ', 'Cancellation reason: ')}</span>
                 <span>{entry.voidReason}</span>
               </div>
             )}
@@ -419,27 +421,32 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
             {/* Audit Trail Metadata */}
             <div className="pt-3 border-t border-[#E3E9E4] space-y-1 text-xs text-[#5B6B62]">
               <div>
-                যোগ করেছেন: <span className="font-semibold text-[#14201A]">{creator?.name ?? 'সদস্য'}</span>
+                {bi('যোগ করেছেন:', 'Added by:')}{' '}
+                <span className="font-semibold text-[#14201A]">
+                  {creator?.name ?? bi('সদস্য', 'Member')}
+                </span>
                 {entry.createdAt && (
                   <span className="tabular-nums">
                     {' '}
-                    · {formatTimestampDhakaDateTime(entry.createdAt)}
+                    · {formatTimestampDhakaDateTime(entry.createdAt, lang)}
                   </span>
                 )}
               </div>
               {approver && entry.status === 'approved' && entry.approvedBy !== entry.createdBy && (
                 <div>
-                  অনুমোদন করেছেন:{' '}
+                  {bi('অনুমোদন করেছেন:', 'Approved by:')}{' '}
                   <span className="font-semibold text-[#14201A]">{approver.name}</span>
                 </div>
               )}
               {wasEdited && entry.updatedAt && (
                 <div>
-                  <span className="font-semibold text-[#0B5D3B]">বদলানো হয়েছে</span>
+                  <span className="font-semibold text-[#0B5D3B]">
+                    {bi('বদলানো হয়েছে', 'Edited')}
+                  </span>
                   {updater && <span> ({updater.name})</span>}
                   <span className="tabular-nums">
                     {' '}
-                    · {formatTimestampDhakaDateTime(entry.updatedAt)}
+                    · {formatTimestampDhakaDateTime(entry.updatedAt, lang)}
                   </span>
                 </div>
               )}
@@ -449,12 +456,12 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
             {confirmMode !== 'none' && isActiveManager && (
               <div className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/25 p-4 space-y-3">
                 <div className="text-sm font-bold text-[#991B1B]">
-                  এই বাজার বাতিল করতে চান?
+                  {bi('এই বাজার বাতিল করতে চান?', 'Cancel this bazar entry?')}
                 </div>
                 <input
                   type="text"
                   maxLength={BAZAR_CONSTRAINTS.VOID_REASON_MAX}
-                  placeholder="কারণ লিখুন (ঐচ্ছিক)"
+                  placeholder={bi('কারণ লিখুন (ঐচ্ছিক)', 'Reason (optional)')}
                   value={reason}
                   disabled={busy}
                   onChange={(e) => setReason(e.target.value)}
@@ -468,7 +475,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
                     className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
                   >
                     {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-                    <span>বাতিল নিশ্চিত করুন</span>
+                    <span>{bi('বাতিল নিশ্চিত করুন', 'Confirm cancel')}</span>
                   </button>
                   <button
                     type="button"
@@ -479,7 +486,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
                     }}
                     className="min-h-[44px] px-4 rounded-xl bg-white border border-[#E3E9E4] text-[#14201A] font-semibold text-sm cursor-pointer"
                   >
-                    ফিরে যান
+                    {t('common.back')}
                   </button>
                 </div>
               </div>
@@ -506,7 +513,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
                     ) : (
                       <Check className="w-4 h-4" />
                     )}
-                    <span>অনুমোদন করুন</span>
+                    <span>{bi('অনুমোদন করুন', 'Approve')}</span>
                   </button>
                 )}
 
@@ -516,7 +523,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
                     disabled={busy}
                     onClick={() => {
                       if (isMonthClosed) {
-                        showToast(LOCKED_MONTH_TOAST);
+                        showToast(getLockedMonthToast(lang));
                         return;
                       }
                       onClose();
@@ -533,7 +540,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
                     ) : (
                       <Pencil className="w-4 h-4 text-[#0B5D3B]" />
                     )}
-                    <span>বদলান</span>
+                    <span>{bi('বদলান', 'Edit')}</span>
                   </button>
                 )}
 
@@ -543,7 +550,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
                     disabled={busy}
                     onClick={() => {
                       if (isMonthClosed) {
-                        showToast(LOCKED_MONTH_TOAST);
+                        showToast(getLockedMonthToast(lang));
                         return;
                       }
                       setConfirmMode(isPending ? 'reject' : 'void');
@@ -559,7 +566,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
                     ) : (
                       <Ban className="w-4 h-4" />
                     )}
-                    <span>বাতিল করুন</span>
+                    <span>{bi('বাতিল করুন', 'Void')}</span>
                   </button>
                 )}
               </div>
@@ -578,7 +585,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
         >
           <button
             type="button"
-            aria-label="বন্ধ করুন"
+            aria-label={t('common.close')}
             onClick={() => setReceiptZoomOpen(false)}
             className="absolute top-4 right-4 w-11 h-11 rounded-full bg-white/15 text-white flex items-center justify-center cursor-pointer"
           >
@@ -586,7 +593,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
           </button>
           <img
             src={entry.receiptUrl}
-            alt="রসিদের ছবি"
+            alt={bi('রসিদের ছবি', 'Receipt photo')}
             className="max-w-full max-h-[88dvh] rounded-xl object-contain"
           />
         </div>

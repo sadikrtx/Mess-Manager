@@ -24,6 +24,7 @@ import {
   startAdminSession,
   touchStaffLastLogin,
 } from '../../lib/adminService';
+import { getSafeUiErrorMessage } from '../../lib/authErrors';
 import { auth } from '../../lib/firebase';
 
 export const AdminLoginPage: React.FC = () => {
@@ -93,11 +94,13 @@ export const AdminLoginPage: React.FC = () => {
       await signInWithGoogle();
       await completeAdminVerification();
     } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Google লগইন করা যায়নি। আবার চেষ্টা করুন।';
-      setErrorMsg(msg);
+      setErrorMsg(
+        getSafeUiErrorMessage(
+          err,
+          bi(lang, 'Google লগইন করা যায়নি। আবার চেষ্টা করুন।', 'Google sign-in failed. Please try again.'),
+          lang
+        )
+      );
     } finally {
       setSubmitting(false);
     }
@@ -117,11 +120,13 @@ export const AdminLoginPage: React.FC = () => {
       await signInWithEmail(trimmedEmail, password);
       await completeAdminVerification();
     } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'ইমেইল বা পাসওয়ার্ড সঠিক নয়।';
-      setErrorMsg(msg);
+      setErrorMsg(
+        getSafeUiErrorMessage(
+          err,
+          bi(lang, 'ইমেইল বা পাসওয়ার্ড সঠিক নয়।', 'Incorrect email or password.'),
+          lang
+        )
+      );
     } finally {
       setSubmitting(false);
     }

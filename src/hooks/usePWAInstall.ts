@@ -30,6 +30,24 @@ export function initPWAUpdateRegistration() {
   if (swRegistered || typeof window === 'undefined') return;
   swRegistered = true;
 
+  if (import.meta.env.DEV) {
+    try {
+      if ('serviceWorker' in navigator) {
+        void navigator.serviceWorker.getRegistrations().then((regs) => {
+          regs.forEach((reg) => {
+            const url = reg.active?.scriptURL || reg.installing?.scriptURL || reg.waiting?.scriptURL || '';
+            if (url.includes('dev-sw')) {
+              void reg.unregister();
+            }
+          });
+        });
+      }
+    } catch {
+      // Ignore cleanup errors
+    }
+    return;
+  }
+
   try {
     const updateSW = registerSW({
       immediate: true,

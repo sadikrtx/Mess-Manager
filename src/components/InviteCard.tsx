@@ -63,7 +63,7 @@ export const InviteCard: React.FC<InviteCardProps> = ({
   const { user, profile } = useAuth();
   const { patchLocalMess } = useMess();
   const { isOnline } = useOfflineSync();
-  const { t } = usePreferences();
+  const { t, bi } = usePreferences();
   const { showToast } = useToast();
 
   const [collapsed, setCollapsed] = useState<boolean>(() => {
@@ -121,7 +121,10 @@ export const InviteCard: React.FC<InviteCardProps> = ({
   const [toggling, setToggling] = useState(false);
 
   const inviteLink = buildInviteLink(mess.inviteCode);
-  const shareText = `${mess.name}-এ যোগ দিতে এই লিংকে চাপ দিন: ${inviteLink}`;
+  const shareText = bi(
+    `${mess.name}-এ যোগ দিতে এই লিংকে চাপ দিন: ${inviteLink}`,
+    `Tap this link to join ${mess.name}: ${inviteLink}`
+  );
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
 
   useEffect(() => {
@@ -151,9 +154,9 @@ export const InviteCard: React.FC<InviteCardProps> = ({
     if (!mess.inviteEnabled) return;
     const copied = await copyTextToClipboard(inviteLink);
     if (copied) {
-      showToast('লিংক কপি হয়েছে ✓');
+      showToast(bi('লিংক কপি হয়েছে ✓', 'Link copied ✓'));
     } else {
-      showToast('লিংক কপি করা যায়নি।', 'error');
+      showToast(bi('লিংক কপি করা যায়নি।', 'Could not copy link.'), 'error');
     }
   };
 
@@ -200,10 +203,16 @@ export const InviteCard: React.FC<InviteCardProps> = ({
         });
       }
       setConfirmRegenerate(false);
-      showToast('নতুন কোড তৈরি হয়েছে ✓');
+      showToast(bi('নতুন কোড তৈরি হয়েছে ✓', 'New code created ✓'));
     } catch (err) {
       console.error('Regenerate invite code failed:', err);
-      showToast('নতুন কোড তৈরি করা যায়নি। আবার চেষ্টা করুন।', 'error');
+      showToast(
+        bi(
+          'নতুন কোড তৈরি করা যায়নি। আবার চেষ্টা করুন।',
+          'Could not generate a new code. Please try again.'
+        ),
+        'error'
+      );
     } finally {
       setRegenerating(false);
     }
@@ -239,10 +248,20 @@ export const InviteCard: React.FC<InviteCardProps> = ({
           after: nextEnabled ? 'চালু' : 'বন্ধ',
         });
       }
-      showToast(nextEnabled ? 'আমন্ত্রণ চালু করা হয়েছে ✓' : 'আমন্ত্রণ বন্ধ করা হয়েছে');
+      showToast(
+        nextEnabled
+          ? bi('আমন্ত্রণ চালু করা হয়েছে ✓', 'Invite enabled ✓')
+          : bi('আমন্ত্রণ বন্ধ করা হয়েছে', 'Invite disabled')
+      );
     } catch (err) {
       console.error('Toggle invite failed:', err);
-      showToast('আমন্ত্রণ পরিবর্তন করা যায়নি। আবার চেষ্টা করুন।', 'error');
+      showToast(
+        bi(
+          'আমন্ত্রণ পরিবর্তন করা যায়নি। আবার চেষ্টা করুন।',
+          'Could not update invite settings. Please try again.'
+        ),
+        'error'
+      );
     } finally {
       setToggling(false);
     }
@@ -261,10 +280,12 @@ export const InviteCard: React.FC<InviteCardProps> = ({
         >
           <div className="min-w-0">
             <h2 className="text-base sm:text-lg font-bold text-[#14201A]">
-              সদস্যদের আমন্ত্রণ জানান
+              {bi('সদস্যদের আমন্ত্রণ জানান', 'Invite members')}
             </h2>
             <p className="text-xs font-medium text-[#5B6B62] tabular-nums mt-0.5">
-              {isDisabled ? 'আমন্ত্রণ বন্ধ আছে' : `কোড: ${mess.inviteCode}`}
+              {isDisabled
+                ? bi('আমন্ত্রণ বন্ধ আছে', 'Invites paused')
+                : bi(`কোড: ${mess.inviteCode}`, `Code: ${mess.inviteCode}`)}
             </p>
           </div>
           <span className="w-9 h-9 rounded-xl bg-[#F7F8F5] text-[#5B6B62] flex items-center justify-center shrink-0">
@@ -277,7 +298,7 @@ export const InviteCard: React.FC<InviteCardProps> = ({
         </button>
       ) : (
         <h2 className="text-lg sm:text-xl font-bold text-[#14201A]">
-          সদস্যদের আমন্ত্রণ জানান
+          {bi('সদস্যদের আমন্ত্রণ জানান', 'Invite members')}
         </h2>
       )}
 
@@ -298,7 +319,7 @@ export const InviteCard: React.FC<InviteCardProps> = ({
               {qrDataUrl ? (
                 <img
                   src={qrDataUrl}
-                  alt={`${mess.name} আমন্ত্রণ QR কোড`}
+                  alt={bi(`${mess.name} আমন্ত্রণ QR কোড`, `${mess.name} invite QR code`)}
                   className="w-[204px] h-[204px] object-contain"
                 />
               ) : (
@@ -318,7 +339,7 @@ export const InviteCard: React.FC<InviteCardProps> = ({
               <div className="absolute inset-0 rounded-2xl bg-white/65 backdrop-blur-[1px] flex flex-col items-center justify-center p-4">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-[#14201A] text-white px-4 py-1.5 text-sm font-semibold shadow-sm">
                   <ShieldOff className="w-4 h-4" />
-                  আমন্ত্রণ বন্ধ আছে
+                  {bi('আমন্ত্রণ বন্ধ আছে', 'Invites paused')}
                 </span>
               </div>
             )}
@@ -345,7 +366,7 @@ export const InviteCard: React.FC<InviteCardProps> = ({
               className="min-h-[48px] px-4 rounded-xl border border-[#0B5D3B] text-[#0B5D3B] hover:bg-[#EAF4EE] font-semibold text-sm sm:text-[15px] inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
             >
               <Copy className="w-4 h-4 shrink-0" />
-              <span>লিংক কপি করুন</span>
+              <span>{bi('লিংক কপি করুন', 'Copy link')}</span>
             </button>
 
             <button
@@ -355,7 +376,7 @@ export const InviteCard: React.FC<InviteCardProps> = ({
               className="min-h-[48px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-sm sm:text-[15px] inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
             >
               <Share2 className="w-4 h-4 shrink-0" />
-              <span>শেয়ার করুন</span>
+              <span>{bi('শেয়ার করুন', 'Share')}</span>
             </button>
 
             {isDisabled ? (
@@ -365,7 +386,7 @@ export const InviteCard: React.FC<InviteCardProps> = ({
                 className="sm:col-span-2 min-h-[48px] px-4 rounded-xl bg-white border border-[#E3E9E4] text-[#5B6B62] font-semibold text-sm sm:text-[15px] inline-flex items-center justify-center gap-2 opacity-45 cursor-not-allowed"
               >
                 <MessageCircle className="w-5 h-5 text-[#25D366] shrink-0" />
-                <span>WhatsApp-এ পাঠান</span>
+                <span>{bi('WhatsApp-এ পাঠান', 'Send on WhatsApp')}</span>
               </button>
             ) : (
               <a
@@ -375,7 +396,7 @@ export const InviteCard: React.FC<InviteCardProps> = ({
                 className="sm:col-span-2 min-h-[48px] px-4 rounded-xl bg-white border border-[#0B5D3B]/35 hover:border-[#25D366] hover:bg-[#F0FDF4] text-[#14201A] font-semibold text-sm sm:text-[15px] inline-flex items-center justify-center gap-2 transition-colors"
               >
                 <MessageCircle className="w-5 h-5 text-[#25D366] shrink-0" />
-                <span>WhatsApp-এ পাঠান</span>
+                <span>{bi('WhatsApp-এ পাঠান', 'Send on WhatsApp')}</span>
               </a>
             )}
           </div>
@@ -390,7 +411,7 @@ export const InviteCard: React.FC<InviteCardProps> = ({
               className="min-h-[40px] text-sm font-semibold text-[#5B6B62] hover:text-[#0B5D3B] inline-flex items-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
             >
               <RefreshCw className={`w-4 h-4 ${regenerating ? 'animate-spin' : ''}`} />
-              <span>নতুন কোড বানান</span>
+              <span>{bi('নতুন কোড বানান', 'Generate new code')}</span>
             </button>
 
             <button
@@ -409,7 +430,11 @@ export const InviteCard: React.FC<InviteCardProps> = ({
               ) : (
                 <Power className="w-4 h-4" />
               )}
-              <span>{isDisabled ? 'আমন্ত্রণ চালু করুন' : 'আমন্ত্রণ বন্ধ করুন'}</span>
+              <span>
+                {isDisabled
+                  ? bi('আমন্ত্রণ চালু করুন', 'Enable invites')
+                  : bi('আমন্ত্রণ বন্ধ করুন', 'Pause invites')}
+              </span>
             </button>
           </div>
         </div>
@@ -429,7 +454,10 @@ export const InviteCard: React.FC<InviteCardProps> = ({
         >
           <div className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-6 pb-8 sm:p-7">
             <h3 id="regen-confirm-title" className="text-lg font-bold text-[#14201A] leading-snug">
-              নতুন কোড বানালে পুরোনো লিংক আর কাজ করবে না। ঠিক আছে?
+              {bi(
+                'নতুন কোড বানালে পুরোনো লিংক আর কাজ করবে না। ঠিক আছে?',
+                'Generating a new code will deactivate the old invite link. Continue?'
+              )}
             </h3>
 
             <div className="mt-6 flex flex-col sm:flex-row gap-2.5">
@@ -440,7 +468,7 @@ export const InviteCard: React.FC<InviteCardProps> = ({
                 className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
               >
                 {regenerating && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>ঠিক আছে</span>
+                <span>{bi('ঠিক আছে', 'Confirm')}</span>
               </button>
               <button
                 type="button"
@@ -448,7 +476,7 @@ export const InviteCard: React.FC<InviteCardProps> = ({
                 onClick={() => setConfirmRegenerate(false)}
                 className="flex-1 min-h-[48px] px-4 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
               >
-                বাতিল
+                {t('common.cancel')}
               </button>
             </div>
           </div>

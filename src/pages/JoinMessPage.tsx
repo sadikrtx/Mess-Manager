@@ -55,7 +55,7 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
   const { code: routeCode } = useParams<{ code?: string }>();
   const { user, profile, authReady } = useAuth();
   const { selectedMess, selectMess, refreshMesses } = useMess();
-  const { bi } = usePreferences();
+  const { lang, t, bi } = usePreferences();
   const { showToast } = useToast();
   const isOnline = useOnlineStatus();
   const navigate = useNavigate();
@@ -448,7 +448,7 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
               <button
                 type="button"
                 onClick={handleBack}
-                aria-label="পিছনে যান"
+                aria-label={t('common.back')}
                 className="w-11 h-11 -ml-2 rounded-xl text-[#14201A] hover:bg-[#F7F8F5] flex items-center justify-center cursor-pointer"
               >
                 <ArrowLeft className="w-5 h-5" />
@@ -525,7 +525,7 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
                       inputMode="text"
                       autoCapitalize="characters"
                       autoComplete="off"
-                      aria-label={`Code character ${index + 1}`}
+                      aria-label={bi(`কোডের অক্ষর ${index + 1}`, `Code character ${index + 1}`)}
                       maxLength={6}
                       value={digit}
                       onChange={(e) => handleDigitChange(index, e.target.value)}
@@ -774,7 +774,7 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
                       {claimPreview.memberName} — {claimPreview.messName}
                     </div>
                     <div className="text-xs font-semibold text-[#5B6B62] tabular-nums">
-                      {bi('যোগ:', 'Joined:')} {formatDisplayDate(claimPreview.memberJoinDate)}
+                      {bi('যোগ:', 'Joined:')} {formatDisplayDate(claimPreview.memberJoinDate, lang)}
                     </div>
                   </div>
 

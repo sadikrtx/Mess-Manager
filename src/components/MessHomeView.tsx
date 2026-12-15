@@ -1331,7 +1331,13 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
             .filter((row) => row.res && row.res.configured)
             .map(({ key, label, icon: RowIcon, res }) => {
               if (!res) return null;
-              const isMine = Boolean(user && res.memberId === user.uid);
+              const isMine = Boolean(
+                (myMember &&
+                  (res.memberId === myMember.id ||
+                    (myMember.previousMemberId &&
+                      res.memberId === myMember.previousMemberId))) ||
+                  (user && res.memberId === user.uid)
+              );
               return (
                 <div
                   key={key}

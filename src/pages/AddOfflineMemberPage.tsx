@@ -4,8 +4,10 @@ import { AlertCircle, ArrowLeft, Loader2, ShieldAlert } from 'lucide-react';
 import { OfflineScreen } from '../components/OfflineScreen';
 import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
+import { usePreferences } from '../contexts/PreferencesContext';
 import { useToast } from '../contexts/ToastContext';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { getSafeUiErrorMessage } from '../lib/authErrors';
 import { formatDisplayDate, getTodayDhakaYMD, isFutureDhakaDate, isValidYMD } from '../lib/dateUtils';
 import { addOfflineMember, MEMBER_CONSTRAINTS } from '../lib/messService';
 import { appendAuditLog } from '../lib/auditService';
@@ -20,6 +22,7 @@ export const AddOfflineMemberPage: React.FC = () => {
     refreshMembers,
     patchLocalMess,
   } = useMess();
+  const { lang, t, bi } = usePreferences();
   const { showToast } = useToast();
   const isOnline = useOnlineStatus();
   const navigate = useNavigate();
@@ -71,14 +74,17 @@ export const AddOfflineMemberPage: React.FC = () => {
             <ShieldAlert className="w-6 h-6" />
           </div>
           <h1 className="text-lg font-bold text-[#14201A]">
-            শুধু ম্যানেজার অফলাইন সদস্য যোগ করতে পারবেন।
+            {bi(
+              'শুধু ম্যানেজার অফলাইন সদস্য যোগ করতে পারবেন।',
+              'Only the manager can add offline members.'
+            )}
           </h1>
           <button
             type="button"
             onClick={() => navigate(`/app/members${messQuery}`, { replace: true })}
             className="mt-6 w-full min-h-[48px] rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base transition-colors cursor-pointer"
           >
-            সদস্য তালিকায় ফিরুন
+            {bi('সদস্য তালিকায় ফিরুন', 'Back to members')}
           </button>
         </div>
       </div>
@@ -88,13 +94,13 @@ export const AddOfflineMemberPage: React.FC = () => {
   const validateForm = (): string | null => {
     const trimmedName = name.trim();
     if (!trimmedName) {
-      return 'সদস্যের নাম দিন।';
+      return bi('সদস্যের নাম দিন।', 'Enter member name.');
     }
     if (!isValidYMD(joinDate)) {
-      return 'সঠিক যোগ দেওয়ার তারিখ দিন।';
+      return bi('সঠিক যোগ দেওয়ার তারিখ দিন।', 'Enter a valid join date.');
     }
     if (isFutureDhakaDate(joinDate, todayYMD)) {
-      return 'যোগ দেওয়ার তারিখ ভবিষ্যতের হতে পারে না।';
+      return bi('যোগ দেওয়ার তারিখ ভবিষ্যতের হতে পারে না।', 'Join date cannot be in the future.');
     }
     return null;
   };
@@ -132,11 +138,17 @@ export const AddOfflineMemberPage: React.FC = () => {
         memberCount: selectedMess.memberCount + 1,
       });
       await refreshMembers(selectedMess.id);
-      showToast('সদস্য যোগ হয়েছে ✓');
+      showToast(bi('সদস্য যোগ হয়েছে ✓', 'Member added ✓'));
       navigate(`/app/members${messQuery}`, { replace: true });
     } catch (err) {
       console.error('Add offline member failed:', err);
-      setFormError('সদস্য যোগ করা যায়নি। আবার চেষ্টা করুন।');
+      setFormError(
+        getSafeUiErrorMessage(
+          err,
+          bi('সদস্য যোগ করা যায়নি। আবার চেষ্টা করুন।', 'Could not add member. Please try again.'),
+          lang
+        )
+      );
     } finally {
       setSaving(false);
     }
@@ -173,13 +185,13 @@ export const AddOfflineMemberPage: React.FC = () => {
           <button
             type="button"
             onClick={() => navigate(`/app/members${messQuery}`)}
-            aria-label="পিছনে যান"
+            aria-label={t('common.back')}
             className="w-11 h-11 -ml-2 rounded-xl text-[#14201A] hover:bg-[#F7F8F5] flex items-center justify-center shrink-0 cursor-pointer"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
           <h1 className="text-lg font-bold text-[#14201A] truncate">
-            অফলাইন সদস্য যোগ করুন
+            {bi('অফলাইন সদস্য যোগ করুন', 'Add offline member')}
           </h1>
         </div>
       </header>
@@ -202,7 +214,7 @@ export const AddOfflineMemberPage: React.FC = () => {
                 htmlFor="offline-member-name"
                 className="block text-sm font-semibold text-[#14201A] mb-1.5"
               >
-                নাম <span className="text-[#DC2626]">*</span>
+                {bi('নাম', 'Name')} <span className="text-[#DC2626]">*</span>
               </label>
               <input
                 id="offline-member-name"
@@ -222,7 +234,7 @@ export const AddOfflineMemberPage: React.FC = () => {
                 htmlFor="offline-member-mobile"
                 className="block text-sm font-semibold text-[#14201A] mb-1.5"
               >
-                মোবাইল নম্বর
+                {bi('মোবাইল নম্বর', 'Mobile number')}
               </label>
               <input
                 id="offline-member-mobile"
@@ -242,7 +254,7 @@ export const AddOfflineMemberPage: React.FC = () => {
                   htmlFor="offline-member-room"
                   className="block text-sm font-semibold text-[#14201A] mb-1.5"
                 >
-                  রুম
+                  {bi('রুম', 'Room')}
                 </label>
                 <select
                   id="offline-member-room"
@@ -251,7 +263,7 @@ export const AddOfflineMemberPage: React.FC = () => {
                   disabled={saving}
                   className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-[#14201A] text-base focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
                 >
-                  <option value="">রুম নেই</option>
+                  <option value="">{bi('রুম নেই', 'No room')}</option>
                   {rooms.map((room) => (
                     <option key={room.id} value={room.id}>
                       {room.name}
@@ -265,7 +277,7 @@ export const AddOfflineMemberPage: React.FC = () => {
                   htmlFor="offline-member-bed"
                   className="block text-sm font-semibold text-[#14201A] mb-1.5"
                 >
-                  বেড
+                  {bi('বেড', 'Bed')}
                 </label>
                 <input
                   id="offline-member-bed"
@@ -284,7 +296,7 @@ export const AddOfflineMemberPage: React.FC = () => {
                 htmlFor="offline-member-joindate"
                 className="block text-sm font-semibold text-[#14201A] mb-1.5"
               >
-                যোগ দেওয়ার তারিখ
+                {bi('যোগ দেওয়ার তারিখ', 'Join date')}
               </label>
               <input
                 id="offline-member-joindate"
@@ -305,7 +317,7 @@ export const AddOfflineMemberPage: React.FC = () => {
                 className="flex-1 min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
               >
                 {saving && <Loader2 className="w-5 h-5 animate-spin" />}
-                <span>সদস্য যোগ করুন</span>
+                <span>{bi('সদস্য যোগ করুন', 'Add member')}</span>
               </button>
               <button
                 type="button"
@@ -313,7 +325,7 @@ export const AddOfflineMemberPage: React.FC = () => {
                 onClick={() => navigate(`/app/members${messQuery}`)}
                 className="sm:w-32 min-h-[48px] px-5 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
               >
-                বাতিল
+                {t('common.cancel')}
               </button>
             </div>
           </form>
@@ -329,7 +341,10 @@ export const AddOfflineMemberPage: React.FC = () => {
         >
           <div className="w-full max-w-sm rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-6">
             <h2 className="text-base sm:text-lg font-bold text-[#14201A] leading-snug">
-              এই নামে একজন সদস্য ইতিমধ্যে আছেন। তবুও যোগ করবেন?
+              {bi(
+                'এই নামে একজন সদস্য ইতিমধ্যে আছেন। তবুও যোগ করবেন?',
+                'A member with this name already exists. Add anyway?'
+              )}
             </h2>
 
             <div className="mt-6 flex flex-col sm:flex-row gap-2.5">
@@ -339,7 +354,7 @@ export const AddOfflineMemberPage: React.FC = () => {
                 onClick={() => void commitSave()}
                 className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base transition-colors cursor-pointer"
               >
-                যোগ করুন
+                {bi('যোগ করুন', 'Add')}
               </button>
               <button
                 type="button"
@@ -347,7 +362,7 @@ export const AddOfflineMemberPage: React.FC = () => {
                 onClick={() => setDuplicateConfirmOpen(false)}
                 className="flex-1 min-h-[48px] px-4 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
               >
-                বাতিল
+                {t('common.cancel')}
               </button>
             </div>
           </div>

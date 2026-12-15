@@ -129,7 +129,7 @@ export const MembersPage: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate(`/app${messQuery}`)}
-              aria-label="হোমে ফিরে যান"
+              aria-label={t('common.back')}
               className="w-11 h-11 -ml-2 rounded-xl text-[#14201A] hover:bg-[#F7F8F5] flex items-center justify-center shrink-0 cursor-pointer"
             >
               <ArrowLeft className="w-5 h-5" />

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowUpCircle, ExternalLink, RefreshCw, X } from 'lucide-react';
+import { usePreferences } from '../contexts/PreferencesContext';
 import { APP_VERSION } from '../lib/adminConfig';
 import { isAppUpdateAvailable, isSafeHttpsUrl } from '../lib/adminEngine';
 import {
@@ -10,6 +11,7 @@ import {
 const UPDATE_BANNER_DISMISS_PREFIX = 'mm_update_dismissed_';
 
 export const AppUpdateBanner: React.FC = () => {
+  const { bi } = usePreferences();
   const [settings, setSettings] = useState<AppUpdateSettingsDoc | null>(null);
   const [dismissed, setDismissed] = useState(false);
 
@@ -46,7 +48,10 @@ export const AppUpdateBanner: React.FC = () => {
     settings.link && isSafeHttpsUrl(settings.link) ? settings.link.trim() : '';
   const displayMessage =
     settings.message.trim() ||
-    `নতুন ভার্সন (${settings.latestVersion}) এসেছে। আরও ভালো অভিজ্ঞতার জন্য আপডেট করুন।`;
+    bi(
+      `নতুন ভার্সন (${settings.latestVersion}) এসেছে। আরও ভালো অভিজ্ঞতার জন্য আপডেট করুন।`,
+      `A new version (${settings.latestVersion}) is available. Please update for the best experience.`
+    );
 
   const handleDismiss = () => {
     setDismissed(true);
@@ -77,10 +82,13 @@ export const AppUpdateBanner: React.FC = () => {
               id="force-update-title"
               className="text-lg font-bold text-[#14201A]"
             >
-              অ্যাপ আপডেট প্রয়োজন
+              {bi('অ্যাপ আপডেট প্রয়োজন', 'App update required')}
             </h2>
             <p className="text-xs font-semibold text-[#5B6B62] tabular-nums">
-              বর্তমান ভার্সন {APP_VERSION} → নতুন ভার্সন {settings.latestVersion}
+              {bi(
+                `বর্তমান ভার্সন ${APP_VERSION} → নতুন ভার্সন ${settings.latestVersion}`,
+                `Current version ${APP_VERSION} → New version ${settings.latestVersion}`
+              )}
             </p>
           </div>
           <p className="text-sm text-[#14201A] leading-relaxed whitespace-pre-line break-words">
@@ -94,7 +102,7 @@ export const AppUpdateBanner: React.FC = () => {
                 rel="noopener noreferrer"
                 className="w-full min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-bold text-base inline-flex items-center justify-center gap-2 transition-colors"
               >
-                <span>আপডেট করুন</span>
+                <span>{bi('আপডেট করুন', 'Update')}</span>
                 <ExternalLink className="w-4 h-4" />
               </a>
             ) : (
@@ -104,7 +112,7 @@ export const AppUpdateBanner: React.FC = () => {
                 className="w-full min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-bold text-base inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <RefreshCw className="w-4 h-4" />
-                <span>এখনই রিলোড করুন</span>
+                <span>{bi('এখনই রিলোড করুন', 'Reload now')}</span>
               </button>
             )}
           </div>
@@ -122,7 +130,10 @@ export const AppUpdateBanner: React.FC = () => {
         <ArrowUpCircle className="w-5 h-5 text-[#F97316] shrink-0 mt-0.5" />
         <div className="min-w-0">
           <div className="text-sm font-bold text-[#14201A] tabular-nums">
-            নতুন আপডেট (v{settings.latestVersion})
+            {bi(
+              `নতুন আপডেট (v${settings.latestVersion})`,
+              `New update (v${settings.latestVersion})`
+            )}
           </div>
           <p className="text-xs sm:text-sm text-[#5B6B62] mt-0.5 break-words">
             {displayMessage}
@@ -138,7 +149,7 @@ export const AppUpdateBanner: React.FC = () => {
             rel="noopener noreferrer"
             className="min-h-[38px] px-3.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
           >
-            <span>আপডেট</span>
+            <span>{bi('আপডেট', 'Update')}</span>
             <ExternalLink className="w-3.5 h-3.5" />
           </a>
         ) : (
@@ -148,12 +159,12 @@ export const AppUpdateBanner: React.FC = () => {
             className="min-h-[38px] px-3.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
-            <span>রিফ্রেশ</span>
+            <span>{bi('রিফ্রেশ', 'Refresh')}</span>
           </button>
         )}
         <button
           type="button"
-          aria-label="আপডেট ব্যানার বন্ধ করুন"
+          aria-label={bi('আপডেট ব্যানার বন্ধ করুন', 'Dismiss update banner')}
           onClick={handleDismiss}
           className="w-9 h-9 rounded-xl text-[#5B6B62] hover:bg-white/80 hover:text-[#14201A] flex items-center justify-center cursor-pointer"
         >

@@ -90,7 +90,7 @@ export const ReportPage: React.FC = () => {
   const [searchParams] = useSearchParams();
 
   const todayYMD = getTodayDhakaYMD();
-  const generatedDateLabel = formatDisplayDate(todayYMD);
+  const generatedDateLabel = formatDisplayDate(todayYMD, lang);
 
   const maxMonthRange = useMemo<MessMonthRange>(() => {
     const startDay = selectedMess?.monthStartDay ?? 1;
@@ -106,7 +106,7 @@ export const ReportPage: React.FC = () => {
   const [selectedPersonalMemberId, setSelectedPersonalMemberId] = useState<string>('');
 
   const [rawSnapshot, setRawSnapshot] = useState<HisabRawSnapshot | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
 
   // Export UI states (single lock prevents double-generation)
   const [busyAction, setBusyAction] = useState<ExportActionKind | null>(null);
@@ -147,7 +147,7 @@ export const ReportPage: React.FC = () => {
   // Live Firestore subscription (exact same data stream as HisabTabView)
   useEffect(() => {
     if (!selectedMess) return;
-    setLoadError(null);
+    setLoadError(false);
     const cached = getCachedHisabSnapshot(selectedMess.id, monthRange);
     setRawSnapshot(cached);
 
@@ -159,13 +159,7 @@ export const ReportPage: React.FC = () => {
         setRawSnapshot(snap);
       },
       onError: () => {
-        setLoadError(
-          bi(
-            lang,
-            'রিপোর্টের তথ্য লোড করা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।',
-            'Could not load report data. Please check your connection and try again.'
-          )
-        );
+        setLoadError(true);
       },
     });
 
@@ -246,6 +240,9 @@ export const ReportPage: React.FC = () => {
     const map = new Map<string, string>();
     for (const m of members) {
       map.set(m.id, m.name);
+      if (m.previousMemberId && !map.has(m.previousMemberId)) {
+        map.set(m.previousMemberId, m.name);
+      }
     }
     if (hisab) {
       for (const r of hisab.members) {
@@ -272,8 +269,18 @@ export const ReportPage: React.FC = () => {
       prevMonthLabel: prevState.prevRange.label,
       prevIsClosed: prevState.prevIsClosed,
       myMemberId: myMember?.id ?? null,
+      myPreviousMemberId: myMember?.previousMemberId ?? null,
+      lang,
     });
-  }, [hisab, prevState.prevHisab, prevState.prevRange.label, prevState.prevIsClosed, myMember?.id]);
+  }, [
+    hisab,
+    prevState.prevHisab,
+    prevState.prevRange.label,
+    prevState.prevIsClosed,
+    myMember?.id,
+    myMember?.previousMemberId,
+    lang,
+  ]);
 
   // Paginated slices for multi-page A4 PDF export
   const fullPdfPages = useMemo(
@@ -320,6 +327,7 @@ export const ReportPage: React.FC = () => {
         row: personalRow,
         mealRate: hisab.mealRate,
         hasNoBazar: hisab.hasNoBazar,
+        lang,
       });
     }
     if (reportType === 'bazar' && bazarData) {
@@ -327,14 +335,16 @@ export const ReportPage: React.FC = () => {
         messName: selectedMess.name,
         monthLabel: monthRange.label,
         data: bazarData,
+        lang,
       });
     }
     return formatFullReportTextSummary({
       messName: selectedMess.name,
       monthLabel: monthRange.label,
       hisab,
+      lang,
     });
-  }, [selectedMess, hisab, reportType, personalRow, bazarData, monthRange.label]);
+  }, [selectedMess, hisab, reportType, personalRow, bazarData, monthRange.label, lang]);
 
   const filenameSuffix = useMemo(() => {
     if (reportType === 'personal') return 'personal';
@@ -398,7 +408,7 @@ export const ReportPage: React.FC = () => {
 
         if (action === 'whatsapp') {
           const el = pngCaptureRef.current;
-          if (!el) throw new Error('রিপোর্ট লোড হয়নি।');
+          if (!el) throw new Error(bi(lang, 'রিপোর্ট লোড হয়নি।', 'Report is not ready.'));
           const blob = await captureElementToPngBlob(el, 2);
 
           if (canWebSharePngFile()) {
@@ -406,7 +416,11 @@ export const ReportPage: React.FC = () => {
             try {
               await navigator.share({
                 files: [file],
-                title: `${selectedMess.name} — ${monthRange.label} হিসাব`,
+                title: bi(
+                  lang,
+                  `${selectedMess.name} — ${monthRange.label} হিসাব`,
+                  `${selectedMess.name} — ${monthRange.label} Report`
+                ),
                 text: summaryText,
               });
               return;
@@ -444,7 +458,11 @@ export const ReportPage: React.FC = () => {
             try {
               await navigator.share({
                 files: [file],
-                title: `${selectedMess.name} — ${monthRange.label} হিসাব`,
+                title: bi(
+                  lang,
+                  `${selectedMess.name} — ${monthRange.label} হিসাব`,
+                  `${selectedMess.name} — ${monthRange.label} Report`
+                ),
                 text: summaryText,
               });
               return;
@@ -459,7 +477,11 @@ export const ReportPage: React.FC = () => {
           } else if (canWebShareText()) {
             try {
               await navigator.share({
-                title: `${selectedMess.name} — ${monthRange.label} হিসাব`,
+                title: bi(
+                  lang,
+                  `${selectedMess.name} — ${monthRange.label} হিসাব`,
+                  `${selectedMess.name} — ${monthRange.label} Report`
+                ),
                 text: summaryText,
               });
               return;
@@ -629,7 +651,7 @@ export const ReportPage: React.FC = () => {
           {/* Report Type Tabs */}
           <div
             role="tablist"
-            aria-label="রিপোর্টের ধরন"
+            aria-label={bi(lang, 'রিপোর্টের ধরন', 'Report type')}
             className="grid grid-cols-3 gap-2 pt-1"
           >
             <button
@@ -727,7 +749,13 @@ export const ReportPage: React.FC = () => {
             className="rounded-2xl bg-[#FEF2F2] border border-[#DC2626]/25 p-4 flex items-start gap-2.5 text-sm font-semibold text-[#DC2626]"
           >
             <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-            <span>{loadError}</span>
+            <span>
+              {bi(
+                lang,
+                'রিপোর্টের তথ্য লোড করা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।',
+                'Could not load report data. Please check your connection and try again.'
+              )}
+            </span>
           </div>
         )}
 
@@ -975,6 +1003,7 @@ export const ReportPage: React.FC = () => {
                       isClosedMonth={isClosedMonth}
                       settlementsByMemberId={settlementsByMemberId}
                       generatedDateLabel={generatedDateLabel}
+                      lang={lang}
                     />
                   )}
 
@@ -990,6 +1019,7 @@ export const ReportPage: React.FC = () => {
                         settlementsByMemberId?.get(personalRow.memberId) ?? null
                       }
                       generatedDateLabel={generatedDateLabel}
+                      lang={lang}
                     />
                   )}
 
@@ -1002,6 +1032,7 @@ export const ReportPage: React.FC = () => {
                       data={bazarData}
                       memberNameById={memberNameById}
                       generatedDateLabel={generatedDateLabel}
+                      lang={lang}
                     />
                   )}
                 </div>
@@ -1036,6 +1067,7 @@ export const ReportPage: React.FC = () => {
                 isClosedMonth={isClosedMonth}
                 settlementsByMemberId={settlementsByMemberId}
                 generatedDateLabel={generatedDateLabel}
+                lang={lang}
               />
             )}
             {reportType === 'personal' && personalRow && (
@@ -1050,6 +1082,7 @@ export const ReportPage: React.FC = () => {
                   settlementsByMemberId?.get(personalRow.memberId) ?? null
                 }
                 generatedDateLabel={generatedDateLabel}
+                lang={lang}
               />
             )}
             {reportType === 'bazar' && bazarData && (
@@ -1061,6 +1094,7 @@ export const ReportPage: React.FC = () => {
                 data={bazarData}
                 memberNameById={memberNameById}
                 generatedDateLabel={generatedDateLabel}
+                lang={lang}
               />
             )}
           </div>
@@ -1086,6 +1120,7 @@ export const ReportPage: React.FC = () => {
                   isContinuationPage={idx > 0}
                   pageNumber={idx + 1}
                   totalPages={fullPdfPages.length}
+                  lang={lang}
                 />
               </div>
             ))}
@@ -1107,6 +1142,7 @@ export const ReportPage: React.FC = () => {
                   settlementsByMemberId?.get(personalRow.memberId) ?? null
                 }
                 generatedDateLabel={generatedDateLabel}
+                lang={lang}
               />
             </div>
           )}
@@ -1132,6 +1168,7 @@ export const ReportPage: React.FC = () => {
                   isContinuationPage={idx > 0}
                   pageNumber={idx + 1}
                   totalPages={bazarPdfPages.length}
+                  lang={lang}
                 />
               </div>
             ))}

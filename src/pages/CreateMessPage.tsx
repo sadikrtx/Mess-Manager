@@ -5,8 +5,10 @@ import { BrandLogo } from '../components/BrandLogo';
 import { OfflineScreen } from '../components/OfflineScreen';
 import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
+import { usePreferences } from '../contexts/PreferencesContext';
 import { useToast } from '../contexts/ToastContext';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { getSafeUiErrorMessage } from '../lib/authErrors';
 import { createMess, MESS_CONSTRAINTS } from '../lib/messService';
 
 const MONTH_DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
@@ -14,6 +16,7 @@ const MONTH_DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
 export const CreateMessPage: React.FC = () => {
   const { user, profile, authReady } = useAuth();
   const { selectedMess, refreshMesses } = useMess();
+  const { lang, t, bi } = usePreferences();
   const { showToast } = useToast();
   const isOnline = useOnlineStatus();
   const navigate = useNavigate();
@@ -58,14 +61,17 @@ export const CreateMessPage: React.FC = () => {
     setErrorMessage(null);
     const trimmedName = messName.trim();
     if (!trimmedName) {
-      setErrorMessage('মেসের নাম দিন।');
+      setErrorMessage(bi('মেসের নাম দিন।', 'Enter mess name.'));
       return;
     }
 
     setBusy(true);
     try {
       const displayName =
-        profile?.name || user.displayName || user.email?.split('@')[0] || 'ব্যবহারকারী';
+        profile?.name ||
+        user.displayName ||
+        user.email?.split('@')[0] ||
+        bi('ব্যবহারকারী', 'User');
       const created = await createMess({
         uid: user.uid,
         userName: displayName,
@@ -76,11 +82,20 @@ export const CreateMessPage: React.FC = () => {
       });
 
       await refreshMesses(created.id);
-      showToast('মেস তৈরি হয়েছে ✓');
+      showToast(bi('মেস তৈরি হয়েছে ✓', 'Mess created ✓'));
       navigate(`/app?mess=${created.id}`, { replace: true });
     } catch (err) {
       console.error('Create mess failed:', err);
-      setErrorMessage('মেস তৈরি করা যায়নি। আবার চেষ্টা করুন।');
+      setErrorMessage(
+        getSafeUiErrorMessage(
+          err,
+          bi(
+            'মেস তৈরি করা যায়নি। আবার চেষ্টা করুন।',
+            'Could not create mess. Please try again.'
+          ),
+          lang
+        )
+      );
     } finally {
       setBusy(false);
     }
@@ -94,12 +109,14 @@ export const CreateMessPage: React.FC = () => {
           <button
             type="button"
             onClick={handleBack}
-            aria-label="পিছনে যান"
+            aria-label={t('common.back')}
             className="w-11 h-11 -ml-2 rounded-xl text-[#14201A] hover:bg-[#F7F8F5] flex items-center justify-center cursor-pointer"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <h1 className="text-lg font-bold text-[#14201A] truncate">নতুন মেস তৈরি করুন</h1>
+          <h1 className="text-lg font-bold text-[#14201A] truncate">
+            {bi('নতুন মেস তৈরি করুন', 'Create new mess')}
+          </h1>
         </div>
       </header>
 
@@ -122,14 +139,14 @@ export const CreateMessPage: React.FC = () => {
                 htmlFor="mess-name"
                 className="block text-sm font-semibold text-[#14201A] mb-1.5"
               >
-                মেসের নাম
+                {bi('মেসের নাম', 'Mess name')}
               </label>
               <input
                 id="mess-name"
                 type="text"
                 required
                 maxLength={MESS_CONSTRAINTS.NAME_MAX}
-                placeholder="শান্তি নিবাস"
+                placeholder={bi('শান্তি নিবাস', 'Shanti Nibash')}
                 value={messName}
                 onChange={(e) => setMessName(e.target.value)}
                 disabled={busy}
@@ -143,13 +160,13 @@ export const CreateMessPage: React.FC = () => {
                 htmlFor="mess-area"
                 className="block text-sm font-semibold text-[#14201A] mb-1.5"
               >
-                এলাকা / ঠিকানা
+                {bi('এলাকা / ঠিকানা', 'Area / address')}
               </label>
               <input
                 id="mess-area"
                 type="text"
                 maxLength={MESS_CONSTRAINTS.AREA_MAX}
-                placeholder="গাজীপুর চৌরাস্তা"
+                placeholder={bi('গাজীপুর চৌরাস্তা', 'Gazipur Chowrasta')}
                 value={area}
                 onChange={(e) => setArea(e.target.value)}
                 disabled={busy}
@@ -160,11 +177,11 @@ export const CreateMessPage: React.FC = () => {
             {/* 3. মাস শুরুর তারিখ (1-28 chips) */}
             <div>
               <span className="block text-sm font-semibold text-[#14201A] mb-2">
-                মাস শুরুর তারিখ
+                {bi('মাস শুরুর তারিখ', 'Month start day')}
               </span>
               <div
                 role="radiogroup"
-                aria-label="মাস শুরুর তারিখ"
+                aria-label={bi('মাস শুরুর তারিখ', 'Month start day')}
                 className="flex sm:flex-wrap gap-2 overflow-x-auto pb-2 sm:pb-0 -mx-1 px-1"
               >
                 {MONTH_DAYS.map((day) => {
@@ -197,7 +214,7 @@ export const CreateMessPage: React.FC = () => {
               className="w-full min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
             >
               {busy && <Loader2 className="w-5 h-5 animate-spin" />}
-              <span>মেস তৈরি করুন</span>
+              <span>{bi('মেস তৈরি করুন', 'Create mess')}</span>
             </button>
           </form>
         </div>

@@ -17,10 +17,12 @@ import {
 import { db, handleFirestoreError, OperationType } from './firebase';
 import {
   formatTimestampDhakaDate,
+  getMessMonthKey,
   getTodayDhakaYMD,
   isValidYMD,
   timestampToDhakaYMD,
 } from './dateUtils';
+import type { MonthRecord } from './monthCloseEngine';
 import {
   DEFAULT_MEAL_SETTINGS,
   normalizeMealSettings,
@@ -86,6 +88,8 @@ export interface MessMember {
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
   activeClaimCode: string | null;
+  claimedFromCode?: string | null;
+  previousMemberId?: string | null;
 }
 
 export interface MessRoom {
@@ -242,6 +246,20 @@ export function normalizeMemberDoc(
       ? data.activeClaimCode
       : null;
 
+  const rawClaimedFromCode =
+    !isOffline &&
+    typeof data.claimedFromCode === 'string' &&
+    isValidInviteCodeFormat(data.claimedFromCode)
+      ? data.claimedFromCode
+      : null;
+
+  const previousMemberId =
+    !isOffline &&
+    typeof data.previousMemberId === 'string' &&
+    data.previousMemberId.trim().length > 0
+      ? data.previousMemberId.trim()
+      : null;
+
   return {
     id: docId,
     uid,
@@ -260,7 +278,36 @@ export function normalizeMemberDoc(
     createdAt,
     updatedAt,
     activeClaimCode: isOffline ? rawClaimCode : null,
+    claimedFromCode: rawClaimedFromCode,
+    previousMemberId,
   };
+}
+
+export function buildMemberAliasMap(
+  members: ReadonlyArray<{ id: string; previousMemberId?: string | null }>
+): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const m of members) {
+    if (m.previousMemberId && m.previousMemberId !== m.id) {
+      map.set(m.previousMemberId, m.id);
+    }
+  }
+  return map;
+}
+
+export function buildMemberLookupById<
+  T extends { id: string; previousMemberId?: string | null }
+>(members: ReadonlyArray<T>): Map<string, T> {
+  const map = new Map<string, T>();
+  for (const m of members) {
+    if (m.previousMemberId && m.previousMemberId !== m.id && !map.has(m.previousMemberId)) {
+      map.set(m.previousMemberId, m);
+    }
+  }
+  for (const m of members) {
+    map.set(m.id, m);
+  }
+  return map;
 }
 
 export async function createMess(params: {
@@ -601,6 +648,29 @@ export async function fetchMessMembers(messId: string): Promise<MessMember[]> {
     const list: MessMember[] = snap.docs.map((d) =>
       normalizeMemberDoc(d.id, d.data() as Record<string, unknown>)
     );
+
+    // Best-effort fallback for any legacy claimed members created before `previousMemberId` existed
+    const needsClaimLookup = list.filter(
+      (m) => !m.isOffline && m.claimedFromCode && !m.previousMemberId
+    );
+    if (needsClaimLookup.length > 0) {
+      await Promise.all(
+        needsClaimLookup.map(async (member) => {
+          try {
+            if (!member.claimedFromCode) return;
+            const claimSnap = await getDoc(doc(db, 'claimCodes', member.claimedFromCode));
+            if (claimSnap.exists()) {
+              const oldId = claimSnap.data()?.memberId;
+              if (typeof oldId === 'string' && oldId.trim() && oldId !== member.id) {
+                member.previousMemberId = oldId.trim();
+              }
+            }
+          } catch {
+            // Non-critical lookup fallback
+          }
+        })
+      );
+    }
 
     // Order: Active Manager -> Active Members (by joinDate asc, then name) -> Left Members (by leaveDate desc)
     return list.sort((a, b) => {
@@ -1259,6 +1329,7 @@ export async function claimOfflineMember(params: {
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
     claimedFromCode: claim.code,
+    previousMemberId: claim.memberId,
   };
   if (cleanPhotoURL) {
     migratedMemberPayload.photoURL = cleanPhotoURL;
@@ -1287,6 +1358,279 @@ export async function claimOfflineMember(params: {
       OperationType.WRITE,
       `messes/${claim.messId}/members/${uid}`
     );
+  }
+}
+
+/**
+ * Manager-only background reconciliation:
+ * After an offline member claims an app account, re-points any open-month child records
+ * (`bazar`, `deposits`, `fixedCosts`, `meals`, `dutySettings`, `dutyOverrides`) from
+ * `previousMemberId` -> current `member.id`. Closed month snapshots are never modified.
+ */
+export async function reconcileClaimedMemberOpenRecords(params: {
+  messId: string;
+  monthStartDay: number;
+  members: MessMember[];
+  monthsByKey: ReadonlyMap<string, MonthRecord>;
+  dutySettings: DutySettings;
+  managerUid: string;
+}): Promise<boolean> {
+  const aliasMap = buildMemberAliasMap(params.members);
+  if (aliasMap.size === 0) return false;
+
+  const memberById = new Map(params.members.map((m) => [m.id, m]));
+  const isMonthOpen = (mk: string): boolean =>
+    params.monthsByKey.get(mk)?.status !== 'closed';
+  const resolveId = (id: string): string => aliasMap.get(id) ?? id;
+
+  type PendingOp =
+    | { kind: 'update'; ref: ReturnType<typeof doc>; data: Record<string, unknown> }
+    | { kind: 'set'; ref: ReturnType<typeof doc>; data: Record<string, unknown> }
+    | { kind: 'delete'; ref: ReturnType<typeof doc> };
+
+  const ops: PendingOp[] = [];
+
+  try {
+    const [bazarSnap, depositsSnap, fixedSnap, mealsSnap, dutyOverridesSnap] =
+      await Promise.all([
+        getDocs(query(collection(db, 'messes', params.messId, 'bazar'), limit(1000))),
+        getDocs(query(collection(db, 'messes', params.messId, 'deposits'), limit(1000))),
+        getDocs(query(collection(db, 'messes', params.messId, 'fixedCosts'), limit(500))),
+        getDocs(query(collection(db, 'messes', params.messId, 'meals'), limit(5000))),
+        getDocs(query(collection(db, 'messes', params.messId, 'dutyOverrides'), limit(300))),
+      ]);
+
+    // 1. Open-month approved/pending bazar entries
+    for (const d of bazarSnap.docs) {
+      const data = d.data();
+      const status = data.status;
+      if (status !== 'approved' && status !== 'pending') continue;
+      const oldMemberId = typeof data.memberId === 'string' ? data.memberId : '';
+      const dateYMD = typeof data.date === 'string' ? data.date : '';
+      const targetId = aliasMap.get(oldMemberId);
+      if (!targetId || !isValidYMD(dateYMD)) continue;
+      if (!isMonthOpen(getMessMonthKey(dateYMD, params.monthStartDay))) continue;
+
+      ops.push({
+        kind: 'update',
+        ref: d.ref,
+        data: {
+          memberId: targetId,
+          updatedBy: params.managerUid,
+          updatedAt: serverTimestamp(),
+        },
+      });
+    }
+
+    // 2. Open-month confirmed deposits
+    for (const d of depositsSnap.docs) {
+      const data = d.data();
+      if (data.status !== 'confirmed') continue;
+      const oldMemberId = typeof data.memberId === 'string' ? data.memberId : '';
+      const dateYMD = typeof data.date === 'string' ? data.date : '';
+      const targetId = aliasMap.get(oldMemberId);
+      if (!targetId || !isValidYMD(dateYMD)) continue;
+      if (!isMonthOpen(getMessMonthKey(dateYMD, params.monthStartDay))) continue;
+
+      ops.push({
+        kind: 'update',
+        ref: d.ref,
+        data: {
+          memberId: targetId,
+          updatedBy: params.managerUid,
+          updatedAt: serverTimestamp(),
+        },
+      });
+    }
+
+    // 3. Open-month confirmed/draft fixed costs (paidByMemberId & shares[])
+    for (const d of fixedSnap.docs) {
+      const data = d.data();
+      const status = data.status;
+      if (status !== 'confirmed' && status !== 'draft') continue;
+      const monthKey = typeof data.monthKey === 'string' ? data.monthKey : '';
+      if (!monthKey || !isMonthOpen(monthKey)) continue;
+
+      const oldPaidBy =
+        data.paidFrom === 'member' && typeof data.paidByMemberId === 'string'
+          ? data.paidByMemberId
+          : null;
+      const nextPaidBy = oldPaidBy ? resolveId(oldPaidBy) : null;
+      const paidByChanged = Boolean(oldPaidBy && nextPaidBy && nextPaidBy !== oldPaidBy);
+
+      const rawShares = Array.isArray(data.shares) ? data.shares : [];
+      let sharesChanged = false;
+      const nextSharesMap = new Map<
+        string,
+        { memberId: string; daysPresent: number; share: number }
+      >();
+
+      for (const s of rawShares) {
+        if (!s || typeof s !== 'object') continue;
+        const item = s as Record<string, unknown>;
+        const rawMid = typeof item.memberId === 'string' ? item.memberId : '';
+        if (!rawMid) continue;
+        const mappedMid = resolveId(rawMid);
+        if (mappedMid !== rawMid) sharesChanged = true;
+        const daysPresent =
+          typeof item.daysPresent === 'number' && Number.isFinite(item.daysPresent)
+            ? Math.max(0, Math.round(item.daysPresent))
+            : 0;
+        const share =
+          typeof item.share === 'number' && Number.isFinite(item.share)
+            ? Math.round(item.share)
+            : 0;
+
+        const prev = nextSharesMap.get(mappedMid);
+        if (prev) {
+          prev.daysPresent = Math.max(prev.daysPresent, daysPresent);
+          prev.share += share;
+        } else {
+          nextSharesMap.set(mappedMid, {
+            memberId: mappedMid,
+            daysPresent,
+            share,
+          });
+        }
+      }
+
+      if (paidByChanged || sharesChanged) {
+        ops.push({
+          kind: 'update',
+          ref: d.ref,
+          data: {
+            paidByMemberId: nextPaidBy,
+            shares: Array.from(nextSharesMap.values()),
+            updatedBy: params.managerUid,
+            updatedAt: serverTimestamp(),
+          },
+        });
+      }
+    }
+
+    // 4. Open-month meal overrides ({date}_{oldId} -> {date}_{uid})
+    const existingMealDocIds = new Set(mealsSnap.docs.map((d) => d.id));
+    for (const d of mealsSnap.docs) {
+      const data = d.data();
+      const oldMemberId = typeof data.memberId === 'string' ? data.memberId : '';
+      const dateYMD = typeof data.date === 'string' ? data.date : '';
+      const targetId = aliasMap.get(oldMemberId);
+      if (!targetId || !isValidYMD(dateYMD)) continue;
+      if (!isMonthOpen(getMessMonthKey(dateYMD, params.monthStartDay))) continue;
+
+      const targetMember = memberById.get(targetId);
+      if (!targetMember) continue;
+      if (targetMember.joinDate && dateYMD < targetMember.joinDate) continue;
+      if (targetMember.status === 'left' && (!targetMember.leaveDate || dateYMD > targetMember.leaveDate)) {
+        continue;
+      }
+
+      const newDocId = `${dateYMD}_${targetId}`;
+      if (!existingMealDocIds.has(newDocId)) {
+        existingMealDocIds.add(newDocId);
+        ops.push({
+          kind: 'set',
+          ref: doc(db, 'messes', params.messId, 'meals', newDocId),
+          data: {
+            date: dateYMD,
+            memberId: targetId,
+            breakfast: Boolean(data.breakfast),
+            lunch: Boolean(data.lunch),
+            dinner: Boolean(data.dinner),
+            guests: data.guests ?? { breakfast: 0, lunch: 0, dinner: 0 },
+            weightsUsed: data.weightsUsed ?? { breakfast: 0.5, lunch: 1, dinner: 1 },
+            totalWeight: typeof data.totalWeight === 'number' ? data.totalWeight : 0,
+            updatedBy: params.managerUid,
+            updatedAt: serverTimestamp(),
+          },
+        });
+      }
+      ops.push({ kind: 'delete', ref: d.ref });
+    }
+
+    // 5. Mess dutySettings participantIds
+    const remapUnique = (ids: string[]): { next: string[]; changed: boolean } => {
+      let changed = false;
+      const seen = new Set<string>();
+      const next: string[] = [];
+      for (const id of ids) {
+        const mapped = resolveId(id);
+        if (mapped !== id) changed = true;
+        if (!seen.has(mapped)) {
+          seen.add(mapped);
+          next.push(mapped);
+        }
+      }
+      return { next, changed };
+    };
+    const nextBazarIds = remapUnique(params.dutySettings.bazar.participantIds);
+    const nextCleaningIds = remapUnique(params.dutySettings.cleaning.participantIds);
+    if (nextBazarIds.changed || nextCleaningIds.changed) {
+      ops.push({
+        kind: 'update',
+        ref: doc(db, 'messes', params.messId),
+        data: {
+          dutySettings: {
+            bazar: {
+              ...params.dutySettings.bazar,
+              participantIds: nextBazarIds.next,
+            },
+            cleaning: {
+              ...params.dutySettings.cleaning,
+              participantIds: nextCleaningIds.next,
+            },
+          },
+        },
+      });
+    }
+
+    // 6. Duty overrides
+    for (const d of dutyOverridesSnap.docs) {
+      const data = d.data();
+      const oldMemberId = typeof data.memberId === 'string' ? data.memberId : null;
+      const nextMemberId = oldMemberId ? resolveId(oldMemberId) : null;
+      const oldDoneBy = typeof data.doneBy === 'string' ? data.doneBy : null;
+      const nextDoneBy = oldDoneBy ? resolveId(oldDoneBy) : null;
+      const rawSkipped = Array.isArray(data.skippedMemberIds)
+        ? data.skippedMemberIds.filter((v): v is string => typeof v === 'string')
+        : [];
+      const remappedSkipped = remapUnique(rawSkipped);
+
+      if (
+        nextMemberId !== oldMemberId ||
+        nextDoneBy !== oldDoneBy ||
+        remappedSkipped.changed
+      ) {
+        ops.push({
+          kind: 'update',
+          ref: d.ref,
+          data: {
+            memberId: nextMemberId,
+            doneBy: nextDoneBy,
+            skippedMemberIds: remappedSkipped.next,
+            updatedBy: params.managerUid,
+            updatedAt: serverTimestamp(),
+          },
+        });
+      }
+    }
+
+    if (ops.length === 0) return false;
+
+    const CHUNK = 400;
+    for (let i = 0; i < ops.length; i += CHUNK) {
+      const slice = ops.slice(i, i + CHUNK);
+      const batch = writeBatch(db);
+      for (const op of slice) {
+        if (op.kind === 'update') batch.update(op.ref, op.data);
+        else if (op.kind === 'set') batch.set(op.ref, op.data);
+        else batch.delete(op.ref);
+      }
+      await batch.commit();
+    }
+    return true;
+  } catch {
+    return false;
   }
 }
 

@@ -1,50 +1,109 @@
-import { initializeApp } from 'firebase/app';
+import { initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   browserLocalPersistence,
   getAuth,
   GoogleAuthProvider,
   setPersistence,
+  type Auth,
 } from 'firebase/auth';
 import {
   doc,
+  enableNetwork,
   getDocFromServer,
   getFirestore,
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
+  persistentSingleTabManager,
   type Firestore,
 } from 'firebase/firestore';
-import { getFirebaseConfig } from './env';
+import {
+  getFirebaseConfig,
+  IS_FIREBASE_CONFIGURED,
+} from '../config/firebase';
+import { APP_ENV } from './env';
 
 const firebaseConfig = getFirebaseConfig();
 
-export const app = initializeApp(firebaseConfig);
+const configuredDbId = firebaseConfig.firestoreDatabaseId?.trim();
+const effectiveDatabaseId =
+  configuredDbId && configuredDbId !== '(default)' ? configuredDbId : undefined;
 
-// Explicitly pass firestoreDatabaseId as required by provisioned Enterprise Firestore
+export const app: FirebaseApp = IS_FIREBASE_CONFIGURED
+  ? initializeApp(firebaseConfig)
+  : (null as unknown as FirebaseApp);
+
+// Explicitly pass firestoreDatabaseId when configured (preserving named AI-Studio DB ID)
 // and enable IndexedDB multi-tab offline persistence with safe fallback.
 function createPersistentDb(): Firestore {
+  if (!IS_FIREBASE_CONFIGURED) {
+    return null as unknown as Firestore;
+  }
+  const initWithSettings = (
+    settings: Parameters<typeof initializeFirestore>[1]
+  ): Firestore =>
+    effectiveDatabaseId
+      ? initializeFirestore(app, settings, effectiveDatabaseId)
+      : initializeFirestore(app, settings);
+
   try {
-    return initializeFirestore(
-      app,
-      {
-        localCache: persistentLocalCache({
-          tabManager: persistentMultipleTabManager(),
-        }),
-      },
-      firebaseConfig.firestoreDatabaseId
-    );
+    return initWithSettings({
+      experimentalAutoDetectLongPolling: true,
+      localCache: persistentLocalCache({
+        tabManager: persistentMultipleTabManager(),
+      }),
+    });
   } catch {
-    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    try {
+      return initWithSettings({
+        experimentalAutoDetectLongPolling: true,
+        localCache: persistentLocalCache({
+          tabManager: persistentSingleTabManager(undefined),
+        }),
+      });
+    } catch {
+      return effectiveDatabaseId
+        ? getFirestore(app, effectiveDatabaseId)
+        : getFirestore(app);
+    }
   }
 }
 
-export const db = createPersistentDb();
-export const auth = getAuth(app);
+export const db: Firestore = createPersistentDb();
+export const auth: Auth = IS_FIREBASE_CONFIGURED
+  ? getAuth(app)
+  : (null as unknown as Auth);
 
 // Keep sessions persistent across browser/PWA restarts
-setPersistence(auth, browserLocalPersistence).catch(() => {
-  // Fallback silently if browser storage is restricted
-});
+if (IS_FIREBASE_CONFIGURED) {
+  setPersistence(auth, browserLocalPersistence).catch(() => {
+    // Fallback silently if browser storage is restricted
+  });
+}
+
+// Keep Google Analytics OFF in test environment so test traffic never pollutes analytics.
+// Only initialize when running in production with a non-empty measurementId.
+export async function initProductionAnalyticsIfEnabled(): Promise<void> {
+  if (
+    !IS_FIREBASE_CONFIGURED ||
+    APP_ENV !== 'production' ||
+    !firebaseConfig.measurementId?.trim() ||
+    typeof window === 'undefined'
+  ) {
+    return;
+  }
+  try {
+    const analyticsMod = await import('firebase/analytics');
+    const supported = await analyticsMod.isSupported();
+    if (supported) {
+      analyticsMod.getAnalytics(app);
+    }
+  } catch {
+    // Ignore analytics errors gracefully (e.g. adblockers / unsupported environments)
+  }
+}
+
+void initProductionAnalyticsIfEnabled();
 
 export function createGoogleProvider(loginHint?: string): GoogleAuthProvider {
   const provider = new GoogleAuthProvider();
@@ -90,13 +149,13 @@ export function handleFirestoreError(
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
+      userId: auth?.currentUser?.uid,
+      email: auth?.currentUser?.email,
+      emailVerified: auth?.currentUser?.emailVerified,
+      isAnonymous: auth?.currentUser?.isAnonymous,
+      tenantId: auth?.currentUser?.tenantId,
       providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
+        auth?.currentUser?.providerData?.map((provider) => ({
           providerId: provider.providerId,
           email: provider.email,
         })) || [],
@@ -109,6 +168,9 @@ export function handleFirestoreError(
 }
 
 async function testConnection() {
+  if (!IS_FIREBASE_CONFIGURED) {
+    return;
+  }
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return;
   }
@@ -116,7 +178,21 @@ async function testConnection() {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+      try {
+        await enableNetwork(db).catch(() => {});
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          return;
+        }
+        await getDocFromServer(doc(db, 'test', 'connection'));
+      } catch (retryError) {
+        if (
+          retryError instanceof Error &&
+          retryError.message.includes('the client is offline')
+        ) {
+          console.error('Please check your Firebase configuration.');
+        }
+      }
     }
   }
 }

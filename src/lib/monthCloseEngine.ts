@@ -17,6 +17,12 @@ export type SettlementChoice = 'carry' | 'settled';
 export const LOCKED_MONTH_TOAST =
   'মাস বন্ধ আছে। বদলাতে হলে ম্যানেজারকে মাস খুলতে বলুন।';
 
+export function getLockedMonthToast(lang: 'bn' | 'en' = 'bn'): string {
+  return lang === 'en'
+    ? 'This month is closed. Ask the manager to reopen it before making changes.'
+    : LOCKED_MONTH_TOAST;
+}
+
 export const MONTH_CLOSE_CONSTRAINTS = {
   REOPEN_REASON_MIN: 3,
   REOPEN_REASON_MAX: 300,
@@ -178,12 +184,14 @@ export function buildOpeningBalancesMap(
  * Blockers require resolution or explicit manager override; warnings never block.
  */
 export function computePreCloseChecklist(
-  hisab: HisabComputationResult
+  hisab: HisabComputationResult,
+  lang: 'bn' | 'en' = 'bn'
 ): PreCloseChecklist {
+  const en = lang === 'en';
   if (hisab.isEmptyMonth) {
     return {
       canClose: false,
-      emptyReason: 'এই মাসে কোনো হিসাব নেই।',
+      emptyReason: en ? 'No Hisab entries in this month.' : 'এই মাসে কোনো হিসাব নেই।',
       blockers: [],
       warnings: [],
     };
@@ -193,7 +201,9 @@ export function computePreCloseChecklist(
   if (hisab.pendingBazarCount > 0) {
     blockers.push({
       id: 'pending_bazar',
-      label: `${hisab.pendingBazarCount}টি বাজার অনুমোদনের অপেক্ষায়`,
+      label: en
+        ? `${hisab.pendingBazarCount} bazar entries waiting for approval`
+        : `${hisab.pendingBazarCount}টি বাজার অনুমোদনের অপেক্ষায়`,
       count: hisab.pendingBazarCount,
       jumpTo: 'bazar',
     });
@@ -201,7 +211,9 @@ export function computePreCloseChecklist(
   if (hisab.pendingDepositRequestCount > 0) {
     blockers.push({
       id: 'pending_deposits',
-      label: `${hisab.pendingDepositRequestCount}টি জমার অনুরোধ অপেক্ষায়`,
+      label: en
+        ? `${hisab.pendingDepositRequestCount} deposit requests pending`
+        : `${hisab.pendingDepositRequestCount}টি জমার অনুরোধ অপেক্ষায়`,
       count: hisab.pendingDepositRequestCount,
       jumpTo: 'deposits',
     });
@@ -209,7 +221,9 @@ export function computePreCloseChecklist(
   if (hisab.draftFixedCostsCount > 0) {
     blockers.push({
       id: 'draft_fixed',
-      label: `${hisab.draftFixedCostsCount}টি খসড়া ফিক্সড খরচ এখনো নিশ্চিত করা হয়নি`,
+      label: en
+        ? `${hisab.draftFixedCostsCount} draft fixed costs not confirmed yet`
+        : `${hisab.draftFixedCostsCount}টি খসড়া ফিক্সড খরচ এখনো নিশ্চিত করা হয়নি`,
       count: hisab.draftFixedCostsCount,
       jumpTo: 'fixed',
     });
@@ -222,13 +236,17 @@ export function computePreCloseChecklist(
   if (noDepositCount > 0) {
     warnings.push({
       id: 'no_deposit',
-      label: `${noDepositCount} জন সদস্য এই মাসে কোনো জমা দেননি`,
+      label: en
+        ? `${noDepositCount} active member${noDepositCount > 1 ? 's have' : ' has'} no deposit this month`
+        : `${noDepositCount} জন সদস্য এই মাসে কোনো জমা দেননি`,
     });
   }
   if (hisab.fundSummary.isNegative) {
     warnings.push({
       id: 'negative_fund',
-      label: `মেস ফান্ডে টাকা কম আছে (${formatSignedTaka(hisab.fundBalance)})`,
+      label: en
+        ? `Mess fund is negative (${formatSignedTaka(hisab.fundBalance)})`
+        : `মেস ফান্ডে টাকা কম আছে (${formatSignedTaka(hisab.fundBalance)})`,
     });
   }
 
@@ -300,14 +318,18 @@ export function buildMonthSnapshotFromHisab(
  */
 export function canReopenMonth(
   monthKey: string,
-  monthsByKey: ReadonlyMap<string, MonthRecord>
+  monthsByKey: ReadonlyMap<string, MonthRecord>,
+  lang: 'bn' | 'en' = 'bn'
 ): { allowed: boolean; error: string | null } {
   const nextKey = getNextMonthKey(monthKey);
   const nextRecord = monthsByKey.get(nextKey);
   if (nextRecord && nextRecord.status === 'closed') {
     return {
       allowed: false,
-      error: 'আগের মাস খুলতে হলে পরের বন্ধ মাস আগে খুলুন।',
+      error:
+        lang === 'en'
+          ? 'Reopen the later closed month first before reopening this month.'
+          : 'আগের মাস খুলতে হলে পরের বন্ধ মাস আগে খুলুন।',
     };
   }
   return { allowed: true, error: null };
@@ -316,42 +338,56 @@ export function canReopenMonth(
 /**
  * Validates the written reason required when reopening a closed month.
  */
-export function validateReopenReason(raw: string): string | null {
+export function validateReopenReason(
+  raw: string,
+  lang: 'bn' | 'en' = 'bn'
+): string | null {
   const trimmed = raw.trim();
   if (trimmed.length < MONTH_CLOSE_CONSTRAINTS.REOPEN_REASON_MIN) {
-    return 'মাস খোলার কারণ লিখুন (কমপক্ষে ৩ অক্ষর)।';
+    return lang === 'en'
+      ? 'Please enter a reason to reopen (min 3 characters).'
+      : 'মাস খোলার কারণ লিখুন (কমপক্ষে ৩ অক্ষর)।';
   }
   if (trimmed.length > MONTH_CLOSE_CONSTRAINTS.REOPEN_REASON_MAX) {
-    return `কারণ সর্বোচ্চ ${MONTH_CLOSE_CONSTRAINTS.REOPEN_REASON_MAX} অক্ষরের মধ্যে লিখুন।`;
+    return lang === 'en'
+      ? `Keep the reason within ${MONTH_CLOSE_CONSTRAINTS.REOPEN_REASON_MAX} characters.`
+      : `কারণ সর্বোচ্চ ${MONTH_CLOSE_CONSTRAINTS.REOPEN_REASON_MAX} অক্ষরের মধ্যে লিখুন।`;
   }
   return null;
 }
 
 /**
- * Formats the Bangla lock banner text for a closed month:
- * "এই মাস বন্ধ করা হয়েছে (15 Dec 2026, রহিম)"
+ * Formats the lock banner text for a closed month:
+ * "এই মাস বন্ধ করা হয়েছে (15 Dec 2026, রহিম)" / "This month is closed (15 Dec 2026, রহিম)"
  */
-export function formatClosedMonthBanner(record: MonthRecord): string {
+export function formatClosedMonthBanner(
+  record: MonthRecord,
+  lang: 'bn' | 'en' = 'bn'
+): string {
   const dateYMD = record.closedAt ? timestampToDhakaYMD(record.closedAt) : '';
   const dateLabel = dateYMD ? formatDisplayDate(dateYMD) : '';
-  const by = record.closedByName?.trim() || 'ম্যানেজার';
+  const by = record.closedByName?.trim() || (lang === 'en' ? 'Manager' : 'ম্যানেজার');
+  const prefix = lang === 'en' ? 'This month is closed' : 'এই মাস বন্ধ করা হয়েছে';
   if (dateLabel) {
-    return `এই মাস বন্ধ করা হয়েছে (${dateLabel}, ${by})`;
+    return `${prefix} (${dateLabel}, ${by})`;
   }
-  return `এই মাস বন্ধ করা হয়েছে (${by})`;
+  return `${prefix} (${by})`;
 }
 
 /**
  * Formats a signed opening balance label for Member Detail Sheet & Hisab:
- * +800 -> "+৳800 (পাবে)"
- * -700 -> "−৳700 (দিবে)"
+ * +800 -> "+৳800 (পাবে)" / "+৳800 (Will get)"
+ * -700 -> "−৳700 (দিবে)" / "−৳700 (Will pay)"
  */
-export function formatOpeningBalanceTag(openingBalance: number): string {
+export function formatOpeningBalanceTag(
+  openingBalance: number,
+  lang: 'bn' | 'en' = 'bn'
+): string {
   if (openingBalance > 0) {
-    return `+${formatTaka(openingBalance)} (পাবে)`;
+    return `+${formatTaka(openingBalance)} (${lang === 'en' ? 'Will get' : 'পাবে'})`;
   }
   if (openingBalance < 0) {
-    return `−${formatTaka(Math.abs(openingBalance))} (দিবে)`;
+    return `−${formatTaka(Math.abs(openingBalance))} (${lang === 'en' ? 'Will pay' : 'দিবে'})`;
   }
   return '৳0';
 }
