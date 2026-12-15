@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="bn">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Mess Manager — মেসের হিসাব, ঝামেলা শেষ।</title>
+    <meta
+      name="description"
+      content="মেসের হিসাব, ঝামেলা শেষ। বাজার, মিল, রুম ভাড়া আর মাস শেষের হিসাব — সব এক জায়গায়, বাংলায়।"
+    />
+    <meta property="og:title" content="Mess Manager — মেসের হিসাব, ঝামেলা শেষ।" />
+    <meta
+      property="og:description"
+      content="বাজার, মিল, রুম ভাড়া আর মাস শেষের হিসাব — সব এক জায়গায়, বাংলায়।"
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#0B5D3B" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Mess Manager" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+      crossorigin="anonymous"
+    />
+    <script>
+      (function () {
+        try {
+          var theme = localStorage.getItem('mm_active_theme') || 'light';
+          var isDark =
+            theme === 'dark' ||
+            (theme === 'system' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var root = document.documentElement;
+          if (isDark) {
+            root.classList.add('dark');
+            root.style.colorScheme = 'dark';
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute('content', '#0E1512');
+          } else {
+            root.classList.remove('dark');
+            root.style.colorScheme = 'light';
+          }
+          var lang = localStorage.getItem('mm_active_lang');
+          if (lang === 'en' || lang === 'bn') {
+            root.lang = lang;
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-[#F7F8F5] text-[#14201A] antialiased selection:bg-[#0B5D3B]/15 selection:text-[#0B5D3B]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

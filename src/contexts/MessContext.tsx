@@ -1,0 +1,313 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+import { useAuth } from './AuthContext';
+import {
+  fetchMessMembers,
+  fetchMessRooms,
+  fetchUserMesses,
+  type MessMember,
+  type MessRoom,
+  type MessWithRole,
+} from '../lib/messService';
+import type { MonthRecord } from '../lib/monthCloseEngine';
+import {
+  getCachedMessMonths,
+  subscribeMessMonths,
+} from '../lib/monthCloseService';
+import { updateUserLastMessId } from '../lib/userProfile';
+
+interface MessContextValue {
+  messes: MessWithRole[];
+  selectedMess: MessWithRole | null;
+  members: MessMember[];
+  rooms: MessRoom[];
+  monthsByKey: Map<string, MonthRecord>;
+  messesLoading: boolean;
+  membersLoading: boolean;
+  roomsLoading: boolean;
+  selectMess: (messId: string) => Promise<void>;
+  refreshMesses: (preferMessId?: string) => Promise<MessWithRole[]>;
+  refreshMembers: (messId?: string) => Promise<void>;
+  refreshRooms: (messId?: string) => Promise<void>;
+  patchLocalMess: (messId: string, patch: Partial<MessWithRole>) => void;
+}
+
+const MessContext = createContext<MessContextValue | null>(null);
+
+function getLocalLastMessKey(uid: string): string {
+  return `mm_last_mess_${uid}`;
+}
+
+function readLocalLastMessId(uid: string): string | null {
+  try {
+    return localStorage.getItem(getLocalLastMessKey(uid));
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalLastMessId(uid: string, messId: string | null) {
+  try {
+    if (messId) {
+      localStorage.setItem(getLocalLastMessKey(uid), messId);
+    } else {
+      localStorage.removeItem(getLocalLastMessKey(uid));
+    }
+  } catch {
+    // Ignore storage restriction
+  }
+}
+
+function getUrlMessParam(): string | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  return params.get('mess');
+}
+
+export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user, profile, authReady, profileLoaded, updateLocalLastMessId } = useAuth();
+  const [messes, setMesses] = useState<MessWithRole[]>([]);
+  const [selectedMessId, setSelectedMessId] = useState<string | null>(null);
+  const [members, setMembers] = useState<MessMember[]>([]);
+  const [rooms, setRooms] = useState<MessRoom[]>([]);
+  const [monthsByKey, setMonthsByKey] = useState<Map<string, MonthRecord>>(
+    () => new Map()
+  );
+  const [messesLoading, setMessesLoading] = useState<boolean>(true);
+  const [membersLoading, setMembersLoading] = useState<boolean>(false);
+  const [roomsLoading, setRoomsLoading] = useState<boolean>(false);
+
+  const uid = user?.uid ?? null;
+  const profileLastMessId = profile?.lastMessId;
+
+  const chooseMessId = useCallback(
+    (list: MessWithRole[], explicitPrefer?: string): string | null => {
+      if (list.length === 0) return null;
+      const validIds = new Set(list.map((m) => m.id));
+
+      if (explicitPrefer && validIds.has(explicitPrefer)) {
+        return explicitPrefer;
+      }
+
+      const urlMess = getUrlMessParam();
+      if (urlMess && validIds.has(urlMess)) {
+        return urlMess;
+      }
+
+      if (profileLastMessId && validIds.has(profileLastMessId)) {
+        return profileLastMessId;
+      }
+
+      if (uid) {
+        const localSaved = readLocalLastMessId(uid);
+        if (localSaved && validIds.has(localSaved)) {
+          return localSaved;
+        }
+      }
+
+      return list[0].id;
+    },
+    [profileLastMessId, uid]
+  );
+
+  const persistSelectedMess = useCallback(
+    async (targetUid: string, messId: string | null) => {
+      writeLocalLastMessId(targetUid, messId);
+      updateLocalLastMessId(messId ?? undefined);
+      try {
+        await updateUserLastMessId(targetUid, messId);
+      } catch (err) {
+        console.error('Failed to persist lastMessId:', err);
+      }
+    },
+    [updateLocalLastMessId]
+  );
+
+  const refreshMesses = useCallback(
+    async (preferMessId?: string): Promise<MessWithRole[]> => {
+      if (!uid) {
+        setMesses([]);
+        setSelectedMessId(null);
+        setMembers([]);
+        setRooms([]);
+        setMessesLoading(false);
+        return [];
+      }
+
+      setMessesLoading(true);
+      try {
+        const list = await fetchUserMesses(uid);
+        setMesses(list);
+        const chosen = chooseMessId(list, preferMessId);
+        setSelectedMessId(chosen);
+
+        if (chosen) {
+          writeLocalLastMessId(uid, chosen);
+          if (chosen !== profileLastMessId) {
+            void persistSelectedMess(uid, chosen);
+          }
+        } else if (profileLastMessId) {
+          void persistSelectedMess(uid, null);
+        }
+
+        return list;
+      } catch (err) {
+        console.error('Failed to load user messes:', err);
+        setMesses([]);
+        setSelectedMessId(null);
+        return [];
+      } finally {
+        setMessesLoading(false);
+      }
+    },
+    [uid, chooseMessId, profileLastMessId, persistSelectedMess]
+  );
+
+  useEffect(() => {
+    if (!authReady) return;
+    if (!uid) {
+      setMesses([]);
+      setSelectedMessId(null);
+      setMembers([]);
+      setRooms([]);
+      setMessesLoading(false);
+      return;
+    }
+    if (!profileLoaded) return;
+    void refreshMesses();
+  }, [authReady, uid, profileLoaded, refreshMesses]);
+
+  const refreshMembers = useCallback(
+    async (targetMessId?: string) => {
+      const idToFetch = targetMessId ?? selectedMessId;
+      if (!uid || !idToFetch) {
+        setMembers([]);
+        setMembersLoading(false);
+        return;
+      }
+      setMembersLoading(true);
+      try {
+        const list = await fetchMessMembers(idToFetch);
+        setMembers(list);
+      } catch (err) {
+        console.error('Failed to load mess members:', err);
+        setMembers([]);
+      } finally {
+        setMembersLoading(false);
+      }
+    },
+    [uid, selectedMessId]
+  );
+
+  const refreshRooms = useCallback(
+    async (targetMessId?: string) => {
+      const idToFetch = targetMessId ?? selectedMessId;
+      if (!uid || !idToFetch) {
+        setRooms([]);
+        setRoomsLoading(false);
+        return;
+      }
+      setRoomsLoading(true);
+      try {
+        const list = await fetchMessRooms(idToFetch);
+        setRooms(list);
+      } catch (err) {
+        console.error('Failed to load mess rooms:', err);
+        setRooms([]);
+      } finally {
+        setRoomsLoading(false);
+      }
+    },
+    [uid, selectedMessId]
+  );
+
+  // Load members, rooms, and subscribe live to closed/open months whenever selectedMessId changes
+  useEffect(() => {
+    if (!uid || !selectedMessId) {
+      setMembers([]);
+      setRooms([]);
+      setMonthsByKey(new Map());
+      return;
+    }
+    void refreshMembers(selectedMessId);
+    void refreshRooms(selectedMessId);
+    setMonthsByKey(getCachedMessMonths(selectedMessId));
+    const unsubMonths = subscribeMessMonths(selectedMessId, (map) => {
+      setMonthsByKey(map);
+    });
+    return () => {
+      unsubMonths();
+    };
+  }, [uid, selectedMessId, refreshMembers, refreshRooms]);
+
+  const selectMess = useCallback(
+    async (messId: string) => {
+      if (!uid) return;
+      const exists = messes.some((m) => m.id === messId);
+      if (!exists) return;
+      setSelectedMessId(messId);
+      await persistSelectedMess(uid, messId);
+    },
+    [uid, messes, persistSelectedMess]
+  );
+
+  const patchLocalMess = useCallback((messId: string, patch: Partial<MessWithRole>) => {
+    setMesses((prev) =>
+      prev.map((item) => (item.id === messId ? { ...item, ...patch } : item))
+    );
+  }, []);
+
+  const selectedMess = useMemo(
+    () => messes.find((m) => m.id === selectedMessId) ?? null,
+    [messes, selectedMessId]
+  );
+
+  const value = useMemo<MessContextValue>(
+    () => ({
+      messes,
+      selectedMess,
+      members,
+      rooms,
+      monthsByKey,
+      messesLoading,
+      membersLoading,
+      roomsLoading,
+      selectMess,
+      refreshMesses,
+      refreshMembers,
+      refreshRooms,
+      patchLocalMess,
+    }),
+    [
+      messes,
+      selectedMess,
+      members,
+      rooms,
+      monthsByKey,
+      messesLoading,
+      membersLoading,
+      roomsLoading,
+      selectMess,
+      refreshMesses,
+      refreshMembers,
+      refreshRooms,
+      patchLocalMess,
+    ]
+  );
+
+  return <MessContext.Provider value={value}>{children}</MessContext.Provider>;
+};
+
+export function useMess(): MessContextValue {
+  const ctx = useContext(MessContext);
+  if (!ctx) {
+    throw new Error('useMess must be used inside MessProvider');
+  }
+  return ctx;
+}

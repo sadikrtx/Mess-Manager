@@ -1,0 +1,411 @@
+import React, { useEffect, useState } from 'react';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { AlertCircle, ArrowLeft, Clock, Info, Loader2, Scale } from 'lucide-react';
+import { OfflineBanner } from '../components/OfflineBanner';
+import { useAuth } from '../contexts/AuthContext';
+import { useMess } from '../contexts/MessContext';
+import { usePreferences } from '../contexts/PreferencesContext';
+import { useToast } from '../contexts/ToastContext';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { isValidHHMM } from '../lib/dateUtils';
+import { bi, formatTimeLocalized } from '../lib/i18n';
+import {
+  ALLOWED_MEAL_WEIGHTS,
+  formatMealNumber,
+  getEnabledMeals,
+  MEAL_LABELS,
+  normalizeMealSettings,
+  type MealSettings,
+  type MealType,
+  type MealWeight,
+} from '../lib/mealEngine';
+import { updateMessMealSettings } from '../lib/mealService';
+import { appendAuditLog } from '../lib/auditService';
+
+export const MealSettingsPage: React.FC = () => {
+  const { user, profile, authReady } = useAuth();
+  const { selectedMess, messesLoading, patchLocalMess } = useMess();
+  const { showToast } = useToast();
+  const { lang, t } = usePreferences();
+  const isOnline = useOnlineStatus();
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const [draft, setDraft] = useState<MealSettings>(() =>
+    normalizeMealSettings(selectedMess?.mealSettings)
+  );
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (selectedMess) {
+      setDraft(normalizeMealSettings(selectedMess.mealSettings));
+      setFormError(null);
+    }
+  }, [selectedMess?.id, selectedMess?.mealSettings]);
+
+
+  if (!authReady || messesLoading) {
+    return (
+      <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
+        <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
+          <div className="h-6 w-32 rounded-lg bg-[#EAF4EE] animate-pulse" />
+        </header>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  if (!selectedMess) {
+    return <Navigate to="/app" replace />;
+  }
+
+  const isActiveManager =
+    selectedMess.myRole === 'manager' && selectedMess.myStatus === 'active';
+  const messQuery = `?mess=${selectedMess.id}`;
+  const savedSettings = selectedMess.mealSettings;
+  const visibleMealsInReadOnly = getEnabledMeals(savedSettings);
+
+  const setWeight = (meal: MealType, weight: MealWeight) => {
+    setDraft((prev) => ({
+      ...prev,
+      weights: { ...prev.weights, [meal]: weight },
+    }));
+  };
+
+  const setCutoff = (meal: MealType, hhmm: string) => {
+    setDraft((prev) => ({
+      ...prev,
+      cutoffs: { ...prev.cutoffs, [meal]: hhmm },
+    }));
+  };
+
+  const handleCancel = () => {
+    setDraft(normalizeMealSettings(savedSettings));
+    setFormError(null);
+    navigate(`/app/meal${messQuery}`);
+  };
+
+  const mealLabelFull = (meal: MealType) => {
+    if (lang === 'en') {
+      return meal === 'breakfast'
+        ? t('home.breakfast')
+        : meal === 'lunch'
+          ? t('home.lunch')
+          : t('home.dinner');
+    }
+    return MEAL_LABELS[meal].full;
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (saving || !isActiveManager) return;
+    if (!isOnline) {
+      setFormError(t('common.offlineDisabled'));
+      return;
+    }
+
+    if (
+      !isValidHHMM(draft.cutoffs.breakfast) ||
+      !isValidHHMM(draft.cutoffs.lunch) ||
+      !isValidHHMM(draft.cutoffs.dinner)
+    ) {
+      setFormError(bi(lang, 'সঠিক সময় দিন।', 'Enter valid times.'));
+      return;
+    }
+
+    setSaving(true);
+    setFormError(null);
+    try {
+      const updated = await updateMessMealSettings(selectedMess.id, draft);
+      patchLocalMess(selectedMess.id, { mealSettings: updated });
+      const summarize = (s: MealSettings) =>
+        `সকাল: ${s.breakfastEnabled ? 'চালু' : 'বন্ধ'}, ওজন (${s.weights.breakfast}/${s.weights.lunch}/${s.weights.dinner}), সময় (${s.cutoffs.breakfast}/${s.cutoffs.lunch}/${s.cutoffs.dinner})`;
+      void appendAuditLog(selectedMess.id, {
+        actorUid: user.uid,
+        actorName: profile?.name || user.displayName || 'ম্যানেজার',
+        actorRole: 'manager',
+        type: 'settings',
+        monthKey: null,
+        memberId: null,
+        text: 'মিল সেটিংস বদলেছেন',
+        before: summarize(savedSettings),
+        after: summarize(updated),
+      });
+      showToast(t('common.saved'));
+    } catch (err) {
+      console.error('Failed to save meal settings:', err);
+      setFormError(
+        bi(
+          lang,
+          'সেটিংস সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।',
+          'Could not save settings. Please try again.'
+        )
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const editableMeals: MealType[] = draft.breakfastEnabled
+    ? ['breakfast', 'lunch', 'dinner']
+    : ['lunch', 'dinner'];
+
+  return (
+    <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
+      {/* Top Sticky Header */}
+      <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4]">
+        <div className="max-w-2xl mx-auto h-full px-4 flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => navigate(`/app/more${messQuery}`)}
+            aria-label={t('common.back')}
+            className="w-11 h-11 -ml-2 rounded-xl text-[#14201A] hover:bg-[#F7F8F5] flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <div className="min-w-0">
+            <h1 className="text-lg font-bold text-[#14201A] truncate">
+              {t('more.mealSettings')}
+            </h1>
+            <p className="text-xs font-medium text-[#5B6B62] truncate">
+              {selectedMess.name}
+            </p>
+          </div>
+        </div>
+      </header>
+      <OfflineBanner />
+
+      <main className="flex-1 max-w-2xl w-full mx-auto px-4 py-6 space-y-5">
+        {!isActiveManager ? (
+          /* Read-Only View for Non-Manager Members */
+          <div className="space-y-4">
+            <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft divide-y divide-[#E3E9E4] overflow-hidden">
+              <div className="px-5 py-4 flex items-center gap-2">
+                <Scale className="w-5 h-5 text-[#0B5D3B]" />
+                <h2 className="text-base font-bold text-[#14201A]">
+                  {bi(lang, 'মিলের ওজন', 'Meal weights')}
+                </h2>
+              </div>
+
+              {visibleMealsInReadOnly.map((meal) => (
+                <div
+                  key={meal}
+                  className="px-5 py-3.5 flex items-center justify-between gap-3"
+                >
+                  <span className="text-base font-semibold text-[#14201A]">
+                    {mealLabelFull(meal)}
+                  </span>
+                  <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-3 py-1 text-sm font-bold tabular-nums">
+                    {formatMealNumber(savedSettings.weights[meal])}{' '}
+                    {bi(lang, 'মিল', 'meals')}
+                  </span>
+                </div>
+              ))}
+            </section>
+
+            <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft divide-y divide-[#E3E9E4] overflow-hidden">
+              <div className="px-5 py-4 flex items-center gap-2">
+                <Clock className="w-5 h-5 text-[#0B5D3B]" />
+                <h2 className="text-base font-bold text-[#14201A]">
+                  {bi(lang, 'মিল বন্ধের শেষ সময়', 'Meal cutoff times')}
+                </h2>
+              </div>
+
+              {visibleMealsInReadOnly.map((meal) => (
+                <div
+                  key={meal}
+                  className="px-5 py-3.5 flex items-center justify-between gap-3"
+                >
+                  <span className="text-base font-semibold text-[#14201A]">
+                    {meal === 'breakfast'
+                      ? bi(lang, 'সকাল (আগের রাত)', 'Breakfast (prev. night)')
+                      : mealLabelFull(meal)}
+                  </span>
+                  <span className="text-sm font-bold text-[#14201A] tabular-nums">
+                    {meal === 'breakfast'
+                      ? bi(
+                          lang,
+                          `আগের ${formatTimeLocalized(savedSettings.cutoffs.breakfast, 'bn')}`,
+                          `Prev. ${formatTimeLocalized(savedSettings.cutoffs.breakfast, 'en')}`
+                        )
+                      : formatTimeLocalized(savedSettings.cutoffs[meal], lang)}
+                  </span>
+                </div>
+              ))}
+            </section>
+          </div>
+        ) : (
+          /* Manager Edit Form */
+          <form onSubmit={handleSave} noValidate className="space-y-5">
+            {formError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3.5 text-sm text-[#DC2626] font-medium flex items-start gap-2.5"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{formError}</span>
+              </div>
+            )}
+
+            {/* Breakfast Enable Toggle */}
+            <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 flex items-center justify-between gap-4">
+              <span className="text-base font-bold text-[#14201A]">
+                {bi(lang, 'সকালের মিল আছে', 'Breakfast enabled')}
+              </span>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={draft.breakfastEnabled}
+                disabled={saving || !isOnline}
+                onClick={() =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    breakfastEnabled: !prev.breakfastEnabled,
+                  }))
+                }
+                className={`min-h-[44px] min-w-[88px] px-3.5 rounded-xl font-bold text-sm transition-colors disabled:opacity-55 cursor-pointer ${
+                  draft.breakfastEnabled
+                    ? 'bg-[#0B5D3B] text-white'
+                    : 'bg-[#F1F5F2] text-[#5B6B62] border border-[#D8E2DC]'
+                }`}
+              >
+                {draft.breakfastEnabled
+                  ? bi(lang, 'চালু', 'On')
+                  : bi(lang, 'বন্ধ', 'Off')}
+              </button>
+            </section>
+
+            {/* Meal Weights Segmented Controls */}
+            <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 space-y-5">
+              <div className="flex items-center gap-2">
+                <Scale className="w-5 h-5 text-[#0B5D3B]" />
+                <h2 className="text-base font-bold text-[#14201A]">
+                  {bi(lang, 'মিলের ওজন', 'Meal weights')}
+                </h2>
+              </div>
+
+              {editableMeals.map((meal) => (
+                <div key={meal} className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-bold text-[#14201A]">
+                      {mealLabelFull(meal)}
+                    </span>
+                    <span className="text-xs font-semibold text-[#0B5D3B] tabular-nums">
+                      {formatMealNumber(draft.weights[meal])}{' '}
+                      {bi(lang, 'মিল', 'meals')}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {ALLOWED_MEAL_WEIGHTS.map((w) => {
+                      const active = draft.weights[meal] === w;
+                      return (
+                        <button
+                          key={w}
+                          type="button"
+                          disabled={saving || !isOnline}
+                          onClick={() => setWeight(meal, w)}
+                          className={`min-h-[44px] rounded-xl text-sm font-bold tabular-nums transition-colors disabled:opacity-55 cursor-pointer ${
+                            active
+                              ? 'bg-[#0B5D3B] text-white'
+                              : 'bg-[#F7F8F5] border border-[#E3E9E4] text-[#14201A] hover:bg-[#EAF4EE]'
+                          }`}
+                        >
+                          {w}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+
+              <div className="rounded-xl bg-[#EAF4EE]/70 border border-[#0B5D3B]/15 px-3.5 py-3 text-xs sm:text-sm font-medium text-[#063D27] flex items-start gap-2">
+                <Info className="w-4 h-4 text-[#0B5D3B] shrink-0 mt-0.5" />
+                <span>
+                  {bi(
+                    lang,
+                    'নতুন ওজন আজ থেকে কার্যকর হবে, আগের হিসাব বদলাবে না।',
+                    'New weights take effect from today; past records remain unchanged.'
+                  )}
+                </span>
+              </div>
+            </section>
+
+            {/* Cutoff Times */}
+            <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 space-y-4">
+              <div className="flex items-center gap-2">
+                <Clock className="w-5 h-5 text-[#0B5D3B]" />
+                <h2 className="text-base font-bold text-[#14201A]">
+                  {bi(lang, 'মিল বন্ধের শেষ সময়', 'Meal cutoff times')}
+                </h2>
+              </div>
+
+              {editableMeals.map((meal) => (
+                <div
+                  key={meal}
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-[#E3E9E4] first:border-t-0 first:pt-0"
+                >
+                  <div>
+                    <label
+                      htmlFor={`cutoff-${meal}`}
+                      className="block text-sm font-bold text-[#14201A]"
+                    >
+                      {meal === 'breakfast'
+                        ? bi(lang, 'সকাল (আগের রাত)', 'Breakfast (prev. night)')
+                        : mealLabelFull(meal)}
+                    </label>
+                    <span className="text-xs font-medium text-[#5B6B62] tabular-nums">
+                      {meal === 'breakfast'
+                        ? bi(
+                            lang,
+                            `আগের ${formatTimeLocalized(draft.cutoffs.breakfast, 'bn')}`,
+                            `Prev. ${formatTimeLocalized(draft.cutoffs.breakfast, 'en')}`
+                          )
+                        : formatTimeLocalized(draft.cutoffs[meal], lang)}
+                    </span>
+                  </div>
+
+                  <input
+                    id={`cutoff-${meal}`}
+                    type="time"
+                    required
+                    value={draft.cutoffs[meal]}
+                    onChange={(e) => setCutoff(meal, e.target.value)}
+                    disabled={saving || !isOnline}
+                    className="min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-[#14201A] text-base font-semibold tabular-nums focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
+                  />
+                </div>
+              ))}
+            </section>
+
+            {/* Explicit Save / Cancel Actions */}
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <button
+                type="submit"
+                disabled={saving || !isOnline}
+                title={!isOnline ? t('common.offlineDisabled') : undefined}
+                className="flex-1 min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              >
+                {saving && <Loader2 className="w-5 h-5 animate-spin" />}
+                <span>{t('common.save')}</span>
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleCancel}
+                className="flex-1 min-h-[48px] px-5 rounded-xl border border-[#E3E9E4] bg-white hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
+              >
+                {t('common.cancel')}
+              </button>
+            </div>
+          </form>
+        )}
+      </main>
+    </div>
+  );
+};

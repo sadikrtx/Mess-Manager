@@ -1,0 +1,312 @@
+import React, { useMemo, useState } from 'react';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import {
+  ArrowLeft,
+  BedDouble,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  UserPlus,
+  Users,
+} from 'lucide-react';
+import { OfflineBanner } from '../components/OfflineBanner';
+import { useAuth } from '../contexts/AuthContext';
+import { useMess } from '../contexts/MessContext';
+import { usePreferences } from '../contexts/PreferencesContext';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { formatDisplayDate } from '../lib/dateUtils';
+import type { MessMember } from '../lib/messService';
+
+const MemberAvatar: React.FC<{ member: MessMember; muted?: boolean }> = ({
+  member,
+  muted,
+}) => {
+  const [imgErr, setImgErr] = useState(false);
+  const initial = member.name.trim().slice(0, 1).toUpperCase() || 'স';
+
+  if (member.photoURL && !imgErr) {
+    return (
+      <img
+        src={member.photoURL}
+        alt={member.name}
+        referrerPolicy="no-referrer"
+        onError={() => setImgErr(true)}
+        className={`w-11 h-11 rounded-full object-cover border border-[#E3E9E4] shrink-0 ${
+          muted ? 'grayscale opacity-75' : ''
+        }`}
+      />
+    );
+  }
+
+  return (
+    <span
+      className={`w-11 h-11 rounded-full font-bold text-base flex items-center justify-center shrink-0 ${
+        muted
+          ? 'bg-[#E3E9E4] text-[#5B6B62]'
+          : member.isOffline
+            ? 'bg-[#FFF7ED] text-[#C2410C] border border-[#F97316]/25'
+            : 'bg-[#EAF4EE] text-[#0B5D3B]'
+      }`}
+    >
+      {initial}
+    </span>
+  );
+};
+
+export const MembersPage: React.FC = () => {
+  const { user, authReady } = useAuth();
+  const { selectedMess, members, rooms, messesLoading, membersLoading } = useMess();
+  const { t, bi } = usePreferences();
+  const isOnline = useOnlineStatus();
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const [leftExpanded, setLeftExpanded] = useState(false);
+
+  const roomNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const room of rooms) {
+      map.set(room.id, room.name);
+    }
+    return map;
+  }, [rooms]);
+
+  const activeMembers = useMemo(
+    () => members.filter((m) => m.status === 'active'),
+    [members]
+  );
+
+  const leftMembers = useMemo(
+    () => members.filter((m) => m.status === 'left'),
+    [members]
+  );
+
+  if (!authReady || messesLoading) {
+    return (
+      <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
+        <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
+          <div className="h-6 w-28 rounded-lg bg-[#EAF4EE] animate-pulse" />
+        </header>
+        <main className="max-w-4xl w-full mx-auto px-4 py-6 space-y-3 animate-pulse">
+          <div className="h-20 rounded-2xl bg-white border border-[#E3E9E4]" />
+          <div className="h-20 rounded-2xl bg-white border border-[#E3E9E4]" />
+          <div className="h-20 rounded-2xl bg-white border border-[#E3E9E4]" />
+        </main>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  if (!selectedMess) {
+    return <Navigate to="/app" replace />;
+  }
+
+  const isActiveManager =
+    selectedMess.myRole === 'manager' && selectedMess.myStatus === 'active';
+  const messQuery = `?mess=${selectedMess.id}`;
+
+  const renderRoomLine = (member: MessMember) => {
+    const roomName = member.roomId ? roomNameById.get(member.roomId) : null;
+    if (!roomName && !member.bed) return null;
+    const parts = [roomName, member.bed].filter(Boolean);
+    return (
+      <span className="inline-flex items-center gap-1 text-xs font-medium text-[#5B6B62]">
+        <BedDouble className="w-3.5 h-3.5 text-[#0B5D3B] shrink-0" />
+        <span className="truncate">{parts.join(' · ')}</span>
+      </span>
+    );
+  };
+
+  return (
+    <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
+      {/* Top Sticky Header */}
+      <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4]">
+        <div className="max-w-4xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => navigate(`/app${messQuery}`)}
+              aria-label="হোমে ফিরে যান"
+              className="w-11 h-11 -ml-2 rounded-xl text-[#14201A] hover:bg-[#F7F8F5] flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-lg font-bold text-[#14201A] truncate">{t('more.members')}</h1>
+              <p className="text-xs font-medium text-[#5B6B62] truncate">
+                {selectedMess.name}
+              </p>
+            </div>
+          </div>
+
+          {isActiveManager && (
+            <button
+              type="button"
+              disabled={!isOnline}
+              title={!isOnline ? t('common.offlineDisabled') : undefined}
+              onClick={() => navigate(`/app/members/add${messQuery}`)}
+              className="hidden sm:inline-flex min-h-[44px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-semibold items-center gap-2 transition-colors shrink-0 disabled:opacity-50 cursor-pointer"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>{bi('অফলাইন সদস্য যোগ করুন', 'Add offline member')}</span>
+            </button>
+          )}
+        </div>
+      </header>
+
+      <OfflineBanner />
+
+      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-5">
+        {/* Count Strip + Mobile Manager CTA */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="inline-flex items-center gap-2 text-sm sm:text-base font-bold text-[#14201A] tabular-nums">
+            <Users className="w-4 h-4 text-[#0B5D3B]" />
+            <span>
+              {bi(`সক্রিয় ${activeMembers.length} জন`, `${activeMembers.length} active`)}
+              {leftMembers.length > 0 && (
+                <span className="text-[#5B6B62] font-semibold">
+                  {' '}
+                  · {bi(`ছেড়ে গেছেন ${leftMembers.length} জন`, `${leftMembers.length} left`)}
+                </span>
+              )}
+            </span>
+          </div>
+
+          {isActiveManager && (
+            <button
+              type="button"
+              disabled={!isOnline}
+              title={!isOnline ? t('common.offlineDisabled') : undefined}
+              onClick={() => navigate(`/app/members/add${messQuery}`)}
+              className="sm:hidden w-full min-h-[48px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-base font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              <UserPlus className="w-5 h-5" />
+              <span>{bi('অফলাইন সদস্য যোগ করুন', 'Add offline member')}</span>
+            </button>
+          )}
+        </div>
+
+        {/* Active Members Grid/List */}
+        {membersLoading && members.length === 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 animate-pulse">
+            <div className="h-20 rounded-2xl bg-white border border-[#E3E9E4]" />
+            <div className="h-20 rounded-2xl bg-white border border-[#E3E9E4]" />
+          </div>
+        ) : (
+          <section aria-label={bi('সক্রিয় সদস্য', 'Active members')} className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {activeMembers.map((member) => {
+              const isManager = member.role === 'manager';
+              const isMe = member.uid === user.uid;
+              const roomLine = renderRoomLine(member);
+
+              return (
+                <button
+                  key={member.id}
+                  type="button"
+                  onClick={() => navigate(`/app/members/${member.id}${messQuery}`)}
+                  className="w-full min-h-[72px] p-4 rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/40 shadow-soft text-left flex items-center justify-between gap-3 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <MemberAvatar member={member} />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[15px] font-bold text-[#14201A] truncate max-w-[180px] sm:max-w-[220px]">
+                          {member.name}
+                        </span>
+                        {isMe && (
+                          <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-2 py-0.5 text-[11px] font-semibold">
+                            {bi('আপনি', 'You')}
+                          </span>
+                        )}
+                        {isManager && (
+                          <span className="rounded-full bg-[#FFF7ED] text-[#F97316] border border-[#F97316]/25 px-2.5 py-0.5 text-[11px] font-semibold">
+                            {t('common.manager')}
+                          </span>
+                        )}
+                        {member.isOffline && (
+                          <span className="rounded-full bg-[#F7F8F5] text-[#5B6B62] border border-[#E3E9E4] px-2.5 py-0.5 text-[11px] font-semibold">
+                            {t('common.offline')}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[#5B6B62] tabular-nums">
+                        {roomLine}
+                        <span>{bi('যোগ:', 'Joined:')} {formatDisplayDate(member.joinDate)}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+                </button>
+              );
+            })}
+          </section>
+        )}
+
+        {/* Collapsed Accordion for Left Members (only when count > 0) */}
+        {leftMembers.length > 0 && (
+          <section className="rounded-2xl bg-white border border-[#E3E9E4] overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setLeftExpanded((prev) => !prev)}
+              aria-expanded={leftExpanded}
+              className="w-full min-h-[56px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+            >
+              <span className="text-sm sm:text-base font-bold text-[#5B6B62] tabular-nums">
+                {bi(`ছেড়ে গেছেন (${leftMembers.length} জন)`, `Left (${leftMembers.length})`)}
+              </span>
+              {leftExpanded ? (
+                <ChevronUp className="w-5 h-5 text-[#5B6B62]" />
+              ) : (
+                <ChevronDown className="w-5 h-5 text-[#5B6B62]" />
+              )}
+            </button>
+
+            {leftExpanded && (
+              <div className="border-t border-[#E3E9E4] divide-y divide-[#E3E9E4]">
+                {leftMembers.map((member) => (
+                  <button
+                    key={member.id}
+                    type="button"
+                    onClick={() => navigate(`/app/members/${member.id}${messQuery}`)}
+                    className="w-full min-h-[68px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <MemberAvatar member={member} muted />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[15px] font-bold text-[#5B6B62] truncate">
+                            {member.name}
+                          </span>
+                          <span className="rounded-full bg-[#F1F5F2] text-[#5B6B62] px-2.5 py-0.5 text-[11px] font-semibold">
+                            {t('common.left')}
+                          </span>
+                          {member.isOffline && (
+                            <span className="rounded-full bg-[#F7F8F5] text-[#5B6B62] border border-[#E3E9E4] px-2.5 py-0.5 text-[11px] font-semibold">
+                              {t('common.offline')}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-1 text-xs text-[#5B6B62] tabular-nums">
+                          {member.leaveDate
+                            ? `${bi('ছেড়েছেন:', 'Left:')} ${formatDisplayDate(member.leaveDate)}`
+                            : `${bi('যোগ:', 'Joined:')} ${formatDisplayDate(member.joinDate)}`}
+                        </div>
+                      </div>
+                    </div>
+
+                    <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+      </main>
+    </div>
+  );
+};

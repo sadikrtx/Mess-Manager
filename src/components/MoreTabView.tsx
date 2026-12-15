@@ -1,0 +1,573 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  AlertCircle,
+  BedDouble,
+  Check,
+  ChevronRight,
+  ClipboardList,
+  FileText,
+  History,
+  Home,
+  Loader2,
+  Megaphone,
+  Pencil,
+  Plus,
+  QrCode,
+  ReceiptText,
+  Settings,
+  ShoppingBasket,
+  SlidersHorizontal,
+  Users,
+  Wallet,
+} from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import { useMess } from '../contexts/MessContext';
+import { useOfflineSync } from '../contexts/OfflineSyncContext';
+import { usePreferences } from '../contexts/PreferencesContext';
+import { useToast } from '../contexts/ToastContext';
+import { appendAuditLog } from '../lib/auditService';
+import { MESS_CONSTRAINTS, updateMessInfo } from '../lib/messService';
+
+export const MoreTabView: React.FC = () => {
+  const { user, profile } = useAuth();
+  const {
+    messes,
+    selectedMess,
+    members,
+    rooms,
+    membersLoading,
+    selectMess,
+    patchLocalMess,
+  } = useMess();
+  const { isOnline } = useOfflineSync();
+  const { t, bi } = usePreferences();
+  const { showToast } = useToast();
+  const navigate = useNavigate();
+
+  const [editing, setEditing] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editArea, setEditArea] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+
+  const activeMemberCount = useMemo(() => {
+    if (!selectedMess) return 0;
+    if (membersLoading && members.length === 0) return selectedMess.memberCount;
+    return members.filter((m) => m.status === 'active').length;
+  }, [selectedMess, members, membersLoading]);
+
+  // Reset edit form cleanly whenever selectedMess changes
+  useEffect(() => {
+    setEditing(false);
+    setEditError(null);
+    if (selectedMess) {
+      setEditName(selectedMess.name);
+      setEditArea(selectedMess.area);
+    }
+  }, [selectedMess?.id, selectedMess?.name, selectedMess?.area]);
+
+  const handleSwitchMess = async (messId: string, messName: string) => {
+    if (selectedMess?.id === messId) return;
+    await selectMess(messId);
+    navigate(`/app/more?mess=${messId}`, { replace: true });
+    showToast(bi(`মেস বদলানো হয়েছে: ${messName}`, `Switched mess: ${messName}`));
+  };
+
+  const handleOpenEdit = () => {
+    if (!selectedMess) return;
+    if (!isOnline) {
+      showToast(t('common.offlineDisabled'), 'error');
+      return;
+    }
+    setEditName(selectedMess.name);
+    setEditArea(selectedMess.area);
+    setEditError(null);
+    setEditing(true);
+  };
+
+  const handleCancelEdit = () => {
+    if (!selectedMess) return;
+    setEditName(selectedMess.name);
+    setEditArea(selectedMess.area);
+    setEditError(null);
+    setEditing(false);
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedMess || saving) return;
+
+    if (!isOnline) {
+      setEditError(t('common.offlineDisabled'));
+      return;
+    }
+
+    const trimmedName = editName.trim();
+    const trimmedArea = editArea.trim();
+
+    if (!trimmedName) {
+      setEditError(bi('মেসের নাম দিন।', 'Enter mess name.'));
+      return;
+    }
+
+    if (trimmedName === selectedMess.name && trimmedArea === selectedMess.area) {
+      setEditing(false);
+      return;
+    }
+
+    setSaving(true);
+    setEditError(null);
+    try {
+      const prevName = selectedMess.name;
+      const prevArea = selectedMess.area;
+      const updated = await updateMessInfo({
+        messId: selectedMess.id,
+        inviteCode: selectedMess.inviteCode,
+        name: trimmedName,
+        area: trimmedArea,
+      });
+      patchLocalMess(selectedMess.id, { name: updated.name, area: updated.area });
+      if (user) {
+        void appendAuditLog(selectedMess.id, {
+          actorUid: user.uid,
+          actorName: profile?.name ?? user.displayName ?? 'ম্যানেজার',
+          actorRole: 'manager',
+          type: 'settings',
+          text: 'মেসের তথ্য বদলেছেন',
+          before: prevArea ? `${prevName} (${prevArea})` : prevName,
+          after: updated.area ? `${updated.name} (${updated.area})` : updated.name,
+        });
+      }
+      setEditing(false);
+      showToast(t('common.saved'));
+    } catch (err) {
+      console.error('Update mess info failed:', err);
+      setEditError(
+        bi('তথ্য সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।', 'Could not save changes. Please try again.')
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const messQuery = selectedMess ? `?mess=${selectedMess.id}` : '';
+  const isActiveManager = Boolean(
+    selectedMess &&
+      selectedMess.myRole === 'manager' &&
+      selectedMess.myStatus === 'active'
+  );
+
+  return (
+    <div className="space-y-6">
+      {/* 0. App Settings (Always accessible even without a mess) */}
+      <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
+        <button
+          type="button"
+          onClick={() => navigate(`/app/settings${messQuery}`)}
+          className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+        >
+          <span className="flex items-center gap-3 min-w-0">
+            <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+              <SlidersHorizontal className="w-5 h-5" />
+            </span>
+            <span className="block text-[15px] font-bold text-[#14201A]">
+              {t('settings.title')}
+            </span>
+          </span>
+          <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+        </button>
+      </section>
+
+      {/* 1. Selected Mess Management Links */}
+      {selectedMess && (
+        <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft divide-y divide-[#E3E9E4] overflow-hidden">
+          <button
+            type="button"
+            onClick={() => navigate(`/app/members${messQuery}`)}
+            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+                <Users className="w-5 h-5" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[15px] font-bold text-[#14201A]">
+                  {t('more.members')}
+                </span>
+                <span className="block text-xs font-medium text-[#5B6B62] tabular-nums">
+                  {bi(`সক্রিয় ${activeMemberCount} জন`, `${activeMemberCount} active`)}
+                </span>
+              </span>
+            </span>
+            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate(`/app/rooms${messQuery}`)}
+            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
+                <BedDouble className="w-5 h-5" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[15px] font-bold text-[#14201A]">
+                  {t('more.rooms')}
+                </span>
+                {rooms.length > 0 && (
+                  <span className="block text-xs font-medium text-[#5B6B62] tabular-nums">
+                    {bi(`${rooms.length} টি`, `${rooms.length}`)}
+                  </span>
+                )}
+              </span>
+            </span>
+            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate(`/app/notices${messQuery}`)}
+            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
+                <Megaphone className="w-5 h-5" />
+              </span>
+              <span className="block text-[15px] font-bold text-[#14201A]">
+                {t('more.notices')}
+              </span>
+            </span>
+            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+          </button>
+
+          {selectedMess.myStatus === 'active' && (
+            <button
+              type="button"
+              onClick={() => navigate(`/app/duty${messQuery}`)}
+              className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+                  <ClipboardList className="w-5 h-5" />
+                </span>
+                <span className="block text-[15px] font-bold text-[#14201A]">
+                  {t('more.duty')}
+                </span>
+              </span>
+              <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => navigate(`/app/deposits${messQuery}`)}
+            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+                <Wallet className="w-5 h-5" />
+              </span>
+              <span className="block text-[15px] font-bold text-[#14201A]">
+                {t('more.deposits')}
+              </span>
+            </span>
+            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate(`/app/fixed-costs${messQuery}`)}
+            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
+                <ReceiptText className="w-5 h-5" />
+              </span>
+              <span className="block text-[15px] font-bold text-[#14201A]">
+                {t('more.fixedCosts')}
+              </span>
+            </span>
+            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate(`/app/meal-settings${messQuery}`)}
+            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+                <Settings className="w-5 h-5" />
+              </span>
+              <span className="block text-[15px] font-bold text-[#14201A]">
+                {t('more.mealSettings')}
+              </span>
+            </span>
+            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate(`/app/bazar-settings${messQuery}`)}
+            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
+                <ShoppingBasket className="w-5 h-5" />
+              </span>
+              <span className="block text-[15px] font-bold text-[#14201A]">
+                {t('more.bazarSettings')}
+              </span>
+            </span>
+            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate(`/app/report${messQuery}`)}
+            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
+                <FileText className="w-5 h-5" />
+              </span>
+              <span className="block text-[15px] font-bold text-[#14201A]">
+                {t('more.report')}
+              </span>
+            </span>
+            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate(`/app/history${messQuery}`)}
+            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+                <History className="w-5 h-5" />
+              </span>
+              <span className="block text-[15px] font-bold text-[#14201A]">
+                {t('more.history')}
+              </span>
+            </span>
+            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+          </button>
+        </section>
+      )}
+
+      {/* 2. আমার মেস Section */}
+      {messes.length > 0 && (
+        <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#E3E9E4] flex items-center justify-between">
+            <h2 className="text-base sm:text-lg font-bold text-[#14201A]">
+              {t('more.myMesses')}
+            </h2>
+            <span className="text-xs font-semibold text-[#5B6B62] tabular-nums">
+              {bi(`${messes.length} টি`, `${messes.length}`)}
+            </span>
+          </div>
+
+          <div className="divide-y divide-[#E3E9E4]">
+            {messes.map((mess) => {
+              const isSelected = selectedMess?.id === mess.id;
+              const isManager = mess.myRole === 'manager';
+              const isLeft = mess.myStatus === 'left';
+              const count = isSelected ? activeMemberCount : mess.memberCount;
+
+              return (
+                <button
+                  key={mess.id}
+                  type="button"
+                  onClick={() => void handleSwitchMess(mess.id, mess.name)}
+                  className={`w-full px-5 py-4 text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                    isSelected ? 'bg-[#EAF4EE]/60' : 'hover:bg-[#F7F8F5]'
+                  }`}
+                >
+                  <div className="min-w-0 flex items-center gap-3">
+                    <div
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                        isSelected
+                          ? 'bg-[#0B5D3B] text-white'
+                          : 'bg-[#F7F8F5] text-[#0B5D3B] border border-[#E3E9E4]'
+                      }`}
+                    >
+                      <Home className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-base font-bold text-[#14201A] truncate">
+                          {mess.name}
+                        </span>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                            isManager
+                              ? 'bg-[#FFF7ED] text-[#F97316] border border-[#F97316]/25'
+                              : 'bg-[#F7F8F5] text-[#5B6B62] border border-[#E3E9E4]'
+                          }`}
+                        >
+                          {isManager ? t('role.manager') : t('role.member')}
+                        </span>
+                        {isLeft && (
+                          <span className="rounded-full bg-[#F1F5F2] text-[#5B6B62] px-2.5 py-0.5 text-[11px] font-semibold">
+                            {bi('ছেড়ে গেছেন', 'Left')}
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 text-xs sm:text-sm text-[#5B6B62] tabular-nums">
+                        {bi(`সদস্য: ${count} জন`, `Members: ${count}`)}
+                      </div>
+                    </div>
+                  </div>
+
+                  {isSelected && (
+                    <span
+                      aria-label={bi('নির্বাচিত মেস', 'Selected mess')}
+                      className="w-7 h-7 rounded-full bg-[#0B5D3B] text-white flex items-center justify-center shrink-0"
+                    >
+                      <Check className="w-4 h-4" strokeWidth={2.5} />
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* 3. Two Action Rows: Create Mess + Join Mess */}
+      <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft divide-y divide-[#E3E9E4] overflow-hidden">
+        <button
+          type="button"
+          onClick={() => navigate('/app/create-mess')}
+          className="w-full min-h-[58px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+        >
+          <span className="flex items-center gap-3 min-w-0">
+            <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+              <Plus className="w-5 h-5" />
+            </span>
+            <span className="text-[15px] font-semibold text-[#14201A]">
+              {t('more.createMess')}
+            </span>
+          </span>
+          <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate('/app/join')}
+          className="w-full min-h-[58px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+        >
+          <span className="flex items-center gap-3 min-w-0">
+            <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+              <QrCode className="w-5 h-5" />
+            </span>
+            <span className="text-[15px] font-semibold text-[#14201A]">
+              {t('more.joinMess')}
+            </span>
+          </span>
+          <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+        </button>
+      </section>
+
+      {/* 4. Active Manager Only: মেসের তথ্য বদলান */}
+      {selectedMess && isActiveManager && (
+        <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
+          {!editing ? (
+            <button
+              type="button"
+              onClick={handleOpenEdit}
+              disabled={!isOnline}
+              title={!isOnline ? t('common.offlineDisabled') : undefined}
+              className="w-full min-h-[58px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+                  <Pencil className="w-4 h-4" />
+                </span>
+                <span className="text-[15px] font-semibold text-[#14201A]">
+                  {t('more.editMess')}
+                </span>
+              </span>
+              <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+            </button>
+          ) : (
+            <form onSubmit={handleSaveEdit} noValidate className="p-5 sm:p-6 space-y-4">
+              <h2 className="text-base sm:text-lg font-bold text-[#14201A]">
+                {t('more.editMess')}
+              </h2>
+
+              {editError && (
+                <div
+                  role="alert"
+                  className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3 text-sm text-[#DC2626] flex items-start gap-2"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{editError}</span>
+                </div>
+              )}
+
+              <div>
+                <label
+                  htmlFor="edit-mess-name"
+                  className="block text-sm font-semibold text-[#14201A] mb-1.5"
+                >
+                  {bi('মেসের নাম', 'Mess name')}
+                </label>
+                <input
+                  id="edit-mess-name"
+                  type="text"
+                  required
+                  maxLength={MESS_CONSTRAINTS.NAME_MAX}
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  disabled={saving}
+                  className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-[#14201A] text-base focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="edit-mess-area"
+                  className="block text-sm font-semibold text-[#14201A] mb-1.5"
+                >
+                  {bi('এলাকা / ঠিকানা', 'Area / address')}
+                </label>
+                <input
+                  id="edit-mess-area"
+                  type="text"
+                  maxLength={MESS_CONSTRAINTS.AREA_MAX}
+                  value={editArea}
+                  onChange={(e) => setEditArea(e.target.value)}
+                  disabled={saving}
+                  className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-[#14201A] text-base focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
+                />
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                <button
+                  type="submit"
+                  disabled={saving || !isOnline}
+                  className="flex-1 min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+                  <span>{t('common.save')}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={handleCancelEdit}
+                  className="flex-1 min-h-[48px] px-5 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
+                >
+                  {t('common.cancel')}
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+      )}
+    </div>
+  );
+};

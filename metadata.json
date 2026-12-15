@@ -1,0 +1,6 @@
+{
+  "name": "Mess Manager",
+  "description": "মেসের হিসাব, ঝামেলা শেষ। বাজার, মিল, রুম ভাড়া আর মাস শেষের হিসাব — সব এক জায়গায়, বাংলায়।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,210 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Bell,
+  Calculator,
+  CheckCheck,
+  ClipboardList,
+  Megaphone,
+  ShoppingBasket,
+  Users,
+  UtensilsCrossed,
+  Wallet,
+  X,
+} from 'lucide-react';
+import { useMess } from '../contexts/MessContext';
+import { useNotifications } from '../contexts/NotificationContext';
+import { usePreferences } from '../contexts/PreferencesContext';
+import { formatRelativeTimeLocalized } from '../lib/i18n';
+import {
+  getNotificationDisplayTitle,
+  type NotificationType,
+  type UserNotification,
+} from '../lib/notificationService';
+
+function getNotificationIcon(type: NotificationType) {
+  switch (type) {
+    case 'notice':
+      return { Icon: Megaphone, tint: 'bg-[#FFF7ED] text-[#F97316]' };
+    case 'bazar':
+      return { Icon: ShoppingBasket, tint: 'bg-[#FFF7ED] text-[#F97316]' };
+    case 'deposit':
+      return { Icon: Wallet, tint: 'bg-[#EAF4EE] text-[#0B5D3B]' };
+    case 'duty':
+      return { Icon: ClipboardList, tint: 'bg-[#EAF4EE] text-[#0B5D3B]' };
+    case 'month':
+      return { Icon: Calculator, tint: 'bg-[#EAF4EE] text-[#0B5D3B]' };
+    case 'meal':
+      return { Icon: UtensilsCrossed, tint: 'bg-[#EAF4EE] text-[#0B5D3B]' };
+    case 'member':
+      return { Icon: Users, tint: 'bg-[#F1F5F2] text-[#14201A]' };
+    default:
+      return { Icon: Bell, tint: 'bg-[#EAF4EE] text-[#0B5D3B]' };
+  }
+}
+
+export const NotificationBell: React.FC = () => {
+  const { notifications, unreadCount, markRead, markAllRead } = useNotifications();
+  const { selectMess, selectedMess } = useMess();
+  const { t, lang } = usePreferences();
+  const navigate = useNavigate();
+
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    const onOutside = (e: MouseEvent) => {
+      if (
+        window.innerWidth >= 1024 &&
+        containerRef.current &&
+        !containerRef.current.contains(e.target as Node)
+      ) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('mousedown', onOutside);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', onOutside);
+    };
+  }, [open]);
+
+  const handleOpenNotification = async (item: UserNotification) => {
+    setOpen(false);
+    if (!item.read) {
+      void markRead(item.id);
+    }
+    const targetMessId = item.link.messId || item.messId;
+    if (targetMessId && targetMessId !== selectedMess?.id) {
+      await selectMess(targetMessId);
+    }
+    if (item.link.route) {
+      navigate(item.link.route);
+      return;
+    }
+    const base = item.link.tab === 'home' ? '/app' : `/app/${item.link.tab}`;
+    const q = targetMessId ? `?mess=${targetMessId}` : '';
+    navigate(`${base}${q}`);
+  };
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        aria-label={t('header.notifications')}
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+        className="relative min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-[#14201A] hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+      >
+        <Bell className="w-5 h-5" />
+        {unreadCount > 0 && (
+          <span className="absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#F97316] text-white text-[10px] font-bold flex items-center justify-center tabular-nums leading-none">
+            {unreadCount > 99 ? '99+' : unreadCount}
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <>
+          {/* Mobile Full-Screen Sheet / Desktop Popover Panel */}
+          <div className="fixed inset-0 top-[var(--env-bar-height)] z-50 lg:inset-auto lg:top-full lg:right-0 lg:mt-2 lg:w-[400px] lg:max-h-[75vh] bg-white lg:rounded-2xl lg:border lg:border-[#E3E9E4] lg:shadow-soft flex flex-col overflow-hidden">
+            {/* Header */}
+            <div className="px-4 py-3.5 border-b border-[#E3E9E4] flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <h2 className="text-base font-bold text-[#14201A] truncate">
+                  {t('notif.title')}
+                </h2>
+                {unreadCount > 0 && (
+                  <span className="rounded-full bg-[#FFF7ED] text-[#F97316] px-2 py-0.5 text-[11px] font-bold tabular-nums">
+                    {unreadCount}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {unreadCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void markAllRead()}
+                    className="min-h-[34px] px-2.5 rounded-lg text-xs font-bold text-[#0B5D3B] hover:bg-[#EAF4EE] inline-flex items-center gap-1 transition-colors cursor-pointer"
+                  >
+                    <CheckCheck className="w-3.5 h-3.5" />
+                    <span>{t('notif.markAllRead')}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  aria-label={t('common.close')}
+                  className="w-9 h-9 rounded-xl text-[#5B6B62] hover:bg-[#F7F8F5] flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Notification List */}
+            <div className="flex-1 overflow-y-auto divide-y divide-[#E3E9E4]">
+              {notifications.length === 0 ? (
+                <div className="px-6 py-12 text-center space-y-2">
+                  <div className="w-12 h-12 rounded-2xl bg-[#F7F8F5] text-[#5B6B62] flex items-center justify-center mx-auto">
+                    <Bell className="w-6 h-6" />
+                  </div>
+                  <div className="text-sm font-bold text-[#14201A]">
+                    {t('notif.emptyTitle')}
+                  </div>
+                  <p className="text-xs text-[#5B6B62] max-w-xs mx-auto leading-relaxed">
+                    {t('notif.emptyBody')}
+                  </p>
+                </div>
+              ) : (
+                notifications.map((item) => {
+                  const { Icon, tint } = getNotificationIcon(item.type);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => void handleOpenNotification(item)}
+                      className={`w-full px-4 py-3.5 text-left flex items-start gap-3 transition-colors cursor-pointer ${
+                        item.read
+                          ? 'hover:bg-[#F7F8F5]'
+                          : 'bg-[#EAF4EE]/60 hover:bg-[#EAF4EE]'
+                      }`}
+                    >
+                      <span
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${tint}`}
+                      >
+                        <Icon className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="text-sm font-bold text-[#14201A] leading-snug">
+                            {getNotificationDisplayTitle(item, lang)}
+                          </span>
+                          {!item.read && (
+                            <span className="w-2 h-2 rounded-full bg-[#F97316] shrink-0 mt-1.5" />
+                          )}
+                        </div>
+                        <p className="text-xs text-[#5B6B62] mt-0.5 line-clamp-2 leading-relaxed">
+                          {item.body}
+                        </p>
+                        <div className="text-[11px] font-medium text-[#5B6B62] mt-1 tabular-nums">
+                          {formatRelativeTimeLocalized(item.createdAtMs, lang)}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+};

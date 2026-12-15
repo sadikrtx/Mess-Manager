@@ -1,0 +1,985 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  AlertCircle,
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  FileText,
+  History,
+  Lock,
+  LockOpen,
+  Wallet,
+} from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import { useMess } from '../contexts/MessContext';
+import { usePreferences } from '../contexts/PreferencesContext';
+import { useToast } from '../contexts/ToastContext';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { usePreviousMonthHisab } from '../hooks/usePreviousMonthHisab';
+import { formatTaka } from '../lib/bazarEngine';
+import {
+  getMessMonthRange,
+  getTodayDhakaYMD,
+  isValidMonthKey,
+  shiftMessMonth,
+  type MessMonthRange,
+} from '../lib/dateUtils';
+import { formatSignedTaka } from '../lib/financeEngine';
+import {
+  computeHisab,
+  formatBalanceLabel,
+  formatMealRate,
+  type MemberHisabRow,
+} from '../lib/hisabEngine';
+import {
+  getCachedHisabSnapshot,
+  subscribeHisabMonthData,
+  type HisabRawSnapshot,
+} from '../lib/hisabService';
+import { formatMealNumber } from '../lib/mealEngine';
+import { getPreviousMonthKey } from '../lib/monthCloseEngine';
+import {
+  buildFrozenHisabView,
+  computeMonthComparison,
+} from '../lib/reportEngine';
+import type { MessMember, MessWithRole } from '../lib/messService';
+import { ClosedMonthFlagsCard } from './ClosedMonthFlagsCard';
+import { ClosedMonthLockBanner } from './ClosedMonthLockBanner';
+import { MemberHisabDetailSheet } from './MemberHisabDetailSheet';
+import { MonthCloseFlowSheet } from './MonthCloseFlowSheet';
+import { MonthComparisonCard } from './MonthComparisonCard';
+import { MonthReopenSheet } from './MonthReopenSheet';
+import { MonthVersionsSheet } from './MonthVersionsSheet';
+
+interface HisabTabViewProps {
+  mess: MessWithRole;
+  members: MessMember[];
+}
+
+const RowAvatar: React.FC<{ member: MessMember }> = ({ member }) => {
+  const [imgErr, setImgErr] = useState(false);
+  const initial = member.name.trim().slice(0, 1).toUpperCase() || 'স';
+
+  if (member.photoURL && !imgErr) {
+    return (
+      <img
+        src={member.photoURL}
+        alt={member.name}
+        referrerPolicy="no-referrer"
+        onError={() => setImgErr(true)}
+        className="w-10 h-10 rounded-full object-cover border border-[#E3E9E4] shrink-0"
+      />
+    );
+  }
+
+  return (
+    <span className="w-10 h-10 rounded-full bg-[#EAF4EE] text-[#0B5D3B] font-bold text-sm flex items-center justify-center shrink-0">
+      {initial}
+    </span>
+  );
+};
+
+function getBalancePillStyle(status: MemberHisabRow['status']): string {
+  if (status === 'pabe') {
+    return 'bg-[#EAF4EE] text-[#0B5D3B] border border-[#0B5D3B]/20';
+  }
+  if (status === 'dibe') {
+    return 'bg-[#FEF2F2] text-[#DC2626] border border-[#DC2626]/20';
+  }
+  return 'bg-[#F1F5F2] text-[#5B6B62] border border-[#E3E9E4]';
+}
+
+export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => {
+  const { user, profile } = useAuth();
+  const { monthsByKey } = useMess();
+  const { lang, t, bi } = usePreferences();
+  const { showToast } = useToast();
+  const isOnline = useOnlineStatus();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const todayYMD = getTodayDhakaYMD();
+  const currentMonthRange = useMemo(
+    () => getMessMonthRange(todayYMD, mess.monthStartDay),
+    [todayYMD, mess.monthStartDay]
+  );
+
+  // Left members can only navigate up to the month they left (or current month if earlier)
+  const maxMonthRange = useMemo(() => {
+    if (mess.myStatus === 'left' && mess.myLeaveDate) {
+      const leaveRange = getMessMonthRange(mess.myLeaveDate, mess.monthStartDay);
+      if (leaveRange.monthKey < currentMonthRange.monthKey) {
+        return leaveRange;
+      }
+    }
+    return currentMonthRange;
+  }, [mess.myStatus, mess.myLeaveDate, mess.monthStartDay, currentMonthRange]);
+
+  const resolveInitialRange = (): MessMonthRange => {
+    const paramMonth = searchParams.get('month');
+    if (paramMonth && isValidMonthKey(paramMonth)) {
+      const anchor = `${paramMonth}-${String(mess.monthStartDay).padStart(2, '0')}`;
+      const candidate = getMessMonthRange(anchor, mess.monthStartDay);
+      if (candidate.monthKey <= maxMonthRange.monthKey) {
+        return candidate;
+      }
+    }
+    return maxMonthRange;
+  };
+
+  const [monthRange, setMonthRange] = useState<MessMonthRange>(resolveInitialRange);
+  const [rawSnapshot, setRawSnapshot] = useState<HisabRawSnapshot | null>(() =>
+    getCachedHisabSnapshot(mess.id, resolveInitialRange())
+  );
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
+
+  // Month close / reopen / versions sheets
+  const [closeSheetOpen, setCloseSheetOpen] = useState(false);
+  const [reopenSheetOpen, setReopenSheetOpen] = useState(false);
+  const [versionsSheetOpen, setVersionsSheetOpen] = useState(false);
+
+  const isActiveManager =
+    mess.myRole === 'manager' && mess.myStatus === 'active';
+  const managerName = profile?.name || user?.displayName || 'ম্যানেজার';
+
+  // Reset viewed month whenever selected mess or URL ?month changes
+  useEffect(() => {
+    const paramMonth = searchParams.get('month');
+    if (paramMonth && isValidMonthKey(paramMonth)) {
+      const anchor = `${paramMonth}-${String(mess.monthStartDay).padStart(2, '0')}`;
+      const candidate = getMessMonthRange(anchor, mess.monthStartDay);
+      if (candidate.monthKey <= maxMonthRange.monthKey) {
+        setMonthRange(candidate);
+        setSelectedMemberId(null);
+        return;
+      }
+    }
+    setMonthRange(maxMonthRange);
+    setSelectedMemberId(null);
+  }, [mess.id, maxMonthRange.monthKey, maxMonthRange.startDate, searchParams.get('month')]);
+
+  // Live Firestore subscription for selected month
+  useEffect(() => {
+    setLoadError(null);
+    const cached = getCachedHisabSnapshot(mess.id, monthRange);
+    setRawSnapshot(cached);
+
+    const unsubscribe = subscribeHisabMonthData({
+      messId: mess.id,
+      monthRange,
+      mealSettings: mess.mealSettings,
+      onData: (snap) => {
+        setRawSnapshot(snap);
+      },
+      onError: () => {
+        setLoadError('হিসাব লোড করা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।');
+      },
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, [mess.id, mess.mealSettings, monthRange]);
+
+  const monthRecord = monthsByKey.get(monthRange.monthKey) ?? null;
+  const isClosedMonth = Boolean(
+    monthRecord && monthRecord.status === 'closed' && monthRecord.snapshot
+  );
+
+  const liveHisab = useMemo(() => {
+    if (!rawSnapshot) return null;
+    return computeHisab({
+      members,
+      monthRange,
+      mealSettings: mess.mealSettings,
+      mealEntriesByKey: rawSnapshot.mealEntriesByKey,
+      bazarUpToMonth: rawSnapshot.bazarUpToMonth,
+      depositsUpToMonth: rawSnapshot.depositsUpToMonth,
+      fixedCostsUpToMonth: rawSnapshot.fixedCostsUpToMonth,
+      depositRequests: rawSnapshot.depositRequests,
+      monthsByKey,
+    });
+  }, [rawSnapshot, members, monthRange, mess.mealSettings, monthsByKey]);
+
+  const frozenBundle = useMemo(() => {
+    if (!isClosedMonth || !monthRecord?.snapshot) return null;
+    return buildFrozenHisabView(monthRecord.snapshot, members, monthRange);
+  }, [isClosedMonth, monthRecord, members, monthRange]);
+
+  // Auto-open close sheet when navigated with ?close=1 (e.g. from Home reminder card)
+  useEffect(() => {
+    if (
+      searchParams.get('close') === '1' &&
+      isActiveManager &&
+      !isClosedMonth &&
+      liveHisab &&
+      rawSnapshot?.ready
+    ) {
+      setCloseSheetOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete('close');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams, isActiveManager, isClosedMonth, liveHisab, rawSnapshot?.ready]);
+
+  const hisab = frozenBundle ? frozenBundle.view : liveHisab;
+  const settlementsByMemberId = frozenBundle?.settlementsByMemberId ?? null;
+
+  // Auto-open current user's detail sheet when navigated with ?openMine=1 from হোম আমার হিসাব card
+  useEffect(() => {
+    if (searchParams.get('openMine') === '1' && user && hisab) {
+      const mine = members.find((m) => m.uid === user.uid);
+      if (mine && hisab.byMemberId.has(mine.id)) {
+        setSelectedMemberId(mine.id);
+      }
+      const next = new URLSearchParams(searchParams);
+      next.delete('openMine');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams, user, members, hisab]);
+
+  // Check if previous month is still open while having data (subtle note)
+  const prevMonthOpenWithData = useMemo(() => {
+    if (isClosedMonth || !rawSnapshot || !hisab || hisab.hasOpeningBalances) {
+      return false;
+    }
+    const prevKey = getPreviousMonthKey(monthRange.monthKey);
+    const prevRec = monthsByKey.get(prevKey);
+    if (prevRec && prevRec.status === 'closed') return false;
+
+    const prevRange = shiftMessMonth(monthRange.startDate, mess.monthStartDay, -1);
+    const hasPrevBazar = rawSnapshot.bazarUpToMonth.some(
+      (b) =>
+        b.status === 'approved' &&
+        b.date >= prevRange.startDate &&
+        b.date <= prevRange.endDate
+    );
+    const hasPrevDeposits = rawSnapshot.depositsUpToMonth.some(
+      (d) =>
+        d.status === 'confirmed' &&
+        d.date >= prevRange.startDate &&
+        d.date <= prevRange.endDate
+    );
+    const hasPrevFixed = rawSnapshot.fixedCostsUpToMonth.some(
+      (f) => f.status === 'confirmed' && f.monthKey === prevRange.monthKey
+    );
+    return hasPrevBazar || hasPrevDeposits || hasPrevFixed;
+  }, [isClosedMonth, rawSnapshot, hisab, monthRange, mess.monthStartDay, monthsByKey]);
+
+  const myMember = useMemo(
+    () => (user ? members.find((m) => m.uid === user.uid) ?? null : null),
+    [members, user]
+  );
+
+  const prevMonthState = usePreviousMonthHisab({
+    mess,
+    monthRange,
+    members,
+    rawSnapshot,
+    monthsByKey,
+  });
+
+  const comparison = useMemo(() => {
+    if (!hisab) return null;
+    return computeMonthComparison({
+      currentHisab: hisab,
+      previousHisab: prevMonthState.prevHisab,
+      prevMonthLabel: prevMonthState.prevRange.label,
+      prevIsClosed: prevMonthState.prevIsClosed,
+      myMemberId: myMember?.id ?? null,
+    });
+  }, [
+    hisab,
+    prevMonthState.prevHisab,
+    prevMonthState.prevRange.label,
+    prevMonthState.prevIsClosed,
+    myMember?.id,
+  ]);
+
+  const myRow = useMemo(() => {
+    if (!hisab || !myMember) return null;
+    return hisab.byMemberId.get(myMember.id) ?? null;
+  }, [hisab, myMember]);
+
+  const detailRow = useMemo(() => {
+    if (!hisab || !selectedMemberId) return null;
+    return hisab.byMemberId.get(selectedMemberId) ?? null;
+  }, [hisab, selectedMemberId]);
+
+  const detailSettlement =
+    detailRow && settlementsByMemberId
+      ? settlementsByMemberId.get(detailRow.memberId) ?? null
+      : null;
+
+  const isCurrentMonth = monthRange.monthKey === currentMonthRange.monthKey;
+  const canGoNext = monthRange.monthKey < maxMonthRange.monthKey;
+  const isLoading = !isClosedMonth && (!rawSnapshot || !rawSnapshot.ready);
+
+  const handlePrevMonth = () => {
+    setMonthRange((prev) => shiftMessMonth(prev.startDate, mess.monthStartDay, -1));
+  };
+
+  const handleNextMonth = () => {
+    if (!canGoNext) return;
+    setMonthRange((prev) => shiftMessMonth(prev.startDate, mess.monthStartDay, 1));
+  };
+
+  const heroRateDisplay = useMemo(() => {
+    if (!hisab) return '—';
+    if (hisab.isEmptyMonth || hisab.hasNoMeals) return '—';
+    if (hisab.hasNoBazar) return '৳0';
+    return formatMealRate(hisab.mealRate);
+  }, [hisab]);
+
+  const showPerMealSuffix = Boolean(
+    hisab && !hisab.isEmptyMonth && !hisab.hasNoMeals
+  );
+
+  const pendingLines: string[] = [];
+  if (hisab && !isClosedMonth) {
+    if (hisab.pendingBazarCount > 0) {
+      pendingLines.push(
+        bi(
+          `${hisab.pendingBazarCount}টি বাজার অনুমোদনের অপেক্ষায় — হিসাবে ধরা হয়নি`,
+          `${hisab.pendingBazarCount} bazar pending approval — not counted`
+        )
+      );
+    }
+    if (hisab.pendingDepositRequestCount > 0) {
+      pendingLines.push(
+        bi(
+          `${hisab.pendingDepositRequestCount}টি জমার অনুরোধ অপেক্ষায় — হিসাবে ধরা হয়নি`,
+          `${hisab.pendingDepositRequestCount} deposit requests pending — not counted`
+        )
+      );
+    }
+    if (hisab.draftFixedCostsCount > 0) {
+      pendingLines.push(
+        bi(
+          `${hisab.draftFixedCostsCount}টি খসড়া ফিক্সড খরচ হিসাবে ধরা হয়নি`,
+          `${hisab.draftFixedCostsCount} draft fixed costs not counted`
+        )
+      );
+    }
+  }
+
+  const handleOpenCloseFlow = () => {
+    if (!isOnline) {
+      showToast(t('common.offlineDisabled'), 'error');
+      return;
+    }
+    if (!liveHisab || liveHisab.isEmptyMonth) {
+      showToast(bi('এই মাসে কোনো হিসাব নেই।', 'No Hisab entries this month.'));
+      return;
+    }
+    setCloseSheetOpen(true);
+  };
+
+  const hasHistory = Boolean(monthRecord && monthRecord.history.length > 0);
+  const canViewVersions =
+    hasHistory && (isActiveManager || (monthRecord?.history.length ?? 0) > 1);
+
+  return (
+    <div className="space-y-5">
+      {/* 1. Month Navigation Header */}
+      <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft px-3 py-2.5 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={handlePrevMonth}
+          aria-label="আগের মাস"
+          className="w-11 h-11 rounded-xl text-[#14201A] hover:bg-[#F7F8F5] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+        >
+          <ChevronLeft className="w-5 h-5" />
+        </button>
+
+        <div className="flex flex-wrap items-center justify-center gap-2 min-w-0 text-center">
+          <h1 className="text-base sm:text-lg font-bold text-[#14201A] tabular-nums truncate">
+            {monthRange.label}
+          </h1>
+          {isClosedMonth ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#14201A] text-white px-2.5 py-0.5 text-xs font-bold shrink-0">
+              <Lock className="w-3 h-3" />
+              <span>{t('hisab.closed')}</span>
+            </span>
+          ) : (
+            <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] border border-[#0B5D3B]/20 px-2.5 py-0.5 text-xs font-bold shrink-0">
+              {isCurrentMonth ? t('hisab.running') : bi('খোলা', 'Open')}
+            </span>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={handleNextMonth}
+          disabled={!canGoNext}
+          aria-label={bi('পরের মাস', 'Next month')}
+          className="w-11 h-11 rounded-xl text-[#14201A] hover:bg-[#F7F8F5] disabled:opacity-35 disabled:hover:bg-transparent flex items-center justify-center shrink-0 cursor-pointer disabled:cursor-not-allowed transition-colors"
+        >
+          <ChevronRight className="w-5 h-5" />
+        </button>
+      </section>
+
+      {/* Primary Report Entry Button ("রিপোর্ট") */}
+      <button
+        type="button"
+        onClick={() =>
+          navigate(
+            `/app/report?mess=${encodeURIComponent(mess.id)}&month=${encodeURIComponent(
+              monthRange.monthKey
+            )}`
+          )
+        }
+        className="w-full min-h-[48px] px-4 rounded-xl bg-white border border-[#0B5D3B]/30 hover:bg-[#EAF4EE] text-[#0B5D3B] font-bold text-sm sm:text-base inline-flex items-center justify-between gap-2 shadow-soft transition-colors cursor-pointer"
+      >
+        <span className="inline-flex items-center gap-2">
+          <FileText className="w-4 h-4 shrink-0" />
+          <span>{bi('রিপোর্ট (ছবি / PDF / WhatsApp)', 'Report (Image / PDF / WhatsApp)')}</span>
+        </span>
+        <ChevronRight className="w-4 h-4 shrink-0" />
+      </button>
+
+      {/* Closed Month Lock Banner */}
+      {isClosedMonth && monthRecord && (
+        <ClosedMonthLockBanner record={monthRecord} />
+      )}
+
+      {/* Offline entries flagged against a closed month */}
+      <ClosedMonthFlagsCard messId={mess.id} isManager={isActiveManager} />
+
+      {/* Carry-forward status strip (open month) */}
+      {!isClosedMonth && hisab?.hasOpeningBalances && (
+        <div className="rounded-xl bg-[#EAF4EE] border border-[#0B5D3B]/20 px-3.5 py-2 text-xs font-bold text-[#0B5D3B]">
+          {bi('আগের মাসের বাকি যোগ করা আছে', 'Previous month carry-forward included')}
+        </div>
+      )}
+      {!isClosedMonth && prevMonthOpenWithData && (
+        <div className="rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] px-3.5 py-2 text-xs font-semibold text-[#5B6B62]">
+          {bi('আগের মাস এখনো বন্ধ হয়নি', 'Previous month is not closed yet')}
+        </div>
+      )}
+
+      {loadError && !isClosedMonth && (
+        <div
+          role="alert"
+          className="rounded-2xl bg-[#FEF2F2] border border-[#DC2626]/25 px-4 py-3.5 text-sm font-medium text-[#DC2626] flex items-start gap-2.5"
+        >
+          <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+          <span>{loadError}</span>
+        </div>
+      )}
+
+      {/* 2 & 3. Hero Meal Rate Card + "আমার হিসাব" Card (Side-by-side on desktop) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        {/* 2. মিল রেট Hero Card — Distinct dark green #063D27 */}
+        <section className="lg:col-span-7 rounded-2xl bg-[#063D27] text-white p-5 sm:p-6 shadow-soft flex flex-col justify-between gap-4">
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs sm:text-sm font-semibold text-white/80">
+                {t('hisab.mealRate')}
+              </span>
+              {isLoading && (
+                <span className="text-xs text-white/70">{bi('হিসাব হচ্ছে…', 'Calculating…')}</span>
+              )}
+            </div>
+
+            <div className="mt-1.5 flex items-baseline gap-2">
+              <span className="text-4xl sm:text-5xl font-extrabold tracking-tight tabular-nums">
+                {heroRateDisplay}
+              </span>
+              {showPerMealSuffix && (
+                <span className="text-base sm:text-lg font-semibold text-white/80">
+                  / {bi('মিল', 'meal')}
+                </span>
+              )}
+            </div>
+
+            {/* Honest notes for empty / zero states */}
+            {hisab && hisab.isEmptyMonth && (
+              <p className="mt-3 text-sm text-white/85 leading-relaxed">
+                {bi(
+                  'এই মাসে এখনো হিসাব শুরু হয়নি। বাজার আর জমা যোগ হলেই হিসাব দেখা যাবে।',
+                  'No entries this month yet. Add bazar and deposits to see Hisab.'
+                )}
+              </p>
+            )}
+
+            {hisab && hisab.hasNoMeals && (
+              <p className="mt-3 text-sm text-white/85 leading-relaxed">
+                {bi('এখনো মিল ধরা হয়নি।', 'No meals recorded yet.')}
+              </p>
+            )}
+
+            {hisab && hisab.hasNoBazar && (
+              <p className="mt-3 text-sm text-white/85 leading-relaxed">
+                {bi('এই মাসে এখনো বাজার যোগ করা হয়নি।', 'No bazar entries added this month yet.')}
+              </p>
+            )}
+          </div>
+
+          {/* Formula & Split Lines */}
+          {hisab && !hisab.isEmptyMonth && (
+            <div className="pt-3.5 border-t border-white/15 space-y-1.5 text-xs sm:text-sm tabular-nums">
+              <div className="font-semibold text-white">
+                {bi('মোট বাজার', 'Total bazar')} {formatTaka(hisab.totalBazar)} ÷ {bi('মোট মিল', 'Total meals')}{' '}
+                {formatMealNumber(hisab.totalMeals)}
+              </div>
+              <div className="text-white/80">
+                {bi('ফান্ড থেকে বাজার', 'Fund bazar')} {formatTaka(hisab.fundBazar)} · {bi('নিজের পকেট থেকে', 'Own pocket')}{' '}
+                {formatTaka(hisab.ownBazar)}
+              </div>
+            </div>
+          )}
+
+          {/* Amber Pending Warning Lines */}
+          {pendingLines.length > 0 && (
+            <div className="rounded-xl bg-[#D97706]/25 border border-[#FBBF24]/40 px-3.5 py-2.5 space-y-1">
+              {pendingLines.map((line) => (
+                <div
+                  key={line}
+                  className="flex items-start gap-2 text-xs font-semibold text-[#FEF3C7] tabular-nums"
+                >
+                  <AlertTriangle className="w-4 h-4 text-[#FBBF24] shrink-0 mt-0.5" />
+                  <span>{line}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* 3. "আমার হিসাব" Card (White card, orange left border) */}
+        <section className="lg:col-span-5 rounded-2xl bg-white border border-[#E3E9E4] border-l-4 border-l-[#F97316] shadow-soft flex flex-col justify-between overflow-hidden">
+          {myRow ? (
+            <button
+              type="button"
+              onClick={() => setSelectedMemberId(myRow.memberId)}
+              className="w-full h-full p-5 text-left hover:bg-[#F7F8F5]/70 transition-colors cursor-pointer flex flex-col justify-between gap-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-sm font-bold text-[#14201A]">
+                      {t('hisab.myHisab')}
+                    </span>
+                    {myRow.member.status === 'left' && (
+                      <span className="rounded-full bg-[#FFFBEB] text-[#B45309] border border-[#D97706]/25 px-2 py-0.5 text-[11px] font-semibold">
+                        {bi('ছেড়ে গেছেন', 'Left')}
+                      </span>
+                    )}
+                    {isClosedMonth &&
+                      myRow.balance !== 0 &&
+                      settlementsByMemberId?.get(myRow.memberId) && (
+                        <span className="rounded-full bg-[#F1F5F2] text-[#14201A] px-2 py-0.5 text-[11px] font-semibold">
+                          {settlementsByMemberId.get(myRow.memberId) === 'carry'
+                            ? bi('পরের মাসে যাবে', 'Carried forward')
+                            : bi('নগদে মিটেছে', 'Settled in cash')}
+                        </span>
+                      )}
+                  </div>
+                  <div
+                    className={`mt-1.5 text-2xl sm:text-3xl font-extrabold tabular-nums ${
+                      myRow.status === 'pabe'
+                        ? 'text-[#0B5D3B]'
+                        : myRow.status === 'dibe'
+                          ? 'text-[#DC2626]'
+                          : 'text-[#5B6B62]'
+                    }`}
+                  >
+                    {formatBalanceLabel(myRow.balance, 'হিসাব মিলেছে', lang)}
+                  </div>
+                </div>
+                <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0 mt-1" />
+              </div>
+
+              <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 pt-3 border-t border-[#E3E9E4] text-xs sm:text-sm tabular-nums">
+                <div>
+                  <div className="text-[#5B6B62] text-xs">{bi('মিল', 'Meals')}</div>
+                  <div className="font-bold text-[#14201A]">
+                    {formatMealNumber(myRow.totalMeals)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[#5B6B62] text-xs">{bi('মিল খরচ', 'Meal cost')}</div>
+                  <div className="font-bold text-[#14201A]">
+                    {formatTaka(myRow.mealCost)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[#5B6B62] text-xs">{bi('ফিক্সড ভাগ', 'Fixed share')}</div>
+                  <div className="font-bold text-[#14201A]">
+                    {formatTaka(myRow.fixedShare)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[#5B6B62] text-xs">{bi('মোট জমা', 'Total deposit')}</div>
+                  <div className="font-bold text-[#0B5D3B]">
+                    {formatTaka(myRow.totalCredit)}
+                  </div>
+                </div>
+              </div>
+            </button>
+          ) : (
+            <div className="p-5 flex flex-col justify-between h-full gap-3">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-bold text-[#14201A]">
+                  {t('hisab.myHisab')}
+                </span>
+                {mess.myStatus === 'left' && (
+                  <span className="rounded-full bg-[#FFFBEB] text-[#B45309] border border-[#D97706]/25 px-2 py-0.5 text-[11px] font-semibold">
+                    {bi('ছেড়ে গেছেন', 'Left')}
+                  </span>
+                )}
+              </div>
+              <p className="text-sm text-[#5B6B62]">
+                {isLoading
+                  ? bi('হিসাব লোড হচ্ছে…', 'Loading Hisab…')
+                  : bi('এই মাসে আপনার কোনো হিসাব নেই।', 'No Hisab record for you this month.')}
+              </p>
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* 4. Member List: "সবার হিসাব" */}
+      <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#E3E9E4] flex items-center justify-between gap-3">
+          <h2 className="text-base sm:text-lg font-bold text-[#14201A]">
+            {t('hisab.allMembers')}
+          </h2>
+          {hisab && (
+            <span className="text-xs font-semibold text-[#5B6B62] tabular-nums">
+              {hisab.members.length} {bi('জন', 'members')}
+            </span>
+          )}
+        </div>
+
+        {isLoading && !hisab ? (
+          <div className="p-5 space-y-3 animate-pulse">
+            <div className="h-14 rounded-xl bg-[#F7F8F5]" />
+            <div className="h-14 rounded-xl bg-[#F7F8F5]" />
+            <div className="h-14 rounded-xl bg-[#F7F8F5]" />
+          </div>
+        ) : !hisab || hisab.members.length === 0 ? (
+          <div className="px-5 py-8 text-center text-sm text-[#5B6B62]">
+            এই মাসে কোনো সদস্যের হিসাব নেই।
+          </div>
+        ) : (
+          <>
+            {/* Mobile Card Rows (zero horizontal scroll) */}
+            <div className="lg:hidden divide-y divide-[#E3E9E4]">
+              {hisab.members.map((row) => {
+                const isMe = myMember?.id === row.memberId;
+                const rowSettlement = settlementsByMemberId?.get(row.memberId);
+                return (
+                  <button
+                    key={row.memberId}
+                    type="button"
+                    onClick={() => setSelectedMemberId(row.memberId)}
+                    className={`w-full min-h-[72px] px-4 py-3.5 text-left flex items-center justify-between gap-3 hover:bg-[#F7F8F5] transition-colors cursor-pointer ${
+                      isMe ? 'bg-[#FFF7ED]/35' : ''
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <RowAvatar member={row.member} />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[15px] font-bold text-[#14201A] truncate">
+                            {row.member.name}
+                          </span>
+                          {row.member.isOffline && (
+                            <span className="rounded-full bg-[#F1F5F2] text-[#5B6B62] px-2 py-0.5 text-[10px] font-semibold">
+                              অফলাইন
+                            </span>
+                          )}
+                          {row.member.status === 'left' && (
+                            <span className="rounded-full bg-[#FFFBEB] text-[#B45309] border border-[#D97706]/25 px-2 py-0.5 text-[10px] font-semibold">
+                              ছেড়ে গেছেন
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-1 text-xs font-medium text-[#5B6B62] tabular-nums truncate">
+                          {bi('মিল', 'Meals')} {formatMealNumber(row.totalMeals)} · {t('finance.deposit')}{' '}
+                          {formatTaka(row.totalCredit)} · {bi('খরচ', 'Cost')}{' '}
+                          {formatTaka(row.totalCost)}
+                        </div>
+                        {isClosedMonth && row.balance !== 0 && rowSettlement && (
+                          <div className="mt-1 text-[11px] font-semibold text-[#5B6B62]">
+                            {rowSettlement === 'carry'
+                              ? bi('পরের মাসে যাবে', 'Carried forward')
+                              : bi('নগদে মিটেছে', 'Settled in cash')}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span
+                        className={`rounded-full px-3 py-1.5 text-xs sm:text-sm font-extrabold tabular-nums whitespace-nowrap ${getBalancePillStyle(
+                          row.status
+                        )}`}
+                      >
+                        {formatBalanceLabel(row.balance, 'মিলেছে', lang)}
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-[#5B6B62]" />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Desktop Clean Table with Sticky Header */}
+            <div className="hidden lg:block">
+              <table className="w-full text-left border-collapse">
+                <thead className="sticky top-[calc(var(--env-bar-height)+64px)] z-10 bg-[#F7F8F5] border-b border-[#E3E9E4] text-xs font-bold text-[#5B6B62]">
+                  <tr>
+                    <th className="py-3 pl-5 pr-3">{bi('সদস্য', 'Member')}</th>
+                    <th className="py-3 px-3 text-right">{bi('মিল', 'Meals')}</th>
+                    <th className="py-3 px-3 text-right">{bi('মিল খরচ', 'Meal cost')}</th>
+                    <th className="py-3 px-3 text-right">{bi('ফিক্সড ভাগ', 'Fixed share')}</th>
+                    <th className="py-3 px-3 text-right">{bi('মোট জমা', 'Total deposit')}</th>
+                    <th className="py-3 pl-3 pr-5 text-right">{bi('পাবে / দিবে', 'Will get / Will pay')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E3E9E4] text-sm">
+                  {hisab.members.map((row) => {
+                    const isMe = myMember?.id === row.memberId;
+                    const rowSettlement = settlementsByMemberId?.get(row.memberId);
+                    return (
+                      <tr
+                        key={row.memberId}
+                        onClick={() => setSelectedMemberId(row.memberId)}
+                        className={`hover:bg-[#F7F8F5] transition-colors cursor-pointer ${
+                          isMe ? 'bg-[#FFF7ED]/35' : ''
+                        }`}
+                      >
+                        <td className="py-3.5 pl-5 pr-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <RowAvatar member={row.member} />
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-bold text-[#14201A] truncate">
+                                  {row.member.name}
+                                </span>
+                                {row.member.isOffline && (
+                                  <span className="rounded-full bg-[#F1F5F2] text-[#5B6B62] px-2 py-0.5 text-[11px] font-semibold">
+                                    অফলাইন
+                                  </span>
+                                )}
+                                {row.member.status === 'left' && (
+                                  <span className="rounded-full bg-[#FFFBEB] text-[#B45309] border border-[#D97706]/25 px-2 py-0.5 text-[11px] font-semibold">
+                                    ছেড়ে গেছেন
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-3 text-right font-semibold text-[#14201A] tabular-nums">
+                          {formatMealNumber(row.totalMeals)}
+                        </td>
+                        <td className="py-3.5 px-3 text-right font-medium text-[#14201A] tabular-nums">
+                          {formatTaka(row.mealCost)}
+                        </td>
+                        <td className="py-3.5 px-3 text-right font-medium text-[#14201A] tabular-nums">
+                          {formatTaka(row.fixedShare)}
+                        </td>
+                        <td className="py-3.5 px-3 text-right font-semibold text-[#0B5D3B] tabular-nums">
+                          {formatTaka(row.totalCredit)}
+                        </td>
+                        <td className="py-3.5 pl-3 pr-5 text-right">
+                          <div className="inline-flex flex-col items-end gap-1">
+                            <span
+                              className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-extrabold tabular-nums whitespace-nowrap ${getBalancePillStyle(
+                                row.status
+                              )}`}
+                            >
+                              {formatBalanceLabel(row.balance, 'মিলেছে', lang)}
+                            </span>
+                            {isClosedMonth && row.balance !== 0 && rowSettlement && (
+                              <span className="text-[11px] font-semibold text-[#5B6B62]">
+                                {rowSettlement === 'carry'
+                                  ? bi('পরের মাসে যাবে', 'Carried forward')
+                                  : bi('নগদে মিটেছে', 'Settled in cash')}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </section>
+
+      {/* 6. Fund Strip & Cross-Check Line */}
+      {hisab && (
+        <button
+          type="button"
+          onClick={() =>
+            navigate(
+              `/app/deposits?mess=${encodeURIComponent(mess.id)}&month=${encodeURIComponent(monthRange.monthKey)}`
+            )
+          }
+          className={`w-full rounded-2xl bg-white border-2 shadow-soft p-4 sm:p-5 text-left transition-colors cursor-pointer block ${
+            hisab.fundSummary.isNegative
+              ? 'border-[#DC2626]/40 hover:border-[#DC2626]/65'
+              : 'border-[#0B5D3B]/25 hover:border-[#0B5D3B]/50'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                  hisab.fundSummary.isNegative
+                    ? 'bg-[#FEF2F2] text-[#DC2626]'
+                    : 'bg-[#EAF4EE] text-[#0B5D3B]'
+                }`}
+              >
+                <Wallet className="w-5 h-5" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-sm sm:text-base font-bold text-[#14201A]">
+                  {bi('মেস ফান্ডে আছে', 'Mess Fund balance')}{' '}
+                  <span
+                    className={`tabular-nums ${
+                      hisab.fundSummary.isNegative
+                        ? 'text-[#DC2626]'
+                        : 'text-[#0B5D3B]'
+                    }`}
+                  >
+                    {formatSignedTaka(hisab.fundBalance)}
+                  </span>
+                </div>
+                {hisab.fundSummary.isNegative && (
+                  <div className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-[#DC2626]">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{bi('ফান্ডে টাকা কম আছে', 'Fund balance is negative')}</span>
+                  </div>
+                )}
+              </div>
+            </div>
+            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+          </div>
+
+          <div className="mt-3 pt-3 border-t border-[#E3E9E4] flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm font-semibold text-[#5B6B62] tabular-nums">
+            <span>{bi('মোট পাবে', 'Total will get')} {formatTaka(hisab.totalPabe)}</span>
+            <span className="text-[#CBD5CF]">·</span>
+            <span>{bi('মোট দিবে', 'Total will pay')} {formatTaka(hisab.totalDibe)}</span>
+            <span className="text-[#CBD5CF]">·</span>
+            <span>{t('finance.fund')} {formatSignedTaka(hisab.fundBalance)}</span>
+          </div>
+        </button>
+      )}
+
+      {/* Previous-Month Comparison Card (hidden cleanly when previous month has no data) */}
+      {comparison && (
+        <MonthComparisonCard
+          comparison={comparison}
+          currentMonthLabel={monthRange.label}
+        />
+      )}
+
+      {/* 7. Month Close / Reopen / Version History Controls */}
+      {(isActiveManager || canViewVersions) && (
+        <section className="flex flex-col sm:flex-row gap-2.5">
+          {isActiveManager && !isClosedMonth && (
+            <button
+              type="button"
+              disabled={!isOnline}
+              title={!isOnline ? t('common.offlineDisabled') : undefined}
+              onClick={handleOpenCloseFlow}
+              className="flex-1 min-h-[52px] px-5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-bold text-base inline-flex items-center justify-center gap-2 shadow-soft transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              <Lock className="w-5 h-5" />
+              <span>{t('hisab.closeMonth')}</span>
+            </button>
+          )}
+
+          {isActiveManager && isClosedMonth && (
+            <button
+              type="button"
+              disabled={!isOnline}
+              title={!isOnline ? t('common.offlineDisabled') : undefined}
+              onClick={() => {
+                if (!isOnline) {
+                  showToast(t('common.offlineDisabled'), 'error');
+                  return;
+                }
+                setReopenSheetOpen(true);
+              }}
+              className="flex-1 min-h-[48px] px-5 rounded-xl border border-[#DC2626]/40 bg-white hover:bg-[#FEF2F2] text-[#DC2626] font-bold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              <LockOpen className="w-4 h-4" />
+              <span>{t('hisab.reopenMonth')}</span>
+            </button>
+          )}
+
+          {canViewVersions && (
+            <button
+              type="button"
+              onClick={() => setVersionsSheetOpen(true)}
+              className="flex-1 min-h-[48px] px-5 rounded-xl border border-[#E3E9E4] bg-white hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <History className="w-4 h-4 text-[#0B5D3B]" />
+              <span>{bi('বন্ধ হিসাবের ইতিহাস', 'Closed versions')}</span>
+            </button>
+          )}
+        </section>
+      )}
+
+      {/* 5. Member Detail Sheet */}
+      <MemberHisabDetailSheet
+        open={Boolean(detailRow)}
+        onClose={() => setSelectedMemberId(null)}
+        messId={mess.id}
+        monthRange={monthRange}
+        row={detailRow}
+        mealRate={hisab?.mealRate ?? null}
+        hasNoBazar={hisab?.hasNoBazar ?? false}
+        settlement={detailSettlement}
+      />
+
+      {/* Month Close Flow Sheet */}
+      {isActiveManager && user && (
+        <MonthCloseFlowSheet
+          open={closeSheetOpen}
+          onClose={() => setCloseSheetOpen(false)}
+          messId={mess.id}
+          monthRange={monthRange}
+          hisab={liveHisab}
+          existingRecord={monthRecord}
+          managerUid={user.uid}
+          managerName={managerName}
+          onClosed={() => showToast('মাস বন্ধ হয়েছে ✓')}
+        />
+      )}
+
+      {/* Month Reopen Sheet */}
+      {isActiveManager && user && (
+        <MonthReopenSheet
+          open={reopenSheetOpen}
+          onClose={() => setReopenSheetOpen(false)}
+          messId={mess.id}
+          monthRange={monthRange}
+          existingRecord={monthRecord}
+          monthsByKey={monthsByKey}
+          managerUid={user.uid}
+          managerName={managerName}
+          onReopened={() => showToast('মাস আবার খোলা হয়েছে ✓')}
+        />
+      )}
+
+      {/* Month Version History Sheet */}
+      <MonthVersionsSheet
+        open={versionsSheetOpen}
+        onClose={() => setVersionsSheetOpen(false)}
+        monthRange={monthRange}
+        record={monthRecord}
+      />
+    </div>
+  );
+};

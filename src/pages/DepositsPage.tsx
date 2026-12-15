@@ -1,0 +1,1059 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowLeft,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  Lock,
+  Plus,
+  Send,
+  Wallet,
+  X,
+} from 'lucide-react';
+import { ClosedMonthLockBanner } from '../components/ClosedMonthLockBanner';
+import { DepositDetailSheet } from '../components/DepositDetailSheet';
+import { DepositEntrySheet } from '../components/DepositEntrySheet';
+import { DepositRequestSheet } from '../components/DepositRequestSheet';
+import { OfflineBanner } from '../components/OfflineBanner';
+import { useAuth } from '../contexts/AuthContext';
+import { useMess } from '../contexts/MessContext';
+import { useOfflineSync } from '../contexts/OfflineSyncContext';
+import { usePreferences } from '../contexts/PreferencesContext';
+import { useToast } from '../contexts/ToastContext';
+import {
+  formatDisplayDate,
+  getMessMonthRange,
+  getMessMonthRangeFromKey,
+  getTodayDhakaYMD,
+  isValidMonthKey,
+  shiftMessMonth,
+  type MessMonthRange,
+} from '../lib/dateUtils';
+import {
+  formatBazarDateGroupLabel,
+  formatTaka,
+  roundTaka,
+} from '../lib/bazarEngine';
+import {
+  computeMemberMonthDeposits,
+  formatSignedTaka,
+  groupDepositsByDate,
+  type DepositEntry,
+  type DepositRequestEntry,
+  type FundBalanceSummary,
+} from '../lib/financeEngine';
+import {
+  confirmDepositRequest,
+  fetchFundBalanceSnapshot,
+  rejectDepositRequest,
+} from '../lib/financeService';
+import type { MessMember } from '../lib/messService';
+import { appendAuditLog } from '../lib/auditService';
+import { LOCKED_MONTH_TOAST } from '../lib/monthCloseEngine';
+import { notifyDepositDecision } from '../lib/notificationService';
+
+export const DepositsPage: React.FC = () => {
+  const { user, profile, authReady } = useAuth();
+  const { selectedMess, members, monthsByKey, messesLoading } = useMess();
+  const { isOnline, outboxItems } = useOfflineSync();
+  const { t, bi } = usePreferences();
+  const { showToast } = useToast();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const monthParam = searchParams.get('month');
+  const memberFilterId = searchParams.get('member');
+
+  const todayYMD = getTodayDhakaYMD();
+  const monthStartDay = selectedMess?.monthStartDay ?? 1;
+
+  const currentMonthRange = useMemo(
+    () => getMessMonthRange(todayYMD, monthStartDay),
+    [todayYMD, monthStartDay]
+  );
+
+  const [monthRange, setMonthRange] = useState<MessMonthRange>(() =>
+    isValidMonthKey(monthParam)
+      ? getMessMonthRangeFromKey(monthParam, monthStartDay)
+      : currentMonthRange
+  );
+  const [summary, setSummary] = useState<FundBalanceSummary | null>(null);
+  const [depositsUpToMonth, setDepositsUpToMonth] = useState<DepositEntry[]>([]);
+  const [requests, setRequests] = useState<DepositRequestEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [addSheetOpen, setAddSheetOpen] = useState(false);
+  const [editingDeposit, setEditingDeposit] = useState<DepositEntry | null>(null);
+  const [requestSheetOpen, setRequestSheetOpen] = useState(false);
+  const [detailDeposit, setDetailDeposit] = useState<DepositEntry | null>(null);
+  const [historyMember, setHistoryMember] = useState<MessMember | null>(null);
+  const [reqBusyId, setReqBusyId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!selectedMess) return;
+    if (isValidMonthKey(monthParam)) {
+      setMonthRange(
+        getMessMonthRangeFromKey(monthParam, selectedMess.monthStartDay)
+      );
+    } else {
+      setMonthRange(getMessMonthRange(todayYMD, selectedMess.monthStartDay));
+    }
+  }, [selectedMess?.id, selectedMess?.monthStartDay, todayYMD, monthParam]);
+
+  const loadData = useCallback(async () => {
+    if (!selectedMess) return;
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const snap = await fetchFundBalanceSnapshot(selectedMess.id, monthRange);
+      setSummary(snap.summary);
+      setDepositsUpToMonth(snap.depositsUpToMonth);
+      setRequests(snap.depositRequests);
+    } catch (err) {
+      console.error('Failed to load deposits & fund balance:', err);
+      setLoadError('জমার তথ্য লোড করা যায়নি। আবার চেষ্টা করুন।');
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedMess, monthRange]);
+
+  useEffect(() => {
+    if (selectedMess) {
+      void loadData();
+    }
+  }, [selectedMess, loadData]);
+
+  const memberById = useMemo(() => {
+    const map = new Map<string, MessMember>();
+    for (const m of members) map.set(m.id, m);
+    return map;
+  }, [members]);
+
+  const monthDeposits = useMemo(
+    () =>
+      depositsUpToMonth.filter(
+        (d) => d.date >= monthRange.startDate && d.date <= monthRange.endDate
+      ),
+    [depositsUpToMonth, monthRange.startDate, monthRange.endDate]
+  );
+
+  const memberMonthRows = useMemo(
+    () =>
+      computeMemberMonthDeposits({
+        members,
+        deposits: depositsUpToMonth,
+        monthStartDate: monthRange.startDate,
+        monthEndDate: monthRange.endDate,
+      }),
+    [members, depositsUpToMonth, monthRange.startDate, monthRange.endDate]
+  );
+
+  const filteredMonthDeposits = useMemo(() => {
+    if (!memberFilterId) return monthDeposits;
+    return monthDeposits.filter((d) => d.memberId === memberFilterId);
+  }, [monthDeposits, memberFilterId]);
+
+  const depositDateGroups = useMemo(
+    () => groupDepositsByDate(filteredMonthDeposits),
+    [filteredMonthDeposits]
+  );
+
+  const filteredMemberObj = memberFilterId ? memberById.get(memberFilterId) ?? null : null;
+
+  const clearMemberFilter = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('member');
+    setSearchParams(next, { replace: true });
+  };
+
+  const pendingRequests = useMemo(
+    () => requests.filter((r) => r.status === 'pending'),
+    [requests]
+  );
+
+  const myRequests = useMemo(
+    () => (user ? requests.filter((r) => r.memberId === user.uid) : []),
+    [requests, user]
+  );
+
+  const memberHistoryList = useMemo(() => {
+    if (!historyMember) return [];
+    return depositsUpToMonth
+      .filter((d) => d.memberId === historyMember.id)
+      .sort((a, b) => {
+        if (b.date !== a.date) return b.date.localeCompare(a.date);
+        return (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0);
+      });
+  }, [historyMember, depositsUpToMonth]);
+
+  const memberHistoryTotal = useMemo(
+    () =>
+      memberHistoryList.reduce(
+        (acc, d) => (d.status === 'confirmed' ? roundTaka(acc + d.amount) : acc),
+        0
+      ),
+    [memberHistoryList]
+  );
+
+  const myQueuedDepositRequests = useMemo(
+    () =>
+      selectedMess
+        ? outboxItems.filter(
+            (q) =>
+              q.kind === 'deposit_request_create' && q.messId === selectedMess.id
+          )
+        : [],
+    [outboxItems, selectedMess]
+  );
+
+  if (!authReady || messesLoading) {
+    return (
+      <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
+        <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
+          <div className="h-6 w-32 rounded-lg bg-[#EAF4EE] animate-pulse" />
+        </header>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  if (!selectedMess) {
+    return <Navigate to="/app" replace />;
+  }
+
+  const isActiveMember = selectedMess.myStatus === 'active';
+  const isActiveManager = selectedMess.myRole === 'manager' && isActiveMember;
+  const messQuery = `?mess=${selectedMess.id}`;
+  const isCurrentMonth = monthRange.monthKey === currentMonthRange.monthKey;
+  const isFutureMonth = monthRange.monthKey > currentMonthRange.monthKey;
+
+  const closedMonthRecord = (() => {
+    const rec = monthsByKey.get(monthRange.monthKey);
+    return rec && rec.status === 'closed' ? rec : null;
+  })();
+  const isMonthClosed = Boolean(closedMonthRecord);
+  const isCurrentMonthClosed =
+    monthsByKey.get(currentMonthRange.monthKey)?.status === 'closed';
+
+  const handleConfirmRequest = async (req: DepositRequestEntry) => {
+    if (!isOnline) {
+      showToast(t('common.offlineDisabled'), 'error');
+      return;
+    }
+    const reqMonthKey = getMessMonthRange(
+      req.date,
+      selectedMess.monthStartDay
+    ).monthKey;
+    if (isMonthClosed || monthsByKey.get(reqMonthKey)?.status === 'closed') {
+      showToast(LOCKED_MONTH_TOAST);
+      return;
+    }
+    if (!isActiveManager || reqBusyId) return;
+    setReqBusyId(req.id);
+    try {
+      await confirmDepositRequest({
+        messId: selectedMess.id,
+        request: req,
+        managerUid: user.uid,
+      });
+      const member = memberById.get(req.memberId);
+      const memberName = member?.name ?? 'সদস্য';
+      void appendAuditLog(selectedMess.id, {
+        actorUid: user.uid,
+        actorName: profile?.name || user.displayName || 'ম্যানেজার',
+        actorRole: 'manager',
+        type: 'deposit',
+        monthKey: reqMonthKey,
+        memberId: req.memberId,
+        text: `${memberName}-এর ${formatTaka(req.amount)} জমার অনুরোধ নিশ্চিত করেছেন`,
+        before: 'অপেক্ষমাণ',
+        after: 'নিশ্চিত',
+      });
+      void notifyDepositDecision({
+        messId: selectedMess.id,
+        recipientUid: member?.uid ?? req.memberId,
+        actorUid: user.uid,
+        confirmed: true,
+        amount: req.amount,
+        method: req.method,
+        entryId: req.id,
+      });
+      showToast(bi('জমা নিশ্চিত করা হয়েছে ✓', 'Deposit confirmed ✓'));
+      await loadData();
+    } catch (err) {
+      console.error('Confirm deposit request failed:', err);
+      showToast(bi('নিশ্চিত করা যায়নি। আবার চেষ্টা করুন।', 'Could not confirm. Try again.'));
+    } finally {
+      setReqBusyId(null);
+    }
+  };
+
+  const handleRejectRequest = async (req: DepositRequestEntry) => {
+    if (!isOnline) {
+      showToast(t('common.offlineDisabled'), 'error');
+      return;
+    }
+    const reqMonthKey = getMessMonthRange(
+      req.date,
+      selectedMess.monthStartDay
+    ).monthKey;
+    if (isMonthClosed || monthsByKey.get(reqMonthKey)?.status === 'closed') {
+      showToast(LOCKED_MONTH_TOAST);
+      return;
+    }
+    if (!isActiveManager || reqBusyId) return;
+    setReqBusyId(req.id);
+    try {
+      await rejectDepositRequest({
+        messId: selectedMess.id,
+        requestId: req.id,
+        managerUid: user.uid,
+      });
+      const member = memberById.get(req.memberId);
+      const memberName = member?.name ?? 'সদস্য';
+      void appendAuditLog(selectedMess.id, {
+        actorUid: user.uid,
+        actorName: profile?.name || user.displayName || 'ম্যানেজার',
+        actorRole: 'manager',
+        type: 'deposit',
+        monthKey: reqMonthKey,
+        memberId: req.memberId,
+        text: `${memberName}-এর ${formatTaka(req.amount)} জমার অনুরোধ বাতিল করেছেন`,
+        before: 'অপেক্ষমাণ',
+        after: 'বাতিল',
+      });
+      void notifyDepositDecision({
+        messId: selectedMess.id,
+        recipientUid: member?.uid ?? req.memberId,
+        actorUid: user.uid,
+        confirmed: false,
+        amount: req.amount,
+        method: req.method,
+        entryId: req.id,
+      });
+      showToast(bi('অনুরোধ বাতিল করা হয়েছে', 'Request rejected'));
+      await loadData();
+    } catch (err) {
+      console.error('Reject deposit request failed:', err);
+      showToast(bi('বাতিল করা যায়নি। আবার চেষ্টা করুন।', 'Could not reject. Try again.'));
+    } finally {
+      setReqBusyId(null);
+    }
+  };
+
+  const handleDepositSaved = (savedDate: string) => {
+    if (savedDate < monthRange.startDate || savedDate > monthRange.endDate) {
+      setMonthRange(getMessMonthRange(savedDate, selectedMess.monthStartDay));
+    } else {
+      void loadData();
+    }
+  };
+
+  return (
+    <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
+      {/* Top Sticky Header */}
+      <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4]">
+        <div className="max-w-2xl mx-auto h-full px-4 flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => navigate(`/app${messQuery}`)}
+            aria-label="হোমে ফিরুন"
+            className="w-11 h-11 -ml-2 rounded-xl text-[#14201A] hover:bg-[#F7F8F5] flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <div className="min-w-0">
+            <h1 className="text-lg font-bold text-[#14201A] truncate">
+              {bi('জমা টাকা', 'Deposits')}
+            </h1>
+            <p className="text-xs font-medium text-[#5B6B62] truncate">
+              {selectedMess.name}
+            </p>
+          </div>
+        </div>
+      </header>
+
+      <OfflineBanner />
+
+      <main className="flex-1 max-w-2xl w-full mx-auto px-4 py-5 pb-12 space-y-5">
+        {/* 1. Month Header Bar */}
+        <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft px-3 py-2.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1 min-w-0">
+            <button
+              type="button"
+              aria-label="আগের মাস"
+              onClick={() =>
+                setMonthRange((prev) =>
+                  shiftMessMonth(prev.startDate, selectedMess.monthStartDay, -1)
+                )
+              }
+              className="w-11 h-11 rounded-xl text-[#14201A] hover:bg-[#F7F8F5] flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+
+            <div className="min-w-0 px-1">
+              <div className="text-base sm:text-lg font-bold text-[#14201A] truncate tabular-nums">
+                {monthRange.label}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              aria-label="পরের মাস"
+              onClick={() =>
+                setMonthRange((prev) =>
+                  shiftMessMonth(prev.startDate, selectedMess.monthStartDay, 1)
+                )
+              }
+              className="w-11 h-11 rounded-xl text-[#14201A] hover:bg-[#F7F8F5] flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <ChevronRight className="w-5 h-5" />
+            </button>
+          </div>
+
+          {!isCurrentMonth && (
+            <button
+              type="button"
+              onClick={() => setMonthRange(currentMonthRange)}
+              className="min-h-[38px] px-3 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] hover:bg-[#DCECE3] text-xs font-bold shrink-0 cursor-pointer"
+            >
+              এই মাস
+            </button>
+          )}
+        </section>
+
+        {/* Closed Month Lock Banner */}
+        {closedMonthRecord && (
+          <ClosedMonthLockBanner record={closedMonthRecord} />
+        )}
+
+        {/* 2. Distinct White Fund Balance Card (Green Border / Red Border when Negative) */}
+        <section
+          className={`rounded-2xl bg-white shadow-soft p-5 sm:p-6 border-2 ${
+            summary?.isNegative
+              ? 'border-[#DC2626]/40'
+              : 'border-[#0B5D3B]/30'
+          }`}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <div className="text-xs sm:text-sm font-bold text-[#5B6B62]">
+                মেস ফান্ডে আছে
+              </div>
+              <div
+                className={`mt-1 text-3xl sm:text-4xl font-extrabold tracking-tight tabular-nums ${
+                  summary?.isNegative ? 'text-[#DC2626]' : 'text-[#0B5D3B]'
+                }`}
+              >
+                {loading && !summary
+                  ? '—'
+                  : formatSignedTaka(summary?.balance ?? 0)}
+              </div>
+            </div>
+
+            <span
+              className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
+                summary?.isNegative
+                  ? 'bg-[#FEF2F2] text-[#DC2626]'
+                  : 'bg-[#EAF4EE] text-[#0B5D3B]'
+              }`}
+            >
+              <Wallet className="w-6 h-6" />
+            </span>
+          </div>
+
+          {summary?.isNegative && (
+            <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#FEF2F2] border border-[#DC2626]/25 px-3 py-1 text-xs font-bold text-[#DC2626]">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span>ফান্ডে টাকা কম আছে</span>
+            </div>
+          )}
+
+          {/* Formula Breakdown (Always visible — no magic numbers) */}
+          <div className="mt-4 pt-4 border-t border-[#E3E9E4] space-y-1.5 text-xs sm:text-sm font-semibold text-[#5B6B62] tabular-nums">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span>মোট জমা: {formatTaka(summary?.totalDeposits ?? 0)}</span>
+              <span className="text-[#CBD5CF]">·</span>
+              <span>
+                ফান্ড থেকে বাজার: {formatTaka(summary?.totalFundBazar ?? 0)}
+              </span>
+              <span className="text-[#CBD5CF]">·</span>
+              <span>
+                ফান্ড থেকে ফিক্সড খরচ:{' '}
+                {formatTaka(summary?.totalFundFixedCosts ?? 0)}
+              </span>
+            </div>
+            <div className="text-[#0B5D3B] font-bold">
+              এই মাসে জমা: {formatTaka(summary?.monthDeposits ?? 0)}
+            </div>
+          </div>
+        </section>
+
+        {/* 3. Role-Appropriate Action Button */}
+        {isActiveManager && !isFutureMonth && (
+          <button
+            type="button"
+            aria-disabled={isMonthClosed}
+            onClick={() => {
+              if (isMonthClosed) {
+                showToast(LOCKED_MONTH_TOAST);
+                return;
+              }
+              setEditingDeposit(null);
+              setAddSheetOpen(true);
+            }}
+            className={`w-full min-h-[52px] px-5 rounded-xl font-bold text-base shadow-soft inline-flex items-center justify-center gap-2 transition-colors ${
+              isMonthClosed
+                ? 'bg-[#E3E9E4] text-[#5B6B62] cursor-not-allowed'
+                : 'bg-[#F97316] hover:bg-[#EA580C] text-white cursor-pointer'
+            }`}
+          >
+            {isMonthClosed ? (
+              <Lock className="w-4 h-4" />
+            ) : (
+              <Plus className="w-5 h-5" strokeWidth={2.5} />
+            )}
+            <span>জমা যোগ করুন</span>
+          </button>
+        )}
+
+        {isActiveMember && !isActiveManager && (
+          <button
+            type="button"
+            aria-disabled={isMonthClosed || isCurrentMonthClosed}
+            onClick={() => {
+              if (isMonthClosed || isCurrentMonthClosed) {
+                showToast(LOCKED_MONTH_TOAST);
+                return;
+              }
+              setRequestSheetOpen(true);
+            }}
+            className={`w-full min-h-[52px] px-5 rounded-xl border-2 font-bold text-base shadow-soft inline-flex items-center justify-center gap-2 transition-colors ${
+              isMonthClosed || isCurrentMonthClosed
+                ? 'bg-[#F7F8F5] border-[#E3E9E4] text-[#5B6B62] cursor-not-allowed'
+                : 'bg-white border-[#0B5D3B] text-[#0B5D3B] hover:bg-[#EAF4EE] cursor-pointer'
+            }`}
+          >
+            {isMonthClosed || isCurrentMonthClosed ? (
+              <Lock className="w-4 h-4" />
+            ) : (
+              <Send className="w-4 h-4" />
+            )}
+            <span>জমা জানান</span>
+          </button>
+        )}
+
+        {/* 4. Manager-Only Pending Deposit Requests */}
+        {isActiveManager && pendingRequests.length > 0 && (
+          <section className="rounded-2xl bg-[#FFFBEB] border-2 border-[#D97706]/40 shadow-soft overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#D97706]/25 flex items-center justify-between gap-2">
+              <h2 className="text-sm sm:text-base font-bold text-[#92400E] tabular-nums">
+                জমা নিশ্চিতকরণের অনুরোধ ({pendingRequests.length})
+              </h2>
+            </div>
+
+            <div className="divide-y divide-[#D97706]/20">
+              {pendingRequests.map((req) => {
+                const m = memberById.get(req.memberId);
+                const isBusy = reqBusyId === req.id;
+                return (
+                  <div key={req.id} className="p-4 space-y-3 bg-white/80">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-[#14201A]">
+                          {m?.name ?? 'সদস্য'}
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs font-semibold text-[#5B6B62] tabular-nums">
+                          <span>{formatDisplayDate(req.date)}</span>
+                          <span>·</span>
+                          <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-2 py-0.5">
+                            {req.method}
+                          </span>
+                        </div>
+                        {req.note && (
+                          <p className="mt-1 text-xs text-[#5B6B62] break-words">
+                            {req.note}
+                          </p>
+                        )}
+                      </div>
+                      <div className="text-lg font-extrabold text-[#B45309] tabular-nums shrink-0">
+                        {formatTaka(req.amount)}
+                      </div>
+                    </div>
+
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        aria-disabled={isMonthClosed}
+                        onClick={() => void handleConfirmRequest(req)}
+                        className={`flex-1 min-h-[44px] px-3.5 rounded-xl font-bold text-sm inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 ${
+                          isMonthClosed
+                            ? 'bg-[#E3E9E4] text-[#5B6B62] cursor-not-allowed'
+                            : 'bg-[#0B5D3B] hover:bg-[#063D27] text-white cursor-pointer'
+                        }`}
+                      >
+                        {isBusy ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : isMonthClosed ? (
+                          <Lock className="w-4 h-4" />
+                        ) : (
+                          <Check className="w-4 h-4" />
+                        )}
+                        <span>নিশ্চিত করুন</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        aria-disabled={isMonthClosed}
+                        onClick={() => void handleRejectRequest(req)}
+                        className={`min-h-[44px] px-4 rounded-xl border font-bold text-sm inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 ${
+                          isMonthClosed
+                            ? 'border-[#E3E9E4] bg-[#F7F8F5] text-[#5B6B62] cursor-not-allowed'
+                            : 'border-[#DC2626]/30 bg-white hover:bg-[#FEF2F2] text-[#DC2626] cursor-pointer'
+                        }`}
+                      >
+                        {isMonthClosed ? (
+                          <Lock className="w-4 h-4" />
+                        ) : (
+                          <X className="w-4 h-4" />
+                        )}
+                        <span>বাতিল করুন</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* 5. Member's Own Sent Deposit Requests (including offline queued) */}
+        {!isActiveManager && (myRequests.length > 0 || myQueuedDepositRequests.length > 0) && (
+          <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#E3E9E4] flex items-center justify-between">
+              <h2 className="text-sm sm:text-base font-bold text-[#14201A]">
+                {bi('আমার জানানো জমা', 'My deposit requests')}
+              </h2>
+              <span className="text-xs font-semibold text-[#5B6B62] tabular-nums">
+                {myRequests.length + myQueuedDepositRequests.length}
+              </span>
+            </div>
+            <div className="divide-y divide-[#E3E9E4]">
+              {myQueuedDepositRequests.map((q) =>
+                q.kind === 'deposit_request_create' ? (
+                  <div
+                    key={q.id}
+                    className="px-5 py-3.5 flex items-center justify-between gap-3 bg-[#FFFBEB]/60"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-base font-extrabold text-[#14201A] tabular-nums">
+                          {formatTaka(q.amount)}
+                        </span>
+                        <span className="rounded-full px-2.5 py-0.5 text-[11px] font-bold bg-[#FFFBEB] text-[#B45309] border border-[#D97706]/30">
+                          {bi('Sync বাকি', 'Pending sync')}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-xs font-medium text-[#5B6B62] tabular-nums">
+                        {formatDisplayDate(q.date)} · {q.method}
+                      </div>
+                    </div>
+                  </div>
+                ) : null
+              )}
+              {myRequests.slice(0, 10).map((req) => {
+                const badgeClass =
+                  req.status === 'confirmed'
+                    ? 'bg-[#EAF4EE] text-[#0B5D3B]'
+                    : req.status === 'rejected'
+                      ? 'bg-[#FEF2F2] text-[#DC2626]'
+                      : 'bg-[#FFFBEB] text-[#B45309] border border-[#D97706]/30';
+                const badgeLabel =
+                  req.status === 'confirmed'
+                    ? 'নিশ্চিত'
+                    : req.status === 'rejected'
+                      ? 'বাতিল'
+                      : 'অপেক্ষমাণ';
+
+                return (
+                  <div
+                    key={req.id}
+                    className="px-5 py-3.5 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-base font-extrabold text-[#14201A] tabular-nums">
+                          {formatTaka(req.amount)}
+                        </span>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${badgeClass}`}
+                        >
+                          {badgeLabel}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-xs font-medium text-[#5B6B62] tabular-nums">
+                        {formatDisplayDate(req.date)} · {req.method}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* 6. Per-Member Month Collection List */}
+        {memberMonthRows.length > 0 && (
+          <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#E3E9E4] flex items-center justify-between">
+              <h2 className="text-base font-bold text-[#14201A]">
+                সদস্য অনুযায়ী এই মাসের জমা
+              </h2>
+              <span className="text-xs font-semibold text-[#5B6B62] tabular-nums">
+                {memberMonthRows.length} জন
+              </span>
+            </div>
+
+            <div className="divide-y divide-[#E3E9E4]">
+              {memberMonthRows.map(({ member, monthTotal }) => {
+                const initial = member.name.trim().slice(0, 1).toUpperCase() || 'স';
+                const isZero = monthTotal <= 0;
+                return (
+                  <button
+                    key={member.id}
+                    type="button"
+                    onClick={() => setHistoryMember(member)}
+                    className="w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      {member.photoURL ? (
+                        <img
+                          src={member.photoURL}
+                          alt={member.name}
+                          referrerPolicy="no-referrer"
+                          className="w-10 h-10 rounded-full object-cover border border-[#E3E9E4] shrink-0"
+                        />
+                      ) : (
+                        <span className="w-10 h-10 rounded-full bg-[#EAF4EE] text-[#0B5D3B] font-bold text-sm flex items-center justify-center shrink-0">
+                          {initial}
+                        </span>
+                      )}
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[15px] font-bold text-[#14201A] truncate">
+                            {member.name}
+                          </span>
+                          {member.isOffline && (
+                            <span className="rounded-full bg-[#F1F5F2] text-[#5B6B62] px-2 py-0.5 text-[10px] font-semibold">
+                              অফলাইন
+                            </span>
+                          )}
+                        </div>
+                        <div
+                          className={`text-xs font-semibold tabular-nums ${
+                            isZero ? 'text-[#DC2626]' : 'text-[#5B6B62]'
+                          }`}
+                        >
+                          {isZero
+                            ? 'জমা দেননি'
+                            : `এই মাসে জমা ${formatTaka(monthTotal)}`}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {!isZero && (
+                        <span className="text-base font-extrabold text-[#0B5D3B] tabular-nums">
+                          {formatTaka(monthTotal)}
+                        </span>
+                      )}
+                      <ChevronRight className="w-4 h-4 text-[#5B6B62]" />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Optional Active Member Filter Pill (from হিসাব detail quick link) */}
+        {memberFilterId && (
+          <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#EAF4EE] border border-[#0B5D3B]/20 px-4 py-2.5">
+            <span className="text-sm font-bold text-[#0B5D3B] truncate">
+              ফিল্টার: {filteredMemberObj?.name ?? 'সদস্য'}
+            </span>
+            <button
+              type="button"
+              onClick={clearMemberFilter}
+              className="min-h-[36px] px-3 rounded-xl bg-white border border-[#0B5D3B]/20 text-xs font-bold text-[#0B5D3B] hover:bg-[#F7F8F5] inline-flex items-center gap-1 shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>সব দেখুন</span>
+            </button>
+          </div>
+        )}
+
+        {/* 7. Date-Grouped Deposit Ledger */}
+        {loadError ? (
+          <section className="rounded-2xl bg-white border border-[#E3E9E4] p-6 text-center space-y-3">
+            <div className="inline-flex items-center gap-2 text-sm font-semibold text-[#DC2626]">
+              <AlertCircle className="w-4 h-4" />
+              <span>{loadError}</span>
+            </div>
+            <div>
+              <button
+                type="button"
+                onClick={() => void loadData()}
+                className="min-h-[44px] px-5 rounded-xl bg-[#0B5D3B] text-white text-sm font-bold cursor-pointer"
+              >
+                আবার চেষ্টা করুন
+              </button>
+            </div>
+          </section>
+        ) : loading ? (
+          <div className="space-y-3 animate-pulse">
+            <div className="h-24 rounded-2xl bg-white border border-[#E3E9E4]" />
+            <div className="h-24 rounded-2xl bg-white border border-[#E3E9E4]" />
+          </div>
+        ) : depositDateGroups.length === 0 ? (
+          <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-8 text-center flex flex-col items-center">
+            <div className="w-14 h-14 rounded-2xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center mb-4">
+              <Wallet className="w-7 h-7" strokeWidth={1.9} />
+            </div>
+            <p className="text-base font-bold text-[#14201A]">
+              {memberFilterId
+                ? 'এই মাসে এই সদস্যের কোনো জমা নেই।'
+                : 'এই মাসে এখনো জমা যোগ করা হয়নি।'}
+            </p>
+          </section>
+        ) : (
+          <div className="space-y-4">
+            {depositDateGroups.map((group) => (
+              <section
+                key={group.date}
+                className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden"
+              >
+                <div className="px-4 sm:px-5 py-3 bg-[#F7F8F5] border-b border-[#E3E9E4] flex items-center justify-between gap-3">
+                  <h3 className="text-xs sm:text-sm font-bold text-[#14201A] tabular-nums">
+                    {formatBazarDateGroupLabel(group.date, todayYMD)}
+                  </h3>
+                  <span className="text-xs sm:text-sm font-extrabold text-[#0B5D3B] tabular-nums">
+                    +{formatTaka(group.dayTotal)}
+                  </span>
+                </div>
+
+                <div className="divide-y divide-[#E3E9E4]">
+                  {group.entries.map((dep) => {
+                    const m = memberById.get(dep.memberId);
+                    const name = m?.name ?? 'অজানা সদস্য';
+                    const initial = name.trim().slice(0, 1).toUpperCase() || 'স';
+                    const isVoid = dep.status === 'void';
+                    return (
+                      <button
+                        key={dep.id}
+                        type="button"
+                        onClick={() => setDetailDeposit(dep)}
+                        className={`w-full px-4 sm:px-5 py-3.5 text-left flex items-start justify-between gap-3 hover:bg-[#F7F8F5] transition-colors cursor-pointer ${
+                          isVoid ? 'opacity-60' : ''
+                        }`}
+                      >
+                        <div className="flex items-start gap-3 min-w-0">
+                          {m?.photoURL ? (
+                            <img
+                              src={m.photoURL}
+                              alt={name}
+                              referrerPolicy="no-referrer"
+                              className="w-10 h-10 rounded-full object-cover border border-[#E3E9E4] shrink-0 mt-0.5"
+                            />
+                          ) : (
+                            <span className="w-10 h-10 rounded-full bg-[#EAF4EE] text-[#0B5D3B] font-bold text-sm flex items-center justify-center shrink-0 mt-0.5">
+                              {initial}
+                            </span>
+                          )}
+                          <div className="min-w-0">
+                            <div
+                              className={`text-[15px] font-bold text-[#14201A] truncate ${
+                                isVoid ? 'line-through' : ''
+                              }`}
+                            >
+                              {name}
+                            </div>
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                              <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-2.5 py-0.5 text-[11px] font-bold">
+                                {dep.method}
+                              </span>
+                              {isVoid && (
+                                <span className="rounded-full bg-[#FEF2F2] text-[#DC2626] px-2 py-0.5 text-[11px] font-bold">
+                                  বাতিল
+                                </span>
+                              )}
+                              {!isVoid && dep.updatedAt && (
+                                <span className="text-[11px] font-semibold text-[#5B6B62]">
+                                  বদলানো হয়েছে
+                                </span>
+                              )}
+                            </div>
+                            {dep.note && (
+                              <p className="mt-1 text-xs text-[#5B6B62] line-clamp-1 break-words">
+                                {dep.note}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div
+                          className={`text-base sm:text-lg font-extrabold tabular-nums shrink-0 ${
+                            isVoid
+                              ? 'text-[#5B6B62] line-through'
+                              : 'text-[#0B5D3B]'
+                          }`}
+                        >
+                          +{formatTaka(dep.amount)}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
+          </div>
+        )}
+      </main>
+
+      {/* Member Deposit History Modal */}
+      {historyMember && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setHistoryMember(null);
+          }}
+        >
+          <div className="w-full sm:max-w-lg max-h-[85dvh] bg-white rounded-t-2xl sm:rounded-2xl flex flex-col overflow-hidden shadow-xl">
+            <div className="px-5 py-4 border-b border-[#E3E9E4] flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-lg font-bold text-[#14201A] truncate">
+                  {historyMember.name} — জমার ইতিহাস
+                </h2>
+                <div className="text-xs font-bold text-[#0B5D3B] tabular-nums">
+                  মোট নিশ্চিত জমা ({monthRange.label} পর্যন্ত):{' '}
+                  {formatTaka(memberHistoryTotal)}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHistoryMember(null)}
+                aria-label="বন্ধ করুন"
+                className="w-10 h-10 rounded-xl text-[#5B6B62] hover:bg-[#F7F8F5] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto divide-y divide-[#E3E9E4]">
+              {memberHistoryList.length === 0 ? (
+                <div className="p-8 text-center text-sm font-semibold text-[#5B6B62]">
+                  এখনো কোনো জমা নেই।
+                </div>
+              ) : (
+                memberHistoryList.map((dep) => {
+                  const isVoid = dep.status === 'void';
+                  return (
+                    <button
+                      key={dep.id}
+                      type="button"
+                      onClick={() => {
+                        setHistoryMember(null);
+                        setDetailDeposit(dep);
+                      }}
+                      className={`w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] cursor-pointer ${
+                        isVoid ? 'opacity-60' : ''
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-[#14201A] tabular-nums">
+                          {formatDisplayDate(dep.date)}
+                          <span className="ml-2 text-xs font-semibold text-[#0B5D3B]">
+                            ({dep.method})
+                          </span>
+                        </div>
+                        {dep.note && (
+                          <div className="text-xs text-[#5B6B62] truncate mt-0.5">
+                            {dep.note}
+                          </div>
+                        )}
+                      </div>
+                      <span
+                        className={`text-base font-extrabold tabular-nums shrink-0 ${
+                          isVoid
+                            ? 'text-[#5B6B62] line-through'
+                            : 'text-[#0B5D3B]'
+                        }`}
+                      >
+                        +{formatTaka(dep.amount)}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Manager Add / Edit Deposit Sheet */}
+      <DepositEntrySheet
+        open={addSheetOpen}
+        mess={selectedMess}
+        members={members}
+        managerUid={user.uid}
+        editingDeposit={editingDeposit}
+        viewedMonthEnd={monthRange.endDate}
+        onClose={() => {
+          setAddSheetOpen(false);
+          setEditingDeposit(null);
+        }}
+        onSaved={handleDepositSaved}
+      />
+
+      {/* Member Request Deposit Sheet */}
+      <DepositRequestSheet
+        open={requestSheetOpen}
+        messId={selectedMess.id}
+        memberUid={user.uid}
+        onClose={() => setRequestSheetOpen(false)}
+        onSubmitted={() => void loadData()}
+      />
+
+      {/* Deposit Detail Sheet */}
+      <DepositDetailSheet
+        deposit={detailDeposit}
+        mess={selectedMess}
+        members={members}
+        actorUid={user.uid}
+        isMonthClosed={isMonthClosed}
+        onClose={() => setDetailDeposit(null)}
+        onRequestEdit={(dep) => {
+          if (isMonthClosed) {
+            showToast(LOCKED_MONTH_TOAST);
+            return;
+          }
+          setEditingDeposit(dep);
+          setAddSheetOpen(true);
+        }}
+        onMutated={() => void loadData()}
+      />
+    </div>
+  );
+};

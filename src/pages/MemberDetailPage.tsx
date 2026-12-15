@@ -1,0 +1,1161 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
+import {
+  AlertCircle,
+  ArrowLeft,
+  BedDouble,
+  Calendar,
+  Check,
+  Copy,
+  KeyRound,
+  Loader2,
+  Pencil,
+  Phone,
+  RefreshCw,
+  Share2,
+  Smartphone,
+  UserCheck,
+  UserMinus,
+  XCircle,
+} from 'lucide-react';
+import { OfflineBanner } from '../components/OfflineBanner';
+import { useAuth } from '../contexts/AuthContext';
+import { useMess } from '../contexts/MessContext';
+import { usePreferences } from '../contexts/PreferencesContext';
+import { useToast } from '../contexts/ToastContext';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import {
+  formatDisplayDate,
+  formatTimestampDhakaDate,
+  getTodayDhakaYMD,
+  isBeforeYMD,
+  isFutureDhakaDate,
+  isValidYMD,
+} from '../lib/dateUtils';
+import {
+  cancelClaimCode,
+  createOrRegenerateClaimCode,
+  isClaimCodeUsable,
+  lookupClaimCode,
+  markMemberLeft,
+  MEMBER_CONSTRAINTS,
+  reactivateMember,
+  updateMemberByManager,
+  updateOwnMobile,
+  type ClaimCodePreview,
+} from '../lib/messService';
+import { appendAuditLog } from '../lib/auditService';
+
+export const MemberDetailPage: React.FC = () => {
+  const { memberId } = useParams<{ memberId: string }>();
+  const { user, profile, authReady } = useAuth();
+  const {
+    selectedMess,
+    members,
+    rooms,
+    messesLoading,
+    membersLoading,
+    refreshMembers,
+    refreshMesses,
+    patchLocalMess,
+  } = useMess();
+  const { t, bi } = usePreferences();
+  const { showToast } = useToast();
+  const isOnline = useOnlineStatus();
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const todayYMD = getTodayDhakaYMD();
+
+  const member = useMemo(
+    () => members.find((m) => m.id === memberId) ?? null,
+    [members, memberId]
+  );
+
+  const [imgErr, setImgErr] = useState(false);
+
+  // Manager edit mode
+  const [editing, setEditing] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editMobile, setEditMobile] = useState('');
+  const [editRoomId, setEditRoomId] = useState('');
+  const [editBed, setEditBed] = useState('');
+  const [editJoinDate, setEditJoinDate] = useState(todayYMD);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+
+  // Self mobile edit (non-manager active member viewing own profile)
+  const [editingSelfMobile, setEditingSelfMobile] = useState(false);
+  const [selfMobile, setSelfMobile] = useState('');
+  const [savingSelfMobile, setSavingSelfMobile] = useState(false);
+  const [selfMobileError, setSelfMobileError] = useState<string | null>(null);
+
+  // Status actions (leave / reactivate)
+  const [leaveModalOpen, setLeaveModalOpen] = useState(false);
+  const [leaveDateInput, setLeaveDateInput] = useState(todayYMD);
+  const [leaveError, setLeaveError] = useState<string | null>(null);
+  const [reactivateModalOpen, setReactivateModalOpen] = useState(false);
+  const [statusSubmitting, setStatusSubmitting] = useState(false);
+
+  // Claim code (offline member, manager only)
+  const [claimCodeData, setClaimCodeData] = useState<ClaimCodePreview | null>(null);
+  const [claimLoading, setClaimLoading] = useState(false);
+  const [claimWorking, setClaimWorking] = useState(false);
+  const [claimError, setClaimError] = useState<string | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  // Reset form states when navigating to a different member
+  useEffect(() => {
+    setImgErr(false);
+    setEditing(false);
+    setEditError(null);
+    setEditingSelfMobile(false);
+    setSelfMobileError(null);
+    setLeaveModalOpen(false);
+    setLeaveError(null);
+    setReactivateModalOpen(false);
+    setClaimError(null);
+  }, [memberId]);
+
+  const isActiveManager = Boolean(
+    selectedMess &&
+      selectedMess.myRole === 'manager' &&
+      selectedMess.myStatus === 'active'
+  );
+
+  // Load active claim code for offline member when manager opens detail
+  useEffect(() => {
+    let active = true;
+    if (!isActiveManager || !member?.isOffline || !member.activeClaimCode) {
+      setClaimCodeData(null);
+      setClaimLoading(false);
+      return;
+    }
+
+    setClaimLoading(true);
+    lookupClaimCode(member.activeClaimCode)
+      .then((res) => {
+        if (!active) return;
+        if (res && isClaimCodeUsable(res)) {
+          setClaimCodeData(res);
+        } else {
+          setClaimCodeData(null);
+        }
+      })
+      .catch(() => {
+        if (active) setClaimCodeData(null);
+      })
+      .finally(() => {
+        if (active) setClaimLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isActiveManager, member?.isOffline, member?.activeClaimCode]);
+
+  // Cached member detail remains viewable offline via Firestore persistentLocalCache
+
+  if (!authReady || messesLoading || (membersLoading && !member)) {
+    return (
+      <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
+        <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
+          <div className="h-6 w-32 rounded-lg bg-[#EAF4EE] animate-pulse" />
+        </header>
+        <main className="max-w-2xl w-full mx-auto px-4 py-6 space-y-4 animate-pulse">
+          <div className="h-36 rounded-2xl bg-white border border-[#E3E9E4]" />
+          <div className="h-48 rounded-2xl bg-white border border-[#E3E9E4]" />
+        </main>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  if (!selectedMess) {
+    return <Navigate to="/app" replace />;
+  }
+
+  const messQuery = `?mess=${selectedMess.id}`;
+
+  if (!member) {
+    return (
+      <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] px-4 py-12 flex items-center justify-center">
+        <div className="max-w-md w-full rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-7 text-center">
+          <h1 className="text-lg font-bold text-[#14201A]">সদস্য পাওয়া যায়নি।</h1>
+          <button
+            type="button"
+            onClick={() => navigate(`/app/members${messQuery}`, { replace: true })}
+            className="mt-5 w-full min-h-[48px] rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base transition-colors cursor-pointer"
+          >
+            সদস্য তালিকায় ফিরুন
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const isManagerMember = member.role === 'manager';
+  const isOwnActiveProfile =
+    !isActiveManager && member.uid === user.uid && member.status === 'active';
+  const roomObj = member.roomId
+    ? rooms.find((r) => r.id === member.roomId) ?? null
+    : null;
+  const roomBedText = [roomObj?.name, member.bed].filter(Boolean).join(' · ');
+  const appJoinedText = member.isOffline
+    ? 'অ্যাপ অ্যাকাউন্ট নেই'
+    : formatTimestampDhakaDate(member.appJoinedAt ?? member.joinedAt) ||
+      formatDisplayDate(member.joinDate);
+  const initial = member.name.trim().slice(0, 1).toUpperCase() || 'স';
+
+  /* --- Manager Edit Handlers --- */
+  const handleStartEdit = () => {
+    if (!isOnline) {
+      showToast(t('common.offlineDisabled'), 'error');
+      return;
+    }
+    setEditName(member.name);
+    setEditMobile(member.mobile);
+    setEditRoomId(member.roomId ?? '');
+    setEditBed(member.bed);
+    setEditJoinDate(member.joinDate);
+    setEditError(null);
+    setEditing(true);
+  };
+
+  const handleCancelEdit = () => {
+    setEditName(member.name);
+    setEditMobile(member.mobile);
+    setEditRoomId(member.roomId ?? '');
+    setEditBed(member.bed);
+    setEditJoinDate(member.joinDate);
+    setEditError(null);
+    setEditing(false);
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingEdit) return;
+
+    const trimmedName = editName.trim();
+    if (!trimmedName) {
+      setEditError('সদস্যের নাম দিন।');
+      return;
+    }
+    if (!isValidYMD(editJoinDate)) {
+      setEditError('সঠিক যোগ দেওয়ার তারিখ দিন।');
+      return;
+    }
+    if (isFutureDhakaDate(editJoinDate, todayYMD)) {
+      setEditError('যোগ দেওয়ার তারিখ ভবিষ্যতের হতে পারে না।');
+      return;
+    }
+    if (
+      member.status === 'left' &&
+      member.leaveDate &&
+      isBeforeYMD(member.leaveDate, editJoinDate)
+    ) {
+      setEditError('যোগ দেওয়ার তারিখ ছেড়ে যাওয়ার তারিখের পরে হতে পারে না।');
+      return;
+    }
+
+    setSavingEdit(true);
+    setEditError(null);
+    try {
+      await updateMemberByManager({
+        messId: selectedMess.id,
+        member,
+        name: trimmedName,
+        mobile: editMobile.trim(),
+        roomId: editRoomId || null,
+        bed: editBed.trim(),
+        joinDate: editJoinDate,
+      });
+
+      const oldRoomName = roomObj?.name ?? 'রুম নেই';
+      const newRoomName =
+        (editRoomId ? rooms.find((r) => r.id === editRoomId)?.name : null) ??
+        'রুম নেই';
+      const beforeParts: string[] = [];
+      const afterParts: string[] = [];
+      if (trimmedName !== member.name) {
+        beforeParts.push(`নাম: ${member.name}`);
+        afterParts.push(`নাম: ${trimmedName}`);
+      }
+      if ((editRoomId || null) !== (member.roomId ?? null)) {
+        beforeParts.push(`রুম: ${oldRoomName}`);
+        afterParts.push(`রুম: ${newRoomName}`);
+      }
+      if (editBed.trim() !== member.bed) {
+        beforeParts.push(`বেড: ${member.bed || 'নেই'}`);
+        afterParts.push(`বেড: ${editBed.trim() || 'নেই'}`);
+      }
+      if (editJoinDate !== member.joinDate) {
+        beforeParts.push(`যোগ: ${formatDisplayDate(member.joinDate)}`);
+        afterParts.push(`যোগ: ${formatDisplayDate(editJoinDate)}`);
+      }
+      if (beforeParts.length > 0) {
+        void appendAuditLog(selectedMess.id, {
+          actorUid: user.uid,
+          actorName: profile?.name || user.displayName || 'ম্যানেজার',
+          actorRole: 'manager',
+          type: 'member',
+          monthKey: null,
+          memberId: member.id,
+          text: `${trimmedName}-এর তথ্য বদলেছেন`,
+          before: beforeParts.join(', '),
+          after: afterParts.join(', '),
+        });
+      }
+
+      await refreshMembers(selectedMess.id);
+      setEditing(false);
+      showToast('সংরক্ষণ হয়েছে ✓');
+    } catch (err) {
+      console.error('Update member failed:', err);
+      setEditError('তথ্য সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  /* --- Self Mobile Edit Handlers --- */
+  const handleStartSelfMobile = () => {
+    setSelfMobile(member.mobile);
+    setSelfMobileError(null);
+    setEditingSelfMobile(true);
+  };
+
+  const handleCancelSelfMobile = () => {
+    setSelfMobile(member.mobile);
+    setSelfMobileError(null);
+    setEditingSelfMobile(false);
+  };
+
+  const handleSaveSelfMobile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingSelfMobile) return;
+
+    setSavingSelfMobile(true);
+    setSelfMobileError(null);
+    try {
+      await updateOwnMobile({
+        messId: selectedMess.id,
+        uid: user.uid,
+        mobile: selfMobile.trim(),
+      });
+      await refreshMembers(selectedMess.id);
+      setEditingSelfMobile(false);
+      showToast('সংরক্ষণ হয়েছে ✓');
+    } catch (err) {
+      console.error('Update own mobile failed:', err);
+      setSelfMobileError('মোবাইল নম্বর সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।');
+    } finally {
+      setSavingSelfMobile(false);
+    }
+  };
+
+  /* --- Leave / Reactivate Handlers --- */
+  const handleOpenLeaveModal = () => {
+    if (!isOnline) {
+      showToast(t('common.offlineDisabled'), 'error');
+      return;
+    }
+    const defaultDate = isBeforeYMD(todayYMD, member.joinDate)
+      ? member.joinDate
+      : todayYMD;
+    setLeaveDateInput(defaultDate);
+    setLeaveError(null);
+    setLeaveModalOpen(true);
+  };
+
+  const handleConfirmLeave = async () => {
+    if (statusSubmitting) return;
+    if (!isOnline) {
+      setLeaveError(t('common.offlineDisabled'));
+      return;
+    }
+    if (!isValidYMD(leaveDateInput)) {
+      setLeaveError('সঠিক ছেড়ে যাওয়ার তারিখ দিন।');
+      return;
+    }
+    if (isBeforeYMD(leaveDateInput, member.joinDate)) {
+      setLeaveError('ছেড়ে যাওয়ার তারিখ যোগ দেওয়ার তারিখের আগে হতে পারে না।');
+      return;
+    }
+
+    setStatusSubmitting(true);
+    setLeaveError(null);
+    try {
+      await markMemberLeft({
+        messId: selectedMess.id,
+        inviteCode: selectedMess.inviteCode,
+        member,
+        leaveDate: leaveDateInput,
+      });
+      void appendAuditLog(selectedMess.id, {
+        actorUid: user.uid,
+        actorName: profile?.name || user.displayName || 'ম্যানেজার',
+        actorRole: 'manager',
+        type: 'member',
+        monthKey: null,
+        memberId: member.id,
+        text: `${member.name}-কে মেস ছেড়েছেন হিসেবে চিহ্নিত করেছেন (${formatDisplayDate(leaveDateInput)})`,
+        before: 'সক্রিয়',
+        after: `ছেড়ে গেছেন (${formatDisplayDate(leaveDateInput)})`,
+      });
+      patchLocalMess(selectedMess.id, {
+        memberCount: Math.max(1, selectedMess.memberCount - 1),
+      });
+      await refreshMembers(selectedMess.id);
+      setLeaveModalOpen(false);
+      showToast('মেস ছেড়েছেন হিসেবে চিহ্নিত হয়েছে ✓');
+    } catch (err) {
+      console.error('Mark member left failed:', err);
+      setLeaveError('সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।');
+    } finally {
+      setStatusSubmitting(false);
+    }
+  };
+
+  const handleConfirmReactivate = async () => {
+    if (statusSubmitting) return;
+    if (!isOnline) {
+      showToast(t('common.offlineDisabled'), 'error');
+      return;
+    }
+    setStatusSubmitting(true);
+    try {
+      await reactivateMember({
+        messId: selectedMess.id,
+        inviteCode: selectedMess.inviteCode,
+        member,
+      });
+      void appendAuditLog(selectedMess.id, {
+        actorUid: user.uid,
+        actorName: profile?.name || user.displayName || 'ম্যানেজার',
+        actorRole: 'manager',
+        type: 'member',
+        monthKey: null,
+        memberId: member.id,
+        text: `${member.name}-কে আবার সক্রিয় করেছেন`,
+        before: 'ছেড়ে গেছেন',
+        after: 'সক্রিয়',
+      });
+      patchLocalMess(selectedMess.id, {
+        memberCount: selectedMess.memberCount + 1,
+      });
+      await Promise.all([
+        refreshMembers(selectedMess.id),
+        refreshMesses(selectedMess.id),
+      ]);
+      setReactivateModalOpen(false);
+      showToast('সদস্য আবার সক্রিয় হয়েছে ✓');
+    } catch (err) {
+      console.error('Reactivate member failed:', err);
+      showToast('আবার সক্রিয় করা যায়নি। চেষ্টা করুন।');
+    } finally {
+      setStatusSubmitting(false);
+    }
+  };
+
+  /* --- Claim Code Handlers --- */
+  const handleGenerateClaimCode = async (isRegenerate: boolean) => {
+    if (claimWorking) return;
+    if (!isOnline) {
+      setClaimError(t('common.offlineDisabled'));
+      return;
+    }
+    setClaimWorking(true);
+    setClaimError(null);
+    try {
+      const created = await createOrRegenerateClaimCode({
+        messId: selectedMess.id,
+        messName: selectedMess.name,
+        managerUid: user.uid,
+        member,
+      });
+      setClaimCodeData(created);
+      await refreshMembers(selectedMess.id);
+      showToast(
+        isRegenerate
+          ? bi('নতুন দাবির কোড তৈরি হয়েছে ✓', 'New claim code created ✓')
+          : bi('দাবির কোড তৈরি হয়েছে ✓', 'Claim code created ✓')
+      );
+    } catch (err) {
+      console.error('Create claim code failed:', err);
+      setClaimError(bi('দাবির কোড তৈরি করা যায়নি। আবার চেষ্টা করুন।', 'Could not generate claim code.'));
+    } finally {
+      setClaimWorking(false);
+    }
+  };
+
+  const handleCancelClaimCode = async () => {
+    if (claimWorking || !claimCodeData) return;
+    if (!isOnline) {
+      setClaimError(t('common.offlineDisabled'));
+      return;
+    }
+    setClaimWorking(true);
+    setClaimError(null);
+    try {
+      await cancelClaimCode({
+        messId: selectedMess.id,
+        memberId: member.id,
+        code: claimCodeData.code,
+      });
+      setClaimCodeData(null);
+      await refreshMembers(selectedMess.id);
+      showToast('দাবির কোড বাতিল হয়েছে');
+    } catch (err) {
+      console.error('Cancel claim code failed:', err);
+      setClaimError('কোড বাতিল করা যায়নি। আবার চেষ্টা করুন।');
+    } finally {
+      setClaimWorking(false);
+    }
+  };
+
+  const handleCopyClaimCode = async () => {
+    if (!claimCodeData) return;
+    try {
+      await navigator.clipboard.writeText(claimCodeData.code);
+      setCopiedCode(true);
+      showToast('কোড কপি হয়েছে ✓');
+      setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      showToast('কপি করা যায়নি।');
+    }
+  };
+
+  const handleShareClaimCode = async () => {
+    if (!claimCodeData) return;
+    const shareText = `Mess Manager অ্যাপে আপনার হিসাব যুক্ত করতে এই কোডটি দিন: ${claimCodeData.code}`;
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        await navigator.share({
+          title: 'Mess Manager',
+          text: shareText,
+        });
+        return;
+      } catch {
+        // User cancelled or share unsupported — fallback to clipboard
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(shareText);
+      showToast('শেয়ার মেসেজ কপি হয়েছে ✓');
+    } catch {
+      showToast('শেয়ার করা যায়নি।');
+    }
+  };
+
+  return (
+    <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
+      {/* Top Sticky Header */}
+      <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4]">
+        <div className="max-w-2xl mx-auto h-full px-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => navigate(`/app/members${messQuery}`)}
+              aria-label="সদস্য তালিকায় ফিরুন"
+              className="w-11 h-11 -ml-2 rounded-xl text-[#14201A] hover:bg-[#F7F8F5] flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <h1 className="text-lg font-bold text-[#14201A] truncate">
+              {bi('সদস্যের তথ্য', 'Member details')}
+            </h1>
+          </div>
+
+          {isActiveManager && !editing && (
+            <button
+              type="button"
+              onClick={handleStartEdit}
+              disabled={!isOnline}
+              title={!isOnline ? t('common.offlineDisabled') : undefined}
+              className="min-h-[42px] px-3.5 rounded-xl bg-[#EAF4EE] hover:bg-[#D9ECE1] text-[#0B5D3B] text-sm font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0 disabled:opacity-50 cursor-pointer"
+            >
+              <Pencil className="w-4 h-4" />
+              <span>{bi('তথ্য বদলান', 'Edit')}</span>
+            </button>
+          )}
+        </div>
+      </header>
+
+      <OfflineBanner />
+
+      <main className="flex-1 max-w-2xl w-full mx-auto px-4 py-6 space-y-5">
+        {/* Profile Header Card */}
+        <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-6 flex items-center gap-4">
+          {member.photoURL && !imgErr ? (
+            <img
+              src={member.photoURL}
+              alt={member.name}
+              referrerPolicy="no-referrer"
+              onError={() => setImgErr(true)}
+              className={`w-16 h-16 rounded-full object-cover border-2 border-[#E3E9E4] shrink-0 ${
+                member.status === 'left' ? 'grayscale opacity-75' : ''
+              }`}
+            />
+          ) : (
+            <span
+              className={`w-16 h-16 rounded-full font-bold text-2xl flex items-center justify-center shrink-0 ${
+                member.status === 'left'
+                  ? 'bg-[#E3E9E4] text-[#5B6B62]'
+                  : member.isOffline
+                    ? 'bg-[#FFF7ED] text-[#C2410C] border border-[#F97316]/25'
+                    : 'bg-[#0B5D3B] text-white'
+              }`}
+            >
+              {initial}
+            </span>
+          )}
+
+          <div className="min-w-0 flex-1">
+            <h2 className="text-xl sm:text-2xl font-bold text-[#14201A] break-words">
+              {member.name}
+            </h2>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <span
+                className={`rounded-full px-3 py-0.5 text-xs font-semibold ${
+                  isManagerMember
+                    ? 'bg-[#FFF7ED] text-[#F97316] border border-[#F97316]/25'
+                    : 'bg-[#EAF4EE] text-[#0B5D3B]'
+                }`}
+              >
+                {isManagerMember ? 'ম্যানেজার' : 'সদস্য'}
+              </span>
+
+              <span
+                className={`rounded-full px-3 py-0.5 text-xs font-semibold ${
+                  member.status === 'active'
+                    ? 'bg-[#ECFDF3] text-[#15803D] border border-[#15803D]/20'
+                    : 'bg-[#F1F5F2] text-[#5B6B62]'
+                }`}
+              >
+                {member.status === 'active' ? 'সক্রিয়' : 'ছেড়ে গেছেন'}
+              </span>
+
+              {member.isOffline && (
+                <span className="rounded-full bg-[#F7F8F5] text-[#5B6B62] border border-[#E3E9E4] px-3 py-0.5 text-xs font-semibold">
+                  অফলাইন
+                </span>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* Info Rows OR Manager Edit Form */}
+        {!editing ? (
+          <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft divide-y divide-[#E3E9E4] overflow-hidden">
+            {/* Mobile Number Row */}
+            <div className="px-5 py-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <Phone className="w-5 h-5 text-[#0B5D3B] shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-[#5B6B62]">মোবাইল নম্বর</div>
+                    {!editingSelfMobile && (
+                      <div className="mt-0.5 text-base font-semibold text-[#14201A] tabular-nums">
+                        {member.mobile ? (
+                          <a
+                            href={`tel:${member.mobile}`}
+                            className="hover:text-[#0B5D3B] underline-offset-2 hover:underline"
+                          >
+                            {member.mobile}
+                          </a>
+                        ) : (
+                          <span className="text-[#5B6B62] font-medium">দেওয়া হয়নি</span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {isOwnActiveProfile && !editingSelfMobile && (
+                  <button
+                    type="button"
+                    onClick={handleStartSelfMobile}
+                    className="min-h-[38px] px-3 rounded-xl bg-[#EAF4EE] hover:bg-[#D9ECE1] text-[#0B5D3B] text-xs font-semibold shrink-0 cursor-pointer"
+                  >
+                    বদলান
+                  </button>
+                )}
+              </div>
+
+              {isOwnActiveProfile && editingSelfMobile && (
+                <form onSubmit={handleSaveSelfMobile} className="mt-3 pl-8 space-y-3">
+                  {selfMobileError && (
+                    <div
+                      role="alert"
+                      className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-2.5 text-xs text-[#DC2626] font-medium"
+                    >
+                      {selfMobileError}
+                    </div>
+                  )}
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    autoFocus
+                    maxLength={MEMBER_CONSTRAINTS.MOBILE_MAX}
+                    value={selfMobile}
+                    onChange={(e) => setSelfMobile(e.target.value)}
+                    disabled={savingSelfMobile}
+                    className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-[#14201A] text-base tabular-nums focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      disabled={savingSelfMobile}
+                      className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
+                    >
+                      {savingSelfMobile && <Loader2 className="w-4 h-4 animate-spin" />}
+                      <span>সংরক্ষণ করুন</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingSelfMobile}
+                      onClick={handleCancelSelfMobile}
+                      className="min-h-[44px] px-4 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] text-sm font-semibold cursor-pointer"
+                    >
+                      বাতিল
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+
+            {/* Room & Bed Row */}
+            <div className="px-5 py-4 flex items-start gap-3">
+              <BedDouble className="w-5 h-5 text-[#0B5D3B] shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#5B6B62]">রুম ও বেড</div>
+                <div className="mt-0.5 text-base font-semibold text-[#14201A]">
+                  {roomBedText || (
+                    <span className="text-[#5B6B62] font-medium">ঠিক করা হয়নি</span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Join Date Row */}
+            <div className="px-5 py-4 flex items-start gap-3">
+              <Calendar className="w-5 h-5 text-[#0B5D3B] shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#5B6B62]">
+                  যোগ দেওয়ার তারিখ
+                </div>
+                <div className="mt-0.5 text-base font-semibold text-[#14201A] tabular-nums">
+                  {formatDisplayDate(member.joinDate)}
+                </div>
+              </div>
+            </div>
+
+            {/* Leave Date Row (if left) */}
+            {member.status === 'left' && member.leaveDate && (
+              <div className="px-5 py-4 flex items-start gap-3">
+                <Calendar className="w-5 h-5 text-[#DC2626] shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-[#5B6B62]">
+                    ছেড়ে যাওয়ার তারিখ
+                  </div>
+                  <div className="mt-0.5 text-base font-semibold text-[#14201A] tabular-nums">
+                    {formatDisplayDate(member.leaveDate)}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* App Account Status Row */}
+            <div className="px-5 py-4 flex items-start gap-3">
+              <Smartphone className="w-5 h-5 text-[#0B5D3B] shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#5B6B62]">
+                  অ্যাপে যোগ দিয়েছেন
+                </div>
+                <div className="mt-0.5 text-base font-semibold text-[#14201A] tabular-nums">
+                  {member.isOffline ? (
+                    <span className="text-[#5B6B62] font-medium">{appJoinedText}</span>
+                  ) : (
+                    appJoinedText
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+        ) : (
+          <form
+            onSubmit={handleSaveEdit}
+            noValidate
+            className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 sm:p-6 space-y-4"
+          >
+            <h3 className="text-base sm:text-lg font-bold text-[#14201A]">তথ্য বদলান</h3>
+
+            {editError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3 text-sm text-[#DC2626] font-medium flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{editError}</span>
+              </div>
+            )}
+
+            <div>
+              <label
+                htmlFor="edit-member-name"
+                className="block text-sm font-semibold text-[#14201A] mb-1.5"
+              >
+                নাম <span className="text-[#DC2626]">*</span>
+              </label>
+              <input
+                id="edit-member-name"
+                type="text"
+                required
+                maxLength={MEMBER_CONSTRAINTS.NAME_MAX}
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                disabled={savingEdit}
+                className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-[#14201A] text-base focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="edit-member-mobile"
+                className="block text-sm font-semibold text-[#14201A] mb-1.5"
+              >
+                মোবাইল নম্বর
+              </label>
+              <input
+                id="edit-member-mobile"
+                type="tel"
+                inputMode="tel"
+                maxLength={MEMBER_CONSTRAINTS.MOBILE_MAX}
+                value={editMobile}
+                onChange={(e) => setEditMobile(e.target.value)}
+                disabled={savingEdit}
+                className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-[#14201A] text-base tabular-nums focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label
+                  htmlFor="edit-member-room"
+                  className="block text-sm font-semibold text-[#14201A] mb-1.5"
+                >
+                  রুম
+                </label>
+                <select
+                  id="edit-member-room"
+                  value={editRoomId}
+                  onChange={(e) => setEditRoomId(e.target.value)}
+                  disabled={savingEdit}
+                  className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-[#14201A] text-base focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
+                >
+                  <option value="">রুম নেই</option>
+                  {rooms.map((room) => (
+                    <option key={room.id} value={room.id}>
+                      {room.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="edit-member-bed"
+                  className="block text-sm font-semibold text-[#14201A] mb-1.5"
+                >
+                  বেড
+                </label>
+                <input
+                  id="edit-member-bed"
+                  type="text"
+                  maxLength={MEMBER_CONSTRAINTS.BED_MAX}
+                  value={editBed}
+                  onChange={(e) => setEditBed(e.target.value)}
+                  disabled={savingEdit}
+                  className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-[#14201A] text-base focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="edit-member-joindate"
+                className="block text-sm font-semibold text-[#14201A] mb-1.5"
+              >
+                যোগ দেওয়ার তারিখ
+              </label>
+              <input
+                id="edit-member-joindate"
+                type="date"
+                required
+                max={todayYMD}
+                value={editJoinDate}
+                onChange={(e) => setEditJoinDate(e.target.value)}
+                disabled={savingEdit}
+                className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-[#14201A] text-base tabular-nums focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
+              />
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+              <button
+                type="submit"
+                disabled={savingEdit}
+                className="flex-1 min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                {savingEdit && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>সংরক্ষণ করুন</span>
+              </button>
+              <button
+                type="button"
+                disabled={savingEdit}
+                onClick={handleCancelEdit}
+                className="flex-1 min-h-[48px] px-5 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
+              >
+                বাতিল
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Manager Only: Claim Offline Record Section */}
+        {isActiveManager && member.isOffline && (
+          <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 sm:p-6 space-y-4">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
+                <KeyRound className="w-5 h-5" />
+              </div>
+              <h3 className="text-base sm:text-lg font-bold text-[#14201A]">
+                অ্যাপ অ্যাকাউন্ট যুক্ত করুন
+              </h3>
+            </div>
+
+            {claimError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3 text-sm text-[#DC2626] font-medium"
+              >
+                {claimError}
+              </div>
+            )}
+
+            {claimLoading ? (
+              <div className="h-24 rounded-xl bg-[#F7F8F5] animate-pulse" />
+            ) : claimCodeData ? (
+              <div className="space-y-4">
+                <div className="rounded-2xl bg-[#F7F8F5] border border-[#E3E9E4] px-5 py-4 text-center">
+                  <div className="text-2xl sm:text-3xl font-extrabold tracking-[0.22em] text-[#0B5D3B] tabular-nums select-all">
+                    {claimCodeData.code}
+                  </div>
+                  <div className="mt-1.5 text-xs font-semibold text-[#5B6B62] tabular-nums">
+                    মেয়াদ: {formatTimestampDhakaDate(claimCodeData.expiresAt)} পর্যন্ত
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={claimWorking}
+                    onClick={() => void handleCopyClaimCode()}
+                    className="min-h-[48px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    {copiedCode ? (
+                      <Check className="w-4 h-4" />
+                    ) : (
+                      <Copy className="w-4 h-4" />
+                    )}
+                    <span>কপি করুন</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={claimWorking}
+                    onClick={() => void handleShareClaimCode()}
+                    className="min-h-[48px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-semibold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Share2 className="w-4 h-4" />
+                    <span>শেয়ার করুন</span>
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#E3E9E4]">
+                  <button
+                    type="button"
+                    disabled={claimWorking}
+                    onClick={() => void handleGenerateClaimCode(true)}
+                    className="min-h-[42px] px-3 rounded-xl text-sm font-semibold text-[#0B5D3B] hover:bg-[#EAF4EE] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <RefreshCw className="w-4 h-4" />
+                    <span>নতুন কোড বানান</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={claimWorking}
+                    onClick={() => void handleCancelClaimCode()}
+                    className="min-h-[42px] px-3 rounded-xl text-sm font-semibold text-[#DC2626] hover:bg-[#FEF2F2] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <XCircle className="w-4 h-4" />
+                    <span>কোড বাতিল করুন</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={claimWorking}
+                onClick={() => void handleGenerateClaimCode(false)}
+                className="w-full min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                {claimWorking && <Loader2 className="w-5 h-5 animate-spin" />}
+                <span>দাবির কোড বানান</span>
+              </button>
+            )}
+          </section>
+        )}
+
+        {/* Separate Status Action Zone (Manager Only) */}
+        {isActiveManager && (
+          <section className="pt-2">
+            {isManagerMember ? (
+              <div className="rounded-2xl bg-white border border-[#E3E9E4] px-5 py-4 text-sm font-medium text-[#5B6B62]">
+                ম্যানেজার বদল পরের ধাপে আসছে।
+              </div>
+            ) : member.status === 'active' ? (
+              <div className="rounded-2xl bg-white border border-[#DC2626]/25 p-5">
+                <button
+                  type="button"
+                  disabled={!isOnline}
+                  title={!isOnline ? t('common.offlineDisabled') : undefined}
+                  onClick={handleOpenLeaveModal}
+                  className="w-full min-h-[48px] px-5 rounded-xl border border-[#DC2626]/40 text-[#DC2626] hover:bg-[#FEF2F2] font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+                >
+                  <UserMinus className="w-5 h-5" />
+                  <span>{bi('মেস ছেড়েছেন বলে চিহ্নিত করুন', 'Mark as left')}</span>
+                </button>
+              </div>
+            ) : (
+              <div className="rounded-2xl bg-white border border-[#0B5D3B]/25 p-5">
+                <button
+                  type="button"
+                  disabled={!isOnline}
+                  title={!isOnline ? t('common.offlineDisabled') : undefined}
+                  onClick={() => setReactivateModalOpen(true)}
+                  className="w-full min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+                >
+                  <UserCheck className="w-5 h-5" />
+                  <span>{bi('আবার সক্রিয় করুন', 'Reactivate member')}</span>
+                </button>
+              </div>
+            )}
+          </section>
+        )}
+      </main>
+
+      {/* Mark Left Modal */}
+      {leaveModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/45 px-4 flex items-center justify-center"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-6 space-y-4">
+            <h2 className="text-lg font-bold text-[#14201A]">
+              মেস ছেড়েছেন বলে চিহ্নিত করুন
+            </h2>
+
+            {leaveError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3 text-sm text-[#DC2626] font-medium"
+              >
+                {leaveError}
+              </div>
+            )}
+
+            <div>
+              <label
+                htmlFor="member-leave-date"
+                className="block text-sm font-semibold text-[#14201A] mb-1.5"
+              >
+                ছেড়ে যাওয়ার তারিখ
+              </label>
+              <input
+                id="member-leave-date"
+                type="date"
+                required
+                min={member.joinDate}
+                value={leaveDateInput}
+                onChange={(e) => setLeaveDateInput(e.target.value)}
+                disabled={statusSubmitting}
+                className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-[#14201A] text-base tabular-nums focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
+              />
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={statusSubmitting}
+                onClick={() => void handleConfirmLeave()}
+                className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                {statusSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>নিশ্চিত করুন</span>
+              </button>
+              <button
+                type="button"
+                disabled={statusSubmitting}
+                onClick={() => setLeaveModalOpen(false)}
+                className="flex-1 min-h-[48px] px-4 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
+              >
+                বাতিল
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reactivate Modal */}
+      {reactivateModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/45 px-4 flex items-center justify-center"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-6 space-y-5">
+            <h2 className="text-lg font-bold text-[#14201A]">
+              {member.name}-কে আবার সক্রিয় করবেন?
+            </h2>
+
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <button
+                type="button"
+                disabled={statusSubmitting}
+                onClick={() => void handleConfirmReactivate()}
+                className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                {statusSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>আবার সক্রিয় করুন</span>
+              </button>
+              <button
+                type="button"
+                disabled={statusSubmitting}
+                onClick={() => setReactivateModalOpen(false)}
+                className="flex-1 min-h-[48px] px-4 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
+              >
+                বাতিল
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

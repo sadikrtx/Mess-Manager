@@ -1,0 +1,466 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { AlertCircle, Loader2, X } from 'lucide-react';
+import {
+  formatShortDayMonth,
+  getMessMonthRange,
+  getTodayDhakaYMD,
+} from '../lib/dateUtils';
+import { formatTaka, sanitizeTakaTyping } from '../lib/bazarEngine';
+import {
+  DEPOSIT_METHOD_CHIPS,
+  FINANCE_CONSTRAINTS,
+  validateDepositForm,
+  type DepositEntry,
+} from '../lib/financeEngine';
+import { createDeposit, updateDeposit } from '../lib/financeService';
+import { appendAuditLog } from '../lib/auditService';
+import { LOCKED_MONTH_TOAST } from '../lib/monthCloseEngine';
+import type { MessMember, MessWithRole } from '../lib/messService';
+import { useAuth } from '../contexts/AuthContext';
+import { useMess } from '../contexts/MessContext';
+import { useToast } from '../contexts/ToastContext';
+
+interface DepositEntrySheetProps {
+  open: boolean;
+  mess: MessWithRole;
+  members: MessMember[];
+  managerUid: string;
+  editingDeposit: DepositEntry | null;
+  viewedMonthEnd: string;
+  onClose: () => void;
+  onSaved: (savedDate: string) => void;
+}
+
+export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
+  open,
+  mess,
+  members,
+  managerUid,
+  editingDeposit,
+  viewedMonthEnd,
+  onClose,
+  onSaved,
+}) => {
+  const { user, profile } = useAuth();
+  const { monthsByKey } = useMess();
+  const { showToast } = useToast();
+  const todayYMD = getTodayDhakaYMD();
+
+  const selectableMembers = useMemo(() => {
+    const active = members.filter((m) => m.status === 'active');
+    if (
+      editingDeposit &&
+      !active.some((m) => m.id === editingDeposit.memberId)
+    ) {
+      const original = members.find((m) => m.id === editingDeposit.memberId);
+      if (original) return [...active, original];
+    }
+    return active;
+  }, [members, editingDeposit]);
+
+  const defaultDate = useMemo(() => {
+    if (viewedMonthEnd < todayYMD) return viewedMonthEnd;
+    return todayYMD;
+  }, [viewedMonthEnd, todayYMD]);
+
+  // Default memberId is EMPTY on Add so manager must explicitly choose
+  const [memberId, setMemberId] = useState<string>('');
+  const [amountRaw, setAmountRaw] = useState<string>('');
+  const [date, setDate] = useState<string>(todayYMD);
+  const [methodChip, setMethodChip] = useState<string>('নগদ');
+  const [customMethod, setCustomMethod] = useState<string>('');
+  const [note, setNote] = useState<string>('');
+  const [saving, setSaving] = useState<boolean>(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+
+    if (editingDeposit) {
+      setMemberId(editingDeposit.memberId);
+      setAmountRaw(String(editingDeposit.amount));
+      setDate(editingDeposit.date);
+      const isStandard = (DEPOSIT_METHOD_CHIPS as readonly string[]).includes(
+        editingDeposit.method
+      );
+      if (isStandard && editingDeposit.method !== 'অন্যান্য') {
+        setMethodChip(editingDeposit.method);
+        setCustomMethod('');
+      } else {
+        setMethodChip('অন্যান্য');
+        setCustomMethod(
+          editingDeposit.method === 'অন্যান্য' ? '' : editingDeposit.method
+        );
+      }
+      setNote(editingDeposit.note ?? '');
+      setFormError(null);
+    } else {
+      setMemberId('');
+      setAmountRaw('');
+      setDate(defaultDate);
+      setMethodChip('নগদ');
+      setCustomMethod('');
+      setNote('');
+      setFormError(null);
+    }
+  }, [open, editingDeposit, defaultDate]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) onClose();
+    };
+    document.addEventListener('keydown', handleKey);
+    return () => document.removeEventListener('keydown', handleKey);
+  }, [open, saving, onClose]);
+
+  if (!open) return null;
+
+  const isEditMode = Boolean(editingDeposit);
+  const resolvedMethod =
+    methodChip === 'অন্যান্য'
+      ? customMethod.trim() || 'অন্যান্য'
+      : methodChip;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+
+    const validation = validateDepositForm({
+      memberId,
+      amountRaw,
+      date,
+      method: resolvedMethod,
+      todayYMD,
+      note,
+    });
+
+    if (validation.error || validation.parsedAmount === null) {
+      setFormError(validation.error ?? 'তথ্য সঠিকভাবে পূরণ করুন।');
+      return;
+    }
+
+    const targetMonthKey = getMessMonthRange(date, mess.monthStartDay).monthKey;
+    const origMonthKey = editingDeposit
+      ? getMessMonthRange(editingDeposit.date, mess.monthStartDay).monthKey
+      : null;
+    if (
+      monthsByKey.get(targetMonthKey)?.status === 'closed' ||
+      (origMonthKey && monthsByKey.get(origMonthKey)?.status === 'closed')
+    ) {
+      setFormError(LOCKED_MONTH_TOAST);
+      return;
+    }
+
+    const actorName =
+      profile?.name ||
+      user?.displayName ||
+      members.find((m) => m.uid === managerUid)?.name ||
+      'ম্যানেজার';
+    const targetMemberName =
+      members.find((m) => m.id === memberId)?.name ?? 'সদস্য';
+
+    setSaving(true);
+    setFormError(null);
+    try {
+      if (editingDeposit) {
+        await updateDeposit({
+          messId: mess.id,
+          depositId: editingDeposit.id,
+          managerUid,
+          memberId,
+          amount: validation.parsedAmount,
+          date,
+          method: resolvedMethod,
+          note,
+        });
+        void appendAuditLog(mess.id, {
+          actorUid: managerUid,
+          actorName,
+          actorRole: 'manager',
+          type: 'deposit',
+          monthKey: targetMonthKey,
+          memberId,
+          text: `${targetMemberName}-এর ${formatShortDayMonth(date)} তারিখের জমা বদলেছেন`,
+          before: `${formatTaka(editingDeposit.amount)} (${editingDeposit.method})`,
+          after: `${formatTaka(validation.parsedAmount)} (${resolvedMethod})`,
+        });
+        showToast('বদল সংরক্ষণ হয়েছে ✓');
+        onSaved(date);
+        onClose();
+      } else {
+        await createDeposit({
+          messId: mess.id,
+          managerUid,
+          memberId,
+          amount: validation.parsedAmount,
+          date,
+          method: resolvedMethod,
+          note,
+        });
+        void appendAuditLog(mess.id, {
+          actorUid: managerUid,
+          actorName,
+          actorRole: 'manager',
+          type: 'deposit',
+          monthKey: targetMonthKey,
+          memberId,
+          text: `${targetMemberName}-এর জমা যোগ করেছেন (${formatTaka(validation.parsedAmount)}, ${resolvedMethod})`,
+          before: null,
+          after: formatTaka(validation.parsedAmount),
+        });
+        showToast('জমা যোগ হয়েছে ✓');
+        onSaved(date);
+        onClose();
+      }
+    } catch (err) {
+      console.error('Failed to save deposit:', err);
+      setFormError('জমা সংরক্ষণ করা যায়নি। আপনার লেখা তথ্য রাখা আছে, আবার চেষ্টা করুন।');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="deposit-sheet-title"
+      className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center sm:p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !saving) onClose();
+      }}
+    >
+      <div className="w-full sm:max-w-lg h-[100dvh] sm:h-auto sm:max-h-[92dvh] bg-white sm:rounded-2xl flex flex-col overflow-hidden shadow-xl">
+        {/* Header */}
+        <div className="px-5 py-4 border-b border-[#E3E9E4] flex items-center justify-between gap-3 shrink-0">
+          <h2
+            id="deposit-sheet-title"
+            className="text-lg font-bold text-[#14201A]"
+          >
+            {isEditMode ? 'জমা বদলান' : 'জমা যোগ করুন'}
+          </h2>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={onClose}
+            aria-label="বন্ধ করুন"
+            className="w-10 h-10 rounded-xl text-[#5B6B62] hover:bg-[#F7F8F5] hover:text-[#14201A] flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Form Body */}
+        <form
+          onSubmit={handleSubmit}
+          noValidate
+          className="flex-1 overflow-y-auto px-5 py-5 space-y-5"
+        >
+          {formError && (
+            <div
+              role="alert"
+              className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3.5 text-sm text-[#DC2626] font-medium flex items-start gap-2.5"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{formError}</span>
+            </div>
+          )}
+
+          {/* 1. কে জমা দিয়েছেন (default none — manager must choose) */}
+          <div>
+            <label className="block text-sm font-bold text-[#14201A] mb-2">
+              কে জমা দিয়েছেন
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {selectableMembers.map((m) => {
+                const selected = memberId === m.id;
+                const initial = m.name.trim().slice(0, 1).toUpperCase() || 'স';
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    disabled={saving}
+                    onClick={() => {
+                      setMemberId(m.id);
+                      if (formError) setFormError(null);
+                    }}
+                    className={`min-h-[44px] pl-2 pr-3.5 py-1.5 rounded-xl border text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
+                      selected
+                        ? 'bg-[#0B5D3B] border-[#0B5D3B] text-white'
+                        : 'bg-[#F7F8F5] border-[#E3E9E4] text-[#14201A] hover:bg-[#EAF4EE]'
+                    }`}
+                  >
+                    {m.photoURL ? (
+                      <img
+                        src={m.photoURL}
+                        alt={m.name}
+                        referrerPolicy="no-referrer"
+                        className="w-6 h-6 rounded-full object-cover shrink-0"
+                      />
+                    ) : (
+                      <span
+                        className={`w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center shrink-0 ${
+                          selected
+                            ? 'bg-white/20 text-white'
+                            : 'bg-[#EAF4EE] text-[#0B5D3B]'
+                        }`}
+                      >
+                        {initial}
+                      </span>
+                    )}
+                    <span className="truncate max-w-[140px]">{m.name}</span>
+                    {m.isOffline && (
+                      <span
+                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                          selected
+                            ? 'bg-white/20 text-white'
+                            : 'bg-white text-[#5B6B62] border border-[#E3E9E4]'
+                        }`}
+                      >
+                        অফলাইন
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 2. কত টাকা */}
+          <div>
+            <label
+              htmlFor="deposit-amount-input"
+              className="block text-sm font-bold text-[#14201A] mb-2"
+            >
+              কত টাকা
+            </label>
+            <div className="relative flex items-center">
+              <span
+                aria-hidden="true"
+                className="absolute left-4 text-2xl font-extrabold text-[#0B5D3B] select-none"
+              >
+                ৳
+              </span>
+              <input
+                id="deposit-amount-input"
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
+                placeholder="0"
+                value={amountRaw}
+                disabled={saving}
+                onChange={(e) => {
+                  setAmountRaw(sanitizeTakaTyping(e.target.value));
+                  if (formError) setFormError(null);
+                }}
+                className="w-full min-h-[60px] pl-11 pr-4 rounded-xl bg-[#F7F8F5] border-2 border-[#E3E9E4] text-2xl sm:text-3xl font-extrabold text-[#14201A] tabular-nums focus:outline-none focus:bg-white focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
+              />
+            </div>
+          </div>
+
+          {/* 3. তারিখ */}
+          <div>
+            <label
+              htmlFor="deposit-date-input"
+              className="block text-sm font-bold text-[#14201A] mb-2"
+            >
+              তারিখ
+            </label>
+            <input
+              id="deposit-date-input"
+              type="date"
+              required
+              max={todayYMD}
+              value={date}
+              disabled={saving}
+              onChange={(e) => {
+                setDate(e.target.value);
+                if (formError) setFormError(null);
+              }}
+              className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-base font-semibold text-[#14201A] tabular-nums focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
+            />
+          </div>
+
+          {/* 4. মাধ্যম */}
+          <div>
+            <span className="block text-sm font-bold text-[#14201A] mb-2">
+              কীভাবে দিয়েছেন
+            </span>
+            <div className="flex flex-wrap gap-2">
+              {DEPOSIT_METHOD_CHIPS.map((chip) => {
+                const active = methodChip === chip;
+                return (
+                  <button
+                    key={chip}
+                    type="button"
+                    disabled={saving}
+                    onClick={() => setMethodChip(chip)}
+                    className={`min-h-[40px] px-3.5 rounded-full text-sm font-bold transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#0B5D3B] text-white'
+                        : 'bg-[#F7F8F5] border border-[#E3E9E4] text-[#14201A] hover:bg-[#EAF4EE]'
+                    }`}
+                  >
+                    {chip}
+                  </button>
+                );
+              })}
+            </div>
+            {methodChip === 'অন্যান্য' && (
+              <input
+                type="text"
+                maxLength={FINANCE_CONSTRAINTS.METHOD_MAX}
+                placeholder="মাধ্যম লিখুন (যেমন: রকেট / হাতে নগদ)"
+                value={customMethod}
+                disabled={saving}
+                onChange={(e) => setCustomMethod(e.target.value)}
+                className="mt-2.5 w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-sm text-[#14201A] focus:outline-none focus:border-[#0B5D3B]"
+              />
+            )}
+          </div>
+
+          {/* 5. নোট (optional) */}
+          <div>
+            <label
+              htmlFor="deposit-note-input"
+              className="block text-sm font-bold text-[#14201A] mb-2"
+            >
+              নোট <span className="font-normal text-[#5B6B62]">(ঐচ্ছিক)</span>
+            </label>
+            <input
+              id="deposit-note-input"
+              type="text"
+              maxLength={FINANCE_CONSTRAINTS.NOTE_MAX}
+              placeholder="কোনো তথ্য থাকলে লিখুন"
+              value={note}
+              disabled={saving}
+              onChange={(e) => setNote(e.target.value)}
+              className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-base text-[#14201A] placeholder:text-[#5B6B62]/65 focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
+            />
+          </div>
+
+          {/* Actions */}
+          <div className="flex flex-col sm:flex-row gap-2.5 pt-2 pb-safe">
+            <button
+              type="submit"
+              disabled={saving}
+              className="flex-1 min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-bold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
+            >
+              {saving && <Loader2 className="w-5 h-5 animate-spin" />}
+              <span>{isEditMode ? 'বদল সংরক্ষণ করুন' : 'জমা সংরক্ষণ করুন'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={onClose}
+              className="sm:w-32 min-h-[48px] px-5 rounded-xl border border-[#E3E9E4] bg-white hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
+            >
+              বাতিল
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};

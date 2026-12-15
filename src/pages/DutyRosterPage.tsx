@@ -1,0 +1,1406 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import {
+  AlertCircle,
+  ArrowDown,
+  ArrowLeft,
+  ArrowLeftRight,
+  ArrowUp,
+  Calendar,
+  Check,
+  CheckCircle2,
+  ClipboardList,
+  Loader2,
+  Plus,
+  RotateCcw,
+  Settings,
+  ShoppingBasket,
+  Sparkles,
+  UserMinus,
+  UserX,
+  X,
+} from 'lucide-react';
+import { OfflineBanner } from '../components/OfflineBanner';
+import { useAuth } from '../contexts/AuthContext';
+import { useMess } from '../contexts/MessContext';
+import { usePreferences } from '../contexts/PreferencesContext';
+import { useToast } from '../contexts/ToastContext';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import {
+  addDaysYMD,
+  formatDateHeaderBangla,
+  formatDisplayDate,
+  formatShortDayMonth,
+  getBanglaWeekday,
+  getTodayDhakaYMD,
+  isValidYMD,
+} from '../lib/dateUtils';
+import { formatDateHeaderLocalized } from '../lib/i18n';
+import { notifyTomorrowDuty } from '../lib/notificationService';
+import {
+  buildDutyOverrideId,
+  computeSkipOverride,
+  computeUpcomingDutyDays,
+  DUTY_TYPE_LABELS,
+  type DutyDayResolution,
+  type DutyOverride,
+  type DutySettings,
+  type DutyType,
+} from '../lib/dutyEngine';
+import {
+  markDutyDoneForDate,
+  skipDutyForDate,
+  subscribeDutyOverrides,
+  swapDutyDays,
+  updateMessDutySettings,
+} from '../lib/dutyService';
+
+function getInitials(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) return '?';
+  const parts = trimmed.split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();
+}
+
+export const DutyRosterPage: React.FC = () => {
+  const { user, profile, authReady } = useAuth();
+  const { selectedMess, members, messesLoading, patchLocalMess } = useMess();
+  const { lang, t, bi } = usePreferences();
+  const { showToast } = useToast();
+  const isOnline = useOnlineStatus();
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const [activeType, setActiveType] = useState<DutyType>('bazar');
+  const [overrides, setOverrides] = useState<DutyOverride[]>([]);
+  const [loadingOverrides, setLoadingOverrides] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  // Action states
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [skipConfirmDay, setSkipConfirmDay] = useState<DutyDayResolution | null>(null);
+  const [swapModalOpen, setSwapModalOpen] = useState(false);
+  const [swapDateA, setSwapDateA] = useState<string>('');
+  const [swapDateB, setSwapDateB] = useState<string>('');
+  const [swapping, setSwapping] = useState(false);
+
+  // Manager settings editor state
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [draftEnabled, setDraftEnabled] = useState(true);
+  const [draftParticipants, setDraftParticipants] = useState<string[]>([]);
+  const [draftStartDate, setDraftStartDate] = useState('');
+  const [draftStartIndex, setDraftStartIndex] = useState(0);
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  const todayYMD = getTodayDhakaYMD();
+
+  const isActiveManager = Boolean(
+    selectedMess &&
+      selectedMess.myRole === 'manager' &&
+      selectedMess.myStatus === 'active'
+  );
+  const isLeftMember = Boolean(selectedMess && selectedMess.myStatus === 'left');
+
+  const activeMembers = useMemo(
+    () => members.filter((m) => m.status === 'active'),
+    [members]
+  );
+
+  const membersById = useMemo(() => {
+    const map = new Map<string, (typeof members)[number]>();
+    for (const m of members) map.set(m.id, m);
+    return map;
+  }, [members]);
+
+  // Subscribe to duty overrides (active members only; left members cannot read dutyOverrides)
+  useEffect(() => {
+    if (!selectedMess || !user || isLeftMember) {
+      setOverrides([]);
+      setLoadingOverrides(false);
+      return;
+    }
+
+    setLoadingOverrides(true);
+    setLoadError(null);
+
+    const unsub = subscribeDutyOverrides(
+      selectedMess.id,
+      (list) => {
+        setOverrides(list);
+        setLoadingOverrides(false);
+        setLoadError(null);
+      },
+      (err) => {
+        console.error('Failed to subscribe duty overrides:', err);
+        setLoadError('ডিউটি রোস্টার লোড করা যায়নি। আবার চেষ্টা করুন।');
+        setLoadingOverrides(false);
+      }
+    );
+
+    return () => unsub();
+  }, [selectedMess?.id, user?.uid, isLeftMember]);
+
+  // If member is viewing cleaning tab and manager disables cleaning, bounce back to bazar
+  useEffect(() => {
+    if (
+      selectedMess &&
+      !isActiveManager &&
+      activeType === 'cleaning' &&
+      !selectedMess.dutySettings.cleaning.enabled
+    ) {
+      setActiveType('bazar');
+    }
+  }, [selectedMess, isActiveManager, activeType]);
+
+  // Sync draft editor whenever selectedMess or activeType changes
+  useEffect(() => {
+    if (!selectedMess) return;
+    const cfg = selectedMess.dutySettings[activeType];
+    setDraftEnabled(cfg.enabled);
+    // Keep only still-active members in draft list for editing
+    const activeSet = new Set(activeMembers.map((m) => m.id));
+    setDraftParticipants(cfg.participantIds.filter((id) => activeSet.has(id)));
+    setDraftStartDate(cfg.startDate || todayYMD);
+    setDraftStartIndex(cfg.startIndex || 0);
+  }, [selectedMess?.id, selectedMess?.dutySettings, activeType, activeMembers, todayYMD]);
+
+  const overridesByKey = useMemo(() => {
+    const map = new Map<string, DutyOverride>();
+    for (const o of overrides) {
+      map.set(buildDutyOverrideId(o.date, o.type), o);
+    }
+    return map;
+  }, [overrides]);
+
+  // Today + next 7 days (8 days total) computed via the SINGLE shared dutyForDate engine
+  const upcomingDays = useMemo(() => {
+    if (!selectedMess) return [];
+    return computeUpcomingDutyDays({
+      type: activeType,
+      startYMD: todayYMD,
+      count: 8,
+      dutySettings: selectedMess.dutySettings,
+      members,
+      overrides,
+      todayYMD,
+    });
+  }, [selectedMess, activeType, todayYMD, members, overrides]);
+
+  const todayDuty = upcomingDays[0] ?? null;
+  const nextSevenDays = upcomingDays.slice(1);
+
+  const currentConfig = selectedMess?.dutySettings[activeType] ?? null;
+
+  const activeRotationMembers = useMemo(() => {
+    if (!currentConfig) return [];
+    return currentConfig.participantIds
+      .map((id) => membersById.get(id))
+      .filter((m): m is NonNullable<typeof m> => Boolean(m && m.status === 'active'));
+  }, [currentConfig, membersById]);
+
+  const openSettingsEditor = () => {
+    if (!selectedMess) return;
+    const cfg = selectedMess.dutySettings[activeType];
+    const activeSet = new Set(activeMembers.map((m) => m.id));
+    setDraftEnabled(cfg.enabled);
+    setDraftParticipants(cfg.participantIds.filter((id) => activeSet.has(id)));
+    setDraftStartDate(cfg.startDate || todayYMD);
+    setDraftStartIndex(cfg.startIndex || 0);
+    setSettingsOpen(true);
+  };
+
+  const handleAddAllActive = () => {
+    setDraftParticipants(activeMembers.map((m) => m.id));
+    setDraftStartIndex(0);
+  };
+
+  const handleToggleParticipant = (memberId: string) => {
+    setDraftParticipants((prev) => {
+      if (prev.includes(memberId)) {
+        const next = prev.filter((id) => id !== memberId);
+        if (draftStartIndex >= next.length) {
+          setDraftStartIndex(0);
+        }
+        return next;
+      }
+      return [...prev, memberId];
+    });
+  };
+
+  const handleMoveParticipant = (index: number, direction: -1 | 1) => {
+    setDraftParticipants((prev) => {
+      const target = index + direction;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(index, 1);
+      next.splice(target, 0, moved);
+      return next;
+    });
+  };
+
+  const handleSaveSettings = async (resetToToday = false) => {
+    if (!selectedMess || !user || savingSettings) return;
+    if (!isOnline) {
+      showToast(t('common.offlineDisabled'), 'error');
+      return;
+    }
+    setSavingSettings(true);
+
+    const safeStartDate = resetToToday
+      ? todayYMD
+      : isValidYMD(draftStartDate)
+        ? draftStartDate
+        : todayYMD;
+    const safeStartIndex =
+      draftParticipants.length > 0
+        ? Math.min(draftParticipants.length - 1, Math.max(0, draftStartIndex))
+        : 0;
+
+    const nextSettings: DutySettings = {
+      ...selectedMess.dutySettings,
+      [activeType]: {
+        enabled: draftEnabled,
+        participantIds: draftParticipants,
+        startDate: safeStartDate,
+        startIndex: resetToToday ? 0 : safeStartIndex,
+      },
+    };
+
+    const dutyLabel = DUTY_TYPE_LABELS[activeType];
+    const auditText = resetToToday
+      ? `${dutyLabel} রোস্টার আজ থেকে রিসেট করেছেন`
+      : `${dutyLabel} রোস্টার সেটিংস বদলেছেন (${draftEnabled ? 'চালু' : 'বন্ধ'}, ${draftParticipants.length} জন)`;
+
+    try {
+      await updateMessDutySettings({
+        messId: selectedMess.id,
+        dutySettings: nextSettings,
+        actorUid: user.uid,
+        actorName: profile?.name || user.displayName || 'ম্যানেজার',
+        auditText,
+      });
+      patchLocalMess(selectedMess.id, { dutySettings: nextSettings });
+      const tomorrowYMD = addDaysYMD(todayYMD, 1);
+      const tomorrowResolution = computeUpcomingDutyDays({
+        type: activeType,
+        startYMD: tomorrowYMD,
+        count: 1,
+        dutySettings: nextSettings,
+        members,
+        overrides,
+        todayYMD,
+      })[0];
+      if (tomorrowResolution?.member && !tomorrowResolution.member.isOffline && tomorrowResolution.member.uid) {
+        void notifyTomorrowDuty({
+          messId: selectedMess.id,
+          recipientUid: tomorrowResolution.member.uid,
+          actorUid: user.uid,
+          dutyType: activeType,
+          tomorrowYMD,
+          messName: selectedMess.name,
+        });
+      }
+      setSettingsOpen(false);
+      showToast(resetToToday ? bi('রোস্টার রিসেট হয়েছে ✓', 'Roster reset ✓') : bi('রোস্টার সংরক্ষণ হয়েছে ✓', 'Roster saved ✓'));
+    } catch (err) {
+      console.error('Update duty settings failed:', err);
+      showToast(bi('রোস্টার সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।', 'Could not save roster.'), 'error');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const handleToggleDone = async (day: DutyDayResolution) => {
+    if (!selectedMess || !user || !day.memberId || busyKey) return;
+    if (!isOnline) {
+      showToast(t('common.offlineDisabled'), 'error');
+      return;
+    }
+    const key = buildDutyOverrideId(day.date, day.type);
+    setBusyKey(key);
+    try {
+      await markDutyDoneForDate({
+        messId: selectedMess.id,
+        resolution: day,
+        existingOverride: overridesByKey.get(key) ?? null,
+        done: !day.done,
+        actorUid: user.uid,
+        actorName: profile?.name || user.displayName || 'সদস্য',
+        actorRole: isActiveManager ? 'manager' : 'member',
+      });
+      showToast(!day.done ? 'ডিউটি শেষ চিহ্নিত হয়েছে ✓' : 'শেষ চিহ্ন সরানো হয়েছে');
+    } catch (err) {
+      console.error('Mark duty done failed:', err);
+      showToast('আপডেট করা যায়নি। আবার চেষ্টা করুন।', 'error');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleConfirmSkip = async () => {
+    if (!selectedMess || !user || !skipConfirmDay || busyKey) return;
+    if (!isOnline) {
+      showToast(t('common.offlineDisabled'), 'error');
+      return;
+    }
+    const key = buildDutyOverrideId(skipConfirmDay.date, skipConfirmDay.type);
+    setBusyKey(key);
+    try {
+      const { nextMemberId } = await skipDutyForDate({
+        messId: selectedMess.id,
+        resolution: skipConfirmDay,
+        existingOverride: overridesByKey.get(key) ?? null,
+        membersById,
+        actorUid: user.uid,
+        actorName: profile?.name || user.displayName || 'সদস্য',
+        actorRole: isActiveManager ? 'manager' : 'member',
+      });
+      const tomorrowYMD = addDaysYMD(todayYMD, 1);
+      if (skipConfirmDay.date === tomorrowYMD && nextMemberId) {
+        const nextMem = membersById.get(nextMemberId);
+        if (nextMem && !nextMem.isOffline && nextMem.uid) {
+          void notifyTomorrowDuty({
+            messId: selectedMess.id,
+            recipientUid: nextMem.uid,
+            actorUid: user.uid,
+            dutyType: skipConfirmDay.type,
+            tomorrowYMD,
+            messName: selectedMess.name,
+          });
+        }
+      }
+      setSkipConfirmDay(null);
+      if (nextMemberId) {
+        const nextName = membersById.get(nextMemberId)?.name ?? 'পরের সদস্য';
+        showToast(bi(`ডিউটি ${nextName}-এর কাছে গেছে ✓`, `Duty assigned to ${nextName} ✓`));
+      } else {
+        showToast(bi('আজ ডিউটির কেউ নেই', 'No one on duty for this day'));
+      }
+    } catch (err) {
+      console.error('Skip duty failed:', err);
+      showToast(bi('স্কিপ করা যায়নি। আবার চেষ্টা করুন।', 'Could not skip duty.'), 'error');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const openSwapModal = (preselectDate?: string) => {
+    const swappable = upcomingDays.filter((d) => d.memberId !== null);
+    if (swappable.length < 2) {
+      showToast('বদল করার জন্য কমপক্ষে দুটি নির্ধারিত দিন লাগবে।', 'error');
+      return;
+    }
+    const first =
+      preselectDate && swappable.some((d) => d.date === preselectDate)
+        ? preselectDate
+        : swappable[0].date;
+    const second =
+      swappable.find((d) => d.date !== first)?.date ?? swappable[1].date;
+    setSwapDateA(first);
+    setSwapDateB(second);
+    setSwapModalOpen(true);
+  };
+
+  const handleConfirmSwap = async () => {
+    if (!selectedMess || !user || swapping) return;
+    if (!isOnline) {
+      showToast(t('common.offlineDisabled'), 'error');
+      return;
+    }
+    const dayA = upcomingDays.find((d) => d.date === swapDateA);
+    const dayB = upcomingDays.find((d) => d.date === swapDateB);
+    if (!dayA || !dayB || !dayA.memberId || !dayB.memberId || dayA.date === dayB.date) {
+      showToast(bi('দুটি আলাদা নির্ধারিত দিন বেছে নিন।', 'Pick two different scheduled days.'), 'error');
+      return;
+    }
+
+    setSwapping(true);
+    try {
+      await swapDutyDays({
+        messId: selectedMess.id,
+        type: activeType,
+        dayA,
+        dayB,
+        overrideA: overridesByKey.get(buildDutyOverrideId(dayA.date, activeType)) ?? null,
+        overrideB: overridesByKey.get(buildDutyOverrideId(dayB.date, activeType)) ?? null,
+        actorUid: user.uid,
+        actorName: profile?.name || user.displayName || 'ম্যানেজার',
+      });
+      const tomorrowYMD = addDaysYMD(todayYMD, 1);
+      const newTomorrowMemberId =
+        dayA.date === tomorrowYMD
+          ? dayB.memberId
+          : dayB.date === tomorrowYMD
+            ? dayA.memberId
+            : null;
+      if (newTomorrowMemberId) {
+        const mem = membersById.get(newTomorrowMemberId);
+        if (mem && !mem.isOffline && mem.uid) {
+          void notifyTomorrowDuty({
+            messId: selectedMess.id,
+            recipientUid: mem.uid,
+            actorUid: user.uid,
+            dutyType: activeType,
+            tomorrowYMD,
+            messName: selectedMess.name,
+          });
+        }
+      }
+      setSwapModalOpen(false);
+      showToast(bi('ডিউটি বদল হয়েছে ✓', 'Duty swapped ✓'));
+    } catch (err) {
+      console.error('Swap duty days failed:', err);
+      showToast(bi('ডিউটি বদল করা যায়নি। আবার চেষ্টা করুন।', 'Could not swap duties.'), 'error');
+    } finally {
+      setSwapping(false);
+    }
+  };
+
+  if (!authReady || messesLoading) {
+    return (
+      <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
+        <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
+          <div className="h-6 w-32 rounded-lg bg-[#EAF4EE] animate-pulse" />
+        </header>
+        <main className="max-w-[760px] w-full mx-auto px-4 py-6 space-y-3">
+          <div className="h-36 rounded-2xl bg-white border border-[#E3E9E4] animate-pulse" />
+          <div className="h-48 rounded-2xl bg-white border border-[#E3E9E4] animate-pulse" />
+        </main>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  if (!selectedMess) {
+    return <Navigate to="/app" replace />;
+  }
+
+  const messQuery = `?mess=${selectedMess.id}`;
+
+  // Hidden completely for left members
+  if (isLeftMember) {
+    return (
+      <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
+        <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4]">
+          <div className="max-w-[760px] h-full mx-auto px-4 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate(`/app${messQuery}`)}
+              aria-label="হোমে ফিরে যান"
+              className="w-10 h-10 -ml-2 rounded-xl hover:bg-[#F7F8F5] text-[#14201A] flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <h1 className="text-lg font-bold text-[#14201A]">ডিউটি রোস্টার</h1>
+          </div>
+        </header>
+        <main className="max-w-[760px] w-full mx-auto px-4 py-8">
+          <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-8 text-center space-y-3">
+            <span className="w-12 h-12 mx-auto rounded-2xl bg-[#F1F5F2] text-[#5B6B62] flex items-center justify-center">
+              <ClipboardList className="w-6 h-6" />
+            </span>
+            <h2 className="text-base font-bold text-[#14201A]">
+              ডিউটি রোস্টার দেখানো হচ্ছে না
+            </h2>
+            <p className="text-sm text-[#5B6B62] max-w-sm mx-auto">
+              ছেড়ে যাওয়া সদস্যদের জন্য বর্তমান ডিউটি রোস্টার প্রযোজ্য নয়।
+            </p>
+          </section>
+        </main>
+      </div>
+    );
+  }
+
+  const showCleaningTab =
+    isActiveManager || selectedMess.dutySettings.cleaning.enabled;
+  const skipPreview = skipConfirmDay ? computeSkipOverride(skipConfirmDay) : null;
+  const skipNextName = skipPreview?.nextMemberId
+    ? (membersById.get(skipPreview.nextMemberId)?.name ?? 'পরের সদস্য')
+    : null;
+
+  const isRosterConfigured = Boolean(todayDuty && todayDuty.configured);
+
+  return (
+    <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
+      {/* Sticky Header */}
+      <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4]">
+        <div className="max-w-[760px] h-full mx-auto px-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => navigate(`/app${messQuery}`)}
+              aria-label="হোমে ফিরে যান"
+              className="w-10 h-10 -ml-2 rounded-xl hover:bg-[#F7F8F5] text-[#14201A] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-lg font-bold text-[#14201A] leading-tight truncate">
+                {bi('ডিউটি রোস্টার', 'Duty Roster')}
+              </h1>
+              <p className="text-xs font-medium text-[#5B6B62] truncate">
+                {selectedMess.name}
+              </p>
+            </div>
+          </div>
+
+          {isActiveManager && (
+            <button
+              type="button"
+              onClick={openSettingsEditor}
+              disabled={!isOnline}
+              title={!isOnline ? t('common.offlineDisabled') : undefined}
+              className="min-h-[40px] px-3.5 rounded-xl border border-[#E3E9E4] hover:border-[#0B5D3B]/40 hover:bg-[#EAF4EE]/50 text-sm font-semibold text-[#14201A] inline-flex items-center gap-1.5 shrink-0 transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              <Settings className="w-4 h-4 text-[#0B5D3B]" />
+              <span>{t('nav.settings')}</span>
+            </button>
+          )}
+        </div>
+      </header>
+
+      <OfflineBanner />
+
+      <main className="max-w-[760px] w-full mx-auto px-4 py-5 pb-12 space-y-5">
+        {/* Duty Type Tabs */}
+        {showCleaningTab && (
+          <div
+            role="tablist"
+            aria-label="ডিউটির ধরন"
+            className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-white border border-[#E3E9E4]"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeType === 'bazar'}
+              onClick={() => setActiveType('bazar')}
+              className={`min-h-[44px] rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                activeType === 'bazar'
+                  ? 'bg-[#0B5D3B] text-white'
+                  : 'text-[#5B6B62] hover:bg-[#F7F8F5] hover:text-[#14201A]'
+              }`}
+            >
+              <ShoppingBasket className="w-4 h-4" />
+              <span>বাজার ডিউটি</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeType === 'cleaning'}
+              onClick={() => setActiveType('cleaning')}
+              className={`min-h-[44px] rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                activeType === 'cleaning'
+                  ? 'bg-[#0B5D3B] text-white'
+                  : 'text-[#5B6B62] hover:bg-[#F7F8F5] hover:text-[#14201A]'
+              }`}
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>পরিষ্কার ডিউটি</span>
+              {!selectedMess.dutySettings.cleaning.enabled && (
+                <span className="rounded-full bg-[#F1F5F2] text-[#5B6B62] px-1.5 py-0.5 text-[10px] font-semibold">
+                  বন্ধ
+                </span>
+              )}
+            </button>
+          </div>
+        )}
+
+        {loadingOverrides && (
+          <div className="rounded-2xl bg-white border border-[#E3E9E4] p-8 flex flex-col items-center justify-center gap-3 text-[#5B6B62]">
+            <Loader2 className="w-6 h-6 animate-spin text-[#0B5D3B]" />
+            <p className="text-sm font-medium">ডিউটি রোস্টার লোড হচ্ছে...</p>
+          </div>
+        )}
+
+        {loadError && (
+          <div
+            role="alert"
+            className="rounded-2xl bg-[#FEF2F2] border border-[#DC2626]/25 p-5 flex items-start gap-2.5 text-[#DC2626]"
+          >
+            <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+            <p className="text-sm font-semibold">{loadError}</p>
+          </div>
+        )}
+
+        {/* Unconfigured / Disabled Empty State */}
+        {!loadingOverrides && !loadError && !isRosterConfigured && (
+          <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-7 text-center space-y-3">
+            <span className="w-12 h-12 mx-auto rounded-2xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center">
+              {activeType === 'bazar' ? (
+                <ShoppingBasket className="w-6 h-6" />
+              ) : (
+                <Sparkles className="w-6 h-6" />
+              )}
+            </span>
+            <h2 className="text-base sm:text-lg font-bold text-[#14201A]">
+              {!currentConfig?.enabled
+                ? `${DUTY_TYPE_LABELS[activeType]} এখন বন্ধ আছে`
+                : `${DUTY_TYPE_LABELS[activeType]} রোস্টার এখনো সেট করা হয়নি`}
+            </h2>
+            <p className="text-xs sm:text-sm text-[#5B6B62] max-w-sm mx-auto leading-relaxed">
+              {isActiveManager
+                ? 'সদস্যদের তালিকা ও ক্রম ঠিক করে দিলে প্রতিদিন কার পালা তা সবাই হোমে দেখতে পাবে।'
+                : 'ম্যানেজার রোস্টার সেট করলে এখানে প্রতিদিনের ডিউটি দেখা যাবে।'}
+            </p>
+            {isActiveManager && (
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={openSettingsEditor}
+                  className="min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center gap-2 transition-colors cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>রোস্টার সেট করুন</span>
+                </button>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Configured Roster View */}
+        {!loadingOverrides && !loadError && isRosterConfigured && todayDuty && (
+          <>
+            {/* 1. Big Today Card */}
+            <section
+              className={`rounded-2xl bg-white shadow-soft p-5 sm:p-6 space-y-4 ${
+                todayDuty.memberId === user.uid
+                  ? 'border-2 border-[#0B5D3B]'
+                  : 'border border-[#E3E9E4]'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-[#0B5D3B] uppercase tracking-wide">
+                    {activeType === 'bazar'
+                      ? bi('আজকের বাজার ডিউটি', "Today's bazar duty")
+                      : bi('আজকের পরিষ্কার ডিউটি', "Today's cleaning duty")}
+                  </div>
+                  <div className="text-sm font-semibold text-[#5B6B62] tabular-nums mt-0.5">
+                    {lang === 'en'
+                      ? formatDateHeaderLocalized(todayYMD, 'en')
+                      : formatDateHeaderBangla(todayYMD)}
+                  </div>
+                </div>
+
+                {todayDuty.memberId === user.uid && (
+                  <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-3 py-1 text-xs font-bold">
+                    আমার ডিউটি
+                  </span>
+                )}
+              </div>
+
+              {todayDuty.beforeStart ? (
+                <div className="rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] p-4 text-sm text-[#5B6B62] font-medium">
+                  রোস্টার শুরু হবে {formatDisplayDate(currentConfig?.startDate)} থেকে।
+                </div>
+              ) : todayDuty.allSkipped ? (
+                <div className="rounded-xl bg-[#FFFBEB] border border-[#D97706]/30 p-4 flex items-center gap-3 text-[#92400E]">
+                  <UserX className="w-5 h-5 shrink-0 text-[#D97706]" />
+                  <div>
+                    <div className="text-base font-bold">আজ ডিউটির কেউ নেই</div>
+                    <div className="text-xs text-[#92400E]/85 mt-0.5">
+                      সবাই আজ স্কিপ করেছেন। আগামীকাল থেকে রোটেশন স্বাভাবিকভাবে চলবে।
+                    </div>
+                  </div>
+                </div>
+              ) : todayDuty.member ? (
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    {todayDuty.member.photoURL ? (
+                      <img
+                        src={todayDuty.member.photoURL}
+                        alt={todayDuty.member.name}
+                        className="w-14 h-14 rounded-2xl object-cover border border-[#E3E9E4] shrink-0"
+                      />
+                    ) : (
+                      <span className="w-14 h-14 rounded-2xl bg-[#0B5D3B] text-white text-lg font-bold flex items-center justify-center shrink-0">
+                        {getInitials(todayDuty.member.name)}
+                      </span>
+                    )}
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-xl font-bold text-[#14201A] truncate">
+                          {todayDuty.member.name}
+                        </span>
+                        {todayDuty.member.isOffline && (
+                          <span className="rounded-full bg-[#F1F5F2] text-[#5B6B62] px-2 py-0.5 text-[11px] font-semibold">
+                            অফলাইন
+                          </span>
+                        )}
+                      </div>
+                      {todayDuty.note && (
+                        <p className="text-xs text-[#5B6B62] mt-0.5 break-words">
+                          {todayDuty.note}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {todayDuty.done && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-3 py-1.5 text-xs font-bold shrink-0">
+                      <CheckCircle2 className="w-4 h-4" />
+                      শেষ ✓
+                    </span>
+                  )}
+                </div>
+              ) : null}
+
+              {/* Action Buttons on Today Card */}
+              {!todayDuty.beforeStart && !todayDuty.allSkipped && todayDuty.memberId && (
+                <>
+                  {(isActiveManager || todayDuty.memberId === user.uid) && (
+                    <div className="pt-2 border-t border-[#E3E9E4] flex flex-wrap gap-2.5">
+                      {(!todayDuty.done || isActiveManager) && (
+                        <button
+                          type="button"
+                          disabled={
+                            busyKey === buildDutyOverrideId(todayDuty.date, todayDuty.type)
+                          }
+                          onClick={() => void handleToggleDone(todayDuty)}
+                          className={`flex-1 min-w-[140px] min-h-[48px] px-4 rounded-xl font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer ${
+                            todayDuty.done
+                              ? 'bg-[#F7F8F5] border border-[#E3E9E4] text-[#5B6B62] hover:bg-[#EAF4EE]/50'
+                              : 'bg-[#0B5D3B] hover:bg-[#063D27] text-white'
+                          }`}
+                        >
+                          {busyKey ===
+                          buildDutyOverrideId(todayDuty.date, todayDuty.type) ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Check className="w-4 h-4" />
+                          )}
+                          <span>
+                            {todayDuty.done ? 'শেষ চিহ্ন সরান' : 'ডিউটি শেষ ✓'}
+                          </span>
+                        </button>
+                      )}
+
+                      {!todayDuty.done && (
+                        <button
+                          type="button"
+                          disabled={
+                            busyKey === buildDutyOverrideId(todayDuty.date, todayDuty.type)
+                          }
+                          onClick={() => setSkipConfirmDay(todayDuty)}
+                          className="flex-1 min-w-[130px] min-h-[48px] px-4 rounded-xl border border-[#D97706]/40 bg-[#FFFBEB] hover:bg-[#FEF3C7] text-[#92400E] font-bold text-sm inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer"
+                        >
+                          <UserMinus className="w-4 h-4" />
+                          <span>আজ পারব না</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+            </section>
+
+            {/* 2. Next 7 Days List */}
+            <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
+              <div className="px-5 py-4 border-b border-[#E3E9E4] flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-[#0B5D3B]" />
+                  <h2 className="text-base font-bold text-[#14201A]">আগামী ৭ দিন</h2>
+                </div>
+                {isActiveManager && (
+                  <button
+                    type="button"
+                    onClick={() => openSwapModal()}
+                    className="min-h-[36px] px-3 rounded-xl bg-[#EAF4EE] hover:bg-[#0B5D3B] text-[#0B5D3B] hover:text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <ArrowLeftRight className="w-3.5 h-3.5" />
+                    <span>দুই দিন বদলান</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="divide-y divide-[#E3E9E4]">
+                {nextSevenDays.map((day) => {
+                  const isMine = day.memberId === user.uid;
+                  const canSkip =
+                    !day.done &&
+                    !day.allSkipped &&
+                    !day.beforeStart &&
+                    Boolean(day.memberId) &&
+                    (isActiveManager || isMine);
+
+                  return (
+                    <div
+                      key={day.date}
+                      className={`px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 ${
+                        isMine ? 'bg-[#EAF4EE]/45' : ''
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-16 shrink-0">
+                          <div className="text-xs sm:text-sm font-bold text-[#14201A] tabular-nums">
+                            {formatShortDayMonth(day.date)}
+                          </div>
+                          <div className="text-[11px] font-medium text-[#5B6B62]">
+                            {getBanglaWeekday(day.date)}
+                          </div>
+                        </div>
+
+                        {day.beforeStart ? (
+                          <span className="text-xs text-[#5B6B62]">শুরু হয়নি</span>
+                        ) : day.allSkipped ? (
+                          <span className="text-xs font-semibold text-[#B45309]">
+                            ডিউটির কেউ নেই
+                          </span>
+                        ) : day.member ? (
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {day.member.photoURL ? (
+                              <img
+                                src={day.member.photoURL}
+                                alt={day.member.name}
+                                className="w-9 h-9 rounded-full object-cover border border-[#E3E9E4] shrink-0"
+                              />
+                            ) : (
+                              <span
+                                className={`w-9 h-9 rounded-full text-xs font-bold flex items-center justify-center shrink-0 ${
+                                  isMine
+                                    ? 'bg-[#0B5D3B] text-white'
+                                    : 'bg-[#F1F5F2] text-[#14201A]'
+                                }`}
+                              >
+                                {getInitials(day.member.name)}
+                              </span>
+                            )}
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-sm font-bold text-[#14201A] truncate">
+                                  {day.member.name}
+                                </span>
+                                {isMine && (
+                                  <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-2 py-0.5 text-[10px] font-bold">
+                                    আমার
+                                  </span>
+                                )}
+                                {day.isSwapped && (
+                                  <span className="rounded-full bg-[#FFF7ED] text-[#C2410C] px-2 py-0.5 text-[10px] font-semibold">
+                                    বদলানো
+                                  </span>
+                                )}
+                                {day.done && (
+                                  <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-2 py-0.5 text-[10px] font-bold">
+                                    শেষ ✓
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        ) : null}
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {isActiveManager && day.memberId && (
+                          <button
+                            type="button"
+                            onClick={() => openSwapModal(day.date)}
+                            aria-label="দিন বদলান"
+                            title="দিন বদলান"
+                            className="w-9 h-9 rounded-xl border border-[#E3E9E4] hover:bg-[#EAF4EE] text-[#5B6B62] hover:text-[#0B5D3B] flex items-center justify-center transition-colors cursor-pointer"
+                          >
+                            <ArrowLeftRight className="w-4 h-4" />
+                          </button>
+                        )}
+                        {canSkip && (
+                          <button
+                            type="button"
+                            onClick={() => setSkipConfirmDay(day)}
+                            className="min-h-[36px] px-2.5 rounded-xl border border-[#D97706]/35 bg-[#FFFBEB] hover:bg-[#FEF3C7] text-[#92400E] text-xs font-bold transition-colors cursor-pointer"
+                          >
+                            পারব না
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* 3. Full Rotation Order List */}
+            <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
+              <div className="px-5 py-4 border-b border-[#E3E9E4] flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-[#14201A]">
+                    রোটেশনের ক্রম (প্রতিদিন একজন)
+                  </h2>
+                  <p className="text-xs text-[#5B6B62] tabular-nums mt-0.5">
+                    মোট {activeRotationMembers.length} জন · শুরু:{' '}
+                    {formatDisplayDate(currentConfig?.startDate)}
+                  </p>
+                </div>
+                {isActiveManager && (
+                  <button
+                    type="button"
+                    onClick={openSettingsEditor}
+                    className="text-xs font-bold text-[#0B5D3B] hover:underline cursor-pointer"
+                  >
+                    ক্রম বদলান
+                  </button>
+                )}
+              </div>
+
+              <ol className="divide-y divide-[#E3E9E4]">
+                {activeRotationMembers.map((m, idx) => {
+                  const isToday = todayDuty.memberId === m.id;
+                  return (
+                    <li
+                      key={m.id}
+                      className="px-5 py-3 flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-6 text-xs font-bold text-[#5B6B62] tabular-nums">
+                          {idx + 1}.
+                        </span>
+                        {m.photoURL ? (
+                          <img
+                            src={m.photoURL}
+                            alt={m.name}
+                            className="w-8 h-8 rounded-full object-cover shrink-0"
+                          />
+                        ) : (
+                          <span className="w-8 h-8 rounded-full bg-[#EAF4EE] text-[#0B5D3B] text-xs font-bold flex items-center justify-center shrink-0">
+                            {getInitials(m.name)}
+                          </span>
+                        )}
+                        <span className="text-sm font-semibold text-[#14201A] truncate">
+                          {m.name}
+                        </span>
+                        {m.isOffline && (
+                          <span className="rounded-full bg-[#F1F5F2] text-[#5B6B62] px-2 py-0.5 text-[10px] font-semibold">
+                            অফলাইন
+                          </span>
+                        )}
+                      </div>
+                      {isToday && (
+                        <span className="rounded-full bg-[#0B5D3B] text-white px-2.5 py-0.5 text-[11px] font-bold shrink-0">
+                          আজ
+                        </span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+            </section>
+          </>
+        )}
+      </main>
+
+      {/* Skip Confirmation Modal */}
+      {skipConfirmDay && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="skip-duty-title"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#14201A]/45 backdrop-blur-[2px] p-0 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !busyKey) setSkipConfirmDay(null);
+          }}
+        >
+          <div className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-6 pb-8 sm:p-6 space-y-4">
+            <h3 id="skip-duty-title" className="text-lg font-bold text-[#14201A]">
+              {skipConfirmDay.date === todayYMD
+                ? 'আজকের ডিউটি স্কিপ করবেন?'
+                : `${formatShortDayMonth(skipConfirmDay.date)}-এর ডিউটি স্কিপ করবেন?`}
+            </h3>
+            <p className="text-sm text-[#5B6B62] leading-relaxed">
+              {skipNextName ? (
+                <>
+                  এই দিনের ডিউটি{' '}
+                  <strong className="text-[#14201A]">{skipNextName}</strong>-এর কাছে
+                  যাবে এবং পরের দিন থেকে রোটেশন তাঁর পরের সদস্য থেকে চলবে।
+                </>
+              ) : (
+                <>
+                  সবাই ইতিমধ্যে স্কিপ করেছেন। এটি স্কিপ করলে এই দিনে{' '}
+                  <strong className="text-[#92400E]">“আজ ডিউটির কেউ নেই”</strong>{' '}
+                  দেখাবে।
+                </>
+              )}
+            </p>
+            <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={Boolean(busyKey)}
+                onClick={() => void handleConfirmSkip()}
+                className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#D97706] hover:bg-[#B45309] text-white font-bold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                {busyKey && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>হ্যাঁ, স্কিপ করুন</span>
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(busyKey)}
+                onClick={() => setSkipConfirmDay(null)}
+                className="flex-1 min-h-[48px] px-4 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
+              >
+                বাতিল
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Manager Swap Two Days Modal */}
+      {swapModalOpen && isActiveManager && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="swap-duty-title"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#14201A]/45 backdrop-blur-[2px] p-0 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !swapping) setSwapModalOpen(false);
+          }}
+        >
+          <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E3E9E4]">
+              <h3 id="swap-duty-title" className="text-lg font-bold text-[#14201A]">
+                দুই দিনের ডিউটি বদলান
+              </h3>
+              <button
+                type="button"
+                disabled={swapping}
+                onClick={() => setSwapModalOpen(false)}
+                aria-label="বন্ধ করুন"
+                className="w-9 h-9 rounded-xl hover:bg-[#F7F8F5] text-[#5B6B62] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label
+                  htmlFor="swap-day-a"
+                  className="block text-sm font-semibold text-[#14201A] mb-1.5"
+                >
+                  প্রথম দিন
+                </label>
+                <select
+                  id="swap-day-a"
+                  value={swapDateA}
+                  onChange={(e) => setSwapDateA(e.target.value)}
+                  disabled={swapping}
+                  className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-sm font-semibold text-[#14201A] focus:outline-none focus:border-[#0B5D3B]"
+                >
+                  {upcomingDays
+                    .filter((d) => d.memberId !== null)
+                    .map((d) => (
+                      <option key={d.date} value={d.date}>
+                        {formatShortDayMonth(d.date)} ({getBanglaWeekday(d.date)}) —{' '}
+                        {d.member?.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="swap-day-b"
+                  className="block text-sm font-semibold text-[#14201A] mb-1.5"
+                >
+                  দ্বিতীয় দিন
+                </label>
+                <select
+                  id="swap-day-b"
+                  value={swapDateB}
+                  onChange={(e) => setSwapDateB(e.target.value)}
+                  disabled={swapping}
+                  className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-sm font-semibold text-[#14201A] focus:outline-none focus:border-[#0B5D3B]"
+                >
+                  {upcomingDays
+                    .filter((d) => d.memberId !== null)
+                    .map((d) => (
+                      <option key={d.date} value={d.date}>
+                        {formatShortDayMonth(d.date)} ({getBanglaWeekday(d.date)}) —{' '}
+                        {d.member?.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <p className="text-xs text-[#5B6B62]">
+                শুধু এই দুটি দিনের দায়িত্ব অদলবদল হবে; বাকি দিনের রোটেশন একই থাকবে।
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={swapping || !swapDateA || !swapDateB || swapDateA === swapDateB}
+                onClick={() => void handleConfirmSwap()}
+                className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-bold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                {swapping && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>বদল নিশ্চিত করুন</span>
+              </button>
+              <button
+                type="button"
+                disabled={swapping}
+                onClick={() => setSwapModalOpen(false)}
+                className="flex-1 min-h-[48px] px-4 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
+              >
+                বাতিল
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Manager Roster Settings Modal */}
+      {settingsOpen && isActiveManager && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="duty-settings-title"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#14201A]/45 backdrop-blur-[2px] p-0 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !savingSettings) setSettingsOpen(false);
+          }}
+        >
+          <div className="w-full sm:max-w-lg max-h-[90dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#E3E9E4] flex items-center justify-between gap-2 shrink-0">
+              <h2 id="duty-settings-title" className="text-lg font-bold text-[#14201A]">
+                {DUTY_TYPE_LABELS[activeType]} সেটিংস
+              </h2>
+              <button
+                type="button"
+                disabled={savingSettings}
+                onClick={() => setSettingsOpen(false)}
+                aria-label="বন্ধ করুন"
+                className="w-9 h-9 rounded-xl hover:bg-[#F7F8F5] text-[#5B6B62] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-5">
+              {/* Enable toggle */}
+              <div className="rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] px-4 py-3 flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-bold text-[#14201A]">
+                    {DUTY_TYPE_LABELS[activeType]} চালু রাখুন
+                  </div>
+                  <div className="text-xs text-[#5B6B62]">
+                    বন্ধ থাকলে সদস্যদের হোমে এই ডিউটি দেখাবে না
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={draftEnabled}
+                  disabled={savingSettings}
+                  onClick={() => setDraftEnabled((prev) => !prev)}
+                  className={`relative w-12 h-7 rounded-full transition-colors shrink-0 cursor-pointer ${
+                    draftEnabled ? 'bg-[#0B5D3B]' : 'bg-[#CBD5CF]'
+                  }`}
+                >
+                  <span
+                    className={`absolute top-0.5 left-0.5 w-6 h-6 rounded-full bg-white shadow-sm transition-transform ${
+                      draftEnabled ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {/* Participant Selection + Reorder */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-[#14201A]">
+                    রোটেশনের সদস্য ও ক্রম ({draftParticipants.length} জন)
+                  </h3>
+                  {draftParticipants.length < activeMembers.length && (
+                    <button
+                      type="button"
+                      onClick={handleAddAllActive}
+                      className="text-xs font-bold text-[#0B5D3B] hover:underline cursor-pointer"
+                    >
+                      সবাইকে যোগ করুন
+                    </button>
+                  )}
+                </div>
+
+                {/* Ordered selected list */}
+                {draftParticipants.length > 0 ? (
+                  <div className="rounded-xl border border-[#E3E9E4] divide-y divide-[#E3E9E4]">
+                    {draftParticipants.map((id, idx) => {
+                      const m = membersById.get(id);
+                      if (!m) return null;
+                      return (
+                        <div
+                          key={id}
+                          className="px-3 py-2.5 flex items-center justify-between gap-2"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-5 text-xs font-bold text-[#5B6B62] tabular-nums">
+                              {idx + 1}.
+                            </span>
+                            <span className="text-sm font-semibold text-[#14201A] truncate">
+                              {m.name}
+                            </span>
+                            {m.isOffline && (
+                              <span className="rounded-full bg-[#F1F5F2] text-[#5B6B62] px-1.5 py-0.5 text-[10px] font-semibold">
+                                অফলাইন
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => handleMoveParticipant(idx, -1)}
+                              aria-label="উপরে নিন"
+                              className="w-8 h-8 rounded-lg border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] flex items-center justify-center disabled:opacity-30 cursor-pointer"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === draftParticipants.length - 1}
+                              onClick={() => handleMoveParticipant(idx, 1)}
+                              aria-label="নিচে নিন"
+                              className="w-8 h-8 rounded-lg border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] flex items-center justify-center disabled:opacity-30 cursor-pointer"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleParticipant(id)}
+                              aria-label="সদস্য সরান"
+                              className="w-8 h-8 rounded-lg hover:bg-[#FEF2F2] text-[#5B6B62] hover:text-[#DC2626] flex items-center justify-center cursor-pointer"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-xs text-[#5B6B62] rounded-xl bg-[#F7F8F5] p-3">
+                    নিচ থেকে সক্রিয় সদস্য (অফলাইন সদস্যসহ) বেছে নিন।
+                  </p>
+                )}
+
+                {/* Unselected active members to add */}
+                {activeMembers.some((m) => !draftParticipants.includes(m.id)) && (
+                  <div className="pt-1 space-y-1.5">
+                    <div className="text-xs font-semibold text-[#5B6B62]">
+                      যোগ করার মতো সক্রিয় সদস্য:
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {activeMembers
+                        .filter((m) => !draftParticipants.includes(m.id))
+                        .map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => handleToggleParticipant(m.id)}
+                            className="min-h-[36px] px-3 rounded-xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B] hover:bg-[#EAF4EE]/60 text-xs font-semibold text-[#14201A] inline-flex items-center gap-1 transition-colors cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5 text-[#0B5D3B]" />
+                            <span>{m.name}</span>
+                          </button>
+                        ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Start Date & Starting Member */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="duty-start-date"
+                    className="block text-sm font-semibold text-[#14201A] mb-1.5"
+                  >
+                    শুরুর তারিখ
+                  </label>
+                  <input
+                    id="duty-start-date"
+                    type="date"
+                    value={draftStartDate}
+                    onChange={(e) => setDraftStartDate(e.target.value)}
+                    disabled={savingSettings}
+                    className="w-full min-h-[48px] px-3 rounded-xl bg-white border border-[#E3E9E4] text-sm font-semibold text-[#14201A] tabular-nums focus:outline-none focus:border-[#0B5D3B]"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="duty-start-person"
+                    className="block text-sm font-semibold text-[#14201A] mb-1.5"
+                  >
+                    শুরুর দিনে কার ডিউটি
+                  </label>
+                  <select
+                    id="duty-start-person"
+                    value={
+                      draftParticipants.length > 0
+                        ? Math.min(draftStartIndex, draftParticipants.length - 1)
+                        : 0
+                    }
+                    onChange={(e) => setDraftStartIndex(Number(e.target.value))}
+                    disabled={savingSettings || draftParticipants.length === 0}
+                    className="w-full min-h-[48px] px-3 rounded-xl bg-white border border-[#E3E9E4] text-sm font-semibold text-[#14201A] focus:outline-none focus:border-[#0B5D3B] disabled:opacity-50"
+                  >
+                    {draftParticipants.length === 0 ? (
+                      <option value={0}>সদস্য যোগ করুন</option>
+                    ) : (
+                      draftParticipants.map((id, idx) => (
+                        <option key={id} value={idx}>
+                          {idx + 1}. {membersById.get(id)?.name ?? id}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+              </div>
+
+              {/* Reset Rotation Shortcut */}
+              {draftParticipants.length > 0 && (
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    disabled={savingSettings}
+                    onClick={() => void handleSaveSettings(true)}
+                    className="w-full min-h-[44px] px-4 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-xs sm:text-sm font-bold text-[#5B6B62] hover:text-[#14201A] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span>আজ ({formatShortDayMonth(todayYMD)}) থেকে ১ নম্বর সদস্য দিয়ে রিসেট করুন</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="px-5 py-4 border-t border-[#E3E9E4] flex flex-col sm:flex-row gap-2.5 shrink-0">
+              <button
+                type="button"
+                disabled={savingSettings}
+                onClick={() => void handleSaveSettings(false)}
+                className="flex-1 min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-bold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                {savingSettings && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>সংরক্ষণ করুন</span>
+              </button>
+              <button
+                type="button"
+                disabled={savingSettings}
+                onClick={() => setSettingsOpen(false)}
+                className="flex-1 min-h-[48px] px-5 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
+              >
+                বাতিল
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

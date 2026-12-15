@@ -1,0 +1,225 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { EnvironmentBanner } from './components/EnvironmentBanner';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { UserAccountGuard } from './components/UserAccountGuard';
+import { AuthProvider } from './contexts/AuthContext';
+import { MessProvider } from './contexts/MessContext';
+import { NotificationProvider } from './contexts/NotificationContext';
+import { OfflineSyncProvider } from './contexts/OfflineSyncContext';
+import { PreferencesProvider } from './contexts/PreferencesContext';
+import { ToastProvider } from './contexts/ToastContext';
+import { AddOfflineMemberPage } from './pages/AddOfflineMemberPage';
+import { AdminLoginPage } from './pages/admin/AdminLoginPage';
+import { AdminShellPage } from './pages/admin/AdminShellPage';
+import { AppShellPage } from './pages/AppShellPage';
+import { BazarSettingsPage } from './pages/BazarSettingsPage';
+import { CreateMessPage } from './pages/CreateMessPage';
+import { DepositsPage } from './pages/DepositsPage';
+import { DutyRosterPage } from './pages/DutyRosterPage';
+import { FixedCostsPage } from './pages/FixedCostsPage';
+import { HistoryPage } from './pages/HistoryPage';
+import { JoinMessPage } from './pages/JoinMessPage';
+import { LandingPage } from './pages/LandingPage';
+import { LoginPage } from './pages/LoginPage';
+import { MealMonthPage } from './pages/MealMonthPage';
+import { MealSettingsPage } from './pages/MealSettingsPage';
+import { MemberDetailPage } from './pages/MemberDetailPage';
+import { MembersPage } from './pages/MembersPage';
+import { NoticesPage } from './pages/NoticesPage';
+import { ReportPage } from './pages/ReportPage';
+import { RoomsPage } from './pages/RoomsPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { ShoppingListPage } from './pages/ShoppingListPage';
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <AuthProvider>
+        <ToastProvider>
+          <PreferencesProvider>
+            <MessProvider>
+              <OfflineSyncProvider>
+                <NotificationProvider>
+                  <BrowserRouter>
+                    <EnvironmentBanner />
+                    <Routes>
+                      <Route path="/" element={<LandingPage />} />
+                      <Route path="/login" element={<LoginPage />} />
+                <Route
+                  path="/join/:code"
+                  element={
+                    <UserAccountGuard>
+                      <JoinMessPage mode="link" />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/create-mess"
+                  element={
+                    <UserAccountGuard>
+                      <CreateMessPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/join"
+                  element={
+                    <UserAccountGuard>
+                      <JoinMessPage mode="manual" />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/members"
+                  element={
+                    <UserAccountGuard>
+                      <MembersPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/members/add"
+                  element={
+                    <UserAccountGuard>
+                      <AddOfflineMemberPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/members/:memberId"
+                  element={
+                    <UserAccountGuard>
+                      <MemberDetailPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/rooms"
+                  element={
+                    <UserAccountGuard>
+                      <RoomsPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/meals/month"
+                  element={
+                    <UserAccountGuard>
+                      <MealMonthPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/meal-settings"
+                  element={
+                    <UserAccountGuard>
+                      <MealSettingsPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/shopping-list"
+                  element={
+                    <UserAccountGuard>
+                      <ShoppingListPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/bazar-settings"
+                  element={
+                    <UserAccountGuard>
+                      <BazarSettingsPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/deposits"
+                  element={
+                    <UserAccountGuard>
+                      <DepositsPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/fixed-costs"
+                  element={
+                    <UserAccountGuard>
+                      <FixedCostsPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/history"
+                  element={
+                    <UserAccountGuard>
+                      <HistoryPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/report"
+                  element={
+                    <UserAccountGuard>
+                      <ReportPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/notices"
+                  element={
+                    <UserAccountGuard>
+                      <NoticesPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/duty"
+                  element={
+                    <UserAccountGuard>
+                      <DutyRosterPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/settings"
+                  element={
+                    <UserAccountGuard>
+                      <SettingsPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app"
+                  element={
+                    <UserAccountGuard>
+                      <AppShellPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/:tab"
+                  element={
+                    <UserAccountGuard>
+                      <AppShellPage />
+                    </UserAccountGuard>
+                  }
+                />
+
+                {/* Isolated Super Admin Routes */}
+                <Route path="/admin/login" element={<AdminLoginPage />} />
+                <Route path="/admin" element={<AdminShellPage />} />
+                <Route path="/admin/:tab" element={<AdminShellPage />} />
+
+                <Route path="*" element={<Navigate to="/" replace />} />
+                    </Routes>
+                  </BrowserRouter>
+                </NotificationProvider>
+              </OfflineSyncProvider>
+            </MessProvider>
+          </PreferencesProvider>
+        </ToastProvider>
+      </AuthProvider>
+    </ErrorBoundary>
+  );
+}

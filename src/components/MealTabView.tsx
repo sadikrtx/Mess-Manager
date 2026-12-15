@@ -1,0 +1,1375 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Calendar,
+  CalendarRange,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  Lock,
+  Minus,
+  Plus,
+  Search,
+  Settings,
+  UserPlus,
+  UtensilsCrossed,
+  X,
+} from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import { useMess } from '../contexts/MessContext';
+import { useOfflineSync } from '../contexts/OfflineSyncContext';
+import { usePreferences } from '../contexts/PreferencesContext';
+import { useToast } from '../contexts/ToastContext';
+import {
+  addDaysYMD,
+  formatDisplayDate,
+  getDhakaNowHHMM,
+  getMessMonthRange,
+  getTodayDhakaYMD,
+  getWeekdayIndex,
+  parseYMDParts,
+} from '../lib/dateUtils';
+import {
+  formatDateHeaderLocalized,
+  formatTimeLocalized,
+  formatWeekdayLocalized,
+} from '../lib/i18n';
+import {
+  computeDaySummary,
+  computeEntryTotalWeight,
+  formatMealNumber,
+  getEnabledMeals,
+  getMemberDateWindowStatus,
+  isMealLockedForMember,
+  MAX_GUESTS_PER_MEAL,
+  MEAL_LABELS,
+  mealEntryKey,
+  type MealEntry,
+  type MealGuests,
+  type MealType,
+} from '../lib/mealEngine';
+import { fetchMealsForDate, saveMealEntry } from '../lib/mealService';
+import type { MessMember, MessWithRole } from '../lib/messService';
+import { appendAuditLog } from '../lib/auditService';
+import { LOCKED_MONTH_TOAST } from '../lib/monthCloseEngine';
+import { notifyGuestMealAdded } from '../lib/notificationService';
+import { ClosedMonthLockBanner } from './ClosedMonthLockBanner';
+import { MealDatePickerModal } from './MealDatePickerModal';
+import { MealRangeSheet } from './MealRangeSheet';
+
+interface MealTabViewProps {
+  mess: MessWithRole;
+  members: MessMember[];
+  membersLoading: boolean;
+}
+
+const BoardAvatar: React.FC<{ member: MessMember; muted?: boolean }> = ({
+  member,
+  muted,
+}) => {
+  const [imgErr, setImgErr] = useState(false);
+  const initial = member.name.trim().slice(0, 1).toUpperCase() || 'স';
+
+  if (member.photoURL && !imgErr) {
+    return (
+      <img
+        src={member.photoURL}
+        alt={member.name}
+        referrerPolicy="no-referrer"
+        onError={() => setImgErr(true)}
+        className={`w-9 h-9 rounded-full object-cover border border-[#E3E9E4] shrink-0 ${
+          muted ? 'grayscale opacity-70' : ''
+        }`}
+      />
+    );
+  }
+
+  return (
+    <span
+      className={`w-9 h-9 rounded-full font-bold text-xs flex items-center justify-center shrink-0 ${
+        muted
+          ? 'bg-[#E3E9E4] text-[#5B6B62]'
+          : member.isOffline
+            ? 'bg-[#FFF7ED] text-[#C2410C] border border-[#F97316]/25'
+            : 'bg-[#EAF4EE] text-[#0B5D3B]'
+      }`}
+    >
+      {initial}
+    </span>
+  );
+};
+
+export const MealTabView: React.FC<MealTabViewProps> = ({
+  mess,
+  members,
+  membersLoading,
+}) => {
+  const { user, profile } = useAuth();
+  const { monthsByKey } = useMess();
+  const { isOnline, outboxItems, enqueueOfflineWrite } = useOfflineSync();
+  const { lang, bi } = usePreferences();
+  const { showToast } = useToast();
+  const navigate = useNavigate();
+
+  const [clock, setClock] = useState(() => ({
+    todayYMD: getTodayDhakaYMD(),
+    nowHHMM: getDhakaNowHHMM(),
+  }));
+  const [selectedDate, setSelectedDate] = useState<string>(() => getTodayDhakaYMD());
+  const [entriesByKey, setEntriesByKey] = useState<Map<string, MealEntry>>(
+    () => new Map()
+  );
+  const [loadingDay, setLoadingDay] = useState<boolean>(true);
+  const [saveBadge, setSaveBadge] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
+  const [rangeSheetOpen, setRangeSheetOpen] = useState(false);
+  const [guestModalMemberId, setGuestModalMemberId] = useState<string | null>(null);
+
+  const savedTimerRef = useRef<number | null>(null);
+  const saveCounterRef = useRef<number>(0);
+
+  const settings = mess.mealSettings;
+  const enabledMeals = useMemo(() => getEnabledMeals(settings), [settings]);
+  const isActiveManager = mess.myRole === 'manager' && mess.myStatus === 'active';
+  const messQuery = `?mess=${mess.id}`;
+
+  // Tick Asia/Dhaka clock every 30s so cutoff locks activate automatically without refresh
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setClock({
+        todayYMD: getTodayDhakaYMD(),
+        nowHHMM: getDhakaNowHHMM(),
+      });
+    }, 30000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Fetch meal entries for the selected mess + selectedDate
+  useEffect(() => {
+    let active = true;
+    setLoadingDay(true);
+
+    fetchMealsForDate(mess.id, selectedDate, settings)
+      .then((list) => {
+        if (!active) return;
+        const map = new Map<string, MealEntry>();
+        for (const item of list) {
+          map.set(mealEntryKey(item.date, item.memberId), item);
+        }
+        setEntriesByKey(map);
+      })
+      .catch((err) => {
+        console.error('Failed to fetch meals for date:', err);
+        if (active) {
+          showToast('মিলের তথ্য লোড করা যায়নি।');
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingDay(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [mess.id, selectedDate, settings, showToast]);
+
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current) {
+        window.clearTimeout(savedTimerRef.current);
+      }
+    };
+  }, []);
+
+  // 7-day strip covering the week (Sun..Sat) of selectedDate — fits mobile without horizontal scroll
+  const weekDays = useMemo(() => {
+    const wd = getWeekdayIndex(selectedDate);
+    const startOfWeek = addDaysYMD(selectedDate, -wd);
+    return Array.from({ length: 7 }, (_, i) => addDaysYMD(startOfWeek, i));
+  }, [selectedDate]);
+
+  const myMember = useMemo(
+    () => (user ? members.find((m) => m.uid === user.uid) ?? null : null),
+    [members, user]
+  );
+
+  // Overlay any queued offline meal toggles for this mess + selectedDate
+  const effectiveEntriesByKey = useMemo(() => {
+    const queuedForDay = outboxItems.filter(
+      (q) => q.kind === 'meal_upsert' && q.messId === mess.id && q.date === selectedDate
+    );
+    if (queuedForDay.length === 0) return entriesByKey;
+    const merged = new Map(entriesByKey);
+    for (const q of queuedForDay) {
+      if (q.kind !== 'meal_upsert') continue;
+      const key = mealEntryKey(q.date, q.memberId);
+      const weightsUsed = { ...q.mealSettings.weights };
+      merged.set(key, {
+        id: key,
+        date: q.date,
+        memberId: q.memberId,
+        breakfast: q.breakfast,
+        lunch: q.lunch,
+        dinner: q.dinner,
+        guests: q.guests,
+        weightsUsed,
+        totalWeight: computeEntryTotalWeight({
+          breakfast: q.breakfast,
+          lunch: q.lunch,
+          dinner: q.dinner,
+          guests: q.guests,
+          weightsUsed,
+        }),
+        updatedBy: q.actorUid,
+      });
+    }
+    return merged;
+  }, [entriesByKey, outboxItems, mess.id, selectedDate]);
+
+  // Compute day summary from the single shared engine
+  const daySummary = useMemo(
+    () => computeDaySummary(members, selectedDate, effectiveEntriesByKey, settings),
+    [members, selectedDate, effectiveEntriesByKey, settings]
+  );
+
+  // Sort Everyone's Board: manager first, then alphabetical; greyed ineligible rows at bottom
+  const { eligibleMembers, ineligibleMembers } = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = q
+      ? members.filter((m) => m.name.toLowerCase().includes(q))
+      : members;
+
+    const eligible: MessMember[] = [];
+    const ineligible: MessMember[] = [];
+
+    for (const m of filtered) {
+      const resolved = daySummary.byMemberId.get(m.id);
+      if (resolved && resolved.eligibility === 'eligible') {
+        eligible.push(m);
+      } else {
+        ineligible.push(m);
+      }
+    }
+
+    const sortFn = (a: MessMember, b: MessMember) => {
+      if (a.role !== b.role) {
+        return a.role === 'manager' ? -1 : 1;
+      }
+      return a.name.localeCompare(b.name);
+    };
+
+    eligible.sort(sortFn);
+    ineligible.sort(sortFn);
+    return { eligibleMembers: eligible, ineligibleMembers: ineligible };
+  }, [members, daySummary, searchQuery]);
+
+  const currentMonthRange = useMemo(
+    () => getMessMonthRange(selectedDate, mess.monthStartDay),
+    [selectedDate, mess.monthStartDay]
+  );
+
+  const closedMonthRecord = useMemo(() => {
+    const rec = monthsByKey.get(currentMonthRange.monthKey);
+    return rec && rec.status === 'closed' ? rec : null;
+  }, [monthsByKey, currentMonthRange.monthKey]);
+  const isMonthClosed = Boolean(closedMonthRecord);
+
+  const canMemberEditMeal = (member: MessMember, meal: MealType): boolean => {
+    if (!user || isMonthClosed) return false;
+    const resolved = daySummary.byMemberId.get(member.id);
+    if (!resolved || resolved.eligibility !== 'eligible') return false;
+    if (isActiveManager) return true;
+    if (member.uid !== user.uid || mess.myStatus !== 'active') return false;
+    return !isMealLockedForMember(meal, selectedDate, settings, clock);
+  };
+
+  const applyOptimisticMutation = (
+    targetMember: MessMember,
+    mutate: (current: {
+      breakfast: boolean;
+      lunch: boolean;
+      dinner: boolean;
+      guests: MealGuests;
+    }) => {
+      breakfast: boolean;
+      lunch: boolean;
+      dinner: boolean;
+      guests: MealGuests;
+    },
+    auditMeta?: { text: string; before: string; after: string }
+  ) => {
+    if (!user) return;
+    if (isMonthClosed) {
+      showToast(LOCKED_MONTH_TOAST);
+      return;
+    }
+    const key = mealEntryKey(selectedDate, targetMember.id);
+    const resolved = daySummary.byMemberId.get(targetMember.id);
+    if (!resolved || resolved.eligibility !== 'eligible') return;
+
+    const prevEntry = entriesByKey.get(key);
+    const nextState = mutate({
+      breakfast: settings.breakfastEnabled ? resolved.breakfast : false,
+      lunch: resolved.lunch,
+      dinner: resolved.dinner,
+      guests: {
+        breakfast: settings.breakfastEnabled ? resolved.guests.breakfast : 0,
+        lunch: resolved.guests.lunch,
+        dinner: resolved.guests.dinner,
+      },
+    });
+
+    const weightsUsed = { ...settings.weights };
+    const optimisticEntry: MealEntry = {
+      id: key,
+      date: selectedDate,
+      memberId: targetMember.id,
+      breakfast: settings.breakfastEnabled ? nextState.breakfast : false,
+      lunch: nextState.lunch,
+      dinner: nextState.dinner,
+      guests: {
+        breakfast: settings.breakfastEnabled ? nextState.guests.breakfast : 0,
+        lunch: nextState.guests.lunch,
+        dinner: nextState.guests.dinner,
+      },
+      weightsUsed,
+      totalWeight: computeEntryTotalWeight({
+        breakfast: settings.breakfastEnabled ? nextState.breakfast : false,
+        lunch: nextState.lunch,
+        dinner: nextState.dinner,
+        guests: {
+          breakfast: settings.breakfastEnabled ? nextState.guests.breakfast : 0,
+          lunch: nextState.guests.lunch,
+          dinner: nextState.guests.dinner,
+        },
+        weightsUsed,
+      }),
+      updatedBy: user.uid,
+    };
+
+    // 1. Instant optimistic state update
+    setEntriesByKey((prev) => {
+      const next = new Map(prev);
+      next.set(key, optimisticEntry);
+      return next;
+    });
+
+    const token = ++saveCounterRef.current;
+    setSaveBadge('saving');
+    if (savedTimerRef.current) {
+      window.clearTimeout(savedTimerRef.current);
+    }
+
+    // Offline path: queue into durable outbox (deduped by deterministic meal key)
+    if (!isOnline) {
+      enqueueOfflineWrite({
+        id: `${mess.id}_${key}`,
+        kind: 'meal_upsert',
+        messId: mess.id,
+        monthStartDay: mess.monthStartDay,
+        date: selectedDate,
+        memberId: targetMember.id,
+        memberName: targetMember.name,
+        breakfast: optimisticEntry.breakfast,
+        lunch: optimisticEntry.lunch,
+        dinner: optimisticEntry.dinner,
+        guests: optimisticEntry.guests,
+        mealSettings: settings,
+        actorUid: user.uid,
+        createdAtMs: Date.now(),
+      });
+      if (saveCounterRef.current === token) {
+        setSaveBadge('saved');
+        savedTimerRef.current = window.setTimeout(() => {
+          setSaveBadge('idle');
+        }, 1800);
+      }
+      return;
+    }
+
+    // 2. Persist in background; revert cleanly on failure
+    saveMealEntry({
+      messId: mess.id,
+      date: selectedDate,
+      memberId: targetMember.id,
+      breakfast: optimisticEntry.breakfast,
+      lunch: optimisticEntry.lunch,
+      dinner: optimisticEntry.dinner,
+      guests: optimisticEntry.guests,
+      settings,
+      actorUid: user.uid,
+    })
+      .then((saved) => {
+        setEntriesByKey((prev) => {
+          const current = prev.get(key);
+          // Avoid clobbering a newer optimistic tap
+          if (current && current.totalWeight === optimisticEntry.totalWeight) {
+            const next = new Map(prev);
+            next.set(key, saved);
+            return next;
+          }
+          return prev;
+        });
+        if (saveCounterRef.current === token) {
+          setSaveBadge('saved');
+          savedTimerRef.current = window.setTimeout(() => {
+            setSaveBadge('idle');
+          }, 1800);
+        }
+        // Record audit log only when manager edits another member's meal (not own normal toggles)
+        if (isActiveManager && targetMember.uid !== user.uid && auditMeta) {
+          void appendAuditLog(mess.id, {
+            actorUid: user.uid,
+            actorName: profile?.name || user.displayName || 'ম্যানেজার',
+            actorRole: 'manager',
+            type: 'meal',
+            monthKey: currentMonthRange.monthKey,
+            memberId: targetMember.id,
+            text: auditMeta.text,
+            before: auditMeta.before,
+            after: auditMeta.after,
+          });
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to save meal toggle:', err);
+        setEntriesByKey((prev) => {
+          const next = new Map(prev);
+          if (prevEntry) {
+            next.set(key, prevEntry);
+          } else {
+            next.delete(key);
+          }
+          return next;
+        });
+        setSaveBadge('idle');
+        showToast(
+          bi('মিল সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।', 'Could not save meal. Try again.')
+        );
+      });
+  };
+
+  const handleToggleMeal = (member: MessMember, meal: MealType) => {
+    if (isMonthClosed) {
+      showToast(LOCKED_MONTH_TOAST);
+      return;
+    }
+    if (!canMemberEditMeal(member, meal)) return;
+    const resolved = daySummary.byMemberId.get(member.id);
+    const prevVal = resolved ? resolved[meal] : true;
+    const nextVal = !prevVal;
+    const mealName = MEAL_LABELS[meal].full;
+    applyOptimisticMutation(
+      member,
+      (cur) => ({
+        ...cur,
+        [meal]: !cur[meal],
+      }),
+      {
+        text: `${member.name}-এর ${formatDisplayDate(selectedDate)} ${mealName} মিল ${nextVal ? 'চালু' : 'বন্ধ'} করেছেন`,
+        before: prevVal ? 'চালু' : 'বন্ধ',
+        after: nextVal ? 'চালু' : 'বন্ধ',
+      }
+    );
+  };
+
+  const handleStepGuest = (member: MessMember, meal: MealType, delta: number) => {
+    if (isMonthClosed) {
+      showToast(LOCKED_MONTH_TOAST);
+      return;
+    }
+    if (!canMemberEditMeal(member, meal)) return;
+    const resolved = daySummary.byMemberId.get(member.id);
+    const prevCount = resolved ? resolved.guests[meal] : 0;
+    const nextCount = Math.min(
+      MAX_GUESTS_PER_MEAL,
+      Math.max(0, prevCount + delta)
+    );
+    if (nextCount === prevCount) return;
+    const mealName = MEAL_LABELS[meal].full;
+    applyOptimisticMutation(
+      member,
+      (cur) => {
+        const nextVal = Math.min(
+          MAX_GUESTS_PER_MEAL,
+          Math.max(0, cur.guests[meal] + delta)
+        );
+        if (nextVal === cur.guests[meal]) return cur;
+        return {
+          ...cur,
+          guests: {
+            ...cur.guests,
+            [meal]: nextVal,
+          },
+        };
+      },
+      {
+        text: `${member.name}-এর ${formatDisplayDate(selectedDate)} ${mealName} অতিথি বদলেছেন`,
+        before: `${prevCount} জন`,
+        after: `${nextCount} জন`,
+      }
+    );
+    // Notify target member when manager adds a guest meal on their behalf
+    if (isOnline && user && isActiveManager && delta > 0 && member.uid && member.uid !== user.uid) {
+      void notifyGuestMealAdded({
+        messId: mess.id,
+        recipientUid: member.uid,
+        actorUid: user.uid,
+        dateYMD: selectedDate,
+        guestCount: delta,
+      });
+    }
+  };
+
+  const handleRangeApplied = (
+    written: MealEntry[],
+    daysCount: number,
+    turnOn: boolean
+  ) => {
+    setEntriesByKey((prev) => {
+      let changed = false;
+      const next = new Map(prev);
+      for (const entry of written) {
+        if (entry.date === selectedDate) {
+          next.set(entry.id, entry);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+    showToast(
+      `${daysCount} দিনের মিল ${turnOn ? 'চালু' : 'বন্ধ'} হয়েছে ✓`
+    );
+  };
+
+  const isToday = selectedDate === clock.todayYMD;
+  const myResolved = myMember ? daySummary.byMemberId.get(myMember.id) ?? null : null;
+  const windowStatus = getMemberDateWindowStatus(selectedDate, clock);
+  const guestModalMember = guestModalMemberId
+    ? members.find((m) => m.id === guestModalMemberId) ?? null
+    : null;
+  const guestModalResolved = guestModalMember
+    ? daySummary.byMemberId.get(guestModalMember.id) ?? null
+    : null;
+
+  const getCutoffLabel = (meal: MealType): string => {
+    const tStr = formatTimeLocalized(settings.cutoffs[meal], lang);
+    if (lang === 'en') {
+      return meal === 'breakfast' ? `Prev day ${tStr}` : tStr;
+    }
+    return meal === 'breakfast' ? `আগের ${tStr}` : tStr;
+  };
+
+  const getLockReason = (meal: MealType): string => {
+    if (isMonthClosed) return bi('মাস বন্ধ', 'Month closed');
+    if (windowStatus === 'past') return bi('অতীত তারিখ', 'Past date');
+    if (windowStatus === 'beyond_future') return bi('30 দিনের পরে', 'Beyond 30 days');
+    if (isMealLockedForMember(meal, selectedDate, settings, clock)) {
+      return bi('সময় শেষ', 'Cutoff passed');
+    }
+    return '';
+  };
+
+  const mealLabelFull = (meal: MealType) => {
+    if (lang === 'en') {
+      return meal === 'breakfast' ? 'Breakfast' : meal === 'lunch' ? 'Lunch' : 'Dinner';
+    }
+    return MEAL_LABELS[meal].full;
+  };
+
+  return (
+    <div className="space-y-4 sm:space-y-5">
+      {/* 1. Date Header Bar + 7-Day Strip */}
+      <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-3.5 sm:p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            aria-label={bi('আগের দিন', 'Previous day')}
+            onClick={() => setSelectedDate((d) => addDaysYMD(d, -1))}
+            className="w-11 h-11 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setDatePickerOpen(true)}
+            className="flex-1 min-h-[44px] px-2 rounded-xl hover:bg-[#F7F8F5] flex items-center justify-center gap-2 transition-colors min-w-0 cursor-pointer"
+          >
+            <Calendar className="w-4 h-4 text-[#0B5D3B] shrink-0" />
+            <span className="text-base sm:text-lg font-bold text-[#14201A] truncate tabular-nums">
+              {formatDateHeaderLocalized(selectedDate, lang)}
+            </span>
+          </button>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {!isToday && (
+              <button
+                type="button"
+                onClick={() => setSelectedDate(clock.todayYMD)}
+                className="min-h-[38px] px-3 rounded-full bg-[#EAF4EE] hover:bg-[#D9ECE1] text-[#0B5D3B] text-xs font-bold transition-colors cursor-pointer"
+              >
+                {bi('আজ', 'Today')}
+              </button>
+            )}
+
+            <button
+              type="button"
+              aria-label={bi('পরের দিন', 'Next day')}
+              onClick={() => setSelectedDate((d) => addDaysYMD(d, 1))}
+              className="w-11 h-11 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <ChevronRight className="w-5 h-5" />
+            </button>
+
+            {isActiveManager && (
+              <button
+                type="button"
+                aria-label={bi('মিল সেটিংস', 'Meal settings')}
+                onClick={() => navigate(`/app/meal-settings${messQuery}`)}
+                className="w-11 h-11 rounded-xl border border-[#E3E9E4] hover:bg-[#EAF4EE] hover:text-[#0B5D3B] text-[#5B6B62] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+              >
+                <Settings className="w-5 h-5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* 7-Day Strip (Sun..Sat) */}
+        <div className="grid grid-cols-7 gap-1">
+          {weekDays.map((ymd) => {
+            const selected = ymd === selectedDate;
+            const today = ymd === clock.todayYMD;
+            const dayNum = parseYMDParts(ymd).day;
+
+            return (
+              <button
+                key={ymd}
+                type="button"
+                onClick={() => setSelectedDate(ymd)}
+                className={`min-h-[54px] rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
+                  selected
+                    ? 'bg-[#0B5D3B] text-white shadow-sm'
+                    : today
+                      ? 'bg-[#EAF4EE]/80 text-[#0B5D3B]'
+                      : 'text-[#14201A] hover:bg-[#F7F8F5]'
+                }`}
+              >
+                <span
+                  className={`text-[11px] font-semibold leading-none ${
+                    selected ? 'text-white/85' : 'text-[#5B6B62]'
+                  }`}
+                >
+                  {formatWeekdayLocalized(ymd, lang)}
+                </span>
+                <span className="text-sm sm:text-base font-bold tabular-nums leading-tight mt-0.5">
+                  {dayNum}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    today
+                      ? selected
+                        ? 'bg-white'
+                        : 'bg-[#0B5D3B]'
+                      : 'bg-transparent'
+                  }`}
+                />
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Closed Month Lock Banner */}
+      {closedMonthRecord && (
+        <ClosedMonthLockBanner record={closedMonthRecord} />
+      )}
+
+      {/* 2. Day Summary Band — Cook's Number (Green Gradient Card) */}
+      <section className="rounded-2xl bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white p-5 sm:p-6 shadow-soft">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <div className="text-xs sm:text-sm font-semibold text-white/80">
+              {isToday
+                ? bi('আজ মোট মিল', "Today's total meals")
+                : bi('মোট মিল', 'Total meals')}
+            </div>
+            <div className="mt-1 text-3xl sm:text-4xl font-extrabold tracking-tight tabular-nums">
+              {loadingDay && members.length === 0
+                ? '—'
+                : formatMealNumber(daySummary.totalMeals)}
+            </div>
+          </div>
+
+          {saveBadge !== 'idle' && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 border border-white/25 px-3 py-1 text-xs font-semibold text-white shrink-0">
+              {saveBadge === 'saving' ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>{bi('সংরক্ষণ হচ্ছে', 'Saving')}</span>
+                </>
+              ) : (
+                <>
+                  <Check className="w-3.5 h-3.5" />
+                  <span>{isOnline ? bi('সংরক্ষিত', 'Saved') : bi('অফলাইনে সেভ', 'Saved offline')}</span>
+                </>
+              )}
+            </span>
+          )}
+        </div>
+
+        {/* Meal People Counts (includes guests + "+X অতিথি" tag when guests exist) */}
+        <div className="mt-4 pt-3.5 border-t border-white/15 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm font-semibold text-white/95 tabular-nums">
+          {enabledMeals.map((meal, idx) => {
+            const slot = daySummary.counts[meal];
+            return (
+              <React.Fragment key={meal}>
+                {idx > 0 && <span className="text-white/40">·</span>}
+                <span className="inline-flex items-center gap-1">
+                  <span>
+                    {mealLabelFull(meal)} {slot.total} {bi('জন', '')}
+                  </span>
+                  {slot.guests > 0 && (
+                    <span className="rounded-full bg-[#F97316] text-white px-2 py-0.5 text-[11px] font-bold">
+                      +{slot.guests} {bi('অতিথি', 'guest')}
+                    </span>
+                  )}
+                </span>
+              </React.Fragment>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 3. My Meals Card ("আমার মিল") */}
+      {myMember && myResolved && (
+        <section className="rounded-2xl bg-white border border-[#E3E9E4] border-l-4 border-l-[#0B5D3B] shadow-soft overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#E3E9E4] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <UtensilsCrossed className="w-4 h-4 text-[#0B5D3B]" />
+              <h2 className="text-base sm:text-lg font-bold text-[#14201A]">
+                {bi('আমার মিল', 'My meals')}
+              </h2>
+              {myResolved.eligibility === 'eligible' && myResolved.isDefault && (
+                <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-2.5 py-0.5 text-[11px] font-semibold">
+                  {bi('স্বাভাবিকভাবে চালু', 'Default ON')}
+                </span>
+              )}
+            </div>
+
+            {myResolved.eligibility === 'eligible' && (
+              <span className="text-sm font-bold text-[#0B5D3B] tabular-nums">
+                {isToday ? bi('আজ আমার মোট মিল', 'My meals today') : bi('আমার মোট মিল', 'My meals')}:{' '}
+                {formatMealNumber(myResolved.totalWeight)}
+              </span>
+            )}
+          </div>
+
+          {myResolved.eligibility !== 'eligible' ? (
+            <div className="px-5 py-5 text-sm sm:text-base font-medium text-[#5B6B62]">
+              {myResolved.eligibility === 'not_joined'
+                ? bi('এই তারিখে আপনি মেসে যোগ দেননি।', 'You had not joined the mess on this date.')
+                : bi('এই তারিখে আপনি মেস ছেড়ে গেছেন।', 'You had left the mess on this date.')}
+            </div>
+          ) : (
+            <div className="divide-y divide-[#E3E9E4]">
+              {enabledMeals.map((meal) => {
+                const isOn = myResolved[meal];
+                const guestCount = myResolved.guests[meal];
+                const weightVal = myResolved.isDefault
+                  ? settings.weights[meal]
+                  : myResolved.weightsUsed[meal];
+                const editable = canMemberEditMeal(myMember, meal);
+                const lockText = !editable ? getLockReason(meal) : '';
+
+                return (
+                  <div key={meal} className="px-5 py-4 space-y-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-base font-bold text-[#14201A]">
+                            {mealLabelFull(meal)}
+                          </span>
+                          <span className="rounded-full bg-[#F7F8F5] border border-[#E3E9E4] text-[#5B6B62] px-2.5 py-0.5 text-xs font-semibold tabular-nums">
+                            {formatMealNumber(weightVal)} {bi('মিল', 'meal')}
+                          </span>
+                          {!editable && lockText && (
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#5B6B62]">
+                              <Lock className="w-3.5 h-3.5" />
+                              <span>{lockText}</span>
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 text-xs font-medium text-[#5B6B62] tabular-nums">
+                          {bi('শেষ সময়', 'Cutoff')}: {getCutoffLabel(meal)}
+                        </div>
+                      </div>
+
+                      {/* Large Tactile Switch */}
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={isOn}
+                        aria-disabled={!editable}
+                        aria-label={`${mealLabelFull(meal)} ${isOn ? bi('চালু', 'ON') : bi('বন্ধ', 'OFF')}`}
+                        disabled={!editable && !isMonthClosed}
+                        onClick={() => handleToggleMeal(myMember, meal)}
+                        className={`min-h-[48px] min-w-[96px] px-3.5 rounded-xl font-bold text-sm inline-flex items-center justify-between gap-2 transition-colors ${
+                          isOn
+                            ? 'bg-[#0B5D3B] text-white'
+                            : 'bg-[#F1F5F2] text-[#5B6B62] border border-[#D8E2DC]'
+                        } ${
+                          editable
+                            ? 'cursor-pointer hover:opacity-95'
+                            : 'opacity-65 cursor-not-allowed'
+                        }`}
+                      >
+                        <span>{isOn ? bi('চালু', 'ON') : bi('বন্ধ', 'OFF')}</span>
+                        <span
+                          className={`w-5 h-5 rounded-full flex items-center justify-center ${
+                            isOn ? 'bg-white text-[#0B5D3B]' : 'bg-[#CBD5CF] text-white'
+                          }`}
+                        >
+                          {isMonthClosed ? (
+                            <Lock className="w-3 h-3" />
+                          ) : isOn ? (
+                            <Check className="w-3.5 h-3.5" strokeWidth={3} />
+                          ) : (
+                            <X className="w-3 h-3" strokeWidth={3} />
+                          )}
+                        </span>
+                      </button>
+                    </div>
+
+                    {/* Guest Stepper */}
+                    <div className="flex items-center justify-between gap-3 pt-1">
+                      <span className="text-sm font-semibold text-[#5B6B62]">
+                        {bi('অতিথি', 'Guest')}
+                      </span>
+
+                      <div className="inline-flex items-center gap-1.5 rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] p-1">
+                        <button
+                          type="button"
+                          aria-label={`${MEAL_LABELS[meal].full} অতিথি কমান`}
+                          aria-disabled={!editable || guestCount <= 0}
+                          disabled={(!editable && !isMonthClosed) || (!isMonthClosed && guestCount <= 0)}
+                          onClick={() => handleStepGuest(myMember, meal, -1)}
+                          className={`w-11 h-11 rounded-lg bg-white border border-[#E3E9E4] text-[#14201A] flex items-center justify-center ${
+                            editable && guestCount > 0
+                              ? 'hover:bg-[#EAF4EE] hover:text-[#0B5D3B] cursor-pointer'
+                              : 'opacity-40 cursor-not-allowed'
+                          }`}
+                        >
+                          <Minus className="w-4 h-4" />
+                        </button>
+                        <span className="w-9 text-center text-base font-bold text-[#14201A] tabular-nums">
+                          {guestCount}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`${MEAL_LABELS[meal].full} অতিথি বাড়ান`}
+                          aria-disabled={!editable || guestCount >= MAX_GUESTS_PER_MEAL}
+                          disabled={(!editable && !isMonthClosed) || (!isMonthClosed && guestCount >= MAX_GUESTS_PER_MEAL)}
+                          onClick={() => handleStepGuest(myMember, meal, 1)}
+                          className={`w-11 h-11 rounded-lg bg-white border border-[#E3E9E4] text-[#14201A] flex items-center justify-center ${
+                            editable && guestCount < MAX_GUESTS_PER_MEAL
+                              ? 'hover:bg-[#EAF4EE] hover:text-[#0B5D3B] cursor-pointer'
+                              : 'opacity-40 cursor-not-allowed'
+                          }`}
+                        >
+                          <Plus className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 4. Range Off/On Trigger */}
+      {(isActiveManager || mess.myStatus === 'active') && (
+        <button
+          type="button"
+          aria-disabled={isMonthClosed}
+          onClick={() => {
+            if (isMonthClosed) {
+              showToast(LOCKED_MONTH_TOAST);
+              return;
+            }
+            setRangeSheetOpen(true);
+          }}
+          className={`w-full min-h-[48px] px-5 rounded-2xl bg-white border border-[#E3E9E4] shadow-soft font-bold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors ${
+            isMonthClosed
+              ? 'text-[#5B6B62] opacity-65 cursor-not-allowed'
+              : 'hover:border-[#0B5D3B]/40 hover:bg-[#EAF4EE]/40 text-[#0B5D3B] cursor-pointer'
+          }`}
+        >
+          {isMonthClosed ? (
+            <Lock className="w-4 h-4" />
+          ) : (
+            <CalendarRange className="w-5 h-5" />
+          )}
+          <span>একসাথে বন্ধ/চালু</span>
+        </button>
+      )}
+
+      {/* 5. Everyone's Board ("সবার মিল") */}
+      <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#E3E9E4] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <h2 className="text-base sm:text-lg font-bold text-[#14201A]">সবার মিল</h2>
+            <span className="text-xs font-semibold text-[#5B6B62] tabular-nums">
+              ({eligibleMembers.length} জন)
+            </span>
+          </div>
+
+          {members.length > 12 && (
+            <div className="relative w-full sm:w-56">
+              <Search className="w-4 h-4 text-[#5B6B62] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="নাম খুঁজুন"
+                className="w-full min-h-[40px] pl-9 pr-3 rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] text-sm text-[#14201A] focus:outline-none focus:bg-white focus:border-[#0B5D3B]"
+              />
+            </div>
+          )}
+        </div>
+
+        {membersLoading && members.length === 0 ? (
+          <div className="p-5 space-y-3 animate-pulse">
+            <div className="h-14 rounded-xl bg-[#F7F8F5]" />
+            <div className="h-14 rounded-xl bg-[#F7F8F5]" />
+            <div className="h-14 rounded-xl bg-[#F7F8F5]" />
+          </div>
+        ) : (
+          <>
+            {/* Mobile Row-Based Board (Zero Horizontal Scroll) */}
+            <div className="md:hidden divide-y divide-[#E3E9E4]">
+              {eligibleMembers.map((member) => {
+                const resolved = daySummary.byMemberId.get(member.id);
+                if (!resolved) return null;
+                const totalMemberGuests =
+                  (settings.breakfastEnabled ? resolved.guests.breakfast : 0) +
+                  resolved.guests.lunch +
+                  resolved.guests.dinner;
+                const editedByManager =
+                  !resolved.isDefault &&
+                  Boolean(resolved.updatedBy) &&
+                  resolved.updatedBy !== member.uid &&
+                  member.role !== 'manager';
+
+                return (
+                  <div
+                    key={member.id}
+                    className="px-4 py-3 flex items-center justify-between gap-2.5"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      <BoardAvatar member={member} />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-sm font-bold text-[#14201A] truncate">
+                            {member.name}
+                          </span>
+                          {editedByManager && (
+                            <span
+                              title="ম্যানেজার বদলেছেন"
+                              aria-label="ম্যানেজার বদলেছেন"
+                              className="w-2 h-2 rounded-full bg-[#F97316] shrink-0"
+                            />
+                          )}
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                          {member.isOffline && (
+                            <span className="rounded-full bg-[#F7F8F5] border border-[#E3E9E4] text-[#5B6B62] px-2 py-0.5 text-[10px] font-semibold">
+                              অফলাইন
+                            </span>
+                          )}
+                          {totalMemberGuests > 0 && (
+                            <span className="rounded-full bg-[#FFF7ED] text-[#C2410C] border border-[#F97316]/25 px-2 py-0.5 text-[10px] font-bold tabular-nums">
+                              অতিথি +{totalMemberGuests}
+                            </span>
+                          )}
+                          {isActiveManager && (
+                            <button
+                              type="button"
+                              aria-disabled={isMonthClosed}
+                              onClick={() => {
+                                if (isMonthClosed) {
+                                  showToast(LOCKED_MONTH_TOAST);
+                                  return;
+                                }
+                                setGuestModalMemberId(member.id);
+                              }}
+                              className={`inline-flex items-center gap-0.5 text-[11px] font-semibold ${
+                                isMonthClosed
+                                  ? 'text-[#5B6B62] opacity-60 cursor-not-allowed'
+                                  : 'text-[#0B5D3B] hover:underline cursor-pointer'
+                              }`}
+                            >
+                              {isMonthClosed ? (
+                                <Lock className="w-3 h-3" />
+                              ) : (
+                                <UserPlus className="w-3 h-3" />
+                              )}
+                              <span>অতিথি</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Compact Meal Pills (স / দু / রা) */}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {enabledMeals.map((meal) => {
+                        const isOn = resolved[meal];
+                        const editable = canMemberEditMeal(member, meal);
+                        return (
+                          <button
+                            key={meal}
+                            type="button"
+                            aria-disabled={!editable}
+                            disabled={!editable && !isMonthClosed}
+                            aria-label={`${member.name} ${MEAL_LABELS[meal].full} ${isOn ? 'চালু' : 'বন্ধ'}`}
+                            onClick={() => handleToggleMeal(member, meal)}
+                            className={`w-10 h-10 rounded-xl text-xs font-bold flex items-center justify-center transition-colors ${
+                              isOn
+                                ? 'bg-[#0B5D3B] text-white'
+                                : 'bg-white border border-[#CBD5CF] text-[#5B6B62]'
+                            } ${
+                              editable
+                                ? 'cursor-pointer active:scale-95'
+                                : isMonthClosed
+                                  ? 'cursor-not-allowed opacity-65'
+                                  : 'cursor-default opacity-80'
+                            }`}
+                          >
+                            {MEAL_LABELS[meal].short}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {/* Greyed Ineligible Rows (Not Joined / Left) */}
+              {ineligibleMembers.map((member) => {
+                const resolved = daySummary.byMemberId.get(member.id);
+                const statusLabel =
+                  resolved?.eligibility === 'not_joined' ? 'যোগ দেননি' : 'ছেড়ে গেছেন';
+                return (
+                  <div
+                    key={member.id}
+                    className="px-4 py-3 bg-[#F7F8F5]/70 flex items-center justify-between gap-3 opacity-75"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <BoardAvatar member={member} muted />
+                      <span className="text-sm font-semibold text-[#5B6B62] truncate">
+                        {member.name}
+                      </span>
+                    </div>
+                    <span className="rounded-full bg-[#E3E9E4] text-[#5B6B62] px-2.5 py-0.5 text-[11px] font-semibold shrink-0">
+                      {statusLabel}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Grid Board (Member × Meal Columns, Sticky Header) */}
+            <div className="hidden md:block">
+              <div
+                className={`sticky top-[calc(var(--env-bar-height)+64px)] z-10 bg-[#F7F8F5] border-b border-[#E3E9E4] px-5 py-3 grid items-center gap-3 text-xs font-bold text-[#5B6B62] ${
+                  settings.breakfastEnabled
+                    ? 'grid-cols-[minmax(0,1.6fr)_repeat(3,84px)_92px_68px]'
+                    : 'grid-cols-[minmax(0,1.6fr)_repeat(2,96px)_96px_68px]'
+                }`}
+              >
+                <div>সদস্য</div>
+                {enabledMeals.map((meal) => (
+                  <div key={meal} className="text-center">
+                    {MEAL_LABELS[meal].full}
+                  </div>
+                ))}
+                <div className="text-center">অতিথি</div>
+                <div className="text-right">মোট</div>
+              </div>
+
+              <div className="divide-y divide-[#E3E9E4]">
+                {eligibleMembers.map((member) => {
+                  const resolved = daySummary.byMemberId.get(member.id);
+                  if (!resolved) return null;
+                  const totalMemberGuests =
+                    (settings.breakfastEnabled ? resolved.guests.breakfast : 0) +
+                    resolved.guests.lunch +
+                    resolved.guests.dinner;
+                  const editedByManager =
+                    !resolved.isDefault &&
+                    Boolean(resolved.updatedBy) &&
+                    resolved.updatedBy !== member.uid &&
+                    member.role !== 'manager';
+
+                  return (
+                    <div
+                      key={member.id}
+                      className={`px-5 py-3 grid items-center gap-3 hover:bg-[#F7F8F5]/60 transition-colors ${
+                        settings.breakfastEnabled
+                          ? 'grid-cols-[minmax(0,1.6fr)_repeat(3,84px)_92px_68px]'
+                          : 'grid-cols-[minmax(0,1.6fr)_repeat(2,96px)_96px_68px]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <BoardAvatar member={member} />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="text-sm font-bold text-[#14201A] truncate">
+                              {member.name}
+                            </span>
+                            {member.role === 'manager' && (
+                              <span className="rounded-full bg-[#FFF7ED] text-[#F97316] border border-[#F97316]/25 px-2 py-0.5 text-[10px] font-semibold shrink-0">
+                                ম্যানেজার
+                              </span>
+                            )}
+                            {member.isOffline && (
+                              <span className="rounded-full bg-[#F7F8F5] border border-[#E3E9E4] text-[#5B6B62] px-2 py-0.5 text-[10px] font-semibold shrink-0">
+                                অফলাইন
+                              </span>
+                            )}
+                          </div>
+                          {editedByManager && (
+                            <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#C2410C]">
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#F97316]" />
+                              <span>ম্যানেজার বদলেছেন</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {enabledMeals.map((meal) => {
+                        const isOn = resolved[meal];
+                        const editable = canMemberEditMeal(member, meal);
+                        return (
+                          <div key={meal} className="flex justify-center">
+                            <button
+                              type="button"
+                              aria-disabled={!editable}
+                              disabled={!editable && !isMonthClosed}
+                              aria-label={`${member.name} ${MEAL_LABELS[meal].full} ${isOn ? 'চালু' : 'বন্ধ'}`}
+                              onClick={() => handleToggleMeal(member, meal)}
+                              className={`min-w-[68px] h-9 px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors ${
+                                isOn
+                                  ? 'bg-[#0B5D3B] text-white'
+                                  : 'bg-white border border-[#CBD5CF] text-[#5B6B62]'
+                              } ${
+                                editable
+                                  ? 'cursor-pointer hover:opacity-90'
+                                  : isMonthClosed
+                                    ? 'cursor-not-allowed opacity-65'
+                                    : 'cursor-default opacity-80'
+                              }`}
+                            >
+                              {isMonthClosed && <Lock className="w-3 h-3" />}
+                              <span>{isOn ? 'চালু' : 'বন্ধ'}</span>
+                            </button>
+                          </div>
+                        );
+                      })}
+
+                      <div className="flex justify-center">
+                        {isActiveManager ? (
+                          <button
+                            type="button"
+                            aria-disabled={isMonthClosed}
+                            onClick={() => {
+                              if (isMonthClosed) {
+                                showToast(LOCKED_MONTH_TOAST);
+                                return;
+                              }
+                              setGuestModalMemberId(member.id);
+                            }}
+                            className={`min-h-[34px] px-2.5 rounded-lg text-xs font-bold tabular-nums inline-flex items-center gap-1 transition-colors ${
+                              isMonthClosed
+                                ? 'bg-[#F7F8F5] text-[#5B6B62] border border-[#E3E9E4] opacity-60 cursor-not-allowed'
+                                : totalMemberGuests > 0
+                                  ? 'bg-[#FFF7ED] text-[#C2410C] border border-[#F97316]/30 cursor-pointer'
+                                  : 'bg-[#F7F8F5] text-[#5B6B62] border border-[#E3E9E4] hover:border-[#0B5D3B]/40 cursor-pointer'
+                            }`}
+                          >
+                            {isMonthClosed ? (
+                              <Lock className="w-3.5 h-3.5" />
+                            ) : (
+                              <UserPlus className="w-3.5 h-3.5" />
+                            )}
+                            <span>
+                              {totalMemberGuests > 0 ? `+${totalMemberGuests}` : '0'}
+                            </span>
+                          </button>
+                        ) : totalMemberGuests > 0 ? (
+                          <span className="rounded-full bg-[#FFF7ED] text-[#C2410C] border border-[#F97316]/25 px-2.5 py-0.5 text-xs font-bold tabular-nums">
+                            +{totalMemberGuests}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-[#5B6B62]">—</span>
+                        )}
+                      </div>
+
+                      <div className="text-right text-sm font-bold text-[#14201A] tabular-nums">
+                        {formatMealNumber(resolved.totalWeight)}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {ineligibleMembers.map((member) => {
+                  const resolved = daySummary.byMemberId.get(member.id);
+                  const statusLabel =
+                    resolved?.eligibility === 'not_joined' ? 'যোগ দেননি' : 'ছেড়ে গেছেন';
+                  return (
+                    <div
+                      key={member.id}
+                      className="px-5 py-3 bg-[#F7F8F5]/70 flex items-center justify-between opacity-75"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <BoardAvatar member={member} muted />
+                        <span className="text-sm font-semibold text-[#5B6B62] truncate">
+                          {member.name}
+                        </span>
+                      </div>
+                      <span className="rounded-full bg-[#E3E9E4] text-[#5B6B62] px-3 py-0.5 text-xs font-semibold">
+                        {statusLabel}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </>
+        )}
+      </section>
+
+      {/* 6. Month Summary Entry ("এই মাসের মিল") */}
+      <button
+        type="button"
+        onClick={() => navigate(`/app/meals/month${messQuery}`)}
+        className="w-full min-h-[64px] px-5 py-4 rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/40 shadow-soft flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+      >
+        <div className="min-w-0">
+          <div className="text-base font-bold text-[#14201A]">এই মাসের মিল</div>
+          <div className="mt-0.5 text-xs font-semibold text-[#5B6B62] tabular-nums">
+            {currentMonthRange.label}
+          </div>
+        </div>
+        <ChevronRight className="w-5 h-5 text-[#0B5D3B] shrink-0" />
+      </button>
+
+      {/* Calendar Picker Modal */}
+      <MealDatePickerModal
+        open={datePickerOpen}
+        selectedDate={selectedDate}
+        todayYMD={clock.todayYMD}
+        onSelectDate={(ymd) => setSelectedDate(ymd)}
+        onClose={() => setDatePickerOpen(false)}
+      />
+
+      {/* Range On/Off Sheet */}
+      <MealRangeSheet
+        open={rangeSheetOpen}
+        messId={mess.id}
+        actorUid={user?.uid ?? ''}
+        isManager={isActiveManager}
+        todayYMD={clock.todayYMD}
+        members={members}
+        myMember={myMember}
+        settings={settings}
+        onApplied={handleRangeApplied}
+        onClose={() => setRangeSheetOpen(false)}
+      />
+
+      {/* Manager Quick Guest Modal for Any Member */}
+      {isActiveManager && guestModalMember && guestModalResolved && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="অতিথির মিল"
+          className="fixed inset-0 z-50 bg-black/45 px-4 flex items-center justify-center"
+          onClick={() => setGuestModalMemberId(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E3E9E4]">
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-[#14201A] truncate">
+                  অতিথির মিল — {guestModalMember.name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                aria-label="বন্ধ করুন"
+                onClick={() => setGuestModalMemberId(null)}
+                className="w-9 h-9 rounded-xl text-[#5B6B62] hover:bg-[#F7F8F5] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {enabledMeals.map((meal) => {
+                const count = guestModalResolved.guests[meal];
+                return (
+                  <div
+                    key={meal}
+                    className="flex items-center justify-between gap-3"
+                  >
+                    <span className="text-sm font-bold text-[#14201A]">
+                      {MEAL_LABELS[meal].full}
+                    </span>
+                    <div className="inline-flex items-center gap-1.5 rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] p-1">
+                      <button
+                        type="button"
+                        disabled={count <= 0}
+                        onClick={() => handleStepGuest(guestModalMember, meal, -1)}
+                        className="w-11 h-11 rounded-lg bg-white border border-[#E3E9E4] text-[#14201A] hover:bg-[#EAF4EE] flex items-center justify-center disabled:opacity-40 cursor-pointer"
+                      >
+                        <Minus className="w-4 h-4" />
+                      </button>
+                      <span className="w-8 text-center text-base font-bold tabular-nums">
+                        {count}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={count >= MAX_GUESTS_PER_MEAL}
+                        onClick={() => handleStepGuest(guestModalMember, meal, 1)}
+                        className="w-11 h-11 rounded-lg bg-white border border-[#E3E9E4] text-[#14201A] hover:bg-[#EAF4EE] flex items-center justify-center disabled:opacity-40 cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setGuestModalMemberId(null)}
+              className="w-full min-h-[48px] rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base transition-colors cursor-pointer"
+            >
+              সম্পন্ন
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

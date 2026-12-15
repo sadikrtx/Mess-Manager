@@ -1,0 +1,419 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Activity,
+  AlertCircle,
+  Building2,
+  CalendarCheck2,
+  CheckCircle2,
+  Database,
+  Loader2,
+  RefreshCw,
+  Server,
+  TrendingUp,
+  UserPlus,
+  Users,
+  XCircle,
+} from 'lucide-react';
+import { APP_VERSION } from '../../lib/adminConfig';
+import {
+  fetchAdminDashboardData,
+  type AdminDashboardData,
+} from '../../lib/adminService';
+import { APP_ENV, IS_TEST_ENV } from '../../lib/env';
+
+interface AdminDashboardTabProps {
+  onOpenMess: (messId: string) => void;
+  onOpenUser: (uid: string) => void;
+}
+
+function formatMsDate(ms: number | null): string {
+  if (!ms) return '—';
+  try {
+    return new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Dhaka',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    }).format(new Date(ms));
+  } catch {
+    return '—';
+  }
+}
+
+export const AdminDashboardTab: React.FC<AdminDashboardTabProps> = ({
+  onOpenMess,
+  onOpenUser,
+}) => {
+  const [data, setData] = useState<AdminDashboardData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [growthMetric, setGrowthMetric] = useState<'users' | 'messes'>('users');
+
+  const loadData = async (isRefresh = false) => {
+    if (isRefresh) setRefreshing(true);
+    else setLoading(true);
+    setError(null);
+    try {
+      const result = await fetchAdminDashboardData();
+      setData(result);
+    } catch (err) {
+      console.error('Failed to load admin dashboard:', err);
+      setError('ড্যাশবোর্ডের তথ্য লোড করা যায়নি। আবার চেষ্টা করুন।');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadData(false);
+  }, []);
+
+  const isTest = IS_TEST_ENV;
+  const envLabel = APP_ENV === 'test' ? 'TEST (প্রিভিউ)' : 'PRODUCTION';
+
+  if (loading) {
+    return (
+      <div className="space-y-4">
+        <div className="h-10 w-48 rounded-xl bg-white border border-[#E3E9E4] animate-pulse" />
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3.5">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div
+              key={i}
+              className="h-28 rounded-2xl bg-white border border-[#E3E9E4] animate-pulse"
+            />
+          ))}
+        </div>
+        <div className="h-64 rounded-2xl bg-white border border-[#E3E9E4] animate-pulse" />
+      </div>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <div className="rounded-2xl bg-white border border-[#DC2626]/25 p-6 text-center space-y-3">
+        <AlertCircle className="w-8 h-8 text-[#DC2626] mx-auto" />
+        <p className="text-sm font-semibold text-[#DC2626]">
+          {error || 'তথ্য পাওয়া যায়নি।'}
+        </p>
+        <button
+          type="button"
+          onClick={() => void loadData(false)}
+          className="min-h-[42px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
+        >
+          <RefreshCw className="w-4 h-4" />
+          <span>আবার চেষ্টা করুন</span>
+        </button>
+      </div>
+    );
+  }
+
+  const maxBar =
+    growthMetric === 'users'
+      ? Math.max(1, data.growth30d.maxUsers)
+      : Math.max(1, data.growth30d.maxMesses);
+
+  const kpiCards = [
+    {
+      label: 'মোট ইউজার',
+      value: data.totalUsers.toLocaleString('en-US'),
+      sub: `এই মাসে নতুন: ${data.newUsersThisMonth}`,
+      icon: Users,
+      tint: 'bg-[#EAF4EE] text-[#0B5D3B]',
+    },
+    {
+      label: 'মোট মেস',
+      value: data.totalMesses.toLocaleString('en-US'),
+      sub: `এই মাসে নতুন: ${data.newMessesThisMonth}`,
+      icon: Building2,
+      tint: 'bg-[#FFF7ED] text-[#F97316]',
+    },
+    {
+      label: 'সক্রিয় মেস (গত ৩০ দিন)',
+      value: data.activeMessesLast30d.toLocaleString('en-US'),
+      sub: 'গত ৩০ দিনে কার্যক্রম ছিল',
+      icon: Activity,
+      tint: 'bg-[#EAF4EE] text-[#0B5D3B]',
+    },
+    {
+      label: 'মোট সদস্য (অফলাইনসহ)',
+      value: data.totalMembersIncludingOffline.toLocaleString('en-US'),
+      sub: 'সকল মেসের সব সদস্য',
+      icon: UserPlus,
+      tint: 'bg-[#F1F5F2] text-[#14201A]',
+    },
+    {
+      label: 'এই মাসে নতুন ইউজার / মেস',
+      value: `${data.newUsersThisMonth} / ${data.newMessesThisMonth}`,
+      sub: 'চলতি ক্যালেন্ডার মাস (ঢাকা)',
+      icon: TrendingUp,
+      tint: 'bg-[#FFF7ED] text-[#F97316]',
+    },
+    {
+      label: 'বন্ধ করা মাসের সংখ্যা',
+      value: data.closedMonthsCount.toLocaleString('en-US'),
+      sub: 'সকল মেস মিলিয়ে বন্ধ মাস',
+      icon: CalendarCheck2,
+      tint: 'bg-[#EAF4EE] text-[#0B5D3B]',
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold text-[#14201A]">
+            ড্যাশবোর্ড
+          </h1>
+          <p className="text-xs sm:text-sm text-[#5B6B62] mt-0.5">
+            প্ল্যাটফর্মের বাস্তব সারসংক্ষেপ (Firestore লাইভ ডেটা)
+          </p>
+        </div>
+
+        <button
+          type="button"
+          disabled={refreshing}
+          onClick={() => void loadData(true)}
+          className="min-h-[42px] px-4 rounded-xl bg-white hover:bg-[#EAF4EE] border border-[#E3E9E4] text-sm font-semibold text-[#14201A] inline-flex items-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
+        >
+          {refreshing ? (
+            <Loader2 className="w-4 h-4 animate-spin text-[#0B5D3B]" />
+          ) : (
+            <RefreshCw className="w-4 h-4 text-[#0B5D3B]" />
+          )}
+          <span>রিফ্রেশ</span>
+        </button>
+      </div>
+
+      {/* KPI Grid */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+        {kpiCards.map(({ label, value, sub, icon: Icon, tint }) => (
+          <div
+            key={label}
+            className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-4 sm:p-5 flex items-start justify-between gap-3"
+          >
+            <div className="min-w-0 space-y-1">
+              <div className="text-xs font-semibold text-[#5B6B62]">{label}</div>
+              <div className="text-2xl sm:text-3xl font-bold text-[#14201A] tabular-nums leading-tight">
+                {value}
+              </div>
+              <div className="text-xs text-[#5B6B62] tabular-nums">{sub}</div>
+            </div>
+            <span
+              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${tint}`}
+            >
+              <Icon className="w-5 h-5" />
+            </span>
+          </div>
+        ))}
+      </section>
+
+      {/* 30-Day Growth Bars (Plain Divs, No Chart Library) */}
+      <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-[#14201A]">
+              গত ৩০ দিনের বৃদ্ধি
+            </h2>
+            <p className="text-xs text-[#5B6B62] tabular-nums mt-0.5">
+              মোট নতুন ইউজার: {data.growth30d.totalUsers30d} · মোট নতুন মেস:{' '}
+              {data.growth30d.totalMesses30d}
+            </p>
+          </div>
+
+          <div className="inline-flex rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] p-1">
+            <button
+              type="button"
+              onClick={() => setGrowthMetric('users')}
+              className={`min-h-[34px] px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                growthMetric === 'users'
+                  ? 'bg-[#0B5D3B] text-white'
+                  : 'text-[#5B6B62] hover:text-[#14201A]'
+              }`}
+            >
+              নতুন ইউজার
+            </button>
+            <button
+              type="button"
+              onClick={() => setGrowthMetric('messes')}
+              className={`min-h-[34px] px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                growthMetric === 'messes'
+                  ? 'bg-[#F97316] text-white'
+                  : 'text-[#5B6B62] hover:text-[#14201A]'
+              }`}
+            >
+              নতুন মেস
+            </button>
+          </div>
+        </div>
+
+        <div className="pt-2">
+          <div className="h-36 flex items-end gap-1 sm:gap-1.5 border-b border-[#E3E9E4] pb-2">
+            {data.growth30d.buckets.map((b) => {
+              const count =
+                growthMetric === 'users' ? b.newUsers : b.newMesses;
+              const pct = count === 0 ? 4 : Math.max(12, Math.round((count / maxBar) * 100));
+              return (
+                <div
+                  key={b.dateYMD}
+                  title={`${b.label}: ${count}`}
+                  className="flex-1 h-full flex flex-col justify-end items-center group min-w-0"
+                >
+                  <div
+                    className={`w-full rounded-t-sm transition-all ${
+                      count === 0
+                        ? 'bg-[#E3E9E4]'
+                        : growthMetric === 'users'
+                          ? 'bg-[#0B5D3B] group-hover:bg-[#063D27]'
+                          : 'bg-[#F97316] group-hover:bg-[#EA580C]'
+                    }`}
+                    style={{ height: `${pct}%` }}
+                  />
+                </div>
+              );
+            })}
+          </div>
+          <div className="mt-2 flex items-center justify-between text-[11px] font-medium text-[#5B6B62] tabular-nums">
+            <span>{data.growth30d.buckets[0]?.label ?? ''}</span>
+            <span>{data.growth30d.buckets[14]?.label ?? ''}</span>
+            <span>{data.growth30d.buckets[29]?.label ?? ''}</span>
+          </div>
+        </div>
+      </section>
+
+      {/* Recent Messes + Recent Users */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Recent Messes */}
+        <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 space-y-3">
+          <h2 className="text-base font-bold text-[#14201A]">সাম্প্রতিক মেস</h2>
+          {data.recentMesses.length === 0 ? (
+            <p className="text-sm text-[#5B6B62]">এখনো কোনো মেস তৈরি হয়নি।</p>
+          ) : (
+            <div className="divide-y divide-[#E3E9E4]">
+              {data.recentMesses.map((mess) => (
+                <button
+                  key={mess.id}
+                  type="button"
+                  onClick={() => onOpenMess(mess.id)}
+                  className="w-full py-2.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] -mx-2 px-2 rounded-xl transition-colors cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-[#14201A] truncate flex items-center gap-1.5">
+                      <span className="truncate">{mess.name}</span>
+                      {mess.deactivated && (
+                        <span className="rounded-full bg-[#FEF2F2] text-[#DC2626] px-2 py-0.5 text-[10px] font-bold shrink-0">
+                          নিষ্ক্রিয়
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-[#5B6B62] truncate">
+                      {mess.area || 'এলাকা নেই'} · {mess.managerName}
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0 tabular-nums">
+                    <div className="text-xs font-bold text-[#0B5D3B]">
+                      {mess.memberCount} সদস্য
+                    </div>
+                    <div className="text-[11px] text-[#5B6B62]">
+                      {formatMsDate(mess.createdAtMs)}
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Recent Users */}
+        <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 space-y-3">
+          <h2 className="text-base font-bold text-[#14201A]">সাম্প্রতিক ইউজার</h2>
+          {data.recentUsers.length === 0 ? (
+            <p className="text-sm text-[#5B6B62]">এখনো কোনো ইউজার নেই।</p>
+          ) : (
+            <div className="divide-y divide-[#E3E9E4]">
+              {data.recentUsers.map((u) => (
+                <button
+                  key={u.uid}
+                  type="button"
+                  onClick={() => onOpenUser(u.uid)}
+                  className="w-full py-2.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] -mx-2 px-2 rounded-xl transition-colors cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-[#14201A] truncate flex items-center gap-1.5">
+                      <span className="truncate">{u.name}</span>
+                      {u.deactivated && (
+                        <span className="rounded-full bg-[#FEF2F2] text-[#DC2626] px-2 py-0.5 text-[10px] font-bold shrink-0">
+                          নিষ্ক্রিয়
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-[#5B6B62] truncate">
+                      {u.email}
+                    </div>
+                  </div>
+                  <div className="text-[11px] font-medium text-[#5B6B62] shrink-0 tabular-nums">
+                    {formatMsDate(u.createdAtMs)}
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* System Status Card */}
+      <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5">
+        <div className="flex items-center gap-2 mb-3">
+          <Server className="w-4 h-4 text-[#0B5D3B]" />
+          <h2 className="text-base font-bold text-[#14201A]">সিস্টেম তথ্য</h2>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] p-3.5">
+            <div className="text-xs text-[#5B6B62] font-medium">এনভায়রনমেন্ট</div>
+            <div className="mt-1 flex items-center gap-2">
+              <span
+                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                  isTest
+                    ? 'bg-[#FEF3C7] text-[#92400E]'
+                    : 'bg-[#EAF4EE] text-[#0B5D3B]'
+                }`}
+              >
+                {envLabel}
+              </span>
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] p-3.5">
+            <div className="text-xs text-[#5B6B62] font-medium">অ্যাপ ভার্সন</div>
+            <div className="mt-1 text-sm font-bold text-[#14201A] tabular-nums">
+              v{APP_VERSION}
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] p-3.5">
+            <div className="text-xs text-[#5B6B62] font-medium flex items-center gap-1">
+              <Database className="w-3.5 h-3.5" />
+              <span>Firestore সংযোগ</span>
+            </div>
+            <div className="mt-1 flex items-center gap-1.5 text-sm font-bold">
+              {data.firestoreConnected ? (
+                <>
+                  <CheckCircle2 className="w-4 h-4 text-[#0B5D3B]" />
+                  <span className="text-[#0B5D3B]">সংযুক্ত ✓</span>
+                </>
+              ) : (
+                <>
+                  <XCircle className="w-4 h-4 text-[#DC2626]" />
+                  <span className="text-[#DC2626]">সংযোগ ব্যর্থ</span>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+};

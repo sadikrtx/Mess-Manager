@@ -1,0 +1,275 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", "Hind Siliguri", system-ui, -apple-system, sans-serif;
+  --font-latin: "Inter", system-ui, sans-serif;
+  --font-bangla: "Hind Siliguri", system-ui, sans-serif;
+
+  --color-brand-primary: #0B5D3B;
+  --color-brand-dark: #063D27;
+  --color-brand-accent: #F97316;
+  --color-brand-tint: #EAF4EE;
+  --color-surface-page: #F7F8F5;
+  --color-surface-card: #FFFFFF;
+  --color-ink-primary: #14201A;
+  --color-ink-muted: #5B6B62;
+  --color-line-border: #E3E9E4;
+  --color-state-success: #15803D;
+  --color-state-danger: #DC2626;
+  --color-state-warning: #D97706;
+  --color-env-test: #F59E0B;
+
+  --shadow-soft: 0 4px 20px rgba(6, 61, 39, 0.08);
+}
+
+:root {
+  --env-bar-height: 0px;
+}
+
+html {
+  scroll-behavior: smooth;
+  font-family: "Inter", "Hind Siliguri", system-ui, -apple-system, sans-serif;
+  background-color: #F7F8F5;
+  color: #14201A;
+}
+
+body {
+  margin: 0;
+  padding-top: var(--env-bar-height);
+  min-height: 100dvh;
+  background-color: #F7F8F5;
+  color: #14201A;
+  -webkit-font-smoothing: antialiased;
+}
+
+.shadow-soft {
+  box-shadow: 0 4px 20px rgba(6, 61, 39, 0.08);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+/* ============================================================================
+ * Prompt 12: Exact Dark Mode Palette (scoped strictly to html.dark so Light Mode
+ * remains 100% pixel-unchanged; .report-light-surface & .env-test-bar excluded)
+ * Palette:
+ *   background: #0E1512
+ *   card: #17211C
+ *   raised/input: #1E2A23
+ *   border: #2A3830
+ *   primary green: #2FA36B
+ *   deep green surfaces: #0B3D2A
+ *   orange: #F97316
+ *   main text: #EDF3EF
+ *   secondary text: #A7B8AE
+ *   danger: #F87171
+ *   success: #34D399
+ * ============================================================================ */
+
+html.dark {
+  background-color: #0E1512;
+  color: #EDF3EF;
+  color-scheme: dark;
+}
+
+html.dark body {
+  background-color: #0E1512 !important;
+  color: #EDF3EF !important;
+}
+
+html.dark .shadow-soft {
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+}
+
+/* Page & Card Surfaces */
+html.dark .bg-\[\#F7F8F5\]:not(.report-light-surface):not(.report-light-surface *) {
+  background-color: #0E1512;
+}
+html.dark .bg-white:not(.report-light-surface):not(.report-light-surface *):not(.env-test-bar),
+html.dark .bg-\[\#FFFFFF\]:not(.report-light-surface):not(.report-light-surface *) {
+  background-color: #17211C;
+}
+html.dark .bg-white\/90:not(.report-light-surface):not(.report-light-surface *),
+html.dark .bg-white\/95:not(.report-light-surface):not(.report-light-surface *),
+html.dark .bg-white\/80:not(.report-light-surface):not(.report-light-surface *) {
+  background-color: rgba(23, 33, 28, 0.94);
+}
+html.dark .bg-\[\#F1F5F2\]:not(.report-light-surface):not(.report-light-surface *),
+html.dark .bg-\[\#F7F8F5\]\/80:not(.report-light-surface):not(.report-light-surface *) {
+  background-color: #1E2A23;
+}
+
+/* Tinted & Deep Green Surfaces */
+html.dark .bg-\[\#EAF4EE\]:not(.report-light-surface):not(.report-light-surface *),
+html.dark .bg-\[\#EAF4EE\]\/60:not(.report-light-surface):not(.report-light-surface *),
+html.dark .bg-\[\#EAF4EE\]\/70:not(.report-light-surface):not(.report-light-surface *),
+html.dark .bg-\[\#EAF4EE\]\/50:not(.report-light-surface):not(.report-light-surface *) {
+  background-color: #0B3D2A;
+}
+html.dark .bg-\[\#063D27\]:not(.report-light-surface):not(.report-light-surface *) {
+  background-color: #0B3D2A;
+}
+html.dark .bg-\[\#0B5D3B\]:not(.report-light-surface):not(.report-light-surface *) {
+  background-color: #2FA36B;
+  color: #08140E;
+}
+html.dark .bg-\[\#0B5D3B\]:not(.report-light-surface):not(.report-light-surface *) svg {
+  color: inherit;
+}
+html.dark .hover\:bg-\[\#063D27\]:hover:not(.report-light-surface):not(.report-light-surface *) {
+  background-color: #258A59;
+}
+html.dark .hover\:bg-\[\#0B5D3B\]:hover:not(.report-light-surface):not(.report-light-surface *) {
+  background-color: #2FA36B;
+}
+html.dark .from-\[\#0B5D3B\]:not(.report-light-surface):not(.report-light-surface *) {
+  --tw-gradient-from: #0B3D2A;
+}
+html.dark .to-\[\#063D27\]:not(.report-light-surface):not(.report-light-surface *) {
+  --tw-gradient-to: #072A1D;
+}
+
+/* Status Tints */
+html.dark .bg-\[\#FFF7ED\]:not(.report-light-surface):not(.report-light-surface *),
+html.dark .bg-\[\#FFF7ED\]\/80:not(.report-light-surface):not(.report-light-surface *) {
+  background-color: rgba(249, 115, 22, 0.14);
+}
+html.dark .bg-\[\#FEF2F2\]:not(.report-light-surface):not(.report-light-surface *) {
+  background-color: rgba(248, 113, 113, 0.14);
+}
+html.dark .bg-\[\#FFFBEB\]:not(.report-light-surface):not(.report-light-surface *) {
+  background-color: rgba(245, 158, 11, 0.14);
+}
+html.dark .bg-\[\#FEF3C7\]:not(.report-light-surface):not(.report-light-surface *) {
+  background-color: rgba(245, 158, 11, 0.22);
+}
+html.dark .bg-\[\#DCFCE7\]:not(.report-light-surface):not(.report-light-surface *) {
+  background-color: rgba(52, 211, 153, 0.16);
+}
+html.dark .bg-\[\#FEE2E2\]:not(.report-light-surface):not(.report-light-surface *) {
+  background-color: rgba(248, 113, 113, 0.18);
+}
+html.dark .bg-\[\#FFFDF7\]:not(.report-light-surface):not(.report-light-surface *) {
+  background-color: #1F2419;
+}
+html.dark .bg-\[\#FFFBF5\]:not(.report-light-surface):not(.report-light-surface *) {
+  background-color: #211D18;
+}
+html.dark .bg-\[\#ECFDF3\]:not(.report-light-surface):not(.report-light-surface *),
+html.dark .bg-\[\#F0FDF4\]:not(.report-light-surface):not(.report-light-surface *) {
+  background-color: #0B3D2A;
+}
+html.dark .bg-\[\#CBD5CF\]:not(.report-light-surface):not(.report-light-surface *),
+html.dark .bg-\[\#CBD5CE\]:not(.report-light-surface):not(.report-light-surface *) {
+  background-color: #2A3830;
+}
+
+/* Hover Surfaces */
+html.dark .hover\:bg-\[\#F7F8F5\]:hover:not(.report-light-surface):not(.report-light-surface *),
+html.dark .hover\:bg-\[\#F1F5F2\]:hover:not(.report-light-surface):not(.report-light-surface *) {
+  background-color: #1E2A23;
+}
+html.dark .hover\:bg-\[\#EAF4EE\]:hover:not(.report-light-surface):not(.report-light-surface *) {
+  background-color: #0B3D2A;
+}
+html.dark .hover\:bg-\[\#FEF2F2\]:hover:not(.report-light-surface):not(.report-light-surface *) {
+  background-color: rgba(248, 113, 113, 0.2);
+}
+html.dark .hover\:bg-\[\#FFF7ED\]:hover:not(.report-light-surface):not(.report-light-surface *) {
+  background-color: rgba(249, 115, 22, 0.2);
+}
+
+/* Borders & Dividers */
+html.dark .border-\[\#E3E9E4\]:not(.report-light-surface):not(.report-light-surface *),
+html.dark .border-\[\#D6E2DA\]:not(.report-light-surface):not(.report-light-surface *),
+html.dark .border-\[\#D8E2DC\]:not(.report-light-surface):not(.report-light-surface *),
+html.dark .border-\[\#CBD5CF\]:not(.report-light-surface):not(.report-light-surface *),
+html.dark .divide-\[\#E3E9E4\]:not(.report-light-surface):not(.report-light-surface *) > :not([hidden]) ~ :not([hidden]) {
+  border-color: #2A3830;
+}
+html.dark .border-\[\#0B5D3B\]\/20:not(.report-light-surface):not(.report-light-surface *),
+html.dark .border-\[\#0B5D3B\]\/25:not(.report-light-surface):not(.report-light-surface *),
+html.dark .border-\[\#0B5D3B\]\/30:not(.report-light-surface):not(.report-light-surface *) {
+  border-color: rgba(47, 163, 107, 0.35);
+}
+html.dark .border-\[\#0B5D3B\]:not(.report-light-surface):not(.report-light-surface *) {
+  border-color: #2FA36B;
+}
+
+/* Typography & Semantic Colors */
+html.dark .text-\[\#14201A\]:not(.report-light-surface):not(.report-light-surface *):not(.env-test-bar):not(.env-test-bar *) {
+  color: #EDF3EF;
+}
+html.dark .text-\[\#5B6B62\]:not(.report-light-surface):not(.report-light-surface *) {
+  color: #A7B8AE;
+}
+html.dark .text-\[\#0B5D3B\]:not(.report-light-surface):not(.report-light-surface *),
+html.dark .text-\[\#063D27\]:not(.report-light-surface):not(.report-light-surface *) {
+  color: #2FA36B;
+}
+html.dark .text-\[\#15803D\]:not(.report-light-surface):not(.report-light-surface *),
+html.dark .text-\[\#166534\]:not(.report-light-surface):not(.report-light-surface *) {
+  color: #34D399;
+}
+html.dark .text-\[\#DC2626\]:not(.report-light-surface):not(.report-light-surface *),
+html.dark .text-\[\#991B1B\]:not(.report-light-surface):not(.report-light-surface *),
+html.dark .text-\[\#B91C1C\]:not(.report-light-surface):not(.report-light-surface *) {
+  color: #F87171;
+}
+html.dark .text-\[\#92400E\]:not(.report-light-surface):not(.report-light-surface *),
+html.dark .text-\[\#B45309\]:not(.report-light-surface):not(.report-light-surface *) {
+  color: #FBBF24;
+}
+html.dark .hover\:text-\[\#14201A\]:hover:not(.report-light-surface):not(.report-light-surface *) {
+  color: #EDF3EF;
+}
+html.dark .hover\:text-\[\#0B5D3B\]:hover:not(.report-light-surface):not(.report-light-surface *) {
+  color: #2FA36B;
+}
+
+/* Inputs, Selects & Textareas (Raised surface #1E2A23 + Border #2A3830) */
+html.dark input:not([type="checkbox"]):not([type="radio"]):not(.report-light-surface *),
+html.dark textarea:not(.report-light-surface *),
+html.dark select:not(.report-light-surface *) {
+  background-color: #1E2A23;
+  border-color: #2A3830;
+  color: #EDF3EF;
+}
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #7D9186;
+}
+html.dark input:focus,
+html.dark textarea:focus,
+html.dark select:focus {
+  border-color: #2FA36B;
+}
+
+/* Disabled States */
+html.dark button:disabled {
+  opacity: 0.52;
+}
+
+/* Keep TEST bar always amber with dark readable ink */
+html.dark .env-test-bar {
+  background-color: #F59E0B !important;
+  color: #14201A !important;
+}
+
+/* Keep Report export document strictly light for print/WhatsApp share */
+.report-light-surface {
+  background-color: #FFFFFF !important;
+  color: #14201A !important;
+  color-scheme: light !important;
+}

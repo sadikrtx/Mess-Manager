@@ -1,0 +1,1605 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  AlertCircle,
+  AlertTriangle,
+  BedDouble,
+  Calculator,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  ClipboardList,
+  FileText,
+  History,
+  Home,
+  Loader2,
+  Lock,
+  MapPin,
+  Megaphone,
+  Pin,
+  Plus,
+  ReceiptText,
+  Settings,
+  ShoppingBasket,
+  Sparkles,
+  Users,
+  UtensilsCrossed,
+  Wallet,
+  X,
+} from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import { useMess } from '../contexts/MessContext';
+import { useOfflineSync } from '../contexts/OfflineSyncContext';
+import { usePreferences } from '../contexts/PreferencesContext';
+import { useToast } from '../contexts/ToastContext';
+import {
+  formatDisplayDate,
+  getDhakaNowHHMM,
+  getMessMonthRange,
+  getTodayDhakaYMD,
+  shiftMessMonth,
+} from '../lib/dateUtils';
+import {
+  computeBazarSummary,
+  formatTaka,
+  type BazarEntry,
+} from '../lib/bazarEngine';
+import {
+  dutyForDate,
+  type DutyOverride,
+} from '../lib/dutyEngine';
+import { subscribeDutyOverrides } from '../lib/dutyService';
+import {
+  computeFixedCostsMonthSummary,
+  formatSignedTaka,
+} from '../lib/financeEngine';
+import {
+  computeHisab,
+  formatBalanceLabel,
+  formatMealRate,
+} from '../lib/hisabEngine';
+import {
+  getCachedHisabSnapshot,
+  subscribeHisabMonthData,
+  type HisabRawSnapshot,
+} from '../lib/hisabService';
+import {
+  computeDaySummary,
+  computeEntryTotalWeight,
+  formatMealNumber,
+  getEnabledMeals,
+  isMealLockedForMember,
+  mealEntryKey,
+  type MealEntry,
+  type MealType,
+} from '../lib/mealEngine';
+import { fetchMealsForDate, saveMealEntry } from '../lib/mealService';
+import type { MessMember, MessRoom, MessWithRole } from '../lib/messService';
+import { getLatestHomeNotice, type Notice } from '../lib/noticeEngine';
+import { subscribeMessNotices } from '../lib/noticeService';
+import { InviteCard } from './InviteCard';
+
+interface MessHomeViewProps {
+  mess: MessWithRole;
+  members: MessMember[];
+  rooms: MessRoom[];
+  membersLoading: boolean;
+}
+
+const MemberAvatarCircle: React.FC<{
+  name: string;
+  photoURL?: string;
+  sizeClass?: string;
+  borderClass?: string;
+}> = ({
+  name,
+  photoURL,
+  sizeClass = 'w-9 h-9',
+  borderClass = 'border-2 border-white',
+}) => {
+  const [imgErr, setImgErr] = useState(false);
+  const initial = name.trim().slice(0, 1).toUpperCase() || 'স';
+
+  if (photoURL && !imgErr) {
+    return (
+      <img
+        src={photoURL}
+        alt={name}
+        title={name}
+        referrerPolicy="no-referrer"
+        onError={() => setImgErr(true)}
+        className={`${sizeClass} rounded-full object-cover ${borderClass} shadow-sm shrink-0`}
+      />
+    );
+  }
+
+  return (
+    <span
+      title={name}
+      className={`${sizeClass} rounded-full bg-[#EAF4EE] text-[#0B5D3B] ${borderClass} font-bold text-xs flex items-center justify-center shadow-sm shrink-0`}
+    >
+      {initial}
+    </span>
+  );
+};
+
+interface ActionStripItem {
+  id: string;
+  label: string;
+  sublabel?: string;
+  to: string;
+  dismissible?: boolean;
+  onDismiss?: () => void;
+}
+
+export const MessHomeView: React.FC<MessHomeViewProps> = ({
+  mess,
+  members,
+  rooms,
+  membersLoading,
+}) => {
+  const { user } = useAuth();
+  const { messes, monthsByKey, selectMess } = useMess();
+  const { isOnline, outboxItems, enqueueOfflineWrite } = useOfflineSync();
+  const { lang, t, bi } = usePreferences();
+  const { showToast } = useToast();
+  const navigate = useNavigate();
+
+  const mealLabel = (meal: MealType) =>
+    meal === 'breakfast'
+      ? bi('সকাল', 'Breakfast')
+      : meal === 'lunch'
+        ? bi('দুপুর', 'Lunch')
+        : bi('রাত', 'Dinner');
+
+  const isLeft = mess.myStatus === 'left';
+  const isActiveManager = mess.myRole === 'manager' && !isLeft;
+  const messQuery = `?mess=${mess.id}`;
+  const todayYMD = getTodayDhakaYMD();
+
+  // Live Dhaka clock (re-evaluated every 60s for meal cutoff quick toggle)
+  const [nowHHMM, setNowHHMM] = useState<string>(() => getDhakaNowHHMM());
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowHHMM(getDhakaNowHHMM());
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Mess switcher modal (when user belongs to > 1 mess)
+  const [switchSheetOpen, setSwitchSheetOpen] = useState(false);
+
+  // Today's meals + quick toggle busy flag
+  const [todayEntries, setTodayEntries] = useState<Map<string, MealEntry>>(
+    () => new Map()
+  );
+  const [todayMealsLoading, setTodayMealsLoading] = useState(true);
+  const [togglingMeal, setTogglingMeal] = useState(false);
+
+  // Notices & Duty overrides (live)
+  const [notices, setNotices] = useState<Notice[]>([]);
+  const [noticesReady, setNoticesReady] = useState(false);
+  const [dutyOverrides, setDutyOverrides] = useState<DutyOverride[]>([]);
+
+  const currentMonthRange = useMemo(
+    () => getMessMonthRange(todayYMD, mess.monthStartDay),
+    [todayYMD, mess.monthStartDay]
+  );
+  const prevMonthRange = useMemo(
+    () => shiftMessMonth(currentMonthRange.startDate, mess.monthStartDay, -1),
+    [currentMonthRange.startDate, mess.monthStartDay]
+  );
+
+  const isCurrentMonthClosed =
+    monthsByKey.get(currentMonthRange.monthKey)?.status === 'closed';
+
+  // Dismissible previous month close reminder (session)
+  const closeReminderKey = `mm_dismiss_close_rem_${mess.id}_${prevMonthRange.monthKey}`;
+  const [closeReminderDismissed, setCloseReminderDismissed] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem(closeReminderKey) === '1';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      setCloseReminderDismissed(sessionStorage.getItem(closeReminderKey) === '1');
+    } catch {
+      setCloseReminderDismissed(false);
+    }
+  }, [closeReminderKey]);
+
+  // Dismissed decided deposit request IDs (per user in localStorage)
+  const dismissedReqStorageKey = `mm_dismiss_dep_req_${user?.uid ?? 'anon'}_${mess.id}`;
+  const [dismissedReqIds, setDismissedReqIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(dismissedReqStorageKey);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(dismissedReqStorageKey);
+      setDismissedReqIds(raw ? (JSON.parse(raw) as string[]) : []);
+    } catch {
+      setDismissedReqIds([]);
+    }
+  }, [dismissedReqStorageKey]);
+
+  const dismissDecidedRequest = (reqId: string) => {
+    setDismissedReqIds((prev) => {
+      const next = Array.from(new Set([...prev, reqId])).slice(-50);
+      try {
+        localStorage.setItem(dismissedReqStorageKey, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  // Live Hisab snapshot (shared with Hisab tab -> identical meal rate, balance, fund balance)
+  const [hisabRaw, setHisabRaw] = useState<HisabRawSnapshot | null>(() =>
+    getCachedHisabSnapshot(mess.id, currentMonthRange)
+  );
+
+  useEffect(() => {
+    let active = true;
+    setTodayMealsLoading(true);
+    fetchMealsForDate(mess.id, todayYMD, mess.mealSettings)
+      .then((list) => {
+        if (!active) return;
+        const map = new Map<string, MealEntry>();
+        for (const item of list) {
+          map.set(mealEntryKey(item.date, item.memberId), item);
+        }
+        setTodayEntries(map);
+      })
+      .catch((err) => {
+        console.error('Failed to load today meals for Home:', err);
+      })
+      .finally(() => {
+        if (active) setTodayMealsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [mess.id, todayYMD, mess.mealSettings]);
+
+  useEffect(() => {
+    setHisabRaw(getCachedHisabSnapshot(mess.id, currentMonthRange));
+    const unsubscribe = subscribeHisabMonthData({
+      messId: mess.id,
+      monthRange: currentMonthRange,
+      mealSettings: mess.mealSettings,
+      onData: (snap) => {
+        setHisabRaw(snap);
+      },
+      onError: (err) => {
+        console.error('Failed to load live hisab snapshot for Home:', err);
+      },
+    });
+    return () => unsubscribe();
+  }, [mess.id, mess.mealSettings, currentMonthRange]);
+
+  // Live notices subscription
+  useEffect(() => {
+    setNoticesReady(false);
+    const unsub = subscribeMessNotices(
+      mess.id,
+      (list) => {
+        setNotices(list);
+        setNoticesReady(true);
+      },
+      () => {
+        setNoticesReady(true);
+      }
+    );
+    return () => unsub();
+  }, [mess.id]);
+
+  // Live duty overrides subscription (active members only; left members cannot read dutyOverrides)
+  useEffect(() => {
+    if (isLeft) {
+      setDutyOverrides([]);
+      return;
+    }
+    const unsub = subscribeDutyOverrides(
+      mess.id,
+      (list) => {
+        setDutyOverrides(list);
+      },
+      () => {}
+    );
+    return () => unsub();
+  }, [mess.id, isLeft]);
+
+  const financeLoading = !hisabRaw || !hisabRaw.ready;
+
+  const monthBazarEntries = useMemo<BazarEntry[]>(() => {
+    if (!hisabRaw) return [];
+    return hisabRaw.bazarUpToMonth.filter(
+      (b) =>
+        b.date >= currentMonthRange.startDate &&
+        b.date <= currentMonthRange.endDate
+    );
+  }, [hisabRaw, currentMonthRange.startDate, currentMonthRange.endDate]);
+
+  const monthBazarSummary = useMemo(
+    () => computeBazarSummary(monthBazarEntries),
+    [monthBazarEntries]
+  );
+
+  const liveHisab = useMemo(() => {
+    if (!hisabRaw) return null;
+    return computeHisab({
+      members,
+      monthRange: currentMonthRange,
+      mealSettings: mess.mealSettings,
+      mealEntriesByKey: hisabRaw.mealEntriesByKey,
+      bazarUpToMonth: hisabRaw.bazarUpToMonth,
+      depositsUpToMonth: hisabRaw.depositsUpToMonth,
+      fixedCostsUpToMonth: hisabRaw.fixedCostsUpToMonth,
+      depositRequests: hisabRaw.depositRequests,
+      monthsByKey,
+    });
+  }, [hisabRaw, members, currentMonthRange, mess.mealSettings, monthsByKey]);
+
+  const showPrevMonthCloseReminder = useMemo(() => {
+    if (!isActiveManager || closeReminderDismissed) return false;
+    if (!hisabRaw || !hisabRaw.ready) return false;
+    const prevRecord = monthsByKey.get(prevMonthRange.monthKey);
+    if (prevRecord?.status === 'closed') return false;
+
+    const hasPrevBazar = hisabRaw.bazarUpToMonth.some(
+      (b) =>
+        b.status !== 'void' &&
+        b.date >= prevMonthRange.startDate &&
+        b.date <= prevMonthRange.endDate
+    );
+    if (hasPrevBazar) return true;
+
+    const hasPrevDeposit = hisabRaw.depositsUpToMonth.some(
+      (d) =>
+        d.status === 'confirmed' &&
+        d.date >= prevMonthRange.startDate &&
+        d.date <= prevMonthRange.endDate
+    );
+    if (hasPrevDeposit) return true;
+
+    return hisabRaw.fixedCostsUpToMonth.some(
+      (f) => f.status !== 'void' && f.monthKey === prevMonthRange.monthKey
+    );
+  }, [
+    isActiveManager,
+    closeReminderDismissed,
+    hisabRaw,
+    monthsByKey,
+    prevMonthRange.monthKey,
+    prevMonthRange.startDate,
+    prevMonthRange.endDate,
+  ]);
+
+  const handleDismissCloseReminder = () => {
+    setCloseReminderDismissed(true);
+    try {
+      sessionStorage.setItem(closeReminderKey, '1');
+    } catch {
+      // ignore
+    }
+  };
+
+  const fundSummary = liveHisab?.fundSummary ?? null;
+
+  const monthFixedSummary = useMemo(() => {
+    if (!hisabRaw) return null;
+    const currentMonthFixed = hisabRaw.fixedCostsUpToMonth.filter(
+      (cost) => cost.monthKey === currentMonthRange.monthKey
+    );
+    return computeFixedCostsMonthSummary(currentMonthFixed);
+  }, [hisabRaw, currentMonthRange.monthKey]);
+
+  const pendingDepositRequestCount = useMemo(() => {
+    if (!hisabRaw) return 0;
+    return hisabRaw.depositRequests.filter((req) => req.status === 'pending').length;
+  }, [hisabRaw]);
+
+  // Member's recently decided deposit requests (confirmed / rejected, not dismissed)
+  const myDecidedDepositRequests = useMemo(() => {
+    if (isActiveManager || !user || !hisabRaw) return [];
+    const dismissedSet = new Set(dismissedReqIds);
+    return hisabRaw.depositRequests
+      .filter(
+        (req) =>
+          req.memberId === user.uid &&
+          (req.status === 'confirmed' || req.status === 'rejected') &&
+          !dismissedSet.has(req.id)
+      )
+      .sort((a, b) => {
+        const ta = a.decidedAt?.toMillis?.() ?? a.createdAt?.toMillis?.() ?? 0;
+        const tb = b.decidedAt?.toMillis?.() ?? b.createdAt?.toMillis?.() ?? 0;
+        return tb - ta;
+      })
+      .slice(0, 2);
+  }, [isActiveManager, user, hisabRaw, dismissedReqIds]);
+
+  // Build unified Action-Needed Strip items (absent with no empty box when length === 0)
+  const actionItems = useMemo<ActionStripItem[]>(() => {
+    const items: ActionStripItem[] = [];
+    if (isActiveManager) {
+      if (monthBazarSummary.pendingCount > 0) {
+        items.push({
+          id: 'pending-bazar',
+          label: bi(
+            `${monthBazarSummary.pendingCount}টি বাজার অনুমোদনের অপেক্ষায়`,
+            `${monthBazarSummary.pendingCount} bazar pending approval`
+          ),
+          to: `/app/bazar${messQuery}`,
+        });
+      }
+      if (pendingDepositRequestCount > 0) {
+        items.push({
+          id: 'pending-deposits',
+          label: bi(
+            `${pendingDepositRequestCount}টি জমার অনুরোধ অপেক্ষায়`,
+            `${pendingDepositRequestCount} deposit requests pending`
+          ),
+          to: `/app/deposits${messQuery}`,
+        });
+      }
+      if ((monthFixedSummary?.draftCount ?? 0) > 0) {
+        items.push({
+          id: 'draft-fixed',
+          label: bi(
+            `${monthFixedSummary?.draftCount}টি ফিক্সড খরচ নিশ্চিত করা বাকি`,
+            `${monthFixedSummary?.draftCount} draft fixed costs to confirm`
+          ),
+          to: `/app/fixed-costs${messQuery}`,
+        });
+      }
+      if (showPrevMonthCloseReminder) {
+        items.push({
+          id: 'prev-month-open',
+          label: bi(
+            `গত মাসের (${prevMonthRange.label}) হিসাব বন্ধ করা হয়নি`,
+            `Last month (${prevMonthRange.label}) not closed yet`
+          ),
+          to: `/app/hisab?mess=${encodeURIComponent(mess.id)}&month=${encodeURIComponent(
+            prevMonthRange.monthKey
+          )}&close=1`,
+          dismissible: true,
+          onDismiss: handleDismissCloseReminder,
+        });
+      }
+    } else if (!isLeft) {
+      for (const req of myDecidedDepositRequests) {
+        items.push({
+          id: `req-${req.id}`,
+          label:
+            req.status === 'confirmed'
+              ? bi(
+                  `আপনার ${formatTaka(req.amount)} জমার অনুরোধ নিশ্চিত হয়েছে ✓`,
+                  `Your ${formatTaka(req.amount)} deposit request was confirmed ✓`
+                )
+              : bi(
+                  `আপনার ${formatTaka(req.amount)} জমার অনুরোধ বাতিল হয়েছে`,
+                  `Your ${formatTaka(req.amount)} deposit request was rejected`
+                ),
+          to: `/app/deposits${messQuery}`,
+          dismissible: true,
+          onDismiss: () => dismissDecidedRequest(req.id),
+        });
+      }
+    }
+    return items;
+  }, [
+    isActiveManager,
+    isLeft,
+    monthBazarSummary.pendingCount,
+    pendingDepositRequestCount,
+    monthFixedSummary?.draftCount,
+    showPrevMonthCloseReminder,
+    prevMonthRange.label,
+    prevMonthRange.monthKey,
+    mess.id,
+    messQuery,
+    myDecidedDepositRequests,
+    lang,
+  ]);
+
+  const activeMembers = useMemo(
+    () => members.filter((m) => m.status === 'active'),
+    [members]
+  );
+
+  const visibleMembers = activeMembers.slice(0, 7);
+  const overflowCount = Math.max(0, activeMembers.length - 7);
+  const displayCount =
+    membersLoading && members.length === 0 ? mess.memberCount : activeMembers.length;
+
+  const unassignedCount = useMemo(() => {
+    if (rooms.length === 0) return 0;
+    const validRoomIds = new Set(rooms.map((r) => r.id));
+    return activeMembers.filter((m) => !m.roomId || !validRoomIds.has(m.roomId)).length;
+  }, [rooms, activeMembers]);
+
+  const effectiveTodayEntries = useMemo(() => {
+    const queuedForDay = outboxItems.filter(
+      (q) => q.kind === 'meal_upsert' && q.messId === mess.id && q.date === todayYMD
+    );
+    if (queuedForDay.length === 0) return todayEntries;
+    const merged = new Map(todayEntries);
+    for (const q of queuedForDay) {
+      if (q.kind !== 'meal_upsert') continue;
+      const key = mealEntryKey(q.date, q.memberId);
+      const weightsUsed = { ...q.mealSettings.weights };
+      merged.set(key, {
+        id: key,
+        date: q.date,
+        memberId: q.memberId,
+        breakfast: q.breakfast,
+        lunch: q.lunch,
+        dinner: q.dinner,
+        guests: q.guests,
+        weightsUsed,
+        totalWeight: computeEntryTotalWeight({
+          breakfast: q.breakfast,
+          lunch: q.lunch,
+          dinner: q.dinner,
+          guests: q.guests,
+          weightsUsed,
+        }),
+        updatedBy: q.actorUid,
+      });
+    }
+    return merged;
+  }, [todayEntries, outboxItems, mess.id, todayYMD]);
+
+  const todaySummary = useMemo(
+    () => computeDaySummary(members, todayYMD, effectiveTodayEntries, mess.mealSettings),
+    [members, todayYMD, effectiveTodayEntries, mess.mealSettings]
+  );
+
+  const enabledMeals = useMemo(
+    () => getEnabledMeals(mess.mealSettings),
+    [mess.mealSettings]
+  );
+
+  const myMember = useMemo(
+    () => (user ? members.find((m) => m.uid === user.uid) ?? null : null),
+    [members, user]
+  );
+  const myTodayMeal = myMember
+    ? todaySummary.byMemberId.get(myMember.id) ?? null
+    : null;
+  const myHisabRow =
+    myMember && liveHisab ? liveHisab.byMemberId.get(myMember.id) ?? null : null;
+
+  // Determine "my next meal" for quick toggle on আজকের মিল card
+  const nextMealTarget = useMemo<{
+    meal: MealType;
+    locked: boolean;
+    lockReason: string | null;
+  } | null>(() => {
+    if (isLeft || !myMember || !myTodayMeal || myTodayMeal.eligibility !== 'eligible') {
+      return null;
+    }
+
+    if (isCurrentMonthClosed) {
+      const last = enabledMeals[enabledMeals.length - 1] ?? 'dinner';
+      return { meal: last, locked: true, lockReason: bi('মাস বন্ধ', 'Month closed') };
+    }
+
+    if (isActiveManager) {
+      // Manager bypasses cutoff; pick next upcoming meal by Dhaka time
+      if (enabledMeals.includes('breakfast') && nowHHMM < '09:00') {
+        return { meal: 'breakfast', locked: false, lockReason: null };
+      }
+      if (nowHHMM < '15:00') {
+        return { meal: 'lunch', locked: false, lockReason: null };
+      }
+      return { meal: 'dinner', locked: false, lockReason: null };
+    }
+
+    // Regular member: find first unlocked enabled meal today
+    for (const meal of enabledMeals) {
+      const locked = isMealLockedForMember(meal, todayYMD, mess.mealSettings, {
+        todayYMD,
+        nowHHMM,
+      });
+      if (!locked) {
+        return { meal, locked: false, lockReason: null };
+      }
+    }
+
+    // All today's meals passed cutoff -> show last meal locked
+    const last = enabledMeals[enabledMeals.length - 1] ?? 'dinner';
+    return { meal: last, locked: true, lockReason: bi('সময় শেষ', 'Cutoff passed') };
+  }, [
+    isLeft,
+    myMember,
+    myTodayMeal,
+    isCurrentMonthClosed,
+    isActiveManager,
+    enabledMeals,
+    todayYMD,
+    mess.mealSettings,
+    nowHHMM,
+    lang,
+  ]);
+
+  const handleQuickToggleNextMeal = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!nextMealTarget || !myMember || !myTodayMeal || !user || togglingMeal) return;
+
+    if (nextMealTarget.locked) {
+      navigate(`/app/meal${messQuery}`);
+      return;
+    }
+
+    const targetMeal = nextMealTarget.meal;
+    const nextValue = !myTodayMeal[targetMeal];
+    const nextBreakfast =
+      targetMeal === 'breakfast' ? nextValue : myTodayMeal.breakfast;
+    const nextLunch = targetMeal === 'lunch' ? nextValue : myTodayMeal.lunch;
+    const nextDinner = targetMeal === 'dinner' ? nextValue : myTodayMeal.dinner;
+    const key = mealEntryKey(todayYMD, myMember.id);
+
+    if (!isOnline) {
+      const weightsUsed = { ...mess.mealSettings.weights };
+      const optimisticEntry: MealEntry = {
+        id: key,
+        date: todayYMD,
+        memberId: myMember.id,
+        breakfast: mess.mealSettings.breakfastEnabled ? nextBreakfast : false,
+        lunch: nextLunch,
+        dinner: nextDinner,
+        guests: myTodayMeal.guests,
+        weightsUsed,
+        totalWeight: computeEntryTotalWeight({
+          breakfast: mess.mealSettings.breakfastEnabled ? nextBreakfast : false,
+          lunch: nextLunch,
+          dinner: nextDinner,
+          guests: myTodayMeal.guests,
+          weightsUsed,
+        }),
+        updatedBy: user.uid,
+      };
+      setTodayEntries((prev) => {
+        const next = new Map(prev);
+        next.set(key, optimisticEntry);
+        return next;
+      });
+      enqueueOfflineWrite({
+        id: `${mess.id}_${key}`,
+        kind: 'meal_upsert',
+        messId: mess.id,
+        monthStartDay: mess.monthStartDay,
+        date: todayYMD,
+        memberId: myMember.id,
+        memberName: myMember.name,
+        breakfast: optimisticEntry.breakfast,
+        lunch: optimisticEntry.lunch,
+        dinner: optimisticEntry.dinner,
+        guests: optimisticEntry.guests,
+        mealSettings: mess.mealSettings,
+        actorUid: user.uid,
+        createdAtMs: Date.now(),
+      });
+      showToast(t('offline.savedLocally'));
+      return;
+    }
+
+    setTogglingMeal(true);
+    try {
+      const saved = await saveMealEntry({
+        messId: mess.id,
+        date: todayYMD,
+        memberId: myMember.id,
+        breakfast: nextBreakfast,
+        lunch: nextLunch,
+        dinner: nextDinner,
+        guests: myTodayMeal.guests,
+        settings: mess.mealSettings,
+        actorUid: user.uid,
+      });
+      setTodayEntries((prev) => {
+        const next = new Map(prev);
+        next.set(mealEntryKey(saved.date, saved.memberId), saved);
+        return next;
+      });
+      showToast(
+        bi(
+          `আজকের ${mealLabel(targetMeal)} ${nextValue ? 'চালু' : 'বন্ধ'} হয়েছে ✓`,
+          `Today's ${mealLabel(targetMeal)} turned ${nextValue ? 'on' : 'off'} ✓`
+        )
+      );
+    } catch (err) {
+      console.error('Quick meal toggle failed:', err);
+      showToast(
+        bi('মিল পরিবর্তন করা যায়নি। আবার চেষ্টা করুন।', 'Could not update meal. Please try again.'),
+        'error'
+      );
+    } finally {
+      setTogglingMeal(false);
+    }
+  };
+
+  // Today's duty (shared pure function dutyForDate — identical to /app/duty)
+  const todayBazarDuty = useMemo(
+    () =>
+      isLeft
+        ? null
+        : dutyForDate({
+            type: 'bazar',
+            dateYMD: todayYMD,
+            dutySettings: mess.dutySettings,
+            members,
+            overrides: dutyOverrides,
+            todayYMD,
+          }),
+    [isLeft, todayYMD, mess.dutySettings, members, dutyOverrides]
+  );
+
+  const todayCleaningDuty = useMemo(
+    () =>
+      isLeft || !mess.dutySettings.cleaning.enabled
+        ? null
+        : dutyForDate({
+            type: 'cleaning',
+            dateYMD: todayYMD,
+            dutySettings: mess.dutySettings,
+            members,
+            overrides: dutyOverrides,
+            todayYMD,
+          }),
+    [isLeft, todayYMD, mess.dutySettings, members, dutyOverrides]
+  );
+
+  const hasAnyDutyConfigured = Boolean(
+    todayBazarDuty?.configured || todayCleaningDuty?.configured
+  );
+  const showDutyCard =
+    !isLeft && (hasAnyDutyConfigured || isActiveManager);
+
+  // Latest active notice preview (pinned first, then newest)
+  const latestNotice = useMemo(
+    () => getLatestHomeNotice(notices, todayYMD),
+    [notices, todayYMD]
+  );
+  const showNoticeSection =
+    Boolean(latestNotice) || (noticesReady && isActiveManager);
+
+  const handleSwitchMess = async (targetMessId: string, targetName: string) => {
+    setSwitchSheetOpen(false);
+    if (targetMessId === mess.id) return;
+    await selectMess(targetMessId);
+    navigate(`/app?mess=${targetMessId}`, { replace: true });
+    showToast(t('more.switchedMess', { name: targetName }));
+  };
+
+  const leaveDateLabel = mess.myLeaveDate ? formatDisplayDate(mess.myLeaveDate) : '';
+  const canSwitchMess = messes.length > 1;
+
+  // Quick links grid items
+  const quickLinks = useMemo(
+    () => [
+      {
+        label: t('more.report'),
+        icon: FileText,
+        to: `/app/report${messQuery}`,
+        bg: 'bg-[#FFF7ED] text-[#F97316]',
+      },
+      {
+        label: t('more.members'),
+        icon: Users,
+        to: `/app/members${messQuery}`,
+        bg: 'bg-[#EAF4EE] text-[#0B5D3B]',
+      },
+      {
+        label: t('more.rooms'),
+        icon: BedDouble,
+        to: `/app/rooms${messQuery}`,
+        bg: 'bg-[#FFF7ED] text-[#F97316]',
+      },
+      {
+        label: t('more.fixedCosts'),
+        icon: ReceiptText,
+        to: `/app/fixed-costs${messQuery}`,
+        bg: 'bg-[#EAF4EE] text-[#0B5D3B]',
+      },
+      {
+        label: t('more.history'),
+        icon: History,
+        to: `/app/history${messQuery}`,
+        bg: 'bg-[#F1F5F2] text-[#14201A]',
+      },
+      {
+        label: t('more.settings'),
+        icon: Settings,
+        to: isActiveManager ? `/app/meal-settings${messQuery}` : `/app/more${messQuery}`,
+        bg: 'bg-[#EAF4EE] text-[#0B5D3B]',
+      },
+    ],
+    [messQuery, isActiveManager, lang]
+  );
+
+  // --- Shared Dashboard Section Renderers (zero duplicated logic between mobile 1-9 and desktop 2-column masonry) ---
+
+  const renderLeftBanner = isLeft ? (
+    <section
+      role="status"
+      className="rounded-2xl bg-[#FFFBEB] border border-[#D97706]/30 px-4 py-3.5 flex items-center gap-3 text-[#92400E]"
+    >
+      <AlertCircle className="w-5 h-5 text-[#D97706] shrink-0" />
+      <p className="text-sm font-semibold leading-snug">
+        {leaveDateLabel
+          ? bi(
+              `আপনি এই মেস ছেড়ে গেছেন (${leaveDateLabel})।`,
+              `You left this mess (${leaveDateLabel}).`
+            )
+          : bi('আপনি এই মেস ছেড়ে গেছেন।', 'You left this mess.')}
+      </p>
+    </section>
+  ) : null;
+
+  // 1. Mess Header Block (Green Gradient)
+  const renderMessHeader = (
+    <section className="rounded-2xl bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white p-5 sm:p-6 shadow-soft">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          {canSwitchMess ? (
+            <button
+              type="button"
+              onClick={() => setSwitchSheetOpen(true)}
+              className="group text-left inline-flex items-center gap-1.5 max-w-full rounded-xl -ml-1 px-1 py-0.5 hover:bg-white/10 transition-colors cursor-pointer"
+              aria-label={bi('মেস বদলান', 'Switch mess')}
+            >
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight truncate">
+                {mess.name}
+              </h1>
+              <ChevronDown className="w-5 h-5 text-white/80 group-hover:text-white shrink-0" />
+            </button>
+          ) : (
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight break-words">
+              {mess.name}
+            </h1>
+          )}
+
+          {mess.area && (
+            <p className="mt-1 text-xs sm:text-sm text-white/85 flex items-center gap-1.5">
+              <MapPin className="w-3.5 h-3.5 shrink-0 text-white/80" />
+              <span className="truncate">{mess.area}</span>
+            </p>
+          )}
+        </div>
+
+        <span
+          className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold shrink-0 ${
+            isLeft
+              ? 'bg-white/15 border border-white/40 text-white'
+              : mess.myRole === 'manager'
+                ? 'bg-[#F97316] text-white'
+                : 'border border-white/65 text-white bg-white/10'
+          }`}
+        >
+          {isLeft
+            ? t('common.left')
+            : mess.myRole === 'manager'
+              ? t('common.manager')
+              : t('common.member')}
+        </span>
+      </div>
+
+      {/* Member count + avatars row -> /app/members */}
+      <button
+        type="button"
+        onClick={() => navigate(`/app/members${messQuery}`)}
+        className="mt-4 pt-4 border-t border-white/15 w-full flex flex-wrap items-center justify-between gap-3 text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 rounded-xl"
+      >
+        <div className="inline-flex items-center gap-2 text-sm font-semibold text-white/95">
+          <Users className="w-4 h-4" />
+          <span className="tabular-nums">{t('more.memberCount', { count: displayCount })}</span>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <div className="flex items-center -space-x-2">
+            {membersLoading && members.length === 0 ? (
+              <div className="w-9 h-9 rounded-full bg-white/20 animate-pulse" />
+            ) : (
+              <>
+                {visibleMembers.map((member) => (
+                  <MemberAvatarCircle
+                    key={member.id}
+                    name={member.name}
+                    photoURL={member.photoURL}
+                  />
+                ))}
+                {overflowCount > 0 && (
+                  <span className="w-9 h-9 rounded-full bg-[#063D27] text-white border-2 border-white text-xs font-bold tabular-nums flex items-center justify-center shrink-0">
+                    +{overflowCount}
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+          <ChevronRight className="w-4 h-4 text-white/75 group-hover:translate-x-0.5 transition-transform shrink-0" />
+        </div>
+      </button>
+
+      {rooms.length > 0 && unassignedCount > 0 && (
+        <button
+          type="button"
+          onClick={() => navigate(`/app/rooms${messQuery}`)}
+          className="mt-2.5 pt-2.5 border-t border-white/10 w-full flex items-center justify-between gap-2 text-xs font-medium text-white/85 hover:text-white transition-colors cursor-pointer"
+        >
+          <span className="inline-flex items-center gap-1.5 tabular-nums">
+            <BedDouble className="w-3.5 h-3.5 shrink-0 text-[#FDBA74]" />
+            <span>
+              {bi(
+                `${unassignedCount} জনের রুম ঠিক করা হয়নি`,
+                `${unassignedCount} members unassigned to a room`
+              )}
+            </span>
+          </span>
+          <ChevronRight className="w-3.5 h-3.5 shrink-0 text-white/70" />
+        </button>
+      )}
+    </section>
+  );
+
+  // 2. Action-Needed Strip (amber — ONLY rendered if items exist)
+  const renderActionStrip =
+    actionItems.length > 0 ? (
+      <section
+        role="region"
+        aria-label={bi('করণীয়', 'Action needed')}
+        className="rounded-2xl bg-[#FFFBEB] border border-[#D97706]/35 shadow-soft overflow-hidden divide-y divide-[#D97706]/15"
+      >
+        {actionItems.map((item) => (
+          <div
+            key={item.id}
+            className="flex items-center justify-between gap-2 px-4 py-3"
+          >
+            <button
+              type="button"
+              onClick={() => navigate(item.to)}
+              className="flex-1 min-w-0 flex items-center gap-2.5 text-left group cursor-pointer"
+            >
+              <AlertTriangle className="w-4 h-4 text-[#D97706] shrink-0" />
+              <span className="text-xs sm:text-sm font-bold text-[#92400E] group-hover:underline break-words">
+                {item.label}
+              </span>
+              <ChevronRight className="w-4 h-4 text-[#B45309] shrink-0 ml-auto" />
+            </button>
+            {item.dismissible && item.onDismiss && (
+              <button
+                type="button"
+                onClick={item.onDismiss}
+                aria-label={t('common.close')}
+                className="w-8 h-8 rounded-lg text-[#B45309] hover:bg-[#D97706]/15 flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        ))}
+      </section>
+    ) : null;
+
+  // 3. আজকের মিল Card (with direct quick toggle for my next meal)
+  const renderTodayMealCard = (
+    <section className="rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/40 shadow-soft p-5 transition-colors">
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => navigate(`/app/meal${messQuery}`)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            navigate(`/app/meal${messQuery}`);
+          }
+        }}
+        className="cursor-pointer focus-visible:outline-none"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="w-10 h-10 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+              <UtensilsCrossed className="w-5 h-5" />
+            </span>
+            <div>
+              <h2 className="text-base sm:text-lg font-bold text-[#14201A]">
+                {t('home.todayMeal')}
+              </h2>
+              <div className="text-xs font-medium text-[#5B6B62] tabular-nums">
+                {formatDisplayDate(todayYMD)}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="text-2xl sm:text-3xl font-extrabold text-[#0B5D3B] tabular-nums">
+              {todayMealsLoading && members.length === 0
+                ? '—'
+                : formatMealNumber(todaySummary.totalMeals)}
+            </span>
+            <ChevronRight className="w-5 h-5 text-[#5B6B62]" />
+          </div>
+        </div>
+
+        {/* সকাল / দুপুর / রাত counts */}
+        <div className="mt-3.5 pt-3 border-t border-[#E3E9E4] flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm font-semibold text-[#5B6B62] tabular-nums">
+          {enabledMeals.map((meal, idx) => {
+            const slot = todaySummary.counts[meal];
+            return (
+              <React.Fragment key={meal}>
+                {idx > 0 && <span className="text-[#CBD5CF]">·</span>}
+                <span className="inline-flex items-center gap-1">
+                  <span>
+                    {bi(`${mealLabel(meal)} ${slot.total} জন`, `${mealLabel(meal)} ${slot.total}`)}
+                  </span>
+                  {slot.guests > 0 && (
+                    <span className="text-[#C2410C] font-bold">
+                      (+{slot.guests})
+                    </span>
+                  )}
+                </span>
+              </React.Fragment>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* My meal pills + Quick toggle for my next meal */}
+      {myTodayMeal && myTodayMeal.eligibility === 'eligible' && (
+        <div className="mt-3.5 pt-3 border-t border-[#E3E9E4]/80 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {enabledMeals.map((meal) => {
+              const isOn = myTodayMeal[meal];
+              return (
+                <span
+                  key={meal}
+                  className={`rounded-full px-2.5 py-1 text-xs font-bold ${
+                    isOn
+                      ? 'bg-[#EAF4EE] text-[#0B5D3B]'
+                      : 'bg-[#F1F5F2] text-[#5B6B62]'
+                  }`}
+                >
+                  {mealLabel(meal)} {isOn ? bi('চালু', 'On') : bi('বন্ধ', 'Off')}
+                </span>
+              );
+            })}
+          </div>
+
+          {nextMealTarget && (
+            <button
+              type="button"
+              disabled={togglingMeal}
+              onClick={(e) => void handleQuickToggleNextMeal(e)}
+              className={`min-h-[40px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 ${
+                nextMealTarget.locked
+                  ? 'bg-[#F7F8F5] border border-[#E3E9E4] text-[#5B6B62]'
+                  : myTodayMeal[nextMealTarget.meal]
+                    ? 'bg-[#0B5D3B] hover:bg-[#063D27] text-white'
+                    : 'bg-white border-2 border-[#0B5D3B] text-[#0B5D3B] hover:bg-[#EAF4EE]'
+              }`}
+            >
+              {togglingMeal ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : nextMealTarget.locked ? (
+                <Lock className="w-3.5 h-3.5" />
+              ) : null}
+              <span>
+                {nextMealTarget.locked
+                  ? `${mealLabel(nextMealTarget.meal)} (${nextMealTarget.lockReason})`
+                  : myTodayMeal[nextMealTarget.meal]
+                    ? bi(
+                        `${mealLabel(nextMealTarget.meal)} বন্ধ করুন`,
+                        `Turn off ${mealLabel(nextMealTarget.meal)}`
+                      )
+                    : bi(
+                        `${mealLabel(nextMealTarget.meal)} চালু করুন`,
+                        `Turn on ${mealLabel(nextMealTarget.meal)}`
+                      )}
+              </span>
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+
+  // 4. আমার হিসাব Card (personal, distinct white card with green border)
+  const mealRateHeadline = useMemo(() => {
+    if (financeLoading && !liveHisab) return '—';
+    if (!liveHisab || liveHisab.isEmptyMonth || liveHisab.hasNoBazar) {
+      return bi(
+        'এখনো বাজার হয়নি, মিল রেট হিসাব হয়নি',
+        'No bazar yet — meal rate not calculated'
+      );
+    }
+    if (liveHisab.hasNoMeals) {
+      return bi('এখনো মিল হিসাব হয়নি', 'No meals logged yet');
+    }
+    return bi(
+      `চলতি মিল রেট ${formatMealRate(liveHisab.mealRate)}`,
+      `Current meal rate ${formatMealRate(liveHisab.mealRate)}`
+    );
+  }, [financeLoading, liveHisab, lang]);
+
+  const renderMyHisabCard = (
+    <button
+      type="button"
+      onClick={() => navigate(`/app/hisab${messQuery}&openMine=1`)}
+      className="w-full rounded-2xl bg-white border-2 border-[#0B5D3B]/45 hover:border-[#0B5D3B] shadow-soft p-5 text-left transition-colors cursor-pointer block"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="w-10 h-10 rounded-xl bg-[#063D27] text-white flex items-center justify-center shrink-0">
+            <Calculator className="w-5 h-5" />
+          </span>
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-lg font-bold text-[#14201A]">
+              {bi('আমার হিসাব', 'My Hisab')}
+            </h2>
+            <div className="text-xs font-medium text-[#5B6B62] tabular-nums truncate">
+              {currentMonthRange.label}
+            </div>
+          </div>
+        </div>
+        <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0 mt-1" />
+      </div>
+
+      {/* Big my balance পাবে / দিবে */}
+      <div className="mt-4">
+        {financeLoading && !myHisabRow ? (
+          <div className="h-8 w-40 rounded-lg bg-[#EAF4EE] animate-pulse" />
+        ) : myHisabRow ? (
+          <div
+            className={`text-2xl sm:text-3xl font-extrabold tabular-nums tracking-tight ${
+              myHisabRow.status === 'pabe'
+                ? 'text-[#0B5D3B]'
+                : myHisabRow.status === 'dibe'
+                  ? 'text-[#DC2626]'
+                  : 'text-[#14201A]'
+            }`}
+          >
+            {formatBalanceLabel(myHisabRow.balance, 'হিসাব মিলেছে', lang)}
+          </div>
+        ) : (
+          <div className="text-base font-bold text-[#5B6B62]">
+            {bi('চলতি হিসাব দেখুন', 'View current Hisab')}
+          </div>
+        )}
+        <p className="mt-1 text-xs sm:text-sm font-semibold text-[#5B6B62] tabular-nums">
+          {mealRateHeadline}
+        </p>
+      </div>
+
+      {/* My meals + my deposits row */}
+      {myHisabRow && (
+        <div className="mt-3.5 pt-3 border-t border-[#E3E9E4] grid grid-cols-2 gap-3 text-xs sm:text-sm tabular-nums">
+          <div>
+            <span className="block text-[#5B6B62] font-medium">
+              {bi('আমার মিল', 'My meals')}
+            </span>
+            <span className="font-bold text-[#14201A]">
+              {bi(
+                `${formatMealNumber(myHisabRow.totalMeals)} টি`,
+                `${formatMealNumber(myHisabRow.totalMeals)} meals`
+              )}
+            </span>
+          </div>
+          <div>
+            <span className="block text-[#5B6B62] font-medium">
+              {bi('আমার জমা', 'My deposits')}
+            </span>
+            <span className="font-bold text-[#0B5D3B]">
+              {formatTaka(myHisabRow.deposits)}
+            </span>
+          </div>
+        </div>
+      )}
+    </button>
+  );
+
+  // 5. ফান্ড ও বাজার Row (two half-cards side by side)
+  const renderFundAndBazarRow = (
+    <div className="grid grid-cols-2 gap-3">
+      <button
+        type="button"
+        onClick={() => navigate(`/app/deposits${messQuery}`)}
+        className={`rounded-2xl bg-white shadow-soft p-4 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2.5 min-h-[120px] ${
+          fundSummary?.isNegative
+            ? 'border-2 border-[#DC2626]/45 hover:border-[#DC2626]'
+            : 'border border-[#E3E9E4] hover:border-[#0B5D3B]/45'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-1.5">
+          <span
+            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+              fundSummary?.isNegative
+                ? 'bg-[#FEF2F2] text-[#DC2626]'
+                : 'bg-[#EAF4EE] text-[#0B5D3B]'
+            }`}
+          >
+            <Wallet className="w-4 h-4" />
+          </span>
+          <ChevronRight className="w-4 h-4 text-[#5B6B62] shrink-0" />
+        </div>
+        <div className="min-w-0">
+          <div className="text-xs font-semibold text-[#5B6B62]">
+            {bi('মেস ফান্ডে আছে', 'In Mess Fund')}
+          </div>
+          <div
+            className={`mt-0.5 text-lg sm:text-xl font-extrabold tabular-nums truncate ${
+              fundSummary?.isNegative ? 'text-[#DC2626]' : 'text-[#0B5D3B]'
+            }`}
+          >
+            {financeLoading && !fundSummary
+              ? '—'
+              : formatSignedTaka(fundSummary?.balance ?? 0)}
+          </div>
+          <div className="mt-1 text-[11px] font-medium text-[#5B6B62] tabular-nums truncate">
+            {bi(
+              `জমা: ${formatTaka(fundSummary?.monthDeposits ?? 0)}`,
+              `Deposit: ${formatTaka(fundSummary?.monthDeposits ?? 0)}`
+            )}
+          </div>
+        </div>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => navigate(`/app/bazar${messQuery}`)}
+        className="rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/45 shadow-soft p-4 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2.5 min-h-[120px]"
+      >
+        <div className="flex items-center justify-between gap-1.5">
+          <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
+            <ShoppingBasket className="w-4 h-4" />
+          </span>
+          <ChevronRight className="w-4 h-4 text-[#5B6B62] shrink-0" />
+        </div>
+        <div className="min-w-0">
+          <div className="text-xs font-semibold text-[#5B6B62]">
+            {bi('এই মাসের বাজার', 'This month bazar')}
+          </div>
+          <div className="mt-0.5 text-lg sm:text-xl font-extrabold text-[#14201A] tabular-nums truncate">
+            {financeLoading && monthBazarEntries.length === 0
+              ? '—'
+              : formatTaka(monthBazarSummary.totalAmount)}
+          </div>
+          <div className="mt-1 text-[11px] font-medium text-[#5B6B62] tabular-nums truncate">
+            {bi(
+              `ফান্ড ${formatTaka(monthBazarSummary.fundAmount)} · নিজ ${formatTaka(monthBazarSummary.ownAmount)}`,
+              `Fund ${formatTaka(monthBazarSummary.fundAmount)} · Own ${formatTaka(monthBazarSummary.ownAmount)}`
+            )}
+          </div>
+        </div>
+      </button>
+    </div>
+  );
+
+  // 6. আজকের ডিউটি Card (hidden for left members; hidden for members when unset)
+  const renderDutyCard = showDutyCard ? (
+    <button
+      type="button"
+      onClick={() => navigate(`/app/duty${messQuery}`)}
+      className="w-full rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/45 shadow-soft p-5 text-left transition-colors cursor-pointer block"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+            <ClipboardList className="w-5 h-5" />
+          </span>
+          <h2 className="text-base font-bold text-[#14201A]">{t('home.todayDuty')}</h2>
+        </div>
+        <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+      </div>
+
+      {!hasAnyDutyConfigured ? (
+        <div className="mt-3 pt-3 border-t border-[#E3E9E4] flex items-center justify-between gap-2 text-xs sm:text-sm text-[#5B6B62]">
+          <span>
+            {bi(
+              'বাজার ও পরিষ্কার ডিউটির রোস্টার এখনো সেট করা হয়নি',
+              'No bazar or cleaning duty roster set yet'
+            )}
+          </span>
+          <span className="font-bold text-[#0B5D3B] shrink-0">{bi('সেট করুন', 'Set up')}</span>
+        </div>
+      ) : (
+        <div className="mt-3.5 pt-3 border-t border-[#E3E9E4] space-y-3">
+          {[
+            {
+              key: 'bazar',
+              label: t('home.bazarDuty'),
+              icon: ShoppingBasket,
+              res: todayBazarDuty,
+            },
+            {
+              key: 'cleaning',
+              label: t('home.cleaningDuty'),
+              icon: Sparkles,
+              res: todayCleaningDuty,
+            },
+          ]
+            .filter((row) => row.res && row.res.configured)
+            .map(({ key, label, icon: RowIcon, res }) => {
+              if (!res) return null;
+              const isMine = Boolean(user && res.memberId === user.uid);
+              return (
+                <div
+                  key={key}
+                  className={`flex items-center justify-between gap-3 rounded-xl px-3 py-2 ${
+                    isMine
+                      ? 'bg-[#EAF4EE] border border-[#0B5D3B]/25'
+                      : 'bg-[#F7F8F5]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <RowIcon className="w-4 h-4 text-[#0B5D3B] shrink-0" />
+                    <span className="text-xs font-bold text-[#5B6B62] shrink-0">
+                      {label}:
+                    </span>
+                    {res.allSkipped ? (
+                      <span className="text-xs sm:text-sm font-semibold text-[#92400E] truncate">
+                        {bi('আজ ডিউটির কেউ নেই', 'No one scheduled today')}
+                      </span>
+                    ) : res.beforeStart ? (
+                      <span className="text-xs font-medium text-[#5B6B62] truncate">
+                        {bi('শুরু হয়নি', 'Not started')}
+                      </span>
+                    ) : res.member ? (
+                      <div className="flex items-center gap-2 min-w-0">
+                        <MemberAvatarCircle
+                          name={res.member.name}
+                          photoURL={res.member.photoURL}
+                          sizeClass="w-7 h-7"
+                          borderClass="border border-[#E3E9E4]"
+                        />
+                        <span className="text-sm font-bold text-[#14201A] truncate">
+                          {res.member.name}
+                        </span>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isMine && (
+                      <span className="rounded-full bg-[#0B5D3B] text-white px-2 py-0.5 text-[10px] font-bold">
+                        {bi('আমার ডিউটি', 'My duty')}
+                      </span>
+                    )}
+                    {res.done && (
+                      <CheckCircle2 className="w-4 h-4 text-[#0B5D3B] shrink-0" />
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+        </div>
+      )}
+    </button>
+  ) : null;
+
+  // 7. নোটিশ Preview Card (latest pinned/active notice; manager sees small "নোটিশ দিন" if none; member sees nothing)
+  const renderNoticePreview = showNoticeSection ? (
+    latestNotice ? (
+      <button
+        type="button"
+        onClick={() => navigate(`/app/notices${messQuery}`)}
+        className={`w-full rounded-2xl shadow-soft p-5 text-left transition-colors cursor-pointer block ${
+          latestNotice.source === 'platform'
+            ? 'bg-[#FFFBF5] border-2 border-[#F97316]/55 hover:border-[#F97316]'
+            : latestNotice.pinned
+              ? 'bg-white border-2 border-[#0B5D3B]/45 hover:border-[#0B5D3B]'
+              : 'bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/45'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0 flex-wrap">
+            <span className="w-8 h-8 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
+              <Megaphone className="w-4 h-4" />
+            </span>
+            <span className="text-xs font-bold text-[#5B6B62] uppercase tracking-wide">
+              {t('more.notices')}
+            </span>
+            {latestNotice.source === 'platform' ? (
+              <span className="inline-flex items-center rounded-full bg-[#FFF7ED] border border-[#F97316]/35 text-[#C2410C] px-2 py-0.5 text-[10px] font-bold">
+                {latestNotice.senderName || bi('Mess Manager টিম', 'Mess Manager Team')}
+              </span>
+            ) : (
+              latestNotice.pinned && (
+                <span className="inline-flex items-center gap-0.5 rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-2 py-0.5 text-[10px] font-bold">
+                  <Pin className="w-2.5 h-2.5" />
+                  {bi('পিন', 'Pin')}
+                </span>
+              )
+            )}
+          </div>
+          <ChevronRight className="w-4 h-4 text-[#5B6B62] shrink-0" />
+        </div>
+
+        <h3 className="mt-2.5 text-sm sm:text-base font-bold text-[#14201A] line-clamp-1">
+          {latestNotice.title}
+        </h3>
+        <p className="mt-1 text-xs sm:text-sm text-[#5B6B62] line-clamp-2 leading-relaxed">
+          {latestNotice.body}
+        </p>
+      </button>
+    ) : (
+      <button
+        type="button"
+        onClick={() => navigate(`/app/notices${messQuery}`)}
+        className="w-full min-h-[52px] rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/45 shadow-soft px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+      >
+        <span className="flex items-center gap-2.5 min-w-0">
+          <span className="w-8 h-8 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+            <Megaphone className="w-4 h-4" />
+          </span>
+          <span className="text-sm font-bold text-[#14201A]">
+            {bi('নোটিশ দিন', 'Post a notice')}
+          </span>
+        </span>
+        <Plus className="w-4 h-4 text-[#0B5D3B] shrink-0" />
+      </button>
+    )
+  ) : null;
+
+  // 8. Manager Invite Card (collapsible when mess has 3+ active members)
+  const renderInviteCard = isActiveManager ? (
+    <InviteCard
+      mess={mess}
+      collapsible={activeMembers.length >= 3}
+      collapseStorageKey={`mm_invite_collapsed_${user?.uid ?? 'anon'}_${mess.id}`}
+    />
+  ) : null;
+
+  // 9. Quick Links Grid (small icon tiles)
+  const renderQuickLinks = (
+    <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-4">
+      <h2 className="text-xs font-bold text-[#5B6B62] uppercase tracking-wide mb-3 px-0.5">
+        {bi('দ্রুত লিংক', 'Quick links')}
+      </h2>
+      <div className="grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-3 gap-2">
+        {quickLinks.map(({ label, icon: TileIcon, to, bg }) => (
+          <button
+            key={label}
+            type="button"
+            onClick={() => navigate(to)}
+            className="min-h-[76px] rounded-xl bg-[#F7F8F5] hover:bg-[#EAF4EE]/70 border border-transparent hover:border-[#0B5D3B]/20 p-2.5 flex flex-col items-center justify-center gap-1.5 text-center transition-colors cursor-pointer"
+          >
+            <span
+              className={`w-9 h-9 rounded-xl flex items-center justify-center ${bg}`}
+            >
+              <TileIcon className="w-4 h-4" />
+            </span>
+            <span className="text-xs font-bold text-[#14201A] leading-tight">
+              {label}
+            </span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+
+  return (
+    <>
+      {/* Mobile Layout: exact 1 -> 9 priority order, zero horizontal scroll */}
+      <div className="lg:hidden space-y-4">
+        {renderLeftBanner}
+        {renderMessHeader}
+        {renderActionStrip}
+        {renderTodayMealCard}
+        {renderMyHisabCard}
+        {renderFundAndBazarRow}
+        {renderDutyCard}
+        {renderNoticePreview}
+        {renderInviteCard}
+        {renderQuickLinks}
+      </div>
+
+      {/* Desktop Layout: clean 2-column masonry (max-w-[1200px] via AppShellPage) */}
+      <div className="hidden lg:block space-y-5">
+        {renderLeftBanner}
+        <div className="grid grid-cols-12 gap-6 items-start">
+          {/* Left Column: Header, আজকের মিল, আমার হিসাব, Quick links */}
+          <div className="col-span-7 space-y-5 min-w-0">
+            {renderMessHeader}
+            {renderTodayMealCard}
+            {renderMyHisabCard}
+            {renderQuickLinks}
+          </div>
+
+          {/* Right Column: Action strip, ফান্ড ও বাজার, আজকের ডিউটি, নোটিশ preview, Invite card */}
+          <div className="col-span-5 space-y-5 min-w-0">
+            {renderActionStrip}
+            {renderFundAndBazarRow}
+            {renderDutyCard}
+            {renderNoticePreview}
+            {renderInviteCard}
+          </div>
+        </div>
+      </div>
+
+      {/* Mess Switcher Sheet (when user belongs to > 1 mess) */}
+      {switchSheetOpen && canSwitchMess && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="home-mess-switch-title"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#14201A]/45 backdrop-blur-[2px] p-0 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSwitchSheetOpen(false);
+          }}
+        >
+          <div className="w-full sm:max-w-md max-h-[80dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#E3E9E4] flex items-center justify-between gap-2">
+              <h2 id="home-mess-switch-title" className="text-base font-bold text-[#14201A]">
+                {bi('মেস বদলান', 'Switch mess')}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setSwitchSheetOpen(false)}
+                aria-label={t('common.close')}
+                className="w-9 h-9 rounded-xl hover:bg-[#F7F8F5] text-[#5B6B62] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto divide-y divide-[#E3E9E4]">
+              {messes.map((item) => {
+                const isSelected = item.id === mess.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => void handleSwitchMess(item.id, item.name)}
+                    className={`w-full px-5 py-4 text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                      isSelected ? 'bg-[#EAF4EE]/60' : 'hover:bg-[#F7F8F5]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span
+                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                          isSelected
+                            ? 'bg-[#0B5D3B] text-white'
+                            : 'bg-[#F7F8F5] text-[#0B5D3B] border border-[#E3E9E4]'
+                        }`}
+                      >
+                        <Home className="w-5 h-5" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-[#14201A] truncate">
+                          {item.name}
+                        </div>
+                        <div className="text-xs text-[#5B6B62]">
+                          {item.myStatus === 'left'
+                            ? t('common.left')
+                            : item.myRole === 'manager'
+                              ? t('common.manager')
+                              : t('common.member')}
+                        </div>
+                      </div>
+                    </div>
+                    {isSelected && (
+                      <span className="w-7 h-7 rounded-full bg-[#0B5D3B] text-white flex items-center justify-center shrink-0">
+                        <Check className="w-4 h-4" />
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+};
