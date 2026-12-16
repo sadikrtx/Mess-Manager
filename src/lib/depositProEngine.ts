@@ -312,7 +312,7 @@ export function expectedRemainingMeals(params: {
         dinner: true,
       };
       total +=
-        (day.breakfast ? w.breakfast : 0) +
+        (day.breakfast && mealSettings.breakfastEnabled ? w.breakfast : 0) +
         (day.lunch ? w.lunch : 0) +
         (day.dinner ? w.dinner : 0);
     }

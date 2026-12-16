@@ -146,7 +146,7 @@ export const MealPlanSheet: React.FC<SheetBaseProps> = ({
   const [weekly, setWeekly] = useState<WeeklyPlan>(() =>
     makeWeeklyPlan({ breakfast: true, lunch: true, dinner: true })
   );
-  const [effectiveFrom, setEffectiveFrom] = useState(today);
+  const [effectiveFrom, setEffectiveFrom] = useState(addDaysYMD(today, 1));
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -157,7 +157,9 @@ export const MealPlanSheet: React.FC<SheetBaseProps> = ({
         ? (JSON.parse(JSON.stringify(current.weekly)) as WeeklyPlan)
         : makeWeeklyPlan({ breakfast: true, lunch: true, dinner: true })
     );
-    setEffectiveFrom(today);
+    // Self-edit plans start tomorrow (today's meals are cutoff-locked);
+    // manager may still set a plan effective today.
+    setEffectiveFrom(actor.isManager ? today : addDaysYMD(today, 1));
     setConfirming(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, member.id]);
@@ -329,7 +331,7 @@ export const MealPlanSheet: React.FC<SheetBaseProps> = ({
         <input
           id="plan-effective"
           type="date"
-          min={today}
+          min={actor.isManager ? today : addDaysYMD(today, 1)}
           value={effectiveFrom}
           onChange={(e) => {
             setEffectiveFrom(e.target.value);
@@ -339,8 +341,8 @@ export const MealPlanSheet: React.FC<SheetBaseProps> = ({
         />
         <p className="text-xs text-[#5B6B62]">
           {bi(
-            'আগের দিনের মিল বদলাবে না। একদিনের জন্য মিল বদলালে শুধু ওই দিনই বদলাবে, প্ল্যান ঠিক থাকবে।',
-            'Past days never change. A one-day meal change affects only that day, not the plan.'
+            'আগের দিনের মিল বদলাবে না। নিজের প্ল্যান আগামীকাল থেকে কার্যকর হয় — আজকের মিল বদলাতে মিল ট্যাব ব্যবহার করুন।',
+            'Past days never change. Your own plan starts tomorrow — use the Meal tab to change today.'
           )}
         </p>
         {needsApproval && (
@@ -383,7 +385,7 @@ export const MealPlanSheet: React.FC<SheetBaseProps> = ({
           {history.map((plan, idx) => {
             const newer = history[idx - 1];
             const rangeEnd =
-              plan.status === 'active' || !newer
+              !newer || newer.status === 'pending' || newer.status === 'rejected'
                 ? bi('চলমান', 'ongoing')
                 : formatDisplayDate(addDaysYMD(newer.effectiveFrom, -1), lang);
             return (

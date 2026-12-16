@@ -2088,6 +2088,31 @@ service cloud.firestore {
         && (!('lastReadMessageId' in data) || data.lastReadMessageId == null || isValidId(data.lastReadMessageId));
     }
 
+    // Poll vote-count integrity: one ballot may move each option count by
+    // at most 1 (new vote 0/+1, vote change -1/0/+1 per option). Without
+    // this a member could write arbitrary optionCounts directly.
+    function pollOptionCount(counts, options, idx) {
+      return idx < options.size() && options[idx].id in counts
+        ? counts[options[idx].id]
+        : 0;
+    }
+    function pollCountDeltaOk(oldCounts, newCounts, options, idx) {
+      let delta = pollOptionCount(newCounts, options, idx)
+        - pollOptionCount(oldCounts, options, idx);
+      return pollOptionCount(newCounts, options, idx) is int
+        && pollOptionCount(newCounts, options, idx) >= 0
+        && delta >= -1 && delta <= 1;
+    }
+    function pollCountsDeltaOk(oldCounts, newCounts, options) {
+      return newCounts.size() == oldCounts.size()
+        && pollCountDeltaOk(oldCounts, newCounts, options, 0)
+        && pollCountDeltaOk(oldCounts, newCounts, options, 1)
+        && pollCountDeltaOk(oldCounts, newCounts, options, 2)
+        && pollCountDeltaOk(oldCounts, newCounts, options, 3)
+        && pollCountDeltaOk(oldCounts, newCounts, options, 4)
+        && pollCountDeltaOk(oldCounts, newCounts, options, 5);
+    }
+
     // Validation Blueprint: Poll (Prompt 19)
     function isValidPoll(data, messId) {
       return data.keys().hasAll([
@@ -3163,7 +3188,8 @@ service cloud.firestore {
             || (isActiveMessMember(messId)
               && incoming().memberId == request.auth.uid
               && (incoming().status == 'pending'
-                || (incoming().status == 'active' && messPlanSelfEditAllowed(messId))))
+                || (incoming().status == 'active' && messPlanSelfEditAllowed(messId)
+                  && incoming().effectiveFrom > dhakaTodayYMD())))
           );
         allow update: if isSignedIn() && isValidId(messId) && isValidId(planId)
           && isMessActive(messId)
@@ -3179,6 +3205,7 @@ service cloud.firestore {
             || (isActiveMessMember(messId)
               && existing().memberId == request.auth.uid
               && existing().status == 'active'
+              && existing().effectiveFrom > dhakaTodayYMD()
               && incoming().status == 'superseded')
           );
         allow delete: if false;
@@ -4513,8 +4540,16 @@ service cloud.firestore {
             (existing().status == 'open'
               && request.time < existing().deadlineAt
               && !isOfflineMessMember(messId, request.auth.uid)
-              && incoming().totalVotes >= existing().totalVotes
-              && incoming().totalVotes <= existing().totalVotes + 1
+              && pollCountsDeltaOk(existing().optionCounts, incoming().optionCounts, existing().options)
+              && (
+                // First ballot: no receipt before, totalVotes +1 exactly
+                (!exists(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)/voteReceipts/$(request.auth.uid))
+                  && incoming().totalVotes == existing().totalVotes + 1)
+                // Vote change: receipt already existed, totalVotes unchanged
+                || (exists(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)/voteReceipts/$(request.auth.uid))
+                  && existing().allowVoteChange == true
+                  && incoming().totalVotes == existing().totalVotes)
+              )
               && existsAfter(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)/voteReceipts/$(request.auth.uid))
               && incoming().diff(existing()).affectedKeys().hasOnly(['optionCounts', 'totalVotes', 'updatedAt']))
             // Action 2: Manager publishes draft poll

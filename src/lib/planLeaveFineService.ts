@@ -324,6 +324,13 @@ export async function saveMealPlan(params: {
   }
   const needsApproval = isSelf && !params.actor.isManager && !params.selfEditAllowed;
   const status = needsApproval ? 'pending' : 'active';
+  // Regression guard (Prompt 4 cutoff × Prompt 23 plan): a member's own
+  // immediately-active plan must start tomorrow or later — effective today
+  // would rewrite today's already-cutoff meals. Manager-set plans and
+  // pending requests (manager decides) may still start today.
+  if (status === 'active' && !params.actor.isManager && params.effectiveFrom <= today) {
+    throw new Error('নিজের প্ল্যান আগামীকাল থেকে কার্যকর হবে — আজকের মিল বদলাতে মিল ট্যাব ব্যবহার করুন।');
+  }
 
   const batch = writeBatch(db);
   const ref = doc(collection(db, 'messes', params.messId, 'mealPlans'));
@@ -342,12 +349,16 @@ export async function saveMealPlan(params: {
   });
   if (status === 'active') {
     for (const old of params.existingPlans) {
-      if (old.memberId === params.member.id && old.status === 'active') {
-        batch.update(doc(db, 'messes', params.messId, 'mealPlans', old.id), {
-          status: 'superseded',
-          updatedAt: serverTimestamp(),
-        });
-      }
+      if (old.memberId !== params.member.id || old.status !== 'active') continue;
+      // Member actor: only future-dated plans may be superseded directly
+      // (rules enforce this too). A currently-effective plan stays 'active'
+      // in storage; planForMemberOnDate picks the newer effectiveFrom from
+      // its start date, so past/today meals never change.
+      if (!params.actor.isManager && old.effectiveFrom <= today) continue;
+      batch.update(doc(db, 'messes', params.messId, 'mealPlans', old.id), {
+        status: 'superseded',
+        updatedAt: serverTimestamp(),
+      });
     }
   }
   queueAuditLogInBatch(batch, params.messId, {
