@@ -503,8 +503,13 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
         <section className="lg:col-span-7 rounded-2xl bg-[#063D27] text-white p-5 sm:p-6 shadow-soft flex flex-col justify-between gap-4">
           <div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs sm:text-sm font-semibold text-white/80">
+              <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-white/80">
                 {t('hisab.mealRate')}
+                {isCurrentMonth && (
+                  <span className="rounded-full bg-white/10 border border-white/20 px-2 py-0.5 text-[10px] font-bold text-white/90">
+                    {bi('আজ পর্যন্ত', 'Up to today')}
+                  </span>
+                )}
               </span>
               {isLoading && (
                 <span className="text-xs text-white/70">{bi('হিসাব হচ্ছে…', 'Calculating…')}</span>
