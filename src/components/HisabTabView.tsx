@@ -51,6 +51,17 @@ import { MonthCloseFlowSheet } from './MonthCloseFlowSheet';
 import { MonthComparisonCard } from './MonthComparisonCard';
 import { MonthReopenSheet } from './MonthReopenSheet';
 import { MonthVersionsSheet } from './MonthVersionsSheet';
+import {
+  BudgetCapCard,
+  BudgetForecastCard,
+  financeSettingsOf,
+  useFinanceAlertWatcher,
+} from './FinanceAlertCards';
+import {
+  computeBudgetForecast,
+  expectedRemainingMeals,
+  isLowFund,
+} from '../lib/depositProEngine';
 
 interface HisabTabViewProps {
   mess: MessWithRole;
@@ -346,6 +357,40 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
       : null;
 
   const isCurrentMonth = monthRange.monthKey === currentMonthRange.monthKey;
+
+  // Prompt 24: budget forecast (estimate only) + cap/low-fund alerts.
+  const forecast = useMemo(() => {
+    if (!hisab || !isCurrentMonth || isClosedMonth) return null;
+    return computeBudgetForecast({
+      monthStartDate: monthRange.startDate,
+      monthEndDate: monthRange.endDate,
+      todayYMD,
+      bazarSoFar: hisab.totalBazar,
+      mealsSoFar: hisab.totalMeals,
+      expectedRemainingMeals: expectedRemainingMeals({
+        members,
+        mealSettings: mess.mealSettings,
+        planLeave: planLeave.ready ? planLeave : null,
+        todayYMD,
+        monthEndDate: monthRange.endDate,
+      }),
+    });
+  }, [hisab, isCurrentMonth, isClosedMonth, monthRange, todayYMD, members, mess.mealSettings, planLeave]);
+
+  useFinanceAlertWatcher({
+    mess,
+    isActiveManager,
+    managerUid: user?.uid ?? null,
+    managerName,
+    ready: Boolean(hisab) && isCurrentMonth && !isClosedMonth,
+    fundBalance: hisab ? hisab.fundBalance : null,
+    monthBazar: hisab ? hisab.totalBazar : null,
+    monthKey: monthRange.monthKey,
+  });
+
+  const lowFundWarning = Boolean(
+    hisab && isLowFund(financeSettingsOf(mess), hisab.fundBalance)
+  );
   const canGoNext = monthRange.monthKey < maxMonthRange.monthKey;
   const isLoading = !isClosedMonth && !inputsReady;
 
@@ -922,7 +967,9 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
           className={`w-full rounded-2xl bg-white border-2 shadow-soft p-4 sm:p-5 text-left transition-colors cursor-pointer block ${
             hisab.fundSummary.isNegative
               ? 'border-[#DC2626]/40 hover:border-[#DC2626]/65'
-              : 'border-[#0B5D3B]/25 hover:border-[#0B5D3B]/50'
+              : lowFundWarning
+                ? 'border-[#F97316]/60 hover:border-[#F97316]'
+                : 'border-[#0B5D3B]/25 hover:border-[#0B5D3B]/50'
           }`}
         >
           <div className="flex items-center justify-between gap-3">
@@ -949,12 +996,22 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
                     {formatSignedTaka(hisab.fundBalance)}
                   </span>
                 </div>
-                {hisab.fundSummary.isNegative && (
+                {hisab.fundSummary.isNegative ? (
                   <div className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-[#DC2626]">
                     <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                     <span>{bi('ফান্ডে টাকা কম আছে', 'Fund balance is negative')}</span>
                   </div>
-                )}
+                ) : lowFundWarning ? (
+                  <div className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-[#EA580C]">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {bi(
+                        `সতর্ক সীমা ${formatTaka(financeSettingsOf(mess).lowFundThreshold)}-এর নিচে — জমা নিন`,
+                        `Below your ${formatTaka(financeSettingsOf(mess).lowFundThreshold)} alert limit — collect deposits`
+                      )}
+                    </span>
+                  </div>
+                ) : null}
               </div>
             </div>
             <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
@@ -968,6 +1025,14 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
             <span>{t('finance.fund')} {formatSignedTaka(hisab.fundBalance)}</span>
           </div>
         </button>
+      )}
+
+      {/* Prompt 24: budget forecast (আনুমানিক) + budget cap progress */}
+      {isCurrentMonth && !isClosedMonth && hisab && (
+        <>
+          <BudgetForecastCard forecast={forecast} />
+          <BudgetCapCard mess={mess} monthBazar={hisab.totalBazar} />
+        </>
       )}
 
       {/* Previous-Month Comparison Card (hidden cleanly when previous month has no data) */}

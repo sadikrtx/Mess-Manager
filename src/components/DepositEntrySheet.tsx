@@ -13,7 +13,15 @@ import {
   validateDepositForm,
   type DepositEntry,
 } from '../lib/financeEngine';
-import { createDeposit, updateDeposit } from '../lib/financeService';
+import {
+  createDeposit,
+  fetchDepositsUpToDate,
+  updateDeposit,
+} from '../lib/financeService';
+import {
+  findDuplicateTrxDeposit,
+  normalizeTrxId,
+} from '../lib/depositProEngine';
 import { appendAuditLog } from '../lib/auditService';
 import { getLockedMonthToast } from '../lib/monthCloseEngine';
 import { notifyManagerDepositAdded } from '../lib/notificationService';
@@ -77,6 +85,11 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
   const [methodChip, setMethodChip] = useState<string>('নগদ');
   const [customMethod, setCustomMethod] = useState<string>('');
   const [note, setNote] = useState<string>('');
+  const [trxId, setTrxId] = useState<string>('');
+  const [dupWarning, setDupWarning] = useState<{
+    existing: DepositEntry;
+    reason: string;
+  } | null>(null);
   const [saving, setSaving] = useState<boolean>(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -101,6 +114,8 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
         );
       }
       setNote(editingDeposit.note ?? '');
+      setTrxId(editingDeposit.trxId ?? '');
+      setDupWarning(null);
       setFormError(null);
     } else {
       const preselected = defaultMemberId ? memberById.get(defaultMemberId) : null;
@@ -110,6 +125,8 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
       setMethodChip('নগদ');
       setCustomMethod('');
       setNote('');
+      setTrxId('');
+      setDupWarning(null);
       setFormError(null);
     }
   }, [open, editingDeposit, defaultMemberId, defaultDate, memberById]);
@@ -165,6 +182,47 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
       return;
     }
 
+    // Prompt 24: duplicate TrxID in the same mess warns before save; the
+    // manager may still confirm-save with a reason (audit-logged below).
+    const cleanTrxId = normalizeTrxId(trxId);
+    let duplicateReason: string | null = null;
+    if (cleanTrxId) {
+      if (dupWarning) {
+        if (!dupWarning.reason.trim()) {
+          setFormError(
+            bi(
+              'একই TrxID আবার সেভ করতে কারণ লিখুন।',
+              'Write a reason to save the same TrxID again.'
+            )
+          );
+          return;
+        }
+        duplicateReason = dupWarning.reason.trim();
+      } else {
+        setSaving(true);
+        try {
+          const allDeposits = await fetchDepositsUpToDate(
+            mess.id,
+            '9999-12-31'
+          );
+          const existing = findDuplicateTrxDeposit(
+            allDeposits,
+            cleanTrxId,
+            editingDeposit?.id ?? null
+          );
+          if (existing) {
+            setDupWarning({ existing, reason: '' });
+            setFormError(null);
+            setSaving(false);
+            return;
+          }
+        } catch (err) {
+          console.warn('Duplicate TrxID check skipped:', err);
+        }
+        setSaving(false);
+      }
+    }
+
     const actorName =
       profile?.name ||
       user?.displayName ||
@@ -189,6 +247,8 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
           amount: validation.parsedAmount,
           date,
           method: resolvedMethod,
+          trxId: cleanTrxId,
+          duplicateTrxReason: duplicateReason,
           note,
         });
         void appendAuditLog(mess.id, {
@@ -198,7 +258,7 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
           type: 'deposit',
           monthKey: targetMonthKey,
           memberId,
-          text: `${helperPrefix}${targetMemberName}-এর ${formatShortDayMonth(date)} তারিখের জমা বদলেছেন`,
+          text: `${helperPrefix}${targetMemberName}-এর ${formatShortDayMonth(date)} তারিখের জমা বদলেছেন${cleanTrxId ? ` (TrxID: ${cleanTrxId})` : ''}${duplicateReason ? ` — একই TrxID আবার সেভের কারণ: ${duplicateReason}` : ''}`,
           before: `${formatTaka(editingDeposit.amount)} (${editingDeposit.method})`,
           after: `${formatTaka(validation.parsedAmount)} (${resolvedMethod})`,
         });
@@ -213,6 +273,8 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
           amount: validation.parsedAmount,
           date,
           method: resolvedMethod,
+          trxId: cleanTrxId,
+          duplicateTrxReason: duplicateReason,
           note,
         });
         void appendAuditLog(mess.id, {
@@ -222,7 +284,7 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
           type: 'deposit',
           monthKey: targetMonthKey,
           memberId,
-          text: `${helperPrefix}${targetMemberName}-এর জমা যোগ করেছেন (${formatTaka(validation.parsedAmount)}, ${resolvedMethod})`,
+          text: `${helperPrefix}${targetMemberName}-এর জমা যোগ করেছেন (${formatTaka(validation.parsedAmount)}, ${resolvedMethod}${cleanTrxId ? `, TrxID: ${cleanTrxId}` : ''})${duplicateReason ? ` — একই TrxID আবার সেভের কারণ: ${duplicateReason}` : ''}`,
           before: null,
           after: formatTaka(validation.parsedAmount),
         });
@@ -463,7 +525,71 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
             )}
           </div>
 
-          {/* 5. নোট (optional) */}
+          {/* 5. TrxID (optional, mobile banking) */}
+          <div>
+            <label
+              htmlFor="deposit-trxid-input"
+              className="block text-sm font-bold text-[#14201A] mb-2"
+            >
+              TrxID{' '}
+              <span className="font-normal text-[#5B6B62]">
+                ({bi('ঐচ্ছিক', 'optional')})
+              </span>
+            </label>
+            <input
+              id="deposit-trxid-input"
+              type="text"
+              maxLength={FINANCE_CONSTRAINTS.TRX_ID_MAX}
+              autoCapitalize="characters"
+              placeholder={bi(
+                'বিকাশ/নগদ/রকেটের TrxID থাকলে লিখুন',
+                'bKash/Nagad/Rocket TrxID if any'
+              )}
+              value={trxId}
+              disabled={saving}
+              onChange={(e) => {
+                setTrxId(e.target.value);
+                setDupWarning(null);
+                if (formError) setFormError(null);
+              }}
+              className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-base font-semibold text-[#14201A] uppercase placeholder:normal-case placeholder:font-normal placeholder:text-[#5B6B62]/65 focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
+            />
+            {dupWarning && (
+              <div
+                className="mt-2.5 rounded-xl bg-[#FFFBEB] border-2 border-[#F97316]/60 px-3.5 py-3 space-y-2.5"
+                role="alert"
+              >
+                <p className="text-sm font-bold text-[#92400E]">
+                  {bi(
+                    `সাবধান! এই TrxID (${normalizeTrxId(trxId)}) দিয়ে আগেই একটি জমা আছে — ${memberById.get(dupWarning.existing.memberId)?.name ?? 'সদস্য'}, ${formatTaka(dupWarning.existing.amount)}, ${dupWarning.existing.date}। ভুল করে দুইবার জমা হচ্ছে না তো?`,
+                    `Warning! This TrxID (${normalizeTrxId(trxId)}) already has a deposit — ${memberById.get(dupWarning.existing.memberId)?.name ?? 'member'}, ${formatTaka(dupWarning.existing.amount)}, ${dupWarning.existing.date}. Is this a double entry?`
+                  )}
+                </p>
+                <input
+                  type="text"
+                  maxLength={FINANCE_CONSTRAINTS.DUPLICATE_TRX_REASON_MAX}
+                  placeholder={bi(
+                    'তবু সেভ করতে হলে কারণ লিখুন (ইতিহাসে থাকবে)',
+                    'To save anyway, write a reason (kept in history)'
+                  )}
+                  value={dupWarning.reason}
+                  disabled={saving}
+                  onChange={(e) =>
+                    setDupWarning({ ...dupWarning, reason: e.target.value })
+                  }
+                  className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#F97316]/50 text-sm text-[#14201A] focus:outline-none focus:border-[#F97316]"
+                />
+                <p className="text-xs font-semibold text-[#92400E]">
+                  {bi(
+                    'কারণ লিখে আবার সেভ বাটনে চাপ দিন।',
+                    'Write the reason, then press save again.'
+                  )}
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* 6. নোট (optional) */}
           <div>
             <label
               htmlFor="deposit-note-input"

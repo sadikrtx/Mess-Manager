@@ -3,6 +3,8 @@ import {
   AlertCircle,
   Ban,
   Calendar,
+  Check,
+  Copy,
   CreditCard,
   Loader2,
   Lock,
@@ -35,6 +37,8 @@ interface DepositDetailSheetProps {
   members: MessMember[];
   actorUid: string;
   isMonthClosed?: boolean;
+  /** Prompt 24: only the manager/helper or the deposit owner sees TrxID */
+  canViewTrx?: boolean;
   onClose: () => void;
   onRequestEdit: (deposit: DepositEntry) => void;
   onMutated: () => void;
@@ -46,6 +50,7 @@ export const DepositDetailSheet: React.FC<DepositDetailSheetProps> = ({
   members,
   actorUid,
   isMonthClosed = false,
+  canViewTrx = false,
   onClose,
   onRequestEdit,
   onMutated,
@@ -57,6 +62,7 @@ export const DepositDetailSheet: React.FC<DepositDetailSheetProps> = ({
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [trxCopied, setTrxCopied] = useState(false);
 
   useEffect(() => {
     setConfirmVoid(false);
@@ -252,6 +258,53 @@ export const DepositDetailSheet: React.FC<DepositDetailSheetProps> = ({
               </div>
             </div>
           </div>
+
+          {/* TrxID (Prompt 24) */}
+          {canViewTrx && deposit.trxId && (
+            <div>
+              <div className="text-xs font-bold text-[#5B6B62] mb-1">TrxID</div>
+              <div className="flex items-center gap-2 rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] p-3">
+                <span className="flex-1 min-w-0 text-sm font-extrabold tracking-wide text-[#14201A] break-all">
+                  {deposit.trxId}
+                </span>
+                <button
+                  type="button"
+                  aria-label={bi('TrxID কপি করুন', 'Copy TrxID')}
+                  onClick={() => {
+                    void navigator.clipboard
+                      ?.writeText(deposit.trxId ?? '')
+                      .then(() => {
+                        setTrxCopied(true);
+                        showToast(bi('TrxID কপি হয়েছে ✓', 'TrxID copied ✓'));
+                        setTimeout(() => setTrxCopied(false), 2000);
+                      })
+                      .catch(() =>
+                        showToast(
+                          bi('কপি করা যায়নি', 'Could not copy'),
+                          'error'
+                        )
+                      );
+                  }}
+                  className="min-h-[40px] px-3 rounded-lg bg-white border border-[#E3E9E4] text-xs font-bold text-[#0B5D3B] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  {trxCopied ? (
+                    <Check className="w-4 h-4" />
+                  ) : (
+                    <Copy className="w-4 h-4" />
+                  )}
+                  {bi('কপি', 'Copy')}
+                </button>
+              </div>
+              {deposit.duplicateTrxReason && (
+                <p className="mt-1.5 text-xs font-semibold text-[#92400E]">
+                  {bi(
+                    `একই TrxID আবার সেভের কারণ: ${deposit.duplicateTrxReason}`,
+                    `Saved again with same TrxID — reason: ${deposit.duplicateTrxReason}`
+                  )}
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Note */}
           {deposit.note && (

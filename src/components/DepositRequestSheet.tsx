@@ -9,6 +9,7 @@ import {
   validateDepositRequestForm,
 } from '../lib/financeEngine';
 import { createDepositRequest } from '../lib/financeService';
+import { normalizeTrxId } from '../lib/depositProEngine';
 import { notifyDepositRequestSubmitted } from '../lib/notificationService';
 import { generateClientEntryId } from '../lib/offlineSyncEngine';
 import { useMess } from '../contexts/MessContext';
@@ -43,6 +44,7 @@ export const DepositRequestSheet: React.FC<DepositRequestSheetProps> = ({
   const [methodChip, setMethodChip] = useState<string>('নগদ');
   const [customMethod, setCustomMethod] = useState('');
   const [note, setNote] = useState('');
+  const [trxId, setTrxId] = useState('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -53,6 +55,7 @@ export const DepositRequestSheet: React.FC<DepositRequestSheetProps> = ({
     setMethodChip('নগদ');
     setCustomMethod('');
     setNote('');
+    setTrxId('');
     setFormError(null);
   }, [open, todayYMD]);
 
@@ -107,6 +110,7 @@ export const DepositRequestSheet: React.FC<DepositRequestSheetProps> = ({
         memberName: actorName,
         amount: validation.parsedAmount,
         method: resolvedMethod,
+        trxId: normalizeTrxId(trxId),
         note: note.trim() ? note.trim() : null,
         actorUid: memberUid,
         createdAtMs: Date.now(),
@@ -132,6 +136,7 @@ export const DepositRequestSheet: React.FC<DepositRequestSheetProps> = ({
         amount: validation.parsedAmount,
         date,
         method: resolvedMethod,
+        trxId: normalizeTrxId(trxId),
         note,
       });
       void notifyDepositRequestSubmitted({
@@ -306,6 +311,33 @@ export const DepositRequestSheet: React.FC<DepositRequestSheetProps> = ({
                 className="mt-2.5 w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-sm text-[#14201A] focus:outline-none focus:border-[#0B5D3B]"
               />
             )}
+          </div>
+
+          {/* TrxID (optional) */}
+          <div>
+            <label
+              htmlFor="req-trxid-input"
+              className="block text-sm font-bold text-[#14201A] mb-2"
+            >
+              TrxID{' '}
+              <span className="font-normal text-[#5B6B62]">
+                ({bi('ঐচ্ছিক', 'optional')})
+              </span>
+            </label>
+            <input
+              id="req-trxid-input"
+              type="text"
+              maxLength={FINANCE_CONSTRAINTS.TRX_ID_MAX}
+              autoCapitalize="characters"
+              placeholder={bi(
+                'বিকাশ/নগদ/রকেটের TrxID থাকলে লিখুন',
+                'bKash/Nagad/Rocket TrxID if any'
+              )}
+              value={trxId}
+              disabled={saving}
+              onChange={(e) => setTrxId(e.target.value)}
+              className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-base font-semibold text-[#14201A] uppercase placeholder:normal-case placeholder:font-normal placeholder:text-[#5B6B62]/65 focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
+            />
           </div>
 
           {/* Note */}

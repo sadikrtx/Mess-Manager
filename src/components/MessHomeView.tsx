@@ -129,6 +129,16 @@ import {
   subscribeMessMeetings,
 } from '../lib/meetingService';
 import { InviteCard } from './InviteCard';
+import {
+  BudgetCapCard,
+  BudgetForecastCard,
+  LowFundBanner,
+  useFinanceAlertWatcher,
+} from './FinanceAlertCards';
+import {
+  computeBudgetForecast,
+  expectedRemainingMeals,
+} from '../lib/depositProEngine';
 
 interface MessHomeViewProps {
   mess: MessWithRole;
@@ -639,6 +649,52 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
   };
 
   const fundSummary = liveHisab?.fundSummary ?? null;
+
+  // Prompt 24: low-fund banner, budget forecast (আনুমানিক), cap alerts.
+  const forecast = useMemo(() => {
+    if (!liveHisab || financeLoading) return null;
+    return computeBudgetForecast({
+      monthStartDate: currentMonthRange.startDate,
+      monthEndDate: currentMonthRange.endDate,
+      todayYMD,
+      bazarSoFar: liveHisab.totalBazar,
+      mealsSoFar: liveHisab.totalMeals,
+      expectedRemainingMeals: expectedRemainingMeals({
+        members,
+        mealSettings: mess.mealSettings,
+        planLeave: planLeave.ready ? planLeave : null,
+        todayYMD,
+        monthEndDate: currentMonthRange.endDate,
+      }),
+    });
+  }, [liveHisab, financeLoading, currentMonthRange, todayYMD, members, mess.mealSettings, planLeave]);
+
+  useFinanceAlertWatcher({
+    mess,
+    isActiveManager,
+    managerUid: user?.uid ?? null,
+    managerName: profile?.name || user?.displayName || 'ম্যানেজার',
+    ready: Boolean(liveHisab) && !financeLoading && !isLeft,
+    fundBalance: fundSummary ? fundSummary.balance : null,
+    monthBazar: liveHisab ? liveHisab.totalBazar : null,
+    monthKey: currentMonthRange.monthKey,
+  });
+
+  const renderFinanceAlerts = !isLeft ? (
+    <>
+      <LowFundBanner
+        mess={mess}
+        fundBalance={financeLoading ? null : (fundSummary?.balance ?? null)}
+        onOpen={() => navigate(`/app/deposits${messQuery}`)}
+      />
+      {!financeLoading && liveHisab && (
+        <>
+          <BudgetForecastCard forecast={forecast} compact />
+          <BudgetCapCard mess={mess} monthBazar={liveHisab.totalBazar} />
+        </>
+      )}
+    </>
+  ) : null;
 
   const monthFixedSummary = useMemo(() => {
     if (!hisabRaw) return null;
@@ -2183,6 +2239,7 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
         {renderTodayMealCard}
         {renderMyHisabCard}
         {renderFundAndBazarRow}
+        {renderFinanceAlerts}
         {renderDutyCard}
         {renderNoticePreview}
         {renderMessChatCard}
@@ -2208,6 +2265,7 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
           <div className="col-span-5 space-y-5 min-w-0">
             {renderActionStrip}
             {renderFundAndBazarRow}
+            {renderFinanceAlerts}
             {renderDutyCard}
             {renderNoticePreview}
             {renderMessChatCard}

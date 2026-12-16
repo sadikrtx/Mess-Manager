@@ -49,9 +49,16 @@ import {
 } from '../lib/financeEngine';
 import {
   confirmDepositRequest,
+  fetchDepositsUpToDate,
   fetchFundBalanceSnapshot,
   rejectDepositRequest,
 } from '../lib/financeService';
+import {
+  findDuplicateTrxDeposit,
+  normalizeTrxId,
+} from '../lib/depositProEngine';
+import { DEPOSIT_METHOD_CHIPS } from '../lib/financeEngine';
+import { FinanceAlertSettingsCard } from '../components/FinanceAlertCards';
 import { buildMemberLookupById, type MessMember } from '../lib/messService';
 import { appendAuditLog } from '../lib/auditService';
 import { getLockedMonthToast } from '../lib/monthCloseEngine';
@@ -96,6 +103,13 @@ export const DepositsPage: React.FC = () => {
   const [detailDeposit, setDetailDeposit] = useState<DepositEntry | null>(null);
   const [historyMember, setHistoryMember] = useState<MessMember | null>(null);
   const [reqBusyId, setReqBusyId] = useState<string | null>(null);
+  const [methodFilter, setMethodFilter] = useState<string>('all');
+  const [trxSearch, setTrxSearch] = useState('');
+  const [dupConfirm, setDupConfirm] = useState<{
+    req: DepositRequestEntry;
+    existing: DepositEntry;
+    reason: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!selectedMess) return;
@@ -208,9 +222,22 @@ export const DepositsPage: React.FC = () => {
     return monthDeposits.filter((d) => filterTargetIds.has(d.memberId));
   }, [monthDeposits, filterTargetIds]);
 
+  const searchedMonthDeposits = useMemo(() => {
+    const needle = trxSearch.trim().toUpperCase();
+    return filteredMonthDeposits.filter((d) => {
+      if (methodFilter !== 'all' && d.method !== methodFilter) return false;
+      if (!needle) return true;
+      const ownerName = memberById.get(d.memberId)?.name ?? '';
+      return (
+        (d.trxId ?? '').toUpperCase().includes(needle) ||
+        ownerName.toUpperCase().includes(needle)
+      );
+    });
+  }, [filteredMonthDeposits, methodFilter, trxSearch, memberById]);
+
   const depositDateGroups = useMemo(
-    () => groupDepositsByDate(filteredMonthDeposits),
-    [filteredMonthDeposits]
+    () => groupDepositsByDate(searchedMonthDeposits),
+    [searchedMonthDeposits]
   );
 
   const filteredMemberObj = memberFilterId ? memberById.get(memberFilterId) ?? null : null;
@@ -304,7 +331,10 @@ export const DepositsPage: React.FC = () => {
   const isCurrentMonthClosed =
     monthsByKey.get(currentMonthRange.monthKey)?.status === 'closed';
 
-  const handleConfirmRequest = async (req: DepositRequestEntry) => {
+  const handleConfirmRequest = async (
+    req: DepositRequestEntry,
+    duplicateReason?: string
+  ) => {
     if (!isOnline) {
       showToast(t('common.offlineDisabled'), 'error');
       return;
@@ -318,13 +348,32 @@ export const DepositsPage: React.FC = () => {
       return;
     }
     if (!canManageDeposits || reqBusyId) return;
+    // Prompt 24: warn before confirming a request whose TrxID already exists.
+    const reqTrxId = normalizeTrxId(req.trxId);
+    if (reqTrxId && duplicateReason === undefined) {
+      try {
+        const allDeposits = await fetchDepositsUpToDate(
+          selectedMess.id,
+          '9999-12-31'
+        );
+        const existing = findDuplicateTrxDeposit(allDeposits, reqTrxId);
+        if (existing) {
+          setDupConfirm({ req, existing, reason: '' });
+          return;
+        }
+      } catch (err) {
+        console.warn('Duplicate TrxID check skipped:', err);
+      }
+    }
     setReqBusyId(req.id);
     try {
       await confirmDepositRequest({
         messId: selectedMess.id,
         request: req,
         managerUid: user.uid,
+        duplicateTrxReason: duplicateReason ?? null,
       });
+      setDupConfirm(null);
       const member = memberById.get(req.memberId);
       const memberName = member?.name ?? 'সদস্য';
       void appendAuditLog(selectedMess.id, {
@@ -334,7 +383,7 @@ export const DepositsPage: React.FC = () => {
         type: 'deposit',
         monthKey: reqMonthKey,
         memberId: req.memberId,
-        text: `${depositHelperPrefix}${memberName}-এর ${formatTaka(req.amount)} জমার অনুরোধ নিশ্চিত করেছেন`,
+        text: `${depositHelperPrefix}${memberName}-এর ${formatTaka(req.amount)} জমার অনুরোধ নিশ্চিত করেছেন${reqTrxId ? ` (TrxID: ${reqTrxId})` : ''}${duplicateReason ? ` — একই TrxID আবার সেভের কারণ: ${duplicateReason}` : ''}`,
         before: 'অপেক্ষমাণ',
         after: 'নিশ্চিত',
       });
@@ -615,6 +664,56 @@ export const DepositsPage: React.FC = () => {
           </button>
         )}
 
+        {/* Prompt 24: duplicate TrxID confirm-save with reason */}
+        {dupConfirm && (
+          <section
+            className="rounded-2xl bg-[#FFFBEB] border-2 border-[#F97316]/60 shadow-soft p-4 sm:p-5 space-y-3"
+            role="alert"
+          >
+            <h2 className="text-sm sm:text-base font-extrabold text-[#92400E]">
+              {bi('সাবধান! একই TrxID আবার আসছে', 'Warning! Duplicate TrxID')}
+            </h2>
+            <p className="text-sm font-semibold text-[#7C2D12]">
+              {bi(
+                `TrxID ${normalizeTrxId(dupConfirm.req.trxId)} দিয়ে আগেই জমা আছে — ${memberById.get(dupConfirm.existing.memberId)?.name ?? 'সদস্য'}, ${formatTaka(dupConfirm.existing.amount)}, ${dupConfirm.existing.date}। তবু নিশ্চিত করতে কারণ লিখুন (ইতিহাসে থাকবে)।`,
+                `TrxID ${normalizeTrxId(dupConfirm.req.trxId)} already has a deposit — ${memberById.get(dupConfirm.existing.memberId)?.name ?? 'member'}, ${formatTaka(dupConfirm.existing.amount)}, ${dupConfirm.existing.date}. To confirm anyway, write a reason (kept in history).`
+              )}
+            </p>
+            <input
+              type="text"
+              maxLength={200}
+              value={dupConfirm.reason}
+              placeholder={bi('কারণ লিখুন', 'Write the reason')}
+              onChange={(e) =>
+                setDupConfirm({ ...dupConfirm, reason: e.target.value })
+              }
+              className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#F97316]/50 text-sm text-[#14201A] focus:outline-none focus:border-[#F97316]"
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={!dupConfirm.reason.trim() || reqBusyId !== null}
+                onClick={() =>
+                  void handleConfirmRequest(
+                    dupConfirm.req,
+                    dupConfirm.reason.trim()
+                  )
+                }
+                className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-bold text-sm disabled:opacity-50 cursor-pointer"
+              >
+                {bi('কারণসহ নিশ্চিত করুন', 'Confirm with reason')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setDupConfirm(null)}
+                className="min-h-[48px] px-4 rounded-xl border border-[#E3E9E4] bg-white font-bold text-sm text-[#14201A] cursor-pointer"
+              >
+                {t('common.cancel')}
+              </button>
+            </div>
+          </section>
+        )}
+
         {/* 4. Manager / Helper Pending Deposit Requests */}
         {canManageDeposits && pendingRequests.length > 0 && (
           <section className="rounded-2xl bg-[#FFFBEB] border-2 border-[#D97706]/40 shadow-soft overflow-hidden">
@@ -642,6 +741,11 @@ export const DepositsPage: React.FC = () => {
                             {getDepositMethodLabel(req.method, lang)}
                           </span>
                         </div>
+                        {req.trxId && (
+                          <p className="mt-1 text-xs font-bold text-[#0B5D3B] break-all">
+                            TrxID: {req.trxId}
+                          </p>
+                        )}
                         {req.note && (
                           <p className="mt-1 text-xs text-[#5B6B62] break-words">
                             {req.note}
@@ -766,6 +870,7 @@ export const DepositsPage: React.FC = () => {
                       </div>
                       <div className="mt-0.5 text-xs font-medium text-[#5B6B62] tabular-nums">
                         {formatDisplayDate(req.date, lang)} · {getDepositMethodLabel(req.method, lang)}
+                        {req.trxId ? ` · TrxID: ${req.trxId}` : ''}
                       </div>
                     </div>
                   </div>
@@ -851,6 +956,42 @@ export const DepositsPage: React.FC = () => {
             </div>
           </section>
         )}
+
+        {/* Prompt 24: search by TrxID/name + filter by method */}
+        <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-4 space-y-3">
+          <input
+            type="search"
+            value={trxSearch}
+            onChange={(e) => setTrxSearch(e.target.value)}
+            placeholder={bi(
+              'TrxID বা সদস্যের নাম দিয়ে খুঁজুন',
+              'Search by TrxID or member name'
+            )}
+            aria-label={bi('জমা খুঁজুন', 'Search deposits')}
+            className="w-full min-h-[48px] px-3.5 rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] text-base text-[#14201A] placeholder:text-[#5B6B62]/65 focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
+          />
+          <div className="flex flex-wrap gap-2">
+            {['all', ...DEPOSIT_METHOD_CHIPS].map((chip) => {
+              const active = methodFilter === chip;
+              return (
+                <button
+                  key={chip}
+                  type="button"
+                  onClick={() => setMethodFilter(chip)}
+                  className={`min-h-[40px] px-3.5 rounded-full text-sm font-bold transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#0B5D3B] text-white'
+                      : 'bg-[#F7F8F5] border border-[#E3E9E4] text-[#14201A] hover:bg-[#EAF4EE]'
+                  }`}
+                >
+                  {chip === 'all'
+                    ? bi('সব মাধ্যম', 'All methods')
+                    : getDepositMethodLabel(chip, lang)}
+                </button>
+              );
+            })}
+          </div>
+        </section>
 
         {/* Optional Active Member Filter Pill (from হিসাব detail quick link) */}
         {memberFilterId && (
@@ -974,6 +1115,14 @@ export const DepositsPage: React.FC = () => {
                                 </span>
                               )}
                             </div>
+                            {dep.trxId &&
+                              (canManageDeposits ||
+                                dep.memberId === myMember?.id ||
+                                dep.memberId === user.uid) && (
+                                <p className="mt-1 text-xs font-bold text-[#0B5D3B] break-all">
+                                  TrxID: {dep.trxId}
+                                </p>
+                              )}
                             {dep.note && (
                               <p className="mt-1 text-xs text-[#5B6B62] line-clamp-1 break-words">
                                 {dep.note}
@@ -998,6 +1147,15 @@ export const DepositsPage: React.FC = () => {
               </section>
             ))}
           </div>
+        )}
+        {/* Prompt 24: manager fund-alert + budget settings */}
+        {isActiveManager && (
+          <FinanceAlertSettingsCard
+            mess={selectedMess}
+            managerUid={user.uid}
+            managerName={profile?.name || user.displayName || 'ম্যানেজার'}
+            monthKey={currentMonthRange.monthKey}
+          />
         )}
       </main>
 
@@ -1119,6 +1277,12 @@ export const DepositsPage: React.FC = () => {
         members={members}
         actorUid={user.uid}
         isMonthClosed={isMonthClosed}
+        canViewTrx={Boolean(
+          detailDeposit &&
+            (canManageDeposits ||
+              detailDeposit.memberId === myMember?.id ||
+              detailDeposit.memberId === user.uid)
+        )}
         onClose={() => setDetailDeposit(null)}
         onRequestEdit={(dep) => {
           if (isMonthClosed) {
