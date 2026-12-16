@@ -84,7 +84,7 @@ service cloud.firestore {
     function isValidLastMessId(data) {
       return !('lastMessId' in data)
         || data.lastMessId == null
-        || isValidId(data.lastMessId);
+        || idF(data, 'lastMessId');
     }
     function superAdminEmails() {
       return ['sadikrtx3060@gmail.com'];
@@ -130,25 +130,25 @@ service cloud.firestore {
     }
     function isMessMember(messId) {
       return isSignedIn()
-        && exists(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid));
+        && memberExists(messId, request.auth.uid);
     }
     function isActiveMessMember(messId) {
       return isMessMember(messId)
         && isUserActive(request.auth.uid)
-        && (!('status' in get(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)).data)
-            || get(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)).data.status == 'active');
+        && (!('status' in memberData(messId, request.auth.uid))
+            || memberData(messId, request.auth.uid).status == 'active');
     }
     function isMessManager(messId) {
       return isActiveMessMember(messId)
-        && get(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)).data.role == 'manager';
+        && memberData(messId, request.auth.uid).role == 'manager';
     }
     function isMessHelper(messId) {
       return isActiveMessMember(messId)
-        && get(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)).data.role == 'member'
-        && 'isHelper' in get(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)).data
-        && get(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)).data.isHelper == true
-        && (!('isOffline' in get(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)).data)
-          || get(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)).data.isOffline != true);
+        && memberData(messId, request.auth.uid).role == 'member'
+        && 'isHelper' in memberData(messId, request.auth.uid)
+        && memberData(messId, request.auth.uid).isHelper == true
+        && (!('isOffline' in memberData(messId, request.auth.uid))
+          || memberData(messId, request.auth.uid).isOffline != true);
     }
     function isMessManagerOrHelper(messId) {
       return isMessManager(messId) || isMessHelper(messId);
@@ -161,9 +161,6 @@ service cloud.firestore {
     }
     function optNullStr(data, key, max) {
       return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= max);
-    }
-    function optStr(data, key, max) {
-      return !(key in data) || (data[key] is string && data[key].size() <= max);
     }
     function strMax(val, max) {
       return val is string && val.size() <= max;
@@ -180,8 +177,104 @@ service cloud.firestore {
     function sameField(key) {
       return incoming()[key] == existing()[key];
     }
+    function memberExists(messId, memberId) {
+      return exists(/databases/$(database)/documents/messes/$(messId)/members/$(memberId));
+    }
+    function memberData(messId, memberId) {
+      return get(/databases/$(database)/documents/messes/$(messId)/members/$(memberId)).data;
+    }
+    function pollData(messId, pollId) {
+      return get(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)).data;
+    }
+    function meetingData(messId, meetingId) {
+      return get(/databases/$(database)/documents/messes/$(messId)/meetings/$(meetingId)).data;
+    }
+    function messExists(messId) {
+      return exists(/databases/$(database)/documents/messes/$(messId));
+    }
+    function messDoc(messId) {
+      return get(/databases/$(database)/documents/messes/$(messId));
+    }
+    function claimExists(code) {
+      return exists(/databases/$(database)/documents/claimCodes/$(code));
+    }
+    function broadcastExists(id) {
+      return exists(/databases/$(database)/documents/platformBroadcasts/$(id));
+    }
+    function bookingExists(messId, id) {
+      return exists(/databases/$(database)/documents/messes/$(messId)/bookings/$(id));
+    }
+    function handoverAfter(messId) {
+      return getAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active).data;
+    }
+    function canReadMess(messId) {
+      return isSignedIn() && (isMessMember(messId) || isPlatformAdmin());
+    }
+    function inSt(s) {
+      return incoming().status == s;
+    }
+    function exSt(s) {
+      return existing().status == s;
+    }
+    function nowTs(key) {
+      return incoming()[key] == request.time;
+    }
+    function mine(key) {
+      return incoming()[key] == request.auth.uid;
+    }
+    function exMine(key) {
+      return existing()[key] == request.auth.uid;
+    }
+    function tsF(data, key) {
+      return data[key] is timestamp;
+    }
+    function idF(data, key) {
+      return isValidId(data[key]);
+    }
+    function name100(data, key) {
+      return strRange(data[key], 1, 100);
+    }
+    function keysOnly(data, keys) {
+      return data.keys().hasOnly(keys);
+    }
+    function keysAll(data, keys) {
+      return data.keys().hasAll(keys);
+    }
+    function memberAfter(messId, memberId) {
+      return getAfter(/databases/$(database)/documents/messes/$(messId)/members/$(memberId)).data;
+    }
+    function memberExistsAfter(messId, memberId) {
+      return existsAfter(/databases/$(database)/documents/messes/$(messId)/members/$(memberId));
+    }
+    function messAfter(messId) {
+      return getAfter(/databases/$(database)/documents/messes/$(messId)).data;
+    }
+    function messDocAfter(messId) {
+      return getAfter(/databases/$(database)/documents/messes/$(messId));
+    }
+    function messExistsAfter(messId) {
+      return existsAfter(/databases/$(database)/documents/messes/$(messId));
+    }
+    function inviteAfter(code) {
+      return getAfter(/databases/$(database)/documents/invites/$(code));
+    }
+    function inviteExistsAfter(code) {
+      return existsAfter(/databases/$(database)/documents/invites/$(code));
+    }
+    function bookingAfter(messId, id) {
+      return getAfter(/databases/$(database)/documents/messes/$(messId)/bookings/$(id));
+    }
+    function bazarExistsAfter(messId, id) {
+      return existsAfter(/databases/$(database)/documents/messes/$(messId)/bazar/$(id));
+    }
+    function handoverExistsAfter(messId) {
+      return existsAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active);
+    }
+    function dataMess(data, messId) {
+      return data.messId == messId;
+    }
     function exactKeys(data, keys) {
-      return data.keys().hasAll(keys) && data.keys().hasOnly(keys);
+      return keysAll(data, keys) && keysOnly(data, keys);
     }
     function optNullTs(data, key) {
       return !(key in data) || data[key] == null || data[key] is timestamp;
@@ -196,10 +289,10 @@ service cloud.firestore {
       return val is list && val.size() <= max;
     }
     function isOfflineMessMember(messId, memberId) {
-      return !exists(/databases/$(database)/documents/messes/$(messId)/members/$(memberId))
-        || ('isOffline' in get(/databases/$(database)/documents/messes/$(messId)/members/$(memberId)).data
-          && get(/databases/$(database)/documents/messes/$(messId)/members/$(memberId)).data.isOffline == true)
-        || get(/databases/$(database)/documents/messes/$(messId)/members/$(memberId)).data.uid == null;
+      return !memberExists(messId, memberId)
+        || ('isOffline' in memberData(messId, memberId)
+          && memberData(messId, memberId).isOffline == true)
+        || memberData(messId, memberId).uid == null;
     }
     function messPollMemberCreate(messData) {
       return ('pollMemberCreate' in messData) && messData.pollMemberCreate == true;
@@ -241,54 +334,54 @@ service cloud.firestore {
     }
     function isValidDayPlan(d) {
       return d is map
-        && d.keys().hasOnly(['breakfast', 'lunch', 'dinner'])
+        && keysOnly(d, ['breakfast', 'lunch', 'dinner'])
         && d.breakfast is bool && d.lunch is bool && d.dinner is bool;
     }
     function isValidWeeklyPlan(w) {
       return w is map
-        && w.keys().hasOnly(['sat', 'sun', 'mon', 'tue', 'wed', 'thu', 'fri'])
+        && keysOnly(w, ['sat', 'sun', 'mon', 'tue', 'wed', 'thu', 'fri'])
         && isValidDayPlan(w.sat) && isValidDayPlan(w.sun)
         && isValidDayPlan(w.mon) && isValidDayPlan(w.tue)
         && isValidDayPlan(w.wed) && isValidDayPlan(w.thu)
         && isValidDayPlan(w.fri);
     }
     function isValidMealPlanDoc(data) {
-      return data.keys().hasOnly(['messId', 'memberId', 'weekly', 'effectiveFrom', 'status', 'createdBy', 'createdByName', 'decidedBy', 'decidedByName', 'createdAt', 'updatedAt'])
-        && isValidId(data.memberId)
+      return keysOnly(data, ['messId', 'memberId', 'weekly', 'effectiveFrom', 'status', 'createdBy', 'createdByName', 'decidedBy', 'decidedByName', 'createdAt', 'updatedAt'])
+        && idF(data, 'memberId')
         && isValidWeeklyPlan(data.weekly)
         && isValidYMD(data.effectiveFrom)
         && data.status in ['active', 'superseded', 'pending', 'rejected']
-        && isValidId(data.createdBy)
+        && idF(data, 'createdBy')
         && strMax(data.createdByName, 100)
-        && (data.decidedBy == null || isValidId(data.decidedBy))
+        && (data.decidedBy == null || idF(data, 'decidedBy'))
         && (data.decidedByName == null || (strMax(data.decidedByName, 100)));
     }
     function isValidLeaveDoc(data) {
-      return data.keys().hasOnly(['messId', 'memberId', 'fromDate', 'toDate', 'appliesFrom', 'reason', 'status', 'createdBy', 'createdByName', 'decidedBy', 'decidedByName', 'createdAt', 'updatedAt'])
-        && isValidId(data.memberId)
+      return keysOnly(data, ['messId', 'memberId', 'fromDate', 'toDate', 'appliesFrom', 'reason', 'status', 'createdBy', 'createdByName', 'decidedBy', 'decidedByName', 'createdAt', 'updatedAt'])
+        && idF(data, 'memberId')
         && isValidYMD(data.fromDate) && isValidYMD(data.toDate)
         && isValidYMD(data.appliesFrom)
         && data.toDate >= data.fromDate
         && data.appliesFrom >= data.fromDate
         && strMax(data.reason, 300)
         && data.status in ['pending', 'approved', 'rejected', 'cancelled']
-        && isValidId(data.createdBy)
+        && idF(data, 'createdBy')
         && strMax(data.createdByName, 100)
-        && (data.decidedBy == null || isValidId(data.decidedBy))
+        && (data.decidedBy == null || idF(data, 'decidedBy'))
         && (data.decidedByName == null || (strMax(data.decidedByName, 100)));
     }
     function isValidFineDoc(data) {
-      return data.keys().hasOnly(['messId', 'memberId', 'amount', 'reason', 'date', 'note', 'status', 'createdBy', 'createdByName', 'waivedBy', 'waivedByName', 'waiveReason', 'waivedAtMs', 'comments', 'createdAt', 'updatedAt'])
-        && isValidId(data.memberId)
+      return keysOnly(data, ['messId', 'memberId', 'amount', 'reason', 'date', 'note', 'status', 'createdBy', 'createdByName', 'waivedBy', 'waivedByName', 'waiveReason', 'waivedAtMs', 'comments', 'createdAt', 'updatedAt'])
+        && idF(data, 'memberId')
         && (data.amount is int || data.amount is float)
         && data.amount > 0 && data.amount <= 1000000
         && strRange(data.reason, 1, 200)
         && isValidYMD(data.date)
         && strMax(data.note, 300)
         && data.status in ['active', 'waived']
-        && isValidId(data.createdBy)
+        && idF(data, 'createdBy')
         && strMax(data.createdByName, 100)
-        && (data.waivedBy == null || isValidId(data.waivedBy))
+        && (data.waivedBy == null || idF(data, 'waivedBy'))
         && (data.waivedByName == null || (strMax(data.waivedByName, 100)))
         && (data.waiveReason == null || (strMax(data.waiveReason, 300)))
         && (data.waivedAtMs == null || data.waivedAtMs is int)
@@ -302,8 +395,8 @@ service cloud.firestore {
     }
     function isValidMealSettings(ms) {
       return ms is map
-        && ms.keys().hasAll(['breakfastEnabled', 'weights', 'cutoffs'])
-        && ms.keys().hasOnly([
+        && keysAll(ms, ['breakfastEnabled', 'weights', 'cutoffs'])
+        && keysOnly(ms, [
           'breakfastEnabled',
           'weights',
           'cutoffs',
@@ -318,14 +411,14 @@ service cloud.firestore {
         ])
         && ms.breakfastEnabled is bool
         && ms.weights is map
-        && ms.weights.keys().hasAll(['breakfast', 'lunch', 'dinner'])
-        && ms.weights.keys().hasOnly(['breakfast', 'lunch', 'dinner'])
+        && ms.keysAll(weights, ['breakfast', 'lunch', 'dinner'])
+        && ms.keysOnly(weights, ['breakfast', 'lunch', 'dinner'])
         && isValidMealWeight(ms.weights.breakfast)
         && isValidMealWeight(ms.weights.lunch)
         && isValidMealWeight(ms.weights.dinner)
         && ms.cutoffs is map
-        && ms.cutoffs.keys().hasAll(['breakfast', 'lunch', 'dinner'])
-        && ms.cutoffs.keys().hasOnly(['breakfast', 'lunch', 'dinner'])
+        && ms.keysAll(cutoffs, ['breakfast', 'lunch', 'dinner'])
+        && ms.keysOnly(cutoffs, ['breakfast', 'lunch', 'dinner'])
         && isValidHHMM(ms.cutoffs.breakfast)
         && isValidHHMM(ms.cutoffs.lunch)
         && isValidHHMM(ms.cutoffs.dinner)
@@ -346,8 +439,8 @@ service cloud.firestore {
     }
     function isValidBazarSettings(bs) {
       return bs is map
-        && bs.keys().hasAll(['approvalRequired'])
-        && bs.keys().hasOnly(['approvalRequired', 'bookingMultiPerDay', 'reminderEnabled', 'reminderTimes'])
+        && keysAll(bs, ['approvalRequired'])
+        && keysOnly(bs, ['approvalRequired', 'bookingMultiPerDay', 'reminderEnabled', 'reminderTimes'])
         && bs.approvalRequired is bool
         && optBool(bs, 'bookingMultiPerDay')
         && optBool(bs, 'reminderEnabled')
@@ -470,7 +563,7 @@ service cloud.firestore {
         || (dateYMD == dhakaTodayYMD() && dhakaNowHHMM() >= messDinnerCutoff(messData));
     }
     function isDateWithinMembership(messId, memberId, dateYMD) {
-      let m = get(/databases/$(database)/documents/messes/$(messId)/members/$(memberId)).data;
+      let m = memberData(messId, memberId);
       return (!('joinDate' in m) || dateYMD >= m.joinDate)
         && (!('leaveDate' in m) || m.leaveDate == null || dateYMD <= m.leaveDate);
     }
@@ -496,20 +589,20 @@ service cloud.firestore {
           'updatedAt'
         ])
         && isValidYMD(data.date)
-        && isValidId(data.memberId)
+        && idF(data, 'memberId')
         && entryId == data.date + '_' + data.memberId
         && data.breakfast is bool
         && data.lunch is bool
         && data.dinner is bool
         && data.guests is map
-        && data.guests.keys().hasAll(['breakfast', 'lunch', 'dinner'])
-        && data.guests.keys().hasOnly(['breakfast', 'lunch', 'dinner'])
+        && data.keysAll(guests, ['breakfast', 'lunch', 'dinner'])
+        && data.keysOnly(guests, ['breakfast', 'lunch', 'dinner'])
         && isValidGuestCount(data.guests.breakfast)
         && isValidGuestCount(data.guests.lunch)
         && isValidGuestCount(data.guests.dinner)
         && data.weightsUsed is map
-        && data.weightsUsed.keys().hasAll(['breakfast', 'lunch', 'dinner'])
-        && data.weightsUsed.keys().hasOnly(['breakfast', 'lunch', 'dinner'])
+        && data.keysAll(weightsUsed, ['breakfast', 'lunch', 'dinner'])
+        && data.keysOnly(weightsUsed, ['breakfast', 'lunch', 'dinner'])
         && isValidMealWeight(data.weightsUsed.breakfast)
         && isValidMealWeight(data.weightsUsed.lunch)
         && isValidMealWeight(data.weightsUsed.dinner)
@@ -586,7 +679,7 @@ service cloud.firestore {
         && memberMatchesMessWeights(messData, next);
     }
     function isValidBazarEntry(data) {
-      return data.keys().hasAll([
+      return keysAll(data, [
           'date',
           'memberId',
           'amount',
@@ -596,7 +689,7 @@ service cloud.firestore {
           'createdBy',
           'createdAt'
         ])
-        && data.keys().hasOnly([
+        && keysOnly(data, [
           'date',
           'memberId',
           'amount',
@@ -614,7 +707,7 @@ service cloud.firestore {
         ])
         && isValidYMD(data.date)
         && data.date <= dhakaTodayYMD()
-        && isValidId(data.memberId)
+        && idF(data, 'memberId')
         && (data.amount is int || data.amount is float)
         && data.amount > 0
         && data.amount <= 10000000
@@ -625,22 +718,22 @@ service cloud.firestore {
         && (!('receiptUrl' in data) || data.receiptUrl == null || isValidHttpsUrl(data.receiptUrl))
         && data.status is string
         && (data.status == 'approved' || data.status == 'pending' || data.status == 'void' || data.status == 'rejected')
-        && isValidId(data.createdBy)
-        && data.createdAt is timestamp
+        && idF(data, 'createdBy')
+        && tsF(data, 'createdAt')
         && optNullId(data, 'updatedBy')
         && optNullTs(data, 'updatedAt')
         && optNullId(data, 'approvedBy')
         && optNullStr(data, 'voidReason', 200);
     }
     function isValidShoppingListItem(data) {
-      return data.keys().hasAll([
+      return keysAll(data, [
           'text',
           'done',
           'addedBy',
           'addedByName',
           'createdAt'
         ])
-        && data.keys().hasOnly([
+        && keysOnly(data, [
           'text',
           'quantityNote',
           'done',
@@ -654,15 +747,15 @@ service cloud.firestore {
         && strRange(data.text, 1, 150)
         && optNullStr(data, 'quantityNote', 80)
         && data.done is bool
-        && isValidId(data.addedBy)
-        && strRange(data.addedByName, 1, 100)
-        && data.createdAt is timestamp
+        && idF(data, 'addedBy')
+        && name100(data, 'addedByName')
+        && tsF(data, 'createdAt')
         && optNullId(data, 'doneBy')
         && optNullStr(data, 'doneByName', 100)
         && optNullTs(data, 'doneAt');
     }
     function isValidDeposit(data) {
-      return data.keys().hasAll([
+      return keysAll(data, [
           'memberId',
           'amount',
           'date',
@@ -671,7 +764,7 @@ service cloud.firestore {
           'createdBy',
           'createdAt'
         ])
-        && data.keys().hasOnly([
+        && keysOnly(data, [
           'memberId',
           'amount',
           'date',
@@ -686,7 +779,7 @@ service cloud.firestore {
           'updatedAt',
           'voidReason'
         ])
-        && isValidId(data.memberId)
+        && idF(data, 'memberId')
         && (data.amount is int || data.amount is float)
         && data.amount > 0
         && data.amount <= 10000000
@@ -698,14 +791,14 @@ service cloud.firestore {
         && optNullStr(data, 'note', 300)
         && data.status is string
         && (data.status == 'confirmed' || data.status == 'void')
-        && isValidId(data.createdBy)
-        && data.createdAt is timestamp
+        && idF(data, 'createdBy')
+        && tsF(data, 'createdAt')
         && optNullId(data, 'updatedBy')
         && optNullTs(data, 'updatedAt')
         && optNullStr(data, 'voidReason', 200);
     }
     function isValidDepositRequest(data) {
-      return data.keys().hasAll([
+      return keysAll(data, [
           'memberId',
           'amount',
           'date',
@@ -714,7 +807,7 @@ service cloud.firestore {
           'createdBy',
           'createdAt'
         ])
-        && data.keys().hasOnly([
+        && keysOnly(data, [
           'memberId',
           'amount',
           'date',
@@ -728,7 +821,7 @@ service cloud.firestore {
           'decidedAt',
           'depositId'
         ])
-        && isValidId(data.memberId)
+        && idF(data, 'memberId')
         && (data.amount is int || data.amount is float)
         && data.amount > 0
         && data.amount <= 10000000
@@ -739,14 +832,14 @@ service cloud.firestore {
         && optNullStr(data, 'note', 300)
         && data.status is string
         && (data.status == 'pending' || data.status == 'confirmed' || data.status == 'rejected')
-        && isValidId(data.createdBy)
-        && data.createdAt is timestamp
+        && idF(data, 'createdBy')
+        && tsF(data, 'createdAt')
         && optNullId(data, 'decidedBy')
         && optNullTs(data, 'decidedAt')
         && optNullId(data, 'depositId');
     }
     function isValidFixedCost(data) {
-      return data.keys().hasAll([
+      return keysAll(data, [
           'category',
           'amount',
           'monthKey',
@@ -758,7 +851,7 @@ service cloud.firestore {
           'createdBy',
           'createdAt'
         ])
-        && data.keys().hasOnly([
+        && keysOnly(data, [
           'category',
           'customName',
           'amount',
@@ -797,7 +890,7 @@ service cloud.firestore {
         && data.paidFrom is string
         && (data.paidFrom == 'fund' || data.paidFrom == 'manager' || data.paidFrom == 'member')
         && (
-          (data.paidFrom == 'member' && 'paidByMemberId' in data && isValidId(data.paidByMemberId))
+          (data.paidFrom == 'member' && 'paidByMemberId' in data && idF(data, 'paidByMemberId'))
           || (data.paidFrom != 'member' && optNull(data, 'paidByMemberId'))
         )
         && data.splitRule is string
@@ -842,8 +935,8 @@ service cloud.firestore {
         && (data.status == 'confirmed' || data.status == 'draft' || data.status == 'void')
         && (!('paidDate' in data) || data.paidDate == null || (isValidYMD(data.paidDate) && data.paidDate <= dhakaTodayYMD()))
         && optNullStr(data, 'note', 300)
-        && isValidId(data.createdBy)
-        && data.createdAt is timestamp
+        && idF(data, 'createdBy')
+        && tsF(data, 'createdAt')
         && optNullId(data, 'updatedBy')
         && optNullTs(data, 'updatedAt')
         && optNullStr(data, 'voidReason', 200);
@@ -854,24 +947,24 @@ service cloud.firestore {
       return mess.inviteEnabled == true
         && invite.active == true
         && invite.messId == messId
-        && getAfter(/databases/$(database)/documents/messes/$(messId)).data.memberCount == mess.memberCount + 1
-        && getAfter(/databases/$(database)/documents/invites/$(mess.inviteCode)).data.memberCount == invite.memberCount + 1;
+        && messAfter(messId).memberCount == mess.memberCount + 1
+        && inviteAfter(mess.inviteCode).data.memberCount == invite.memberCount + 1;
     }
     function canClaimOfflineMember(messId, memberUid, data) {
       let claim = get(/databases/$(database)/documents/claimCodes/$(data.claimedFromCode)).data;
       let claimAfter = getAfter(/databases/$(database)/documents/claimCodes/$(data.claimedFromCode)).data;
-      let offline = get(/databases/$(database)/documents/messes/$(messId)/members/$(claim.memberId)).data;
+      let offline = memberData(messId, claim.memberId);
       return data.role == 'member'
         && data.isOffline == false
         && data.uid == memberUid
-        && !exists(/databases/$(database)/documents/messes/$(messId)/members/$(memberUid))
+        && !memberExists(messId, memberUid)
         && claim.messId == messId
         && claim.used == false
         && claim.expiresAt > request.time
         && claimAfter.used == true
         && offline.isOffline == true
         && offline.uid == null
-        && !existsAfter(/databases/$(database)/documents/messes/$(messId)/members/$(claim.memberId))
+        && !memberExistsAfter(messId, claim.memberId)
         && data.name == offline.name
         && data.joinDate == offline.joinDate
         && data.status == offline.status
@@ -883,15 +976,15 @@ service cloud.firestore {
     }
     function isValidUserSettings(s) {
       return s is map
-        && s.keys().hasAll(['language', 'theme', 'notifications'])
-        && s.keys().hasOnly(['language', 'theme', 'notifications', 'notificationDisabledAt'])
+        && keysAll(s, ['language', 'theme', 'notifications'])
+        && keysOnly(s, ['language', 'theme', 'notifications', 'notificationDisabledAt'])
         && s.language is string
         && (s.language == 'bn' || s.language == 'en')
         && s.theme is string
         && (s.theme == 'light' || s.theme == 'dark' || s.theme == 'system')
         && s.notifications is map
-        && s.notifications.keys().hasAll(['notice', 'bazar', 'deposit', 'duty', 'month'])
-        && s.notifications.keys().hasOnly(['notice', 'bazar', 'deposit', 'duty', 'month'])
+        && s.keysAll(notifications, ['notice', 'bazar', 'deposit', 'duty', 'month'])
+        && s.keysOnly(notifications, ['notice', 'bazar', 'deposit', 'duty', 'month'])
         && s.notifications.notice is bool
         && s.notifications.bazar is bool
         && s.notifications.deposit is bool
@@ -900,7 +993,7 @@ service cloud.firestore {
         && (!('notificationDisabledAt' in s)
           || s.notificationDisabledAt == null
           || (s.notificationDisabledAt is map
-            && s.notificationDisabledAt.keys().hasOnly(['notice', 'bazar', 'deposit', 'duty', 'month'])));
+            && s.keysOnly(notificationDisabledAt, ['notice', 'bazar', 'deposit', 'duty', 'month'])));
     }
     function isValidFcmTokens(tokens) {
       return listMax(tokens, 10)
@@ -913,8 +1006,8 @@ service cloud.firestore {
             && (tokens[0].updatedAt is int || tokens[0].updatedAt is timestamp)));
     }
     function isValidUserProfile(data) {
-      return data.keys().hasAll(['name', 'email', 'createdAt', 'language'])
-        && data.keys().hasOnly([
+      return keysAll(data, ['name', 'email', 'createdAt', 'language'])
+        && keysOnly(data, [
           'name',
           'email',
           'photoURL',
@@ -929,12 +1022,12 @@ service cloud.firestore {
           'deactivatedBy',
           'lastActiveAt'
         ])
-        && strRange(data.name, 1, 100)
+        && name100(data, 'name')
         && strRange(data.email, 3, 254)
         && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
         && isValidPhotoURL(data)
         && isValidLastMessId(data)
-        && data.createdAt is timestamp
+        && tsF(data, 'createdAt')
         && data.language is string
         && (data.language == 'bn' || data.language == 'en')
         && (!('settings' in data) || data.settings == null || isValidUserSettings(data.settings))
@@ -948,13 +1041,13 @@ service cloud.firestore {
     function isValidUserMembership(data, messId) {
       return exactKeys(data, ['messId', 'role', 'joinedAt'])
         && data.messId is string
-        && data.messId == messId
+        && dataMess(data, messId)
         && data.role is string
         && (data.role == 'manager' || data.role == 'member')
-        && data.joinedAt is timestamp;
+        && tsF(data, 'joinedAt');
     }
     function isValidMess(data) {
-      return data.keys().hasAll([
+      return keysAll(data, [
           'name',
           'area',
           'monthStartDay',
@@ -964,7 +1057,7 @@ service cloud.firestore {
           'inviteEnabled',
           'memberCount'
         ])
-        && data.keys().hasOnly([
+        && keysOnly(data, [
           'name',
           'area',
           'monthStartDay',
@@ -989,14 +1082,14 @@ service cloud.firestore {
           'financeAlertSettings',
           'financeAlertState'
         ])
-        && strRange(data.name, 1, 100)
+        && name100(data, 'name')
         && data.area is string
         && data.area.size() <= 150
         && data.monthStartDay is int
         && data.monthStartDay >= 1
         && data.monthStartDay <= 28
-        && isValidId(data.createdBy)
-        && data.createdAt is timestamp
+        && idF(data, 'createdBy')
+        && tsF(data, 'createdAt')
         && isValidInviteCode(data.inviteCode)
         && data.inviteEnabled is bool
         && data.memberCount is int
@@ -1050,8 +1143,8 @@ service cloud.firestore {
         && (cfg.cap100MonthKey == null || (cfg.cap100MonthKey is string && cfg.cap100MonthKey.size() == 7));
     }
     function isValidMessMember(data, memberId) {
-      return data.keys().hasAll(['uid', 'name', 'role'])
-        && data.keys().hasOnly([
+      return keysAll(data, ['uid', 'name', 'role'])
+        && keysOnly(data, [
           'uid',
           'name',
           'mobile',
@@ -1075,8 +1168,8 @@ service cloud.firestore {
           'helperAssignedAt',
           'dueReminderOptOut'
         ])
-        && (data.uid == null || (data.uid is string && data.uid == memberId && isValidId(data.uid)))
-        && strRange(data.name, 1, 100)
+        && (data.uid == null || (data.uid is string && data.uid == memberId && idF(data, 'uid')))
+        && name100(data, 'name')
         && optNullStr(data, 'mobile', 30)
         && isValidPhotoURL(data)
         && data.role is string
@@ -1087,10 +1180,10 @@ service cloud.firestore {
         && optNullStr(data, 'bed', 30)
         && (!('joinDate' in data) || isValidYMD(data.joinDate))
         && (!('leaveDate' in data) || data.leaveDate == null || isValidYMD(data.leaveDate))
-        && (!('joinedAt' in data) || data.joinedAt is timestamp)
+        && (!('joinedAt' in data) || tsF(data, 'joinedAt'))
         && optNullTs(data, 'appJoinedAt')
-        && (!('createdAt' in data) || data.createdAt is timestamp)
-        && (!('updatedAt' in data) || data.updatedAt is timestamp)
+        && (!('createdAt' in data) || tsF(data, 'createdAt'))
+        && (!('updatedAt' in data) || tsF(data, 'updatedAt'))
         && (!('activeClaimCode' in data) || data.activeClaimCode == null || isValidInviteCode(data.activeClaimCode))
         && (!('claimedFromCode' in data) || data.claimedFromCode == null || isValidInviteCode(data.claimedFromCode))
         && optNullId(data, 'previousMemberId')
@@ -1106,23 +1199,23 @@ service cloud.firestore {
         && data.bedCount is int
         && data.bedCount >= 1
         && data.bedCount <= 20
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+        && tsF(data, 'createdAt')
+        && tsF(data, 'updatedAt');
     }
     function isValidMessInvite(data) {
       return exactKeys(data, ['messId', 'messName', 'area', 'memberCount', 'active', 'createdAt'])
-        && isValidId(data.messId)
-        && strRange(data.messName, 1, 100)
+        && idF(data, 'messId')
+        && name100(data, 'messName')
         && data.area is string
         && data.area.size() <= 150
         && data.memberCount is int
         && data.memberCount >= 1
         && data.memberCount <= 10000
         && data.active is bool
-        && data.createdAt is timestamp;
+        && tsF(data, 'createdAt');
     }
     function isValidClaimCode(data) {
-      return data.keys().hasAll([
+      return keysAll(data, [
           'messId',
           'memberId',
           'messName',
@@ -1134,7 +1227,7 @@ service cloud.firestore {
           'createdBy',
           'createdAt'
         ])
-        && data.keys().hasOnly([
+        && keysOnly(data, [
           'messId',
           'memberId',
           'messName',
@@ -1150,10 +1243,10 @@ service cloud.firestore {
           'createdBy',
           'createdAt'
         ])
-        && isValidId(data.messId)
-        && isValidId(data.memberId)
-        && strRange(data.messName, 1, 100)
-        && strRange(data.memberName, 1, 100)
+        && idF(data, 'messId')
+        && idF(data, 'memberId')
+        && name100(data, 'messName')
+        && name100(data, 'memberName')
         && optNullStr(data, 'memberMobile', 30)
         && optNullId(data, 'memberRoomId')
         && optNullStr(data, 'memberBed', 30)
@@ -1161,10 +1254,10 @@ service cloud.firestore {
         && data.memberStatus is string
         && (data.memberStatus == 'active' || data.memberStatus == 'left')
         && (!('memberLeaveDate' in data) || data.memberLeaveDate == null || isValidYMD(data.memberLeaveDate))
-        && data.expiresAt is timestamp
+        && tsF(data, 'expiresAt')
         && data.used is bool
-        && isValidId(data.createdBy)
-        && data.createdAt is timestamp;
+        && idF(data, 'createdBy')
+        && tsF(data, 'createdAt');
     }
     function isValidMonthSnapshot(snap) {
       return snap is map
@@ -1207,14 +1300,14 @@ service cloud.firestore {
         && isValidId(snap.members[0].memberId);
     }
     function isValidMonthRecord(data, monthKey) {
-      return data.keys().hasAll([
+      return keysAll(data, [
           'monthKey',
           'status',
           'version',
           'history',
           'updatedAt'
         ])
-        && data.keys().hasOnly([
+        && keysOnly(data, [
           'monthKey',
           'status',
           'closedAt',
@@ -1237,7 +1330,7 @@ service cloud.firestore {
         && data.version <= 100
         && optNullTs(data, 'closedAt')
         && optNullId(data, 'closedBy')
-        && (!('closedByName' in data) || data.closedByName == null || (strRange(data.closedByName, 1, 100)))
+        && (!('closedByName' in data) || data.closedByName == null || (name100(data, 'closedByName')))
         && (!('snapshot' in data) || data.snapshot == null || isValidMonthSnapshot(data.snapshot))
         && (!('reopenReason' in data) || data.reopenReason == null || (strRange(data.reopenReason, 3, 300)))
         && optNullTs(data, 'reopenedAt')
@@ -1246,10 +1339,10 @@ service cloud.firestore {
         && data.history.size() >= 1
         && data.history.size() <= 50
         && data.history[0] is map
-        && data.updatedAt is timestamp;
+        && tsF(data, 'updatedAt');
     }
     function isValidAuditLogEntry(data) {
-      return data.keys().hasAll([
+      return keysAll(data, [
           'at',
           'actorUid',
           'actorName',
@@ -1257,7 +1350,7 @@ service cloud.firestore {
           'type',
           'text'
         ])
-        && data.keys().hasOnly([
+        && keysOnly(data, [
           'at',
           'actorUid',
           'actorName',
@@ -1269,9 +1362,9 @@ service cloud.firestore {
           'before',
           'after'
         ])
-        && data.at is timestamp
-        && isValidId(data.actorUid)
-        && strRange(data.actorName, 1, 100)
+        && tsF(data, 'at')
+        && idF(data, 'actorUid')
+        && name100(data, 'actorName')
         && data.actorRole is string
         && (data.actorRole == 'manager' || data.actorRole == 'member' || data.actorRole == 'admin')
         && data.type is string
@@ -1283,7 +1376,7 @@ service cloud.firestore {
         && optNullStr(data, 'after', 300);
     }
     function isValidNotice(data) {
-      return data.keys().hasAll([
+      return keysAll(data, [
           'title',
           'body',
           'pinned',
@@ -1293,7 +1386,7 @@ service cloud.firestore {
           'deleted',
           'seenBy'
         ])
-        && data.keys().hasOnly([
+        && keysOnly(data, [
           'title',
           'body',
           'pinned',
@@ -1313,18 +1406,18 @@ service cloud.firestore {
         && data.pinned is bool
         && (!('expiresAt' in data) || data.expiresAt == null || isValidYMD(data.expiresAt))
         && (!('source' in data) || data.source == 'mess' || data.source == 'platform')
-        && (!('senderName' in data) || data.senderName == null || (strRange(data.senderName, 1, 100)))
+        && (!('senderName' in data) || data.senderName == null || (name100(data, 'senderName')))
         && optNullId(data, 'broadcastId')
-        && isValidId(data.createdBy)
-        && strRange(data.createdByName, 1, 100)
-        && data.createdAt is timestamp
+        && idF(data, 'createdBy')
+        && name100(data, 'createdByName')
+        && tsF(data, 'createdAt')
         && optNullTs(data, 'updatedAt')
         && data.deleted is bool
         && listMax(data.seenBy, 200)
         && (data.seenBy.size() == 0 || isValidId(data.seenBy[0]));
     }
     function isValidDutyOverride(data, overrideId) {
-      return data.keys().hasAll([
+      return keysAll(data, [
           'date',
           'type',
           'memberId',
@@ -1333,7 +1426,7 @@ service cloud.firestore {
           'updatedBy',
           'updatedAt'
         ])
-        && data.keys().hasOnly([
+        && keysOnly(data, [
           'date',
           'type',
           'memberId',
@@ -1348,19 +1441,19 @@ service cloud.firestore {
         && data.type is string
         && (data.type == 'bazar' || data.type == 'cleaning')
         && overrideId == data.date + '_' + data.type
-        && (data.memberId == null || isValidId(data.memberId))
+        && (data.memberId == null || idF(data, 'memberId'))
         && listMax(data.skippedMemberIds, 100)
         && (data.skippedMemberIds.size() == 0 || isValidId(data.skippedMemberIds[0]))
         && data.done is bool
         && optNullId(data, 'doneBy')
         && optNullStr(data, 'note', 200)
-        && isValidId(data.updatedBy)
+        && idF(data, 'updatedBy')
         && data.updatedBy == request.auth.uid
         && data.updatedAt == request.time;
     }
     function isValidPlatformAdmin(data, adminEmail) {
-      return data.keys().hasAll(['email', 'role', 'active', 'addedBy', 'addedAt'])
-        && data.keys().hasOnly(['email', 'role', 'active', 'addedBy', 'addedAt', 'lastLoginAt'])
+      return keysAll(data, ['email', 'role', 'active', 'addedBy', 'addedAt'])
+        && keysOnly(data, ['email', 'role', 'active', 'addedBy', 'addedAt', 'lastLoginAt'])
         && isValidEmailDocId(adminEmail)
         && data.email is string
         && data.email == adminEmail
@@ -1368,13 +1461,13 @@ service cloud.firestore {
         && (data.role == 'support' || data.role == 'manager')
         && data.active is bool
         && strRange(data.addedBy, 3, 254)
-        && data.addedAt is timestamp
+        && tsF(data, 'addedAt')
         && optNullTs(data, 'lastLoginAt');
     }
     function isValidPlatformAudit(data) {
-      return data.keys().hasAll(['at', 'actorEmail', 'action', 'targetType'])
-        && data.keys().hasOnly(['at', 'actorEmail', 'action', 'targetType', 'targetId', 'reason', 'details'])
-        && data.at is timestamp
+      return keysAll(data, ['at', 'actorEmail', 'action', 'targetType'])
+        && keysOnly(data, ['at', 'actorEmail', 'action', 'targetType', 'targetId', 'reason', 'details'])
+        && tsF(data, 'at')
         && strRange(data.actorEmail, 3, 254)
         && data.action is string
         && data.action in [
@@ -1400,8 +1493,8 @@ service cloud.firestore {
         && optNullStr(data, 'details', 500);
     }
     function isValidAppUpdateSettings(data) {
-      return data.keys().hasAll(['latestVersion', 'message', 'forceUpdate', 'updatedByEmail', 'updatedAt'])
-        && data.keys().hasOnly(['latestVersion', 'message', 'forceUpdate', 'link', 'updatedByEmail', 'updatedAt'])
+      return keysAll(data, ['latestVersion', 'message', 'forceUpdate', 'updatedByEmail', 'updatedAt'])
+        && keysOnly(data, ['latestVersion', 'message', 'forceUpdate', 'link', 'updatedByEmail', 'updatedAt'])
         && strRange(data.latestVersion, 1, 32)
         && data.latestVersion.matches('^\\d+\\.\\d+\\.\\d+$')
         && data.message is string
@@ -1409,11 +1502,11 @@ service cloud.firestore {
         && data.forceUpdate is bool
         && (!('link' in data) || data.link == null || data.link == '' || isValidHttpsUrl(data.link))
         && strRange(data.updatedByEmail, 3, 254)
-        && data.updatedAt is timestamp;
+        && tsF(data, 'updatedAt');
     }
     function isValidPlatformBroadcast(data) {
-      return data.keys().hasAll(['title', 'body', 'targetMode', 'targetMessIds', 'createdByEmail', 'createdAt', 'active'])
-        && data.keys().hasOnly([
+      return keysAll(data, ['title', 'body', 'targetMode', 'targetMessIds', 'createdByEmail', 'createdAt', 'active'])
+        && keysOnly(data, [
           'title',
           'body',
           'expiresAt',
@@ -1437,13 +1530,13 @@ service cloud.firestore {
         && listMax(data.targetMessIds, 500)
         && (data.targetMessIds.size() == 0 || isValidId(data.targetMessIds[0]))
         && strRange(data.createdByEmail, 3, 254)
-        && data.createdAt is timestamp
+        && tsF(data, 'createdAt')
         && data.active is bool
         && optNullTs(data, 'cancelledAt')
         && optNullStr(data, 'cancelledByEmail', 254);
     }
     function isValidNotification(data) {
-      return data.keys().hasAll([
+      return keysAll(data, [
           'userId',
           'type',
           'category',
@@ -1455,7 +1548,7 @@ service cloud.firestore {
           'createdAt',
           'actorId'
         ])
-        && data.keys().hasOnly([
+        && keysOnly(data, [
           'userId',
           'messId',
           'type',
@@ -1468,7 +1561,7 @@ service cloud.firestore {
           'createdAt',
           'actorId'
         ])
-        && isValidId(data.userId)
+        && idF(data, 'userId')
         && optNullId(data, 'messId')
         && data.type is string
         && data.type in ['notice', 'bazar', 'deposit', 'duty', 'month', 'member', 'meal', 'chat', 'poll', 'meeting', 'settlement']
@@ -1478,18 +1571,18 @@ service cloud.firestore {
         && strRange(data.title, 1, 160)
         && strRange(data.body, 1, 400)
         && data.link is map
-        && data.link.keys().hasAll(['tab'])
-        && data.link.keys().hasOnly(['tab', 'route', 'entryId', 'messId'])
+        && data.keysAll(link, ['tab'])
+        && data.keysOnly(link, ['tab', 'route', 'entryId', 'messId'])
         && strRange(data.link.tab, 1, 40)
         && (!('route' in data.link) || data.link.route == null || (data.link.route is string && data.link.route.size() <= 120))
         && (!('entryId' in data.link) || data.link.entryId == null || isValidId(data.link.entryId))
         && (!('messId' in data.link) || data.link.messId == null || isValidId(data.link.messId))
         && data.read is bool
-        && data.createdAt is timestamp
-        && isValidId(data.actorId);
+        && tsF(data, 'createdAt')
+        && idF(data, 'actorId');
     }
     function isValidClosedMonthFlag(data, flagId) {
-      return data.keys().hasAll([
+      return keysAll(data, [
           'entryType',
           'clientEntryId',
           'targetMonthKey',
@@ -1503,7 +1596,7 @@ service cloud.firestore {
           'createdBy',
           'createdAt'
         ])
-        && data.keys().hasOnly([
+        && keysOnly(data, [
           'entryType',
           'clientEntryId',
           'targetMonthKey',
@@ -1524,12 +1617,12 @@ service cloud.firestore {
         ])
         && data.entryType is string
         && data.entryType in ['bazar', 'depositRequest', 'meal']
-        && isValidId(data.clientEntryId)
+        && idF(data, 'clientEntryId')
         && data.clientEntryId == flagId
         && isValidMonthKey(data.targetMonthKey)
         && isValidYMD(data.date)
-        && isValidId(data.memberId)
-        && strRange(data.memberName, 1, 100)
+        && idF(data, 'memberId')
+        && name100(data, 'memberName')
         && (!('amount' in data) || data.amount == null || ((data.amount is int || data.amount is float) && data.amount >= 0 && data.amount <= 10000000))
         && strRange(data.summary, 1, 400)
         && strRange(data.payloadJson, 2, 2000)
@@ -1540,11 +1633,11 @@ service cloud.firestore {
         && optNullId(data, 'resolvedBy')
         && optNullStr(data, 'resolvedByName', 100)
         && optNullTs(data, 'resolvedAt')
-        && isValidId(data.createdBy)
-        && data.createdAt is timestamp;
+        && idF(data, 'createdBy')
+        && tsF(data, 'createdAt');
     }
     function isValidBazarBooking(data) {
-      return data.keys().hasAll([
+      return keysAll(data, [
           'date',
           'memberId',
           'status',
@@ -1553,7 +1646,7 @@ service cloud.firestore {
           'updatedBy',
           'updatedAt'
         ])
-        && data.keys().hasOnly([
+        && keysOnly(data, [
           'date',
           'memberId',
           'note',
@@ -1569,22 +1662,22 @@ service cloud.firestore {
           'cancelledAt'
         ])
         && isValidYMD(data.date)
-        && isValidId(data.memberId)
+        && idF(data, 'memberId')
         && optNullStr(data, 'note', 160)
         && (!('estimatedAmount' in data) || data.estimatedAmount == null || ((data.estimatedAmount is int || data.estimatedAmount is float) && data.estimatedAmount >= 0 && data.estimatedAmount <= 500000))
         && data.status is string
         && data.status in ['booked', 'done', 'cancelled']
         && optNullId(data, 'bazarEntryId')
         && optNullId(data, 'lastSwapId')
-        && isValidId(data.createdBy)
-        && data.createdAt is timestamp
-        && isValidId(data.updatedBy)
-        && data.updatedAt is timestamp
+        && idF(data, 'createdBy')
+        && tsF(data, 'createdAt')
+        && idF(data, 'updatedBy')
+        && tsF(data, 'updatedAt')
         && optNullId(data, 'cancelledBy')
         && optNullTs(data, 'cancelledAt');
     }
     function isValidBookingSwap(data) {
-      return data.keys().hasAll([
+      return keysAll(data, [
           'fromBookingId',
           'toBookingId',
           'fromMemberId',
@@ -1595,7 +1688,7 @@ service cloud.firestore {
           'createdBy',
           'createdAt'
         ])
-        && data.keys().hasOnly([
+        && keysOnly(data, [
           'fromBookingId',
           'toBookingId',
           'fromMemberId',
@@ -1608,18 +1701,18 @@ service cloud.firestore {
           'decidedBy',
           'decidedAt'
         ])
-        && isValidId(data.fromBookingId)
-        && isValidId(data.toBookingId)
+        && idF(data, 'fromBookingId')
+        && idF(data, 'toBookingId')
         && data.fromBookingId != data.toBookingId
-        && isValidId(data.fromMemberId)
-        && isValidId(data.toMemberId)
+        && idF(data, 'fromMemberId')
+        && idF(data, 'toMemberId')
         && data.fromMemberId != data.toMemberId
         && isValidYMD(data.fromDate)
         && isValidYMD(data.toDate)
         && data.status is string
         && data.status in ['pending', 'accepted', 'rejected', 'cancelled']
-        && isValidId(data.createdBy)
-        && data.createdAt is timestamp
+        && idF(data, 'createdBy')
+        && tsF(data, 'createdAt')
         && optNullId(data, 'decidedBy')
         && optNullTs(data, 'decidedAt');
     }
@@ -1639,19 +1732,19 @@ service cloud.firestore {
       return exactKeys(data, ['date', 'nudgedByUid', 'nudgedByName', 'createdAt'])
         && isValidYMD(data.date)
         && data.date == dateYMD
-        && isValidId(data.nudgedByUid)
-        && strRange(data.nudgedByName, 1, 100)
-        && data.createdAt is timestamp;
+        && idF(data, 'nudgedByUid')
+        && name100(data, 'nudgedByName')
+        && tsF(data, 'createdAt');
     }
     function isValidReminderCooldown(data, memberId) {
       return exactKeys(data, ['memberId', 'lastSentBy', 'lastSentAt'])
-        && isValidId(data.memberId)
+        && idF(data, 'memberId')
         && data.memberId == memberId
-        && isValidId(data.lastSentBy)
-        && data.lastSentAt is timestamp;
+        && idF(data, 'lastSentBy')
+        && tsF(data, 'lastSentAt');
     }
     function isValidMealRequest(data) {
-      return data.keys().hasAll([
+      return keysAll(data, [
           'memberId',
           'memberName',
           'requesterUid',
@@ -1665,7 +1758,7 @@ service cloud.firestore {
           'autoApproved',
           'createdAt'
         ])
-        && data.keys().hasOnly([
+        && keysOnly(data, [
           'memberId',
           'memberName',
           'requesterUid',
@@ -1684,10 +1777,10 @@ service cloud.firestore {
           'rejectReason',
           'createdAt'
         ])
-        && isValidId(data.memberId)
-        && strRange(data.memberName, 1, 100)
-        && isValidId(data.requesterUid)
-        && strRange(data.requesterName, 1, 100)
+        && idF(data, 'memberId')
+        && name100(data, 'memberName')
+        && idF(data, 'requesterUid')
+        && name100(data, 'requesterName')
         && data.type is string
         && data.type in ['on', 'off', 'guest', 'range_on', 'range_off']
         && isValidYMD(data.startDate)
@@ -1710,19 +1803,19 @@ service cloud.firestore {
         && optNullStr(data, 'decidedByName', 100)
         && optNullTs(data, 'decidedAt')
         && optNullStr(data, 'rejectReason', 200)
-        && data.createdAt is timestamp;
+        && tsF(data, 'createdAt');
     }
     function isValidMealSurveyReply(reply) {
       return reply is map
-        && reply.keys().hasAll(['memberId', 'breakfast', 'lunch', 'dinner', 'guests', 'repliedAt'])
-        && reply.keys().hasOnly(['memberId', 'breakfast', 'lunch', 'dinner', 'guests', 'repliedAt', 'viaRequestId'])
+        && keysAll(reply, ['memberId', 'breakfast', 'lunch', 'dinner', 'guests', 'repliedAt'])
+        && keysOnly(reply, ['memberId', 'breakfast', 'lunch', 'dinner', 'guests', 'repliedAt', 'viaRequestId'])
         && isValidId(reply.memberId)
         && reply.breakfast is bool
         && reply.lunch is bool
         && reply.dinner is bool
         && reply.guests is map
-        && reply.guests.keys().hasAll(['breakfast', 'lunch', 'dinner'])
-        && reply.guests.keys().hasOnly(['breakfast', 'lunch', 'dinner'])
+        && reply.keysAll(guests, ['breakfast', 'lunch', 'dinner'])
+        && reply.keysOnly(guests, ['breakfast', 'lunch', 'dinner'])
         && isValidGuestCount(reply.guests.breakfast)
         && isValidGuestCount(reply.guests.lunch)
         && isValidGuestCount(reply.guests.dinner)
@@ -1730,8 +1823,8 @@ service cloud.firestore {
         && optNullId(reply, 'viaRequestId');
     }
     function isValidMealSurvey(data, surveyId) {
-      return data.keys().hasAll(['date', 'createdBy', 'createdByName', 'autoTriggered', 'createdAt', 'replies'])
-        && data.keys().hasOnly([
+      return keysAll(data, ['date', 'createdBy', 'createdByName', 'autoTriggered', 'createdAt', 'replies'])
+        && keysOnly(data, [
           'date',
           'createdBy',
           'createdByName',
@@ -1744,10 +1837,10 @@ service cloud.firestore {
         && isValidYMD(surveyId)
         && isValidYMD(data.date)
         && data.date == surveyId
-        && isValidId(data.createdBy)
-        && strRange(data.createdByName, 1, 100)
+        && idF(data, 'createdBy')
+        && name100(data, 'createdByName')
         && data.autoTriggered is bool
-        && data.createdAt is timestamp
+        && tsF(data, 'createdAt')
         && optNullTs(data, 'lastReminderAt')
         && optNullId(data, 'lastReminderBy')
         && data.replies is map
@@ -1761,7 +1854,7 @@ service cloud.firestore {
         && rp.textSnippet.size() <= 120;
     }
     function isValidChatMessage(data, messId) {
-      return data.keys().hasAll([
+      return keysAll(data, [
           'messId',
           'senderId',
           'senderName',
@@ -1771,7 +1864,7 @@ service cloud.firestore {
           'deleted',
           'createdAt'
         ])
-        && data.keys().hasOnly([
+        && keysOnly(data, [
           'messId',
           'senderId',
           'senderName',
@@ -1789,9 +1882,9 @@ service cloud.firestore {
           'deletedAt',
           'createdAt'
         ])
-        && data.messId == messId
-        && isValidId(data.senderId)
-        && strRange(data.senderName, 1, 100)
+        && dataMess(data, messId)
+        && idF(data, 'senderId')
+        && name100(data, 'senderName')
         && data.text is string
         && data.text.size() <= 2000
         && (!('imageUrl' in data) || data.imageUrl == null || isValidHttpsUrl(data.imageUrl))
@@ -1806,18 +1899,18 @@ service cloud.firestore {
         && data.deleted is bool
         && optNullId(data, 'deletedBy')
         && optNullTs(data, 'deletedAt')
-        && data.createdAt is timestamp
+        && tsF(data, 'createdAt')
         && (data.deleted == true
           ? (data.text == '' && optNull(data, 'imageUrl') && data.pinned == false)
           : (data.text.size() >= 1 || ('imageUrl' in data && data.imageUrl != null)));
     }
     function isValidChatRead(data, messId, memberId) {
-      return data.keys().hasAll(['messId', 'memberId', 'uid', 'lastReadAt'])
-        && data.keys().hasOnly(['messId', 'memberId', 'uid', 'lastReadAt', 'lastReadMessageId'])
-        && data.messId == messId
+      return keysAll(data, ['messId', 'memberId', 'uid', 'lastReadAt'])
+        && keysOnly(data, ['messId', 'memberId', 'uid', 'lastReadAt', 'lastReadMessageId'])
+        && dataMess(data, messId)
         && data.memberId == memberId
         && data.uid == memberId
-        && data.lastReadAt is timestamp
+        && tsF(data, 'lastReadAt')
         && optNullId(data, 'lastReadMessageId');
     }
     function pollOptionCount(counts, options, idx) {
@@ -1842,7 +1935,7 @@ service cloud.firestore {
         && pollCountDeltaOk(oldCounts, newCounts, options, 5);
     }
     function isValidPoll(data, messId) {
-      return data.keys().hasAll([
+      return keysAll(data, [
           'messId',
           'type',
           'question',
@@ -1862,7 +1955,7 @@ service cloud.firestore {
           'createdAt',
           'updatedAt'
         ])
-        && data.keys().hasOnly([
+        && keysOnly(data, [
           'messId',
           'type',
           'templateKey',
@@ -1894,7 +1987,7 @@ service cloud.firestore {
           'closedBy',
           'updatedAt'
         ])
-        && data.messId == messId
+        && dataMess(data, messId)
         && data.type in ['general', 'election']
         && (!('templateKey' in data) || data.templateKey == null || data.templateKey in ['next_manager', 'special_meal', 'bazar_budget', 'meeting_time'])
         && strRange(data.question, 1, 200)
@@ -1914,7 +2007,7 @@ service cloud.firestore {
         && data.resultVisibility in ['live', 'after_close']
         && data.allowVoteChange is bool
         && data.status in ['draft', 'open', 'closed', 'cancelled']
-        && data.deadlineAt is timestamp
+        && tsF(data, 'deadlineAt')
         && (!('quorum' in data) || data.quorum == null || (data.quorum is int && data.quorum >= 1 && data.quorum <= 500))
         && (!('effectiveFrom' in data) || data.effectiveFrom == null || isValidYMD(data.effectiveFrom))
         && (!('quorumMet' in data) || data.quorumMet == null || data.quorumMet is bool)
@@ -1926,22 +2019,22 @@ service cloud.firestore {
         && optNullTs(data, 'lastReminderAt')
         && optNullId(data, 'lastReminderBy')
         && data.inactiveTriggered is bool
-        && isValidId(data.createdBy)
-        && strRange(data.createdByName, 1, 100)
-        && data.createdAt is timestamp
+        && idF(data, 'createdBy')
+        && name100(data, 'createdByName')
+        && tsF(data, 'createdAt')
         && optNullTs(data, 'closedAt')
         && optNullId(data, 'closedBy')
-        && data.updatedAt is timestamp;
+        && tsF(data, 'updatedAt');
     }
     function isValidOpenVote(data, uid) {
       return exactKeys(data, ['uid', 'voterName', 'optionIds', 'votedAt', 'updatedAt'])
         && data.uid == uid
-        && strRange(data.voterName, 1, 100)
+        && name100(data, 'voterName')
         && data.optionIds is list
         && data.optionIds.size() >= 1
         && data.optionIds.size() <= 6
         && data.optionIds[0] is string
-        && data.votedAt is timestamp
+        && tsF(data, 'votedAt')
         && data.updatedAt == request.time;
     }
     function isValidSecretBallot(data, uid) {
@@ -1951,12 +2044,12 @@ service cloud.firestore {
         && data.optionIds.size() >= 1
         && data.optionIds.size() <= 6
         && data.optionIds[0] is string
-        && data.votedAt is timestamp
+        && tsF(data, 'votedAt')
         && data.updatedAt == request.time;
     }
     function isValidHandoverRecord(data, messId) {
-      return data.keys().hasAll(['messId', 'type', 'fromUid', 'fromName', 'toUid', 'toName', 'status', 'createdBy', 'createdAt'])
-        && data.keys().hasOnly([
+      return keysAll(data, ['messId', 'type', 'fromUid', 'fromName', 'toUid', 'toName', 'status', 'createdBy', 'createdAt'])
+        && keysOnly(data, [
           'messId',
           'type',
           'pollId',
@@ -1972,48 +2065,48 @@ service cloud.firestore {
           'completedAt',
           'declinedReason'
         ])
-        && data.messId == messId
+        && dataMess(data, messId)
         && data.type in ['election', 'election_runnerup', 'direct']
         && optNullId(data, 'pollId')
-        && isValidId(data.fromUid)
-        && strRange(data.fromName, 1, 100)
-        && isValidId(data.toUid)
+        && idF(data, 'fromUid')
+        && name100(data, 'fromName')
+        && idF(data, 'toUid')
         && data.toUid != data.fromUid
-        && strRange(data.toName, 1, 100)
+        && name100(data, 'toName')
         && (!('effectiveFrom' in data) || data.effectiveFrom == null || isValidYMD(data.effectiveFrom))
         && data.status in ['pending', 'scheduled', 'completed', 'declined', 'cancelled']
-        && isValidId(data.createdBy)
-        && data.createdAt is timestamp
+        && idF(data, 'createdBy')
+        && tsF(data, 'createdAt')
         && optNullTs(data, 'respondedAt')
         && optNullTs(data, 'completedAt')
         && optNullStr(data, 'declinedReason', 200);
     }
     function isValidRoleHistoryEntry(data, messId) {
-      return data.keys().hasAll(['messId', 'fromUid', 'fromName', 'toUid', 'toName', 'reasonType', 'changedBy', 'changedAt'])
-        && data.keys().hasOnly(['messId', 'fromUid', 'fromName', 'toUid', 'toName', 'reasonType', 'pollId', 'effectiveFrom', 'changedBy', 'changedAt'])
-        && data.messId == messId
-        && isValidId(data.fromUid)
-        && strRange(data.fromName, 1, 100)
-        && isValidId(data.toUid)
+      return keysAll(data, ['messId', 'fromUid', 'fromName', 'toUid', 'toName', 'reasonType', 'changedBy', 'changedAt'])
+        && keysOnly(data, ['messId', 'fromUid', 'fromName', 'toUid', 'toName', 'reasonType', 'pollId', 'effectiveFrom', 'changedBy', 'changedAt'])
+        && dataMess(data, messId)
+        && idF(data, 'fromUid')
+        && name100(data, 'fromName')
+        && idF(data, 'toUid')
         && data.toUid != data.fromUid
-        && strRange(data.toName, 1, 100)
+        && name100(data, 'toName')
         && data.reasonType in ['election', 'direct', 'inactivity_election']
         && optNullId(data, 'pollId')
         && (!('effectiveFrom' in data) || data.effectiveFrom == null || isValidYMD(data.effectiveFrom))
-        && isValidId(data.changedBy)
+        && idF(data, 'changedBy')
         && data.changedAt == request.time;
     }
     function isValidInactiveRequest(data, uid) {
       return exactKeys(data, ['uid', 'memberName', 'managerUid', 'createdAt'])
         && data.uid == uid
-        && strRange(data.memberName, 1, 100)
-        && isValidId(data.managerUid)
+        && name100(data, 'memberName')
+        && idF(data, 'managerUid')
         && data.createdAt == request.time;
     }
     function isValidMeetingMinutes(m) {
       return m is map
-        && m.keys().hasAll(['decisions', 'actions'])
-        && m.keys().hasOnly([
+        && keysAll(m, ['decisions', 'actions'])
+        && keysOnly(m, [
           'decisions',
           'actions',
           'linkedPollQuestion',
@@ -2049,7 +2142,7 @@ service cloud.firestore {
         && optNullId(m, 'updatedBy');
     }
     function isValidMeeting(data, messId) {
-      return data.keys().hasAll([
+      return keysAll(data, [
           'messId',
           'title',
           'date',
@@ -2072,7 +2165,7 @@ service cloud.firestore {
           'createdAt',
           'updatedAt'
         ])
-        && data.keys().hasOnly([
+        && keysOnly(data, [
           'messId',
           'title',
           'date',
@@ -2109,15 +2202,15 @@ service cloud.firestore {
           'createdAt',
           'updatedAt'
         ])
-        && data.messId == messId
+        && dataMess(data, messId)
         && strRange(data.title, 1, 150)
         && isValidYMD(data.date)
         && isValidHHMM(data.timeHHMM)
         && data.durationMinutes is int
         && data.durationMinutes >= 15
         && data.durationMinutes <= 360
-        && data.startsAt is timestamp
-        && data.endsAt is timestamp
+        && tsF(data, 'startsAt')
+        && tsF(data, 'endsAt')
         && data.endsAt > data.startsAt
         && data.type in ['online', 'in_person']
         && (
@@ -2173,14 +2266,14 @@ service cloud.firestore {
         && (!('minutes' in data) || data.minutes == null || isValidMeetingMinutes(data.minutes))
         && optNullTs(data, 'lastReminderAt')
         && optNullId(data, 'lastReminderBy')
-        && isValidId(data.createdBy)
-        && strRange(data.createdByName, 1, 100)
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+        && idF(data, 'createdBy')
+        && name100(data, 'createdByName')
+        && tsF(data, 'createdAt')
+        && tsF(data, 'updatedAt');
     }
     function isValidMeetingSuggestion(data, messId, meetingId) {
-      return data.keys().hasAll(['messId', 'meetingId', 'authorUid', 'authorName', 'text', 'status', 'createdAt'])
-        && data.keys().hasOnly([
+      return keysAll(data, ['messId', 'meetingId', 'authorUid', 'authorName', 'text', 'status', 'createdAt'])
+        && keysOnly(data, [
           'messId',
           'meetingId',
           'authorUid',
@@ -2193,27 +2286,27 @@ service cloud.firestore {
           'createdAt',
           'decidedAt'
         ])
-        && data.messId == messId
+        && dataMess(data, messId)
         && data.meetingId == meetingId
-        && isValidId(data.authorUid)
-        && strRange(data.authorName, 1, 100)
+        && idF(data, 'authorUid')
+        && name100(data, 'authorName')
         && strRange(data.text, 1, 200)
         && data.status in ['pending', 'approved', 'declined']
         && optNullStr(data, 'declineNote', 160)
         && optNullId(data, 'decidedBy')
         && optNullStr(data, 'decidedByName', 100)
-        && data.createdAt is timestamp
+        && tsF(data, 'createdAt')
         && optNullTs(data, 'decidedAt');
     }
     function isValidHandoverMemberSwap(messId, memberId, prev, next) {
-      let hAfter = getAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active).data;
+      let hAfter = handoverAfter(messId);
       return canAccessMess(messId)
         && prev.uid != null
         && (!('isOffline' in prev) || prev.isOffline == false)
         && (!('status' in prev) || prev.status == 'active')
         && next.isHelper == false
         && next.diff(prev).affectedKeys().hasOnly(['role', 'isHelper', 'updatedAt'])
-        && existsAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active)
+        && handoverExistsAfter(messId)
         && hAfter.messId == messId
         && hAfter.status == 'completed'
         && (request.auth.uid == hAfter.toUid || request.auth.uid == hAfter.fromUid)
@@ -2221,36 +2314,36 @@ service cloud.firestore {
           (memberId == hAfter.toUid
             && prev.role == 'member'
             && next.role == 'manager'
-            && existsAfter(/databases/$(database)/documents/messes/$(messId)/members/$(hAfter.fromUid))
-            && getAfter(/databases/$(database)/documents/messes/$(messId)/members/$(hAfter.fromUid)).data.role == 'member')
+            && memberExistsAfter(messId, hAfter.fromUid)
+            && memberAfter(messId, hAfter.fromUid).role == 'member')
           || (memberId == hAfter.fromUid
             && prev.role == 'manager'
             && next.role == 'member'
-            && existsAfter(/databases/$(database)/documents/messes/$(messId)/members/$(hAfter.toUid))
-            && getAfter(/databases/$(database)/documents/messes/$(messId)/members/$(hAfter.toUid)).data.role == 'manager')
+            && memberExistsAfter(messId, hAfter.toUid)
+            && memberAfter(messId, hAfter.toUid).role == 'manager')
         );
     }
     function isValidHandoverCompletionWrite(messId, data) {
       return data.status == 'completed'
         && data.completedAt == request.time
         && (!('effectiveFrom' in data) || data.effectiveFrom == null || dhakaTodayYMD() >= data.effectiveFrom)
-        && exists(/databases/$(database)/documents/messes/$(messId)/members/$(data.fromUid))
-        && exists(/databases/$(database)/documents/messes/$(messId)/members/$(data.toUid))
-        && get(/databases/$(database)/documents/messes/$(messId)/members/$(data.fromUid)).data.role == 'manager'
-        && get(/databases/$(database)/documents/messes/$(messId)/members/$(data.toUid)).data.role == 'member'
-        && (!('status' in get(/databases/$(database)/documents/messes/$(messId)/members/$(data.toUid)).data)
-          || get(/databases/$(database)/documents/messes/$(messId)/members/$(data.toUid)).data.status == 'active')
+        && memberExists(messId, data.fromUid)
+        && memberExists(messId, data.toUid)
+        && memberData(messId, data.fromUid).role == 'manager'
+        && memberData(messId, data.toUid).role == 'member'
+        && (!('status' in memberData(messId, data.toUid))
+          || memberData(messId, data.toUid).status == 'active')
         && !isOfflineMessMember(messId, data.toUid)
-        && existsAfter(/databases/$(database)/documents/messes/$(messId)/members/$(data.fromUid))
-        && existsAfter(/databases/$(database)/documents/messes/$(messId)/members/$(data.toUid))
-        && getAfter(/databases/$(database)/documents/messes/$(messId)/members/$(data.fromUid)).data.role == 'member'
-        && getAfter(/databases/$(database)/documents/messes/$(messId)/members/$(data.toUid)).data.role == 'manager';
+        && memberExistsAfter(messId, data.fromUid)
+        && memberExistsAfter(messId, data.toUid)
+        && memberAfter(messId, data.fromUid).role == 'member'
+        && memberAfter(messId, data.toUid).role == 'manager';
     }
     function isValidElectionWinnerAuthorization(messId, data) {
       let poll = get(/databases/$(database)/documents/messes/$(messId)/polls/$(data.pollId)).data;
       return data.type == 'election'
         && 'pollId' in data
-        && isValidId(data.pollId)
+        && idF(data, 'pollId')
         && exists(/databases/$(database)/documents/messes/$(messId)/polls/$(data.pollId))
         && poll.type == 'election'
         && poll.status == 'closed'
@@ -2261,7 +2354,7 @@ service cloud.firestore {
         && (!('effectiveFrom' in poll) ? optNull(data, 'effectiveFrom') : data.effectiveFrom == poll.effectiveFrom);
     }
     function isValidSettlement(data, messId) {
-      return data.keys().hasAll([
+      return keysAll(data, [
           'messId',
           'monthKey',
           'fromMemberId',
@@ -2279,7 +2372,7 @@ service cloud.firestore {
           'createdAt',
           'updatedAt'
         ])
-        && data.keys().hasOnly([
+        && keysOnly(data, [
           'messId',
           'monthKey',
           'fromMemberId',
@@ -2303,15 +2396,15 @@ service cloud.firestore {
           'createdAt',
           'updatedAt'
         ])
-        && data.messId == messId
+        && dataMess(data, messId)
         && isValidMonthKey(data.monthKey)
-        && isValidId(data.fromMemberId)
+        && idF(data, 'fromMemberId')
         && optNullId(data, 'fromMemberUid')
-        && strRange(data.fromMemberName, 1, 100)
+        && name100(data, 'fromMemberName')
         && data.toMemberId is string
-        && (data.toMemberId == 'fund' || isValidId(data.toMemberId))
+        && (data.toMemberId == 'fund' || idF(data, 'toMemberId'))
         && optNullId(data, 'toMemberUid')
-        && strRange(data.toMemberName, 1, 100)
+        && name100(data, 'toMemberName')
         && data.toIsOffline is bool
         && (data.amount is int || data.amount is float)
         && data.amount >= 1
@@ -2323,17 +2416,17 @@ service cloud.firestore {
         && data.note.size() <= 200
         && data.status is string
         && data.status in ['pending', 'confirmed', 'rejected']
-        && isValidId(data.createdBy)
-        && strRange(data.createdByName, 1, 100)
+        && idF(data, 'createdBy')
+        && name100(data, 'createdByName')
         && optNullId(data, 'confirmedBy')
         && optNullStr(data, 'confirmedByName', 100)
         && optNullTs(data, 'confirmedAt')
         && optNullStr(data, 'rejectedReason', 200)
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+        && tsF(data, 'createdAt')
+        && tsF(data, 'updatedAt');
     }
     function isValidDueReminderLog(data, messId) {
-      return data.keys().hasAll([
+      return keysAll(data, [
           'messId',
           'monthKey',
           'memberId',
@@ -2345,7 +2438,7 @@ service cloud.firestore {
           'sentByName',
           'sentAt'
         ])
-        && data.keys().hasOnly([
+        && keysOnly(data, [
           'messId',
           'monthKey',
           'memberId',
@@ -2358,20 +2451,20 @@ service cloud.firestore {
           'sentByName',
           'sentAt'
         ])
-        && data.messId == messId
+        && dataMess(data, messId)
         && isValidMonthKey(data.monthKey)
-        && isValidId(data.memberId)
+        && idF(data, 'memberId')
         && optNullId(data, 'memberUid')
-        && strRange(data.memberName, 1, 100)
+        && name100(data, 'memberName')
         && (data.dueAmount is int || data.dueAmount is float)
         && data.dueAmount >= 1
         && data.dueAmount <= 500000
         && data.channel is string
         && data.channel in ['in_app', 'whatsapp', 'auto']
         && strRange(data.messageText, 1, 600)
-        && isValidId(data.sentBy)
-        && strRange(data.sentByName, 1, 100)
-        && data.sentAt is timestamp;
+        && idF(data, 'sentBy')
+        && name100(data, 'sentByName')
+        && tsF(data, 'sentAt');
     }
     match /users/{userId} {
       allow get: if (isOwner(userId) || isPlatformAdmin()) && isValidId(userId);
@@ -2380,7 +2473,7 @@ service cloud.firestore {
         && isValidUserProfile(incoming())
         && request.auth.token.email is string
         && incoming().email == request.auth.token.email
-        && incoming().createdAt == request.time
+        && nowTs('createdAt')
         && (!('deactivated' in incoming()) || incoming().deactivated == false)
         && optNull(incoming(), 'deactivatedReason')
         && optNull(incoming(), 'deactivatedAt')
@@ -2401,7 +2494,7 @@ service cloud.firestore {
             && incoming().deactivatedBy == authEmailLower()
             && (
               (incoming().deactivated == true
-                && incoming().deactivatedAt == request.time
+                && nowTs('deactivatedAt')
                 && incoming().deactivatedReason is string
                 && incoming().deactivatedReason.size() >= 3)
               || (incoming().deactivated == false
@@ -2415,36 +2508,36 @@ service cloud.firestore {
         allow list: if (isOwner(userId) || isPlatformAdmin()) && isValidId(userId);
         allow create: if isOwner(userId)
           && isUserActive(userId)
-          && (!exists(/databases/$(database)/documents/messes/$(messId)) || isMessActive(messId))
+          && (!messExists(messId) || isMessActive(messId))
           && isValidUserMembership(incoming(), messId)
-          && incoming().joinedAt == request.time
-          && existsAfter(/databases/$(database)/documents/messes/$(messId)/members/$(userId))
-          && getAfter(/databases/$(database)/documents/messes/$(messId)/members/$(userId)).data.role == incoming().role;
+          && nowTs('joinedAt')
+          && memberExistsAfter(messId, userId)
+          && memberAfter(messId, userId).role == incoming().role;
         allow update: if isSignedIn()
           && isValidUserMembership(incoming(), messId)
           && sameField('messId')
           && sameField('joinedAt')
           && onlyChanged(['role'])
-          && getAfter(/databases/$(database)/documents/messes/$(messId)/members/$(userId)).data.role == incoming().role
+          && memberAfter(messId, userId).role == incoming().role
           && (
             isPlatformManagerOrSuper()
             || (canAccessMess(messId)
-              && existsAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active)
-              && getAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active).data.status == 'completed'
+              && handoverExistsAfter(messId)
+              && handoverAfter(messId).status == 'completed'
               && (
-                request.auth.uid == getAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active).data.toUid
-                || request.auth.uid == getAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active).data.fromUid
+                request.auth.uid == handoverAfter(messId).toUid
+                || request.auth.uid == handoverAfter(messId).fromUid
               )
               && (
-                userId == getAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active).data.toUid
-                || userId == getAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active).data.fromUid
+                userId == handoverAfter(messId).toUid
+                || userId == handoverAfter(messId).fromUid
               ))
           );
         allow delete: if isOwner(userId) && isUserActive(userId) && isValidId(messId);
       }
     }
     match /messes/{messId} {
-      allow get: if isSignedIn() && (isMessMember(messId) || isPlatformAdmin());
+      allow get: if canReadMess(messId);
       allow list: if isPlatformAdmin();
       allow create: if isSignedIn()
         && isUserActive(request.auth.uid)
@@ -2453,14 +2546,14 @@ service cloud.firestore {
         && optNull(incoming(), 'deactivatedReason')
         && optNull(incoming(), 'deactivatedAt')
         && optNull(incoming(), 'deactivatedBy')
-        && incoming().createdBy == request.auth.uid
-        && incoming().createdAt == request.time
+        && mine('createdBy')
+        && nowTs('createdAt')
         && incoming().memberCount == 1
         && incoming().inviteEnabled == true
-        && existsAfter(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid))
-        && getAfter(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)).data.role == 'manager'
-        && existsAfter(/databases/$(database)/documents/invites/$(incoming().inviteCode))
-        && getAfter(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.messId == messId;
+        && memberExistsAfter(messId, request.auth.uid)
+        && memberAfter(messId, request.auth.uid).role == 'manager'
+        && inviteExistsAfter(incoming().inviteCode)
+        && inviteAfter(incoming().inviteCode).dataMess(data, messId);
       allow update: if isSignedIn()
         && isValidMess(incoming())
         && sameField('createdBy')
@@ -2477,9 +2570,9 @@ service cloud.firestore {
             && isMessActive(messId)
             && onlyChanged(['inviteCode'])
             && incoming().inviteCode != existing().inviteCode
-            && !existsAfter(/databases/$(database)/documents/invites/$(existing().inviteCode))
-            && existsAfter(/databases/$(database)/documents/invites/$(incoming().inviteCode))
-            && getAfter(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.messId == messId)
+            && !inviteExistsAfter(existing().inviteCode)
+            && inviteExistsAfter(incoming().inviteCode)
+            && inviteAfter(incoming().inviteCode).dataMess(data, messId))
           || (isMessManager(messId)
             && isMessActive(messId)
             && onlyChanged(['memberCount'])
@@ -2491,8 +2584,8 @@ service cloud.firestore {
             && existing().inviteEnabled == true
             && onlyChanged(['memberCount'])
             && sameField('memberCount') + 1
-            && existsAfter(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid))
-            && getAfter(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)).data.role == 'member')
+            && memberExistsAfter(messId, request.auth.uid)
+            && memberAfter(messId, request.auth.uid).role == 'member')
           || (isMessManager(messId)
             && isMessActive(messId)
             && onlyChanged(['mealSettings']))
@@ -2505,11 +2598,11 @@ service cloud.firestore {
           || (canAccessMess(messId)
             && (
               (onlyChanged(['lastActivityAt'])
-                && incoming().lastActivityAt == request.time)
+                && nowTs('lastActivityAt'))
               || (isMessManager(messId)
                 && onlyChanged(['lastActivityAt', 'managerLastActiveAt'])
-                && incoming().lastActivityAt == request.time
-                && incoming().managerLastActiveAt == request.time)
+                && nowTs('lastActivityAt')
+                && nowTs('managerLastActiveAt'))
             ))
           || (isPlatformManagerOrSuper()
             && onlyChanged(['deactivated', 'deactivatedReason', 'deactivatedAt', 'deactivatedBy'])
@@ -2517,7 +2610,7 @@ service cloud.firestore {
             && incoming().deactivatedBy == authEmailLower()
             && (
               (incoming().deactivated == true
-                && incoming().deactivatedAt == request.time
+                && nowTs('deactivatedAt')
                 && incoming().deactivatedReason is string
                 && incoming().deactivatedReason.size() >= 3)
               || (incoming().deactivated == false
@@ -2543,27 +2636,27 @@ service cloud.firestore {
       match /members/{memberId} {
         allow get: if isSignedIn()
           && (memberId == request.auth.uid || isMessMember(messId) || isPlatformAdmin());
-        allow list: if isSignedIn() && (isMessMember(messId) || isPlatformAdmin());
+        allow list: if canReadMess(messId);
         allow create: if isSignedIn()
           && isUserActive(request.auth.uid)
           && isValidMessMember(incoming(), memberId)
           && (
             (memberId == request.auth.uid
-              && incoming().uid == request.auth.uid
+              && mine('uid')
               && incoming().role == 'manager'
               && incoming().isOffline == false
-              && incoming().status == 'active'
-              && incoming().joinedAt == request.time
-              && !exists(/databases/$(database)/documents/messes/$(messId))
-              && existsAfter(/databases/$(database)/documents/messes/$(messId))
-              && getAfter(/databases/$(database)/documents/messes/$(messId)).data.createdBy == request.auth.uid)
+              && inSt('active')
+              && nowTs('joinedAt')
+              && !messExists(messId)
+              && messExistsAfter(messId)
+              && messAfter(messId).createdBy == request.auth.uid)
             || (memberId == request.auth.uid
-              && incoming().uid == request.auth.uid
+              && mine('uid')
               && incoming().role == 'member'
               && incoming().isOffline == false
-              && incoming().status == 'active'
-              && incoming().joinedAt == request.time
-              && exists(/databases/$(database)/documents/messes/$(messId))
+              && inSt('active')
+              && nowTs('joinedAt')
+              && messExists(messId)
               && isMessActive(messId)
               && canJoinMessWithActiveInvite(messId))
             || (isMessManager(messId)
@@ -2571,28 +2664,28 @@ service cloud.firestore {
               && incoming().uid == null
               && incoming().role == 'member'
               && incoming().isOffline == true
-              && incoming().status == 'active'
-              && incoming().createdAt == request.time
-              && incoming().updatedAt == request.time
+              && inSt('active')
+              && nowTs('createdAt')
+              && nowTs('updatedAt')
               && isValidYMD(incoming().joinDate))
             || (memberId == request.auth.uid
               && isMessActive(messId)
               && 'claimedFromCode' in incoming()
               && isValidInviteCode(incoming().claimedFromCode)
-              && incoming().appJoinedAt == request.time
-              && incoming().updatedAt == request.time
-              && exists(/databases/$(database)/documents/claimCodes/$(incoming().claimedFromCode))
+              && nowTs('appJoinedAt')
+              && nowTs('updatedAt')
+              && claimExists(incoming().claimedFromCode)
               && canClaimOfflineMember(messId, memberId, incoming()))
           );
         allow update: if isSignedIn()
           && isValidMessMember(incoming(), memberId)
           && sameField('uid')
-          && incoming().updatedAt == request.time
+          && nowTs('updatedAt')
           && (
             (isMessManager(messId)
               && isMessActive(messId)
               && sameField('role')
-              && !('isHelper' in incoming() && incoming().isHelper == true && (incoming().role == 'manager' || ('isOffline' in incoming() && incoming().isOffline == true) || ('status' in incoming() && incoming().status == 'left')))
+              && !('isHelper' in incoming() && incoming().isHelper == true && (incoming().role == 'manager' || ('isOffline' in incoming() && incoming().isOffline == true) || ('status' in incoming() && inSt('left'))))
               && onlyChanged([
                 'name',
                 'mobile',
@@ -2614,7 +2707,7 @@ service cloud.firestore {
               && isUserActive(request.auth.uid)
               && isMessActive(messId)
               && sameField('role')
-              && (!('status' in existing()) || existing().status == 'active')
+              && (!('status' in existing()) || exSt('active'))
               && (
                 onlyChanged(['mobile', 'updatedAt'])
                 || onlyChanged(['dueReminderOptOut', 'updatedAt'])
@@ -2623,7 +2716,7 @@ service cloud.firestore {
             || (isPlatformManagerOrSuper()
               && existing().uid != null
               && (!('isOffline' in existing()) || existing().isOffline == false)
-              && (!('status' in existing()) || existing().status == 'active')
+              && (!('status' in existing()) || exSt('active'))
               && incoming().role != existing().role
               && onlyChanged(['role', 'updatedAt']))
           );
@@ -2634,44 +2727,44 @@ service cloud.firestore {
           && existing().uid == null
           && 'activeClaimCode' in existing()
           && isValidInviteCode(existing().activeClaimCode)
-          && exists(/databases/$(database)/documents/claimCodes/$(existing().activeClaimCode))
-          && get(/databases/$(database)/documents/claimCodes/$(existing().activeClaimCode)).data.messId == messId
+          && claimExists(existing().activeClaimCode)
+          && get(/databases/$(database)/documents/claimCodes/$(existing().activeClaimCode)).dataMess(data, messId)
           && get(/databases/$(database)/documents/claimCodes/$(existing().activeClaimCode)).data.memberId == memberId
           && get(/databases/$(database)/documents/claimCodes/$(existing().activeClaimCode)).data.used == false
           && get(/databases/$(database)/documents/claimCodes/$(existing().activeClaimCode)).data.expiresAt > request.time
           && getAfter(/databases/$(database)/documents/claimCodes/$(existing().activeClaimCode)).data.used == true
-          && existsAfter(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid));
+          && memberExistsAfter(messId, request.auth.uid);
       }
       match /rooms/{roomId} {
-        allow get: if isSignedIn() && (isMessMember(messId) || isPlatformAdmin());
-        allow list: if isSignedIn() && (isMessMember(messId) || isPlatformAdmin());
+        allow get: if canReadMess(messId);
+        allow list: if canReadMess(messId);
         allow create: if isMessManager(messId)
           && isMessActive(messId)
           && isValidMessRoom(incoming())
-          && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time;
+          && nowTs('createdAt')
+          && nowTs('updatedAt');
         allow update: if isMessManager(messId)
           && isMessActive(messId)
           && isValidMessRoom(incoming())
           && sameField('createdAt')
-          && incoming().updatedAt == request.time
+          && nowTs('updatedAt')
           && onlyChanged(['name', 'bedCount', 'updatedAt']);
         allow delete: if isMessManager(messId)
           && isMessActive(messId);
       }
       match /meals/{entryId} {
-        allow get: if isSignedIn() && (isMessMember(messId) || isPlatformAdmin());
-        allow list: if isSignedIn() && (isMessMember(messId) || isPlatformAdmin());
+        allow get: if canReadMess(messId);
+        allow list: if canReadMess(messId);
         allow create: if isSignedIn()
           && isMessActive(messId)
           && isValidMealEntry(incoming(), entryId)
           && isDateMonthOpen(messId, incoming().date)
-          && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId))
+          && memberExists(messId, incoming().memberId)
           && isDateWithinMembership(messId, incoming().memberId, incoming().date)
           && (
             isMessManagerOrHelper(messId)
             || (isActiveMessMember(messId)
-              && incoming().memberId == request.auth.uid
+              && mine('memberId')
               && (
                 (incoming().date >= dhakaTodayYMD()
                   && incoming().date <= dhakaMaxFutureYMD()
@@ -2695,12 +2788,12 @@ service cloud.firestore {
           && sameField('date')
           && sameField('memberId')
           && isDateMonthOpen(messId, existing().date)
-          && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId))
+          && memberExists(messId, incoming().memberId)
           && isDateWithinMembership(messId, incoming().memberId, incoming().date)
           && (
             isMessManagerOrHelper(messId)
             || (isActiveMessMember(messId)
-              && incoming().memberId == request.auth.uid
+              && mine('memberId')
               && (
                 (incoming().date >= dhakaTodayYMD()
                   && incoming().date <= dhakaMaxFutureYMD()
@@ -2726,7 +2819,7 @@ service cloud.firestore {
           && (
             isMessManagerOrHelper(messId)
             || (isActiveMessMember(messId)
-              && existing().memberId == request.auth.uid
+              && exMine('memberId')
               && existing().date >= dhakaTodayYMD()
               && existing().date <= dhakaMaxFutureYMD()
               && memberRespectsCutoffsOnDelete(
@@ -2736,20 +2829,20 @@ service cloud.firestore {
           );
       }
       match /mealPlans/{planId} {
-        allow get, list: if isSignedIn() && (isMessMember(messId) || isPlatformAdmin());
+        allow get, list: if canReadMess(messId);
         allow create: if isSignedIn() && isMessActive(messId)
           && isValidMealPlanDoc(incoming())
           && incoming().messId == messId
-          && incoming().createdBy == request.auth.uid
-          && incoming().createdAt == request.time
+          && mine('createdBy')
+          && nowTs('createdAt')
           && incoming().effectiveFrom >= dhakaTodayYMD()
-          && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId))
+          && memberExists(messId, incoming().memberId)
           && (
             (isMessManager(messId) && incoming().status in ['active', 'pending'])
             || (isActiveMessMember(messId)
-              && incoming().memberId == request.auth.uid
-              && (incoming().status == 'pending'
-                || (incoming().status == 'active' && messPlanSelfEditAllowed(messId)
+              && mine('memberId')
+              && (inSt('pending')
+                || (inSt('active') && messPlanSelfEditAllowed(messId)
                   && incoming().effectiveFrom > dhakaTodayYMD())))
           );
         allow update: if isSignedIn() && isMessActive(messId)
@@ -2763,25 +2856,25 @@ service cloud.firestore {
           && (
             isMessManager(messId)
             || (isActiveMessMember(messId)
-              && existing().memberId == request.auth.uid
-              && existing().status == 'active'
+              && exMine('memberId')
+              && exSt('active')
               && existing().effectiveFrom > dhakaTodayYMD()
-              && incoming().status == 'superseded')
+              && inSt('superseded'))
           );
       }
       match /leaves/{leaveId} {
-        allow get, list: if isSignedIn() && (isMessMember(messId) || isPlatformAdmin());
+        allow get, list: if canReadMess(messId);
         allow create: if isSignedIn() && isMessActive(messId)
           && isValidLeaveDoc(incoming())
           && incoming().messId == messId
-          && incoming().createdBy == request.auth.uid
-          && incoming().createdAt == request.time
-          && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId))
+          && mine('createdBy')
+          && nowTs('createdAt')
+          && memberExists(messId, incoming().memberId)
           && (
             (isMessManager(messId) && incoming().status in ['approved', 'pending'])
             || (isActiveMessMember(messId)
-              && incoming().memberId == request.auth.uid
-              && incoming().status == 'pending'
+              && mine('memberId')
+              && inSt('pending')
               && incoming().fromDate >= dhakaTodayYMD())
           );
         allow update: if isSignedIn() && isMessActive(messId)
@@ -2796,24 +2889,24 @@ service cloud.firestore {
           && (
             isMessManager(messId)
             || (isActiveMessMember(messId)
-              && existing().memberId == request.auth.uid
+              && exMine('memberId')
               && existing().status in ['pending', 'approved']
-              && incoming().status == 'cancelled'
+              && inSt('cancelled')
               && existing().toDate >= dhakaTodayYMD())
           );
       }
       match /fines/{fineId} {
-        allow get, list: if isSignedIn() && (isMessMember(messId) || isPlatformAdmin());
+        allow get, list: if canReadMess(messId);
         allow create: if isSignedIn() && isMessActive(messId)
           && isMessManager(messId)
           && isValidFineDoc(incoming())
           && incoming().messId == messId
-          && incoming().createdBy == request.auth.uid
-          && incoming().createdAt == request.time
-          && incoming().status == 'active'
+          && mine('createdBy')
+          && nowTs('createdAt')
+          && inSt('active')
           && incoming().comments.size() == 0
           && isDateMonthOpen(messId, incoming().date)
-          && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId));
+          && memberExists(messId, incoming().memberId);
         allow update: if isSignedIn() && isMessActive(messId)
           && isValidFineDoc(incoming())
           && sameField('memberId')
@@ -2825,31 +2918,31 @@ service cloud.firestore {
             (isMessManager(messId)
               && onlyChanged(['amount', 'reason', 'note', 'status', 'waivedBy', 'waivedByName', 'waiveReason', 'waivedAtMs', 'comments', 'updatedAt']))
             || (isActiveMessMember(messId)
-              && existing().memberId == request.auth.uid
+              && exMine('memberId')
               && onlyChanged(['comments', 'updatedAt'])
               && incoming().comments.size() == existing().comments.size() + 1)
           );
       }
       match /bazar/{entryId} {
-        allow get: if isSignedIn() && (isMessMember(messId) || isPlatformAdmin());
-        allow list: if isSignedIn() && (isMessMember(messId) || isPlatformAdmin());
+        allow get: if canReadMess(messId);
+        allow list: if canReadMess(messId);
         allow create: if isSignedIn()
           && isMessActive(messId)
           && isValidBazarEntry(incoming())
-          && incoming().createdBy == request.auth.uid
-          && incoming().createdAt == request.time
+          && mine('createdBy')
+          && nowTs('createdAt')
           && optNull(incoming(), 'updatedBy')
           && optNull(incoming(), 'updatedAt')
           && optNull(incoming(), 'voidReason')
           && isDateMonthOpen(messId, incoming().date)
-          && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId))
+          && memberExists(messId, incoming().memberId)
           && (
             (isMessManagerOrHelper(messId)
-              && incoming().status == 'approved'
-              && (!('approvedBy' in incoming()) || incoming().approvedBy == null || incoming().approvedBy == request.auth.uid))
+              && inSt('approved')
+              && (!('approvedBy' in incoming()) || incoming().approvedBy == null || mine('approvedBy')))
             || (isActiveMessMember(messId)
               && !isMessManagerOrHelper(messId)
-              && incoming().memberId == request.auth.uid
+              && mine('memberId')
               && (incoming().date == dhakaTodayYMD() || incoming().date == dhakaYesterdayYMD())
               && optNull(incoming(), 'approvedBy')
               && incoming().status == (
@@ -2863,14 +2956,14 @@ service cloud.firestore {
           && isValidBazarEntry(incoming())
           && sameField('createdBy')
           && sameField('createdAt')
-          && incoming().updatedBy == request.auth.uid
-          && incoming().updatedAt == request.time
+          && mine('updatedBy')
+          && nowTs('updatedAt')
           && isDateMonthOpen(messId, existing().date)
           && isDateMonthOpen(messId, incoming().date)
-          && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId))
+          && memberExists(messId, incoming().memberId)
           && (
             (isMessManagerOrHelper(messId)
-              && (existing().status == 'approved' || existing().status == 'pending')
+              && (exSt('approved') || exSt('pending'))
               && sameField('status')
               && onlyChanged([
                 'date',
@@ -2884,9 +2977,9 @@ service cloud.firestore {
                 'updatedAt'
               ]))
             || (isMessManagerOrHelper(messId)
-              && existing().status == 'pending'
-              && incoming().status == 'approved'
-              && incoming().approvedBy == request.auth.uid
+              && exSt('pending')
+              && inSt('approved')
+              && mine('approvedBy')
               && onlyChanged([
                 'status',
                 'approvedBy',
@@ -2894,8 +2987,8 @@ service cloud.firestore {
                 'updatedAt'
               ]))
             || (isMessManagerOrHelper(messId)
-              && existing().status == 'pending'
-              && incoming().status == 'rejected'
+              && exSt('pending')
+              && inSt('rejected')
               && onlyChanged([
                 'status',
                 'voidReason',
@@ -2903,8 +2996,8 @@ service cloud.firestore {
                 'updatedAt'
               ]))
             || (isMessManagerOrHelper(messId)
-              && (existing().status == 'approved' || existing().status == 'pending')
-              && incoming().status == 'void'
+              && (exSt('approved') || exSt('pending'))
+              && inSt('void')
               && onlyChanged([
                 'status',
                 'voidReason',
@@ -2913,15 +3006,15 @@ service cloud.firestore {
               ]))
             || (isActiveMessMember(messId)
               && !isMessManagerOrHelper(messId)
-              && existing().createdBy == request.auth.uid
-              && existing().memberId == request.auth.uid
-              && incoming().memberId == request.auth.uid
+              && exMine('createdBy')
+              && exMine('memberId')
+              && mine('memberId')
               && timestampToDhakaYMD(existing().createdAt) == dhakaTodayYMD()
               && (incoming().date == dhakaTodayYMD() || incoming().date == dhakaYesterdayYMD())
               && sameField('status')
               && (messBazarApprovalRequired(messData(messId))
-                ? existing().status == 'pending'
-                : existing().status == 'approved')
+                ? exSt('pending')
+                : exSt('approved'))
               && onlyChanged([
                 'date',
                 'amount',
@@ -2939,8 +3032,8 @@ service cloud.firestore {
         allow create: if canAccessMess(messId)
           && isValidShoppingListItem(incoming())
           && incoming().done == false
-          && incoming().addedBy == request.auth.uid
-          && incoming().createdAt == request.time
+          && mine('addedBy')
+          && nowTs('createdAt')
           && optNull(incoming(), 'doneBy')
           && optNull(incoming(), 'doneByName')
           && optNull(incoming(), 'doneAt');
@@ -2952,45 +3045,45 @@ service cloud.firestore {
           && sameField('text')
           && onlyChanged(['done', 'doneBy', 'doneByName', 'doneAt'])
           && (
-            (incoming().done == true && incoming().doneBy == request.auth.uid && incoming().doneAt == request.time)
+            (incoming().done == true && mine('doneBy') && nowTs('doneAt'))
             || (incoming().done == false && incoming().doneBy == null && incoming().doneAt == null)
           );
         allow delete: if isSignedIn()
           && isMessActive(messId)
           && (
             isMessManager(messId)
-            || (isActiveMessMember(messId) && existing().addedBy == request.auth.uid)
+            || (isActiveMessMember(messId) && exMine('addedBy'))
           );
       }
       match /deposits/{depositId} {
-        allow get: if isSignedIn() && (isMessMember(messId) || isPlatformAdmin());
-        allow list: if isSignedIn() && (isMessMember(messId) || isPlatformAdmin());
+        allow get: if canReadMess(messId);
+        allow list: if canReadMess(messId);
         allow create: if isSignedIn()
           && isMessActive(messId)
           && isValidDeposit(incoming())
           && isMessManagerOrHelper(messId)
-          && incoming().status == 'confirmed'
-          && incoming().createdBy == request.auth.uid
-          && incoming().createdAt == request.time
+          && inSt('confirmed')
+          && mine('createdBy')
+          && nowTs('createdAt')
           && optNull(incoming(), 'updatedBy')
           && optNull(incoming(), 'updatedAt')
           && optNull(incoming(), 'voidReason')
           && isDateMonthOpen(messId, incoming().date)
-          && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId));
+          && memberExists(messId, incoming().memberId);
         allow update: if isSignedIn()
           && isMessActive(messId)
           && isValidDeposit(incoming())
           && isMessManagerOrHelper(messId)
-          && existing().status == 'confirmed'
+          && exSt('confirmed')
           && sameField('createdBy')
           && sameField('createdAt')
-          && incoming().updatedBy == request.auth.uid
-          && incoming().updatedAt == request.time
+          && mine('updatedBy')
+          && nowTs('updatedAt')
           && isDateMonthOpen(messId, existing().date)
           && isDateMonthOpen(messId, incoming().date)
-          && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId))
+          && memberExists(messId, incoming().memberId)
           && (
-            (incoming().status == 'confirmed'
+            (inSt('confirmed')
               && onlyChanged([
                 'memberId',
                 'amount',
@@ -3002,7 +3095,7 @@ service cloud.firestore {
                 'updatedBy',
                 'updatedAt'
               ]))
-            || (incoming().status == 'void'
+            || (inSt('void')
               && onlyChanged([
                 'status',
                 'voidReason',
@@ -3012,17 +3105,17 @@ service cloud.firestore {
           );
       }
       match /depositRequests/{requestId} {
-        allow get: if isSignedIn() && (isMessMember(messId) || isPlatformAdmin());
-        allow list: if isSignedIn() && (isMessMember(messId) || isPlatformAdmin());
+        allow get: if canReadMess(messId);
+        allow list: if canReadMess(messId);
         allow create: if isSignedIn()
           && isMessActive(messId)
           && isValidDepositRequest(incoming())
           && isActiveMessMember(messId)
           && !isMessManagerOrHelper(messId)
-          && incoming().memberId == request.auth.uid
-          && incoming().createdBy == request.auth.uid
-          && incoming().createdAt == request.time
-          && incoming().status == 'pending'
+          && mine('memberId')
+          && mine('createdBy')
+          && nowTs('createdAt')
+          && inSt('pending')
           && (incoming().date == dhakaTodayYMD() || incoming().date == dhakaYesterdayYMD())
           && isDateMonthOpen(messId, incoming().date)
           && optNull(incoming(), 'decidedBy')
@@ -3032,7 +3125,7 @@ service cloud.firestore {
           && isMessActive(messId)
           && isValidDepositRequest(incoming())
           && isMessManagerOrHelper(messId)
-          && existing().status == 'pending'
+          && exSt('pending')
           && isDateMonthOpen(messId, existing().date)
           && sameField('memberId')
           && sameField('amount')
@@ -3041,10 +3134,10 @@ service cloud.firestore {
           && (!('trxId' in existing()) || ('trxId' in incoming() && sameField('trxId')))
           && sameField('createdBy')
           && sameField('createdAt')
-          && incoming().decidedBy == request.auth.uid
-          && incoming().decidedAt == request.time
+          && mine('decidedBy')
+          && nowTs('decidedAt')
           && (
-            (incoming().status == 'confirmed'
+            (inSt('confirmed')
               && 'depositId' in incoming()
               && isValidId(incoming().depositId)
               && existsAfter(/databases/$(database)/documents/messes/$(messId)/deposits/$(incoming().depositId))
@@ -3054,7 +3147,7 @@ service cloud.firestore {
                 'decidedAt',
                 'depositId'
               ]))
-            || (incoming().status == 'rejected'
+            || (inSt('rejected')
               && optNull(incoming(), 'depositId')
               && onlyChanged([
                 'status',
@@ -3064,41 +3157,41 @@ service cloud.firestore {
           );
       }
       match /fixedCosts/{costId} {
-        allow get: if isSignedIn() && (isMessMember(messId) || isPlatformAdmin());
-        allow list: if isSignedIn() && (isMessMember(messId) || isPlatformAdmin());
+        allow get: if canReadMess(messId);
+        allow list: if canReadMess(messId);
         allow create: if isSignedIn()
           && isMessActive(messId)
           && isValidFixedCost(incoming())
           && isMessManager(messId)
-          && (incoming().status == 'confirmed' || incoming().status == 'draft')
-          && incoming().createdBy == request.auth.uid
-          && incoming().createdAt == request.time
+          && (inSt('confirmed') || inSt('draft'))
+          && mine('createdBy')
+          && nowTs('createdAt')
           && optNull(incoming(), 'updatedBy')
           && optNull(incoming(), 'updatedAt')
           && optNull(incoming(), 'voidReason')
           && isMonthOpen(messId, incoming().monthKey)
           && (
             incoming().paidFrom != 'member'
-            || exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().paidByMemberId))
+            || memberExists(messId, incoming().paidByMemberId)
           );
         allow update: if isSignedIn()
           && isMessActive(messId)
           && isValidFixedCost(incoming())
           && isMessManager(messId)
-          && (existing().status == 'confirmed' || existing().status == 'draft')
+          && (exSt('confirmed') || exSt('draft'))
           && sameField('createdBy')
           && sameField('createdAt')
-          && incoming().updatedBy == request.auth.uid
-          && incoming().updatedAt == request.time
+          && mine('updatedBy')
+          && nowTs('updatedAt')
           && isMonthOpen(messId, existing().monthKey)
           && isMonthOpen(messId, incoming().monthKey)
           && (
             incoming().paidFrom != 'member'
-            || exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().paidByMemberId))
+            || memberExists(messId, incoming().paidByMemberId)
           )
           && (
             ((sameField('status')
-                || (existing().status == 'draft' && incoming().status == 'confirmed'))
+                || (exSt('draft') && inSt('confirmed')))
               && onlyChanged([
                 'category',
                 'customName',
@@ -3116,7 +3209,7 @@ service cloud.firestore {
                 'updatedBy',
                 'updatedAt'
               ]))
-            || (incoming().status == 'void'
+            || (inSt('void')
               && onlyChanged([
                 'status',
                 'voidReason',
@@ -3127,17 +3220,17 @@ service cloud.firestore {
       }
       match /months/{monthKey} {
         allow get: if isSignedIn() && isValidMonthKey(monthKey) && (isMessMember(messId) || isPlatformAdmin());
-        allow list: if isSignedIn() && (isMessMember(messId) || isPlatformAdmin());
+        allow list: if canReadMess(messId);
         allow create: if isSignedIn()
           && isValidMonthKey(monthKey)
           && isMessActive(messId)
           && isValidMonthRecord(incoming(), monthKey)
           && isMessManager(messId)
-          && incoming().status == 'closed'
+          && inSt('closed')
           && incoming().version == 1
-          && incoming().closedBy == request.auth.uid
-          && incoming().closedAt == request.time
-          && incoming().updatedAt == request.time
+          && mine('closedBy')
+          && nowTs('closedAt')
+          && nowTs('updatedAt')
           && incoming().snapshot is map
           && incoming().history.size() == 1
           && optNull(incoming(), 'reopenReason')
@@ -3149,16 +3242,16 @@ service cloud.firestore {
           && isValidMonthRecord(incoming(), monthKey)
           && isMessManager(messId)
           && sameField('monthKey')
-          && incoming().updatedAt == request.time
+          && nowTs('updatedAt')
           && (
-            (existing().status == 'closed'
-              && incoming().status == 'open'
+            (exSt('closed')
+              && inSt('open')
               && isMonthOpen(messId, nextMonthKey(monthKey))
               && sameField('version')
               && incoming().reopenReason is string
               && incoming().reopenReason.size() >= 3
-              && incoming().reopenedBy == request.auth.uid
-              && incoming().reopenedAt == request.time
+              && mine('reopenedBy')
+              && nowTs('reopenedAt')
               && incoming().history.size() == existing().history.size()
               && onlyChanged([
                 'status',
@@ -3168,11 +3261,11 @@ service cloud.firestore {
                 'history',
                 'updatedAt'
               ]))
-            || (existing().status == 'open'
-              && incoming().status == 'closed'
+            || (exSt('open')
+              && inSt('closed')
               && sameField('version') + 1
-              && incoming().closedBy == request.auth.uid
-              && incoming().closedAt == request.time
+              && mine('closedBy')
+              && nowTs('closedAt')
               && incoming().snapshot is map
               && incoming().history.size() == existing().history.size() + 1
               && optNull(incoming(), 'reopenReason')
@@ -3200,8 +3293,8 @@ service cloud.firestore {
           );
         allow create: if isSignedIn()
           && isValidAuditLogEntry(incoming())
-          && incoming().actorUid == request.auth.uid
-          && incoming().at == request.time
+          && mine('actorUid')
+          && nowTs('at')
           && (
             (canAccessMess(messId)
               && (
@@ -3214,12 +3307,12 @@ service cloud.firestore {
           );
       }
       match /notices/{noticeId} {
-        allow get: if isSignedIn() && (isMessMember(messId) || isPlatformAdmin());
-        allow list: if isSignedIn() && (isMessMember(messId) || isPlatformAdmin());
+        allow get: if canReadMess(messId);
+        allow list: if canReadMess(messId);
         allow create: if isSignedIn()
           && isValidNotice(incoming())
-          && incoming().createdBy == request.auth.uid
-          && incoming().createdAt == request.time
+          && mine('createdBy')
+          && nowTs('createdAt')
           && incoming().deleted == false
           && incoming().seenBy.size() == 0
           && (
@@ -3240,7 +3333,7 @@ service cloud.firestore {
               && 'broadcastId' in incoming()
               && isValidId(incoming().broadcastId)
               && noticeId == 'pb_' + incoming().broadcastId
-              && exists(/databases/$(database)/documents/platformBroadcasts/$(incoming().broadcastId))
+              && broadcastExists(incoming().broadcastId)
               && get(/databases/$(database)/documents/platformBroadcasts/$(incoming().broadcastId)).data.active == true
               && get(/databases/$(database)/documents/platformBroadcasts/$(incoming().broadcastId)).data.targetMode == 'all'
               && incoming().title == get(/databases/$(database)/documents/platformBroadcasts/$(incoming().broadcastId)).data.title
@@ -3255,7 +3348,7 @@ service cloud.firestore {
             (isMessManagerOrHelper(messId)
               && isMessActive(messId)
               && (!('source' in existing()) || existing().source != 'platform')
-              && incoming().updatedAt == request.time
+              && nowTs('updatedAt')
               && onlyChanged([
                 'title',
                 'body',
@@ -3276,7 +3369,7 @@ service cloud.firestore {
               && existing().source == 'platform'
               && existing().deleted == false
               && incoming().deleted == true
-              && incoming().updatedAt == request.time
+              && nowTs('updatedAt')
               && onlyChanged(['deleted', 'updatedAt']))
           );
       }
@@ -3290,8 +3383,8 @@ service cloud.firestore {
             || (isActiveMessMember(messId)
               && (
                 (incoming().done == true
-                  && incoming().doneBy == request.auth.uid
-                  && incoming().memberId == request.auth.uid
+                  && mine('doneBy')
+                  && mine('memberId')
                   && incoming().skippedMemberIds.size() == 0)
                 || (incoming().done == false
                   && incoming().skippedMemberIds.size() == 1
@@ -3306,12 +3399,12 @@ service cloud.firestore {
           && (
             isMessManager(messId)
             || (isActiveMessMember(messId)
-              && existing().memberId == request.auth.uid
+              && exMine('memberId')
               && (
                 (sameField('memberId')
                   && sameField('skippedMemberIds')
                   && incoming().done == true
-                  && incoming().doneBy == request.auth.uid
+                  && mine('doneBy')
                   && onlyChanged(['done', 'doneBy', 'updatedBy', 'updatedAt']))
                 || (incoming().done == false
                   && !(request.auth.uid in existing().skippedMemberIds)
@@ -3326,9 +3419,9 @@ service cloud.firestore {
         allow get, list: if isMessMember(messId);
         allow create: if canAccessMess(messId)
           && isValidClosedMonthFlag(incoming(), flagId)
-          && incoming().createdBy == request.auth.uid
-          && incoming().createdAt == request.time
-          && incoming().status == 'pending'
+          && mine('createdBy')
+          && nowTs('createdAt')
+          && inSt('pending')
           && optNull(incoming(), 'resolvedBy')
           && optNull(incoming(), 'resolvedAt')
           && optNull(incoming(), 'resolutionReason')
@@ -3336,12 +3429,12 @@ service cloud.firestore {
         allow update: if isMessManager(messId)
           && isMessActive(messId)
           && isValidClosedMonthFlag(incoming(), flagId)
-          && existing().status == 'pending'
-          && (incoming().status == 'accepted_next_month' || incoming().status == 'voided')
+          && exSt('pending')
+          && (inSt('accepted_next_month') || inSt('voided'))
           && sameField('createdBy')
           && sameField('createdAt')
-          && incoming().resolvedBy == request.auth.uid
-          && incoming().resolvedAt == request.time
+          && mine('resolvedBy')
+          && nowTs('resolvedAt')
           && incoming().resolutionReason is string
           && incoming().resolutionReason.size() >= 3
           && onlyChanged([
@@ -3356,61 +3449,61 @@ service cloud.firestore {
         allow get, list: if isMessMember(messId);
         allow create: if canAccessMess(messId)
           && isValidBazarBooking(incoming())
-          && incoming().createdBy == request.auth.uid
-          && incoming().updatedBy == request.auth.uid
-          && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time
-          && incoming().status == 'booked'
+          && mine('createdBy')
+          && mine('updatedBy')
+          && nowTs('createdAt')
+          && nowTs('updatedAt')
+          && inSt('booked')
           && optNull(incoming(), 'bazarEntryId')
           && optNull(incoming(), 'lastSwapId')
           && optNull(incoming(), 'cancelledBy')
           && optNull(incoming(), 'cancelledAt')
           && incoming().date >= dhakaTodayYMD()
           && incoming().date <= dhakaBookingMaxFutureYMD()
-          && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId))
-          && get(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId)).data.status == 'active'
+          && memberExists(messId, incoming().memberId)
+          && memberData(messId, incoming().memberId).status == 'active'
           && (
             !messBookingMultiPerDay(messData(messId))
               ? bookingId == 'day_' + incoming().date
               : bookingId.matches('^bk_' + incoming().date + '_[a-zA-Z0-9]+$')
           )
-          && (isMessManager(messId) || incoming().memberId == request.auth.uid);
+          && (isMessManager(messId) || mine('memberId'));
         allow update: if canAccessMess(messId)
           && isValidBazarBooking(incoming())
           && sameField('date')
           && sameField('createdBy')
           && sameField('createdAt')
-          && incoming().updatedBy == request.auth.uid
-          && incoming().updatedAt == request.time
+          && mine('updatedBy')
+          && nowTs('updatedAt')
           && (
-            (existing().status == 'cancelled'
-              && incoming().status == 'booked'
+            (exSt('cancelled')
+              && inSt('booked')
               && incoming().date >= dhakaTodayYMD()
               && incoming().date <= dhakaBookingMaxFutureYMD()
               && optNull(incoming(), 'bazarEntryId')
               && optNull(incoming(), 'cancelledBy')
               && optNull(incoming(), 'cancelledAt')
-              && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId))
-              && get(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId)).data.status == 'active'
-              && (isMessManager(messId) || incoming().memberId == request.auth.uid))
+              && memberExists(messId, incoming().memberId)
+              && memberData(messId, incoming().memberId).status == 'active'
+              && (isMessManager(messId) || mine('memberId')))
             || (isMessManager(messId)
               && existing().status in ['booked', 'done']
-              && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId))
+              && memberExists(messId, incoming().memberId)
               && (
-                incoming().status == 'cancelled'
-                  ? (incoming().cancelledBy == request.auth.uid && incoming().cancelledAt == request.time)
-                  : (incoming().status == 'done'
+                inSt('cancelled')
+                  ? (mine('cancelledBy') && nowTs('cancelledAt'))
+                  : (inSt('done')
                       ? (incoming().bazarEntryId is string
-                          && existsAfter(/databases/$(database)/documents/messes/$(messId)/bazar/$(incoming().bazarEntryId)))
+                          && bazarExistsAfter(messId, incoming().bazarEntryId))
                       : true)
               ))
-            || (existing().status == 'booked'
-              && incoming().status == 'cancelled'
-              && existing().memberId == request.auth.uid
+            || (exSt('booked')
+              && inSt('cancelled')
+              && exMine('memberId')
               && existing().date >= dhakaTodayYMD()
               && sameField('memberId')
-              && incoming().cancelledBy == request.auth.uid
-              && incoming().cancelledAt == request.time
+              && mine('cancelledBy')
+              && nowTs('cancelledAt')
               && onlyChanged([
                 'status',
                 'cancelledBy',
@@ -3418,20 +3511,20 @@ service cloud.firestore {
                 'updatedBy',
                 'updatedAt'
               ]))
-            || (existing().status == 'booked'
-              && incoming().status == 'done'
-              && existing().memberId == request.auth.uid
+            || (exSt('booked')
+              && inSt('done')
+              && exMine('memberId')
               && sameField('memberId')
               && incoming().bazarEntryId is string
-              && existsAfter(/databases/$(database)/documents/messes/$(messId)/bazar/$(incoming().bazarEntryId))
+              && bazarExistsAfter(messId, incoming().bazarEntryId)
               && onlyChanged([
                 'status',
                 'bazarEntryId',
                 'updatedBy',
                 'updatedAt'
               ]))
-            || (existing().status == 'booked'
-              && incoming().status == 'booked'
+            || (exSt('booked')
+              && inSt('booked')
               && existing().date >= dhakaTodayYMD()
               && incoming().lastSwapId is string
               && onlyChanged([
@@ -3447,25 +3540,25 @@ service cloud.firestore {
         allow get, list: if isMessMember(messId);
         allow create: if canAccessMess(messId)
           && isValidBookingSwap(incoming())
-          && incoming().status == 'pending'
-          && incoming().createdBy == request.auth.uid
-          && incoming().fromMemberId == request.auth.uid
-          && incoming().createdAt == request.time
+          && inSt('pending')
+          && mine('createdBy')
+          && mine('fromMemberId')
+          && nowTs('createdAt')
           && optNull(incoming(), 'decidedBy')
           && optNull(incoming(), 'decidedAt')
           && incoming().fromDate >= dhakaTodayYMD()
           && incoming().toDate >= dhakaTodayYMD()
-          && exists(/databases/$(database)/documents/messes/$(messId)/bookings/$(incoming().fromBookingId))
+          && bookingExists(messId, incoming().fromBookingId)
           && get(/databases/$(database)/documents/messes/$(messId)/bookings/$(incoming().fromBookingId)).data.status == 'booked'
           && get(/databases/$(database)/documents/messes/$(messId)/bookings/$(incoming().fromBookingId)).data.memberId == request.auth.uid
           && get(/databases/$(database)/documents/messes/$(messId)/bookings/$(incoming().fromBookingId)).data.date == incoming().fromDate
-          && exists(/databases/$(database)/documents/messes/$(messId)/bookings/$(incoming().toBookingId))
+          && bookingExists(messId, incoming().toBookingId)
           && get(/databases/$(database)/documents/messes/$(messId)/bookings/$(incoming().toBookingId)).data.status == 'booked'
           && get(/databases/$(database)/documents/messes/$(messId)/bookings/$(incoming().toBookingId)).data.memberId == incoming().toMemberId
           && get(/databases/$(database)/documents/messes/$(messId)/bookings/$(incoming().toBookingId)).data.date == incoming().toDate;
         allow update: if canAccessMess(messId)
           && isValidBookingSwap(incoming())
-          && existing().status == 'pending'
+          && exSt('pending')
           && sameField('fromBookingId')
           && sameField('toBookingId')
           && sameField('fromMemberId')
@@ -3474,20 +3567,20 @@ service cloud.firestore {
           && sameField('toDate')
           && sameField('createdBy')
           && sameField('createdAt')
-          && incoming().decidedBy == request.auth.uid
-          && incoming().decidedAt == request.time
+          && mine('decidedBy')
+          && nowTs('decidedAt')
           && onlyChanged(['status', 'decidedBy', 'decidedAt'])
           && (
-            (existing().fromMemberId == request.auth.uid && incoming().status == 'cancelled')
-            || (existing().toMemberId == request.auth.uid
+            (exMine('fromMemberId') && inSt('cancelled'))
+            || (exMine('toMemberId')
               && incoming().status in ['accepted', 'rejected']
               && (
-                incoming().status == 'rejected'
+                inSt('rejected')
                 || (
-                  getAfter(/databases/$(database)/documents/messes/$(messId)/bookings/$(existing().fromBookingId)).data.memberId == existing().toMemberId
-                  && getAfter(/databases/$(database)/documents/messes/$(messId)/bookings/$(existing().fromBookingId)).data.lastSwapId == swapId
-                  && getAfter(/databases/$(database)/documents/messes/$(messId)/bookings/$(existing().toBookingId)).data.memberId == existing().fromMemberId
-                  && getAfter(/databases/$(database)/documents/messes/$(messId)/bookings/$(existing().toBookingId)).data.lastSwapId == swapId
+                  bookingAfter(messId, existing().fromBookingId).data.memberId == existing().toMemberId
+                  && bookingAfter(messId, existing().fromBookingId).data.lastSwapId == swapId
+                  && bookingAfter(messId, existing().toBookingId).data.memberId == existing().fromMemberId
+                  && bookingAfter(messId, existing().toBookingId).data.lastSwapId == swapId
                 )
               ))
           );
@@ -3500,56 +3593,56 @@ service cloud.firestore {
           && canAccessMess(messId)
           && isValidBookingNudge(incoming(), dateYMD)
           && dateYMD == dhakaTomorrowYMD()
-          && incoming().nudgedByUid == request.auth.uid
-          && incoming().createdAt == request.time;
+          && mine('nudgedByUid')
+          && nowTs('createdAt');
       }
       match /reminderCooldowns/{memberId} {
         allow get: if isMessManager(messId);
         allow create: if isMessManager(messId)
           && isMessActive(messId)
           && isValidReminderCooldown(incoming(), memberId)
-          && incoming().lastSentBy == request.auth.uid
-          && incoming().lastSentAt == request.time;
+          && mine('lastSentBy')
+          && nowTs('lastSentAt');
         allow update: if isMessManager(messId)
           && isMessActive(messId)
           && isValidReminderCooldown(incoming(), memberId)
           && sameField('memberId')
-          && incoming().lastSentBy == request.auth.uid
-          && incoming().lastSentAt == request.time
+          && mine('lastSentBy')
+          && nowTs('lastSentAt')
           && request.time >= existing().lastSentAt + duration.value(59, 'm');
       }
       match /mealRequests/{requestId} {
-        allow get: if isSignedIn() && (isMessMember(messId) || isPlatformAdmin());
-        allow list: if isSignedIn() && (isMessMember(messId) || isPlatformAdmin());
+        allow get: if canReadMess(messId);
+        allow list: if canReadMess(messId);
         allow create: if canAccessMess(messId)
           && isValidMealRequest(incoming())
-          && incoming().requesterUid == request.auth.uid
-          && incoming().createdAt == request.time
+          && mine('requesterUid')
+          && nowTs('createdAt')
           && isDateMonthOpen(messId, incoming().startDate)
           && isDateMonthOpen(messId, incoming().endDate)
-          && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId))
-          && (!('isOffline' in get(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId)).data)
-              || get(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId)).data.isOffline != true)
+          && memberExists(messId, incoming().memberId)
+          && (!('isOffline' in memberData(messId, incoming().memberId))
+              || memberData(messId, incoming().memberId).isOffline != true)
           && (
             isMessManagerOrHelper(messId)
             || incoming().startDate >= dhakaTodayYMD()
             || messAllowPastDateRequests(messData(messId))
           )
           && (
-            (incoming().status == 'pending'
+            (inSt('pending')
               && incoming().autoApproved == false
               && optNull(incoming(), 'decidedBy')
               && optNull(incoming(), 'decidedByName')
               && optNull(incoming(), 'decidedAt')
               && optNull(incoming(), 'rejectReason'))
-            || (incoming().status == 'approved'
+            || (inSt('approved')
               && incoming().autoApproved == true
-              && incoming().decidedBy == request.auth.uid
-              && incoming().decidedAt == request.time
+              && mine('decidedBy')
+              && nowTs('decidedAt')
               && optNull(incoming(), 'rejectReason')
               && (
                 isMessManagerOrHelper(messId)
-                || (incoming().memberId == request.auth.uid
+                || (mine('memberId')
                   && (
                     !messRequireApprovalForRequests(messData(messId))
                     || (incoming().type == 'guest'
@@ -3562,7 +3655,7 @@ service cloud.firestore {
           );
         allow update: if canAccessMess(messId)
           && isValidMealRequest(incoming())
-          && existing().status == 'pending'
+          && exSt('pending')
           && sameField('memberId')
           && sameField('memberName')
           && sameField('requesterUid')
@@ -3576,11 +3669,11 @@ service cloud.firestore {
           && sameField('createdAt')
           && (
             (isMessManagerOrHelper(messId)
-              && incoming().status == 'approved'
+              && inSt('approved')
               && isDateMonthOpen(messId, existing().startDate)
               && isDateMonthOpen(messId, existing().endDate)
-              && incoming().decidedBy == request.auth.uid
-              && incoming().decidedAt == request.time
+              && mine('decidedBy')
+              && nowTs('decidedAt')
               && onlyChanged([
                 'status',
                 'decidedBy',
@@ -3591,9 +3684,9 @@ service cloud.firestore {
               && (existing().type in ['range_on', 'range_off']
                 || existsAfter(/databases/$(database)/documents/messes/$(messId)/meals/$(existing().startDate + '_' + existing().memberId))))
             || (isMessManagerOrHelper(messId)
-              && incoming().status == 'rejected'
-              && incoming().decidedBy == request.auth.uid
-              && incoming().decidedAt == request.time
+              && inSt('rejected')
+              && mine('decidedBy')
+              && nowTs('decidedAt')
               && onlyChanged([
                 'status',
                 'decidedBy',
@@ -3601,20 +3694,20 @@ service cloud.firestore {
                 'decidedAt',
                 'rejectReason'
               ]))
-            || (existing().requesterUid == request.auth.uid
-              && incoming().status == 'cancelled'
-              && incoming().decidedBy == request.auth.uid
-              && incoming().decidedAt == request.time
+            || (exMine('requesterUid')
+              && inSt('cancelled')
+              && mine('decidedBy')
+              && nowTs('decidedAt')
               && onlyChanged([
                 'status',
                 'decidedBy',
                 'decidedByName',
                 'decidedAt'
               ]))
-            || (incoming().status == 'expired'
+            || (inSt('expired')
               && messAutoExpireRequests(messData(messId)) == true
               && existing().endDate <= dhakaTwoDaysAgoYMD()
-              && incoming().decidedAt == request.time
+              && nowTs('decidedAt')
               && onlyChanged([
                 'status',
                 'decidedAt'
@@ -3623,14 +3716,14 @@ service cloud.firestore {
       }
       match /surveys/{surveyId} {
         allow get: if isSignedIn() && isValidYMD(surveyId) && (isMessMember(messId) || isPlatformAdmin());
-        allow list: if isSignedIn() && (isMessMember(messId) || isPlatformAdmin());
+        allow list: if canReadMess(messId);
         allow create: if isSignedIn()
           && isValidYMD(surveyId)
           && canAccessMess(messId)
           && isValidMealSurvey(incoming(), surveyId)
           && isDateMonthOpen(messId, surveyId)
-          && incoming().createdBy == request.auth.uid
-          && incoming().createdAt == request.time
+          && mine('createdBy')
+          && nowTs('createdAt')
           && incoming().replies.size() == 0
           && optNull(incoming(), 'lastReminderAt')
           && optNull(incoming(), 'lastReminderBy')
@@ -3658,8 +3751,8 @@ service cloud.firestore {
               && isValidMealSurveyReply(incoming().replies[request.auth.uid]))
             || (isMessManagerOrHelper(messId)
               && onlyChanged(['lastReminderAt', 'lastReminderBy'])
-              && incoming().lastReminderBy == request.auth.uid
-              && incoming().lastReminderAt == request.time
+              && mine('lastReminderBy')
+              && nowTs('lastReminderAt')
               && (existing().lastReminderAt == null
                 || request.time >= existing().lastReminderAt + duration.value(119, 'm')))
           );
@@ -3668,8 +3761,8 @@ service cloud.firestore {
         allow get, list: if canAccessMess(messId);
         allow create: if canAccessMess(messId)
           && isValidChatMessage(incoming(), messId)
-          && incoming().senderId == request.auth.uid
-          && incoming().createdAt == request.time
+          && mine('senderId')
+          && nowTs('createdAt')
           && incoming().deleted == false
           && incoming().pinned == false
           && optNull(incoming(), 'pinnedBy')
@@ -3693,16 +3786,16 @@ service cloud.firestore {
           && (
             (existing().deleted == false
               && incoming().deleted == false
-              && existing().senderId == request.auth.uid
+              && exMine('senderId')
               && incoming().text.size() >= 1
               && request.time <= existing().createdAt + duration.value(15, 'm')
-              && incoming().editedAt == request.time
+              && nowTs('editedAt')
               && onlyChanged(['text', 'mentions', 'editedAt']))
             || (existing().deleted == false
-              && (existing().senderId == request.auth.uid || isMessManager(messId))
+              && (exMine('senderId') || isMessManager(messId))
               && incoming().deleted == true
-              && incoming().deletedBy == request.auth.uid
-              && incoming().deletedAt == request.time
+              && mine('deletedBy')
+              && nowTs('deletedAt')
               && incoming().text == ''
               && optNull(incoming(), 'imageUrl')
               && incoming().mentions.size() == 0
@@ -3727,8 +3820,8 @@ service cloud.firestore {
               && incoming().pinned is bool
               && (
                 (incoming().pinned == true
-                  && incoming().pinnedBy == request.auth.uid
-                  && incoming().pinnedAt == request.time)
+                  && mine('pinnedBy')
+                  && nowTs('pinnedAt'))
                 || (incoming().pinned == false
                   && optNull(incoming(), 'pinnedBy')
                   && optNull(incoming(), 'pinnedAt'))
@@ -3742,15 +3835,15 @@ service cloud.firestore {
           && memberId == request.auth.uid
           && canAccessMess(messId)
           && isValidChatRead(incoming(), messId, memberId)
-          && incoming().lastReadAt == request.time;
+          && nowTs('lastReadAt');
       }
       match /polls/{pollId} {
         allow get, list: if isActiveMessMember(messId);
         allow create: if canAccessMess(messId)
           && isValidPoll(incoming(), messId)
-          && incoming().createdBy == request.auth.uid
-          && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time
+          && mine('createdBy')
+          && nowTs('createdAt')
+          && nowTs('updatedAt')
           && incoming().totalVotes == 0
           && incoming().isTie == false
           && optNull(incoming(), 'quorumMet')
@@ -3763,11 +3856,11 @@ service cloud.firestore {
           && optNull(incoming(), 'closedAt')
           && optNull(incoming(), 'closedBy')
           && (
-            (isMessManager(messId) && (incoming().status == 'open' || incoming().status == 'draft'))
-            || (incoming().status == 'open'
+            (isMessManager(messId) && (inSt('open') || inSt('draft')))
+            || (inSt('open')
               && incoming().type == 'general'
               && messPollMemberCreate(messData(messId)))
-            || (incoming().status == 'open'
+            || (inSt('open')
               && incoming().type == 'election'
               && incoming().inactiveTriggered == true
               && exists(/databases/$(database)/documents/messes/$(messId)/inactiveRequests/$(request.auth.uid))
@@ -3787,9 +3880,9 @@ service cloud.firestore {
           && sameField('createdBy')
           && sameField('createdByName')
           && sameField('createdAt')
-          && incoming().updatedAt == request.time
+          && nowTs('updatedAt')
           && (
-            (existing().status == 'open'
+            (exSt('open')
               && request.time < existing().deadlineAt
               && !isOfflineMessMember(messId, request.auth.uid)
               && pollCountsDeltaOk(existing().optionCounts, incoming().optionCounts, existing().options)
@@ -3803,13 +3896,13 @@ service cloud.firestore {
               && existsAfter(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)/voteReceipts/$(request.auth.uid))
               && onlyChanged(['optionCounts', 'totalVotes', 'updatedAt']))
             || (isMessManager(messId)
-              && existing().status == 'draft'
-              && incoming().status == 'open'
+              && exSt('draft')
+              && inSt('open')
               && onlyChanged(['status', 'updatedAt']))
-            || (existing().status == 'open'
-              && incoming().status == 'closed'
-              && incoming().closedAt == request.time
-              && incoming().closedBy == request.auth.uid
+            || (exSt('open')
+              && inSt('closed')
+              && nowTs('closedAt')
+              && mine('closedBy')
               && (isMessManager(messId) || (request.time >= existing().deadlineAt && !isOfflineMessMember(messId, request.auth.uid)))
               && onlyChanged([
                 'status',
@@ -3824,7 +3917,7 @@ service cloud.firestore {
               ]))
             || (isMessManager(messId)
               && existing().status in ['open', 'closed']
-              && incoming().status == 'open'
+              && inSt('open')
               && incoming().deadlineAt > request.time
               && optNull(incoming(), 'quorumMet')
               && optNull(incoming(), 'winnerOptionId')
@@ -3847,11 +3940,11 @@ service cloud.firestore {
               ]))
             || (isMessManager(messId)
               && existing().status in ['draft', 'open']
-              && incoming().status == 'cancelled'
+              && inSt('cancelled')
               && incoming().cancelReason is string
               && incoming().cancelReason.size() >= 3
-              && incoming().closedAt == request.time
-              && incoming().closedBy == request.auth.uid
+              && nowTs('closedAt')
+              && mine('closedBy')
               && onlyChanged([
                 'status',
                 'cancelReason',
@@ -3859,9 +3952,9 @@ service cloud.firestore {
                 'closedBy',
                 'updatedAt'
               ]))
-            || (existing().status == 'open'
-              && incoming().lastReminderBy == request.auth.uid
-              && incoming().lastReminderAt == request.time
+            || (exSt('open')
+              && mine('lastReminderBy')
+              && nowTs('lastReminderAt')
               && (
                 isMessManager(messId)
                 || (request.time >= existing().deadlineAt - duration.value(3, 'h')
@@ -3875,7 +3968,7 @@ service cloud.firestore {
         allow delete: if isSignedIn()
           && isMessActive(messId)
           && existing().totalVotes == 0
-          && (isMessManager(messId) || (isActiveMessMember(messId) && existing().createdBy == request.auth.uid));
+          && (isMessManager(messId) || (isActiveMessMember(messId) && exMine('createdBy')));
         match /voteReceipts/{uid} {
           allow get: if isSignedIn() && isValidId(uid) && isActiveMessMember(messId);
           allow list: if isActiveMessMember(messId);
@@ -3884,45 +3977,45 @@ service cloud.firestore {
             && uid == request.auth.uid
             && canAccessMess(messId)
             && !isOfflineMessMember(messId, uid)
-            && incoming().keys().hasAll(['uid', 'votedAt', 'updatedAt'])
-            && incoming().keys().hasOnly(['uid', 'votedAt', 'updatedAt'])
+            && keysAll(incoming(), ['uid', 'votedAt', 'updatedAt'])
+            && keysOnly(incoming(), ['uid', 'votedAt', 'updatedAt'])
             && incoming().uid == uid
-            && incoming().votedAt == request.time
-            && incoming().updatedAt == request.time;
+            && nowTs('votedAt')
+            && nowTs('updatedAt');
           allow update: if isSignedIn()
             && isValidId(uid)
             && uid == request.auth.uid
             && canAccessMess(messId)
             && !isOfflineMessMember(messId, uid)
-            && get(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)).data.allowVoteChange == true
-            && incoming().keys().hasAll(['uid', 'votedAt', 'updatedAt'])
-            && incoming().keys().hasOnly(['uid', 'votedAt', 'updatedAt'])
+            && pollData(messId, pollId).allowVoteChange == true
+            && keysAll(incoming(), ['uid', 'votedAt', 'updatedAt'])
+            && keysOnly(incoming(), ['uid', 'votedAt', 'updatedAt'])
             && sameField('uid')
             && sameField('votedAt')
-            && incoming().updatedAt == request.time;
+            && nowTs('updatedAt');
         }
         match /openVotes/{uid} {
           allow get: if isSignedIn()
             && isValidId(uid)
             && isActiveMessMember(messId)
-            && get(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)).data.secret == false;
+            && pollData(messId, pollId).secret == false;
           allow list: if isActiveMessMember(messId)
-            && get(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)).data.secret == false;
+            && pollData(messId, pollId).secret == false;
           allow create: if isSignedIn()
             && isValidId(uid)
             && uid == request.auth.uid
             && canAccessMess(messId)
             && !isOfflineMessMember(messId, uid)
-            && get(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)).data.secret == false
+            && pollData(messId, pollId).secret == false
             && isValidOpenVote(incoming(), uid)
-            && incoming().votedAt == request.time;
+            && nowTs('votedAt');
           allow update: if isSignedIn()
             && isValidId(uid)
             && uid == request.auth.uid
             && canAccessMess(messId)
             && !isOfflineMessMember(messId, uid)
-            && get(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)).data.secret == false
-            && get(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)).data.allowVoteChange == true
+            && pollData(messId, pollId).secret == false
+            && pollData(messId, pollId).allowVoteChange == true
             && isValidOpenVote(incoming(), uid)
             && sameField('votedAt');
         }
@@ -3936,16 +4029,16 @@ service cloud.firestore {
             && uid == request.auth.uid
             && canAccessMess(messId)
             && !isOfflineMessMember(messId, uid)
-            && get(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)).data.secret == true
+            && pollData(messId, pollId).secret == true
             && isValidSecretBallot(incoming(), uid)
-            && incoming().votedAt == request.time;
+            && nowTs('votedAt');
           allow update: if isSignedIn()
             && isValidId(uid)
             && uid == request.auth.uid
             && canAccessMess(messId)
             && !isOfflineMessMember(messId, uid)
-            && get(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)).data.secret == true
-            && get(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)).data.allowVoteChange == true
+            && pollData(messId, pollId).secret == true
+            && pollData(messId, pollId).allowVoteChange == true
             && isValidSecretBallot(incoming(), uid)
             && sameField('votedAt');
         }
@@ -3957,19 +4050,19 @@ service cloud.firestore {
           && handoverId == 'active'
           && canAccessMess(messId)
           && isValidHandoverRecord(incoming(), messId)
-          && incoming().createdBy == request.auth.uid
-          && incoming().createdAt == request.time
+          && mine('createdBy')
+          && nowTs('createdAt')
           && (
             (isMessManager(messId)
               && incoming().type in ['direct', 'election_runnerup']
-              && incoming().status == 'pending'
-              && incoming().fromUid == request.auth.uid
+              && inSt('pending')
+              && mine('fromUid')
               && !isOfflineMessMember(messId, incoming().toUid))
             || (isValidElectionWinnerAuthorization(messId, incoming())
               && (
-                (incoming().status == 'declined' && incoming().respondedAt == request.time)
-                || (incoming().status == 'scheduled' && incoming().respondedAt == request.time && 'effectiveFrom' in incoming() && incoming().effectiveFrom != null && incoming().effectiveFrom > dhakaTodayYMD())
-                || (incoming().status == 'completed' && incoming().respondedAt == request.time && isValidHandoverCompletionWrite(messId, incoming()))
+                (inSt('declined') && nowTs('respondedAt'))
+                || (inSt('scheduled') && nowTs('respondedAt') && 'effectiveFrom' in incoming() && incoming().effectiveFrom != null && incoming().effectiveFrom > dhakaTodayYMD())
+                || (inSt('completed') && nowTs('respondedAt') && isValidHandoverCompletionWrite(messId, incoming()))
               ))
           );
         allow update: if isSignedIn()
@@ -3978,22 +4071,22 @@ service cloud.firestore {
           && isValidHandoverRecord(incoming(), messId)
           && (
             (existing().status in ['completed', 'declined', 'cancelled']
-              && incoming().createdBy == request.auth.uid
-              && incoming().createdAt == request.time
+              && mine('createdBy')
+              && nowTs('createdAt')
               && (
                 (isMessManager(messId)
                   && incoming().type in ['direct', 'election_runnerup']
-                  && incoming().status == 'pending'
-                  && incoming().fromUid == request.auth.uid
+                  && inSt('pending')
+                  && mine('fromUid')
                   && !isOfflineMessMember(messId, incoming().toUid))
                 || (isValidElectionWinnerAuthorization(messId, incoming())
                   && (
-                    (incoming().status == 'declined' && incoming().respondedAt == request.time)
-                    || (incoming().status == 'scheduled' && incoming().respondedAt == request.time && 'effectiveFrom' in incoming() && incoming().effectiveFrom != null && incoming().effectiveFrom > dhakaTodayYMD())
-                    || (incoming().status == 'completed' && incoming().respondedAt == request.time && isValidHandoverCompletionWrite(messId, incoming()))
+                    (inSt('declined') && nowTs('respondedAt'))
+                    || (inSt('scheduled') && nowTs('respondedAt') && 'effectiveFrom' in incoming() && incoming().effectiveFrom != null && incoming().effectiveFrom > dhakaTodayYMD())
+                    || (inSt('completed') && nowTs('respondedAt') && isValidHandoverCompletionWrite(messId, incoming()))
                   ))
               ))
-            || (existing().status == 'pending'
+            || (exSt('pending')
               && sameField('fromUid')
               && sameField('toUid')
               && sameField('type')
@@ -4002,15 +4095,15 @@ service cloud.firestore {
               && (
                 (request.auth.uid == existing().toUid
                   && (
-                    (incoming().status == 'declined' && incoming().respondedAt == request.time)
-                    || (incoming().status == 'scheduled' && incoming().respondedAt == request.time && 'effectiveFrom' in incoming() && incoming().effectiveFrom != null && incoming().effectiveFrom > dhakaTodayYMD())
-                    || (incoming().status == 'completed' && isValidHandoverCompletionWrite(messId, incoming()))
+                    (inSt('declined') && nowTs('respondedAt'))
+                    || (inSt('scheduled') && nowTs('respondedAt') && 'effectiveFrom' in incoming() && incoming().effectiveFrom != null && incoming().effectiveFrom > dhakaTodayYMD())
+                    || (inSt('completed') && isValidHandoverCompletionWrite(messId, incoming()))
                   ))
                 || (isMessManager(messId)
-                  && incoming().status == 'cancelled'
-                  && incoming().respondedAt == request.time)
+                  && inSt('cancelled')
+                  && nowTs('respondedAt'))
               ))
-            || (existing().status == 'scheduled'
+            || (exSt('scheduled')
               && sameField('fromUid')
               && sameField('toUid')
               && sameField('type')
@@ -4018,11 +4111,11 @@ service cloud.firestore {
               && sameField('createdAt')
               && (
                 ((request.auth.uid == existing().toUid || isMessManager(messId))
-                  && incoming().status == 'completed'
+                  && inSt('completed')
                   && isValidHandoverCompletionWrite(messId, incoming()))
                 || (isMessManager(messId)
-                  && incoming().status == 'cancelled'
-                  && incoming().respondedAt == request.time)
+                  && inSt('cancelled')
+                  && nowTs('respondedAt'))
               ))
           );
       }
@@ -4030,11 +4123,11 @@ service cloud.firestore {
         allow get, list: if isActiveMessMember(messId);
         allow create: if canAccessMess(messId)
           && isValidRoleHistoryEntry(incoming(), messId)
-          && incoming().changedBy == request.auth.uid
-          && existsAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active)
-          && getAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active).data.status == 'completed'
-          && getAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active).data.fromUid == incoming().fromUid
-          && getAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active).data.toUid == incoming().toUid;
+          && mine('changedBy')
+          && handoverExistsAfter(messId)
+          && handoverAfter(messId).status == 'completed'
+          && handoverAfter(messId).fromUid == incoming().fromUid
+          && handoverAfter(messId).toUid == incoming().toUid;
       }
       match /inactiveRequests/{uid} {
         allow get, list: if isActiveMessMember(messId);
@@ -4062,10 +4155,10 @@ service cloud.firestore {
         allow create: if isMessManager(messId)
           && isMessActive(messId)
           && isValidMeeting(incoming(), messId)
-          && incoming().createdBy == request.auth.uid
-          && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time
-          && incoming().status == 'scheduled'
+          && mine('createdBy')
+          && nowTs('createdAt')
+          && nowTs('updatedAt')
+          && inSt('scheduled')
           && optNull(incoming(), 'cancelReason')
           && optNull(incoming(), 'cancelledBy')
           && optNull(incoming(), 'cancelledAt')
@@ -4081,7 +4174,7 @@ service cloud.firestore {
           && sameField('createdByName')
           && sameField('createdAt')
           && sameField('recurrence')
-          && incoming().updatedAt == request.time
+          && nowTs('updatedAt')
           && (
             (isMessManager(messId)
               && existing().status != 'cancelled'
@@ -4108,10 +4201,10 @@ service cloud.firestore {
                 'updatedAt'
               ]))
             || (isMessManager(messId)
-              && existing().status == 'scheduled'
-              && incoming().status == 'cancelled'
-              && incoming().cancelledBy == request.auth.uid
-              && incoming().cancelledAt == request.time
+              && exSt('scheduled')
+              && inSt('cancelled')
+              && mine('cancelledBy')
+              && nowTs('cancelledAt')
               && incoming().cancelReason is string
               && incoming().cancelReason.size() >= 3
               && onlyChanged([
@@ -4127,17 +4220,17 @@ service cloud.firestore {
               && incoming().status in ['scheduled', 'done']
               && onlyChanged(['minutes', 'status', 'updatedAt']))
             || (isMessManager(messId)
-              && existing().status == 'scheduled'
-              && incoming().lastReminderAt == request.time
-              && incoming().lastReminderBy == request.auth.uid
+              && exSt('scheduled')
+              && nowTs('lastReminderAt')
+              && mine('lastReminderBy')
               && onlyChanged(['lastReminderAt', 'lastReminderBy', 'updatedAt']))
-            || (existing().status == 'scheduled'
+            || (exSt('scheduled')
               && request.auth.uid in existing().inviteeIds
               && !isOfflineMessMember(messId, request.auth.uid)
               && onlyChanged(['rsvps', 'updatedAt'])
               && incoming().rsvps.diff(existing().rsvps).affectedKeys().hasOnly([request.auth.uid])
               && incoming().rsvps[request.auth.uid] in ['going', 'not_going', 'maybe'])
-            || (existing().status == 'scheduled'
+            || (exSt('scheduled')
               && request.auth.uid in existing().inviteeIds
               && !isOfflineMessMember(messId, request.auth.uid)
               && request.time >= existing().startsAt - duration.value(15, 'm')
@@ -4152,33 +4245,33 @@ service cloud.firestore {
             && isActiveMessMember(messId)
             && (
               isMessManager(messId)
-              || request.auth.uid in get(/databases/$(database)/documents/messes/$(messId)/meetings/$(meetingId)).data.inviteeIds
+              || request.auth.uid in meetingData(messId, meetingId).inviteeIds
             );
           allow list: if isActiveMessMember(messId)
             && (
               isMessManager(messId)
-              || request.auth.uid in get(/databases/$(database)/documents/messes/$(messId)/meetings/$(meetingId)).data.inviteeIds
+              || request.auth.uid in meetingData(messId, meetingId).inviteeIds
             );
           allow create: if isSignedIn()
             && canAccessMess(messId)
             && !isOfflineMessMember(messId, request.auth.uid)
             && isValidMeetingSuggestion(incoming(), messId, meetingId)
-            && incoming().authorUid == request.auth.uid
-            && incoming().status == 'pending'
-            && incoming().createdAt == request.time
+            && mine('authorUid')
+            && inSt('pending')
+            && nowTs('createdAt')
             && optNull(incoming(), 'decidedBy')
             && optNull(incoming(), 'decidedAt')
             && exists(/databases/$(database)/documents/messes/$(messId)/meetings/$(meetingId))
-            && get(/databases/$(database)/documents/messes/$(messId)/meetings/$(meetingId)).data.status == 'scheduled'
+            && meetingData(messId, meetingId).status == 'scheduled'
             && (
               isMessManager(messId)
-              || request.auth.uid in get(/databases/$(database)/documents/messes/$(messId)/meetings/$(meetingId)).data.inviteeIds
+              || request.auth.uid in meetingData(messId, meetingId).inviteeIds
             );
           allow update: if isSignedIn()
             && isMessManager(messId)
             && isMessActive(messId)
             && isValidMeetingSuggestion(incoming(), messId, meetingId)
-            && existing().status == 'pending'
+            && exSt('pending')
             && incoming().status in ['approved', 'declined']
             && sameField('messId')
             && sameField('meetingId')
@@ -4186,8 +4279,8 @@ service cloud.firestore {
             && sameField('authorName')
             && sameField('text')
             && sameField('createdAt')
-            && incoming().decidedBy == request.auth.uid
-            && incoming().decidedAt == request.time
+            && mine('decidedBy')
+            && nowTs('decidedAt')
             && onlyChanged([
               'status',
               'declineNote',
@@ -4208,38 +4301,38 @@ service cloud.firestore {
           );
         allow create: if canAccessMess(messId)
           && isValidSettlement(incoming(), messId)
-          && incoming().createdBy == request.auth.uid
-          && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time
+          && mine('createdBy')
+          && nowTs('createdAt')
+          && nowTs('updatedAt')
           && incoming().fromMemberId != incoming().toMemberId
           && (
-            (incoming().status == 'pending'
+            (inSt('pending')
               && optNull(incoming(), 'confirmedBy')
               && optNull(incoming(), 'confirmedAt')
               && (
                 isMessManager(messId)
-                || incoming().fromMemberId == request.auth.uid
-                || ('fromMemberUid' in incoming() && incoming().fromMemberUid == request.auth.uid)
+                || mine('fromMemberId')
+                || ('fromMemberUid' in incoming() && mine('fromMemberUid'))
               ))
             || (isMessManager(messId)
-              && incoming().status == 'confirmed'
-              && incoming().confirmedBy == request.auth.uid
-              && incoming().confirmedAt == request.time
+              && inSt('confirmed')
+              && mine('confirmedBy')
+              && nowTs('confirmedAt')
               && (
                 incoming().toMemberId == 'fund'
                 || (incoming().toIsOffline == true && isOfflineMessMember(messId, incoming().toMemberId))
               ))
-            || (incoming().status == 'confirmed'
-              && incoming().confirmedBy == request.auth.uid
-              && incoming().confirmedAt == request.time
+            || (inSt('confirmed')
+              && mine('confirmedBy')
+              && nowTs('confirmedAt')
               && (
-                incoming().toMemberId == request.auth.uid
-                || ('toMemberUid' in incoming() && incoming().toMemberUid == request.auth.uid)
+                mine('toMemberId')
+                || ('toMemberUid' in incoming() && mine('toMemberUid'))
               ))
           );
         allow update: if canAccessMess(messId)
           && isValidSettlement(incoming(), messId)
-          && existing().status == 'pending'
+          && exSt('pending')
           && incoming().status in ['confirmed', 'rejected']
           && sameField('messId')
           && sameField('monthKey')
@@ -4253,9 +4346,9 @@ service cloud.firestore {
           && sameField('createdBy')
           && sameField('createdByName')
           && sameField('createdAt')
-          && incoming().confirmedBy == request.auth.uid
-          && incoming().confirmedAt == request.time
-          && incoming().updatedAt == request.time
+          && mine('confirmedBy')
+          && nowTs('confirmedAt')
+          && nowTs('updatedAt')
           && onlyChanged([
             'status',
             'confirmedBy',
@@ -4265,15 +4358,15 @@ service cloud.firestore {
             'updatedAt'
           ])
           && (
-            (existing().toMemberId == request.auth.uid
-              || ('toMemberUid' in existing() && existing().toMemberUid == request.auth.uid))
+            (exMine('toMemberId')
+              || ('toMemberUid' in existing() && exMine('toMemberUid')))
             || (isMessManager(messId)
               && (
                 existing().toMemberId == 'fund'
                 || existing().toIsOffline == true
                 || isOfflineMessMember(messId, existing().toMemberId)
               ))
-            || (existing().createdBy == request.auth.uid && incoming().status == 'rejected')
+            || (exMine('createdBy') && inSt('rejected'))
           );
       }
       match /dueReminders/{reminderId} {
@@ -4281,8 +4374,8 @@ service cloud.firestore {
         allow create: if isMessManager(messId)
           && isMessActive(messId)
           && isValidDueReminderLog(incoming(), messId)
-          && incoming().sentBy == request.auth.uid
-          && incoming().sentAt == request.time;
+          && mine('sentBy')
+          && nowTs('sentAt');
       }
     }
     match /invites/{code} {
@@ -4291,17 +4384,17 @@ service cloud.firestore {
         && isUserActive(request.auth.uid)
         && isValidInviteCode(code)
         && isValidMessInvite(incoming())
-        && incoming().createdAt == request.time
-        && existsAfter(/databases/$(database)/documents/messes/$(incoming().messId))
-        && getAfter(/databases/$(database)/documents/messes/$(incoming().messId)).data.inviteCode == code
-        && incoming().active == getAfter(/databases/$(database)/documents/messes/$(incoming().messId)).data.inviteEnabled
+        && nowTs('createdAt')
+        && messExistsAfter(incoming().messId)
+        && messDocAfter(incoming().messId).data.inviteCode == code
+        && incoming().active == messDocAfter(incoming().messId).data.inviteEnabled
         && (
-          (!exists(/databases/$(database)/documents/messes/$(incoming().messId))
-            && getAfter(/databases/$(database)/documents/messes/$(incoming().messId)).data.createdBy == request.auth.uid
+          (!messExists(incoming().messId)
+            && messDocAfter(incoming().messId).data.createdBy == request.auth.uid
             && incoming().memberCount == 1)
           || (isMessManager(incoming().messId)
             && isMessActive(incoming().messId)
-            && incoming().memberCount == get(/databases/$(database)/documents/messes/$(incoming().messId)).data.memberCount)
+            && incoming().memberCount == messDoc(incoming().messId).data.memberCount)
         );
       allow update: if isSignedIn()
         && isUserActive(request.auth.uid)
@@ -4340,8 +4433,8 @@ service cloud.firestore {
         && isValidClaimCode(incoming())
         && isMessManager(incoming().messId)
         && isMessActive(incoming().messId)
-        && incoming().createdBy == request.auth.uid
-        && incoming().createdAt == request.time
+        && mine('createdBy')
+        && nowTs('createdAt')
         && incoming().used == false
         && incoming().expiresAt > request.time
         && incoming().expiresAt <= request.time + duration.value(8, 'd')
@@ -4393,7 +4486,7 @@ service cloud.firestore {
         && !(adminEmail in superAdminEmails())
         && isValidPlatformAdmin(incoming(), adminEmail)
         && incoming().addedBy == authEmailLower()
-        && incoming().addedAt == request.time
+        && nowTs('addedAt')
         && optNull(incoming(), 'lastLoginAt');
       allow update: if isValidEmailDocId(adminEmail)
         && isValidPlatformAdmin(incoming(), adminEmail)
@@ -4406,7 +4499,7 @@ service cloud.firestore {
           || (isActiveAdminStaff()
             && adminEmail == authEmailLower()
             && onlyChanged(['lastLoginAt'])
-            && incoming().lastLoginAt == request.time)
+            && nowTs('lastLoginAt'))
         );
       allow delete: if isSuperAdmin() && isValidEmailDocId(adminEmail);
     }
@@ -4415,7 +4508,7 @@ service cloud.firestore {
       allow list: if isSuperAdmin();
       allow create: if isSignedIn()
         && isValidPlatformAudit(incoming())
-        && incoming().at == request.time
+        && nowTs('at')
         && request.auth.token.email is string
         && incoming().actorEmail == authEmailLower()
         && (
@@ -4429,12 +4522,12 @@ service cloud.firestore {
         && settingId == 'appUpdate'
         && isValidAppUpdateSettings(incoming())
         && incoming().updatedByEmail == authEmailLower()
-        && incoming().updatedAt == request.time;
+        && nowTs('updatedAt');
       allow update: if isPlatformManagerOrSuper()
         && settingId == 'appUpdate'
         && isValidAppUpdateSettings(incoming())
         && incoming().updatedByEmail == authEmailLower()
-        && incoming().updatedAt == request.time;
+        && nowTs('updatedAt');
     }
     match /platformBroadcasts/{broadcastId} {
       allow get: if (
@@ -4446,7 +4539,7 @@ service cloud.firestore {
       allow create: if isPlatformManagerOrSuper()
         && isValidPlatformBroadcast(incoming())
         && incoming().createdByEmail == authEmailLower()
-        && incoming().createdAt == request.time
+        && nowTs('createdAt')
         && incoming().active == true
         && optNull(incoming(), 'cancelledAt')
         && optNull(incoming(), 'cancelledByEmail');
@@ -4455,7 +4548,7 @@ service cloud.firestore {
         && existing().active == true
         && incoming().active == false
         && incoming().cancelledByEmail == authEmailLower()
-        && incoming().cancelledAt == request.time
+        && nowTs('cancelledAt')
         && onlyChanged(['active', 'cancelledAt', 'cancelledByEmail']);
     }
     match /notifications/{notificationId} {
@@ -4464,9 +4557,9 @@ service cloud.firestore {
       allow create: if isSignedIn()
         && isUserActive(request.auth.uid)
         && isValidNotification(incoming())
-        && incoming().actorId == request.auth.uid
+        && mine('actorId')
         && incoming().read == false
-        && incoming().createdAt == request.time
+        && nowTs('createdAt')
         && (
           (incoming().messId != null
             && isMessActive(incoming().messId)
