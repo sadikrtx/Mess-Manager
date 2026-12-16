@@ -1026,7 +1026,8 @@ service cloud.firestore {
           'managerLastActiveAt',
           'chatEnabled',
           'chatManagerOnly',
-          'pollMemberCreate'
+          'pollMemberCreate',
+          'dueReminderSettings'
         ])
         && data.name is string
         && data.name.size() >= 1
@@ -1054,7 +1055,27 @@ service cloud.firestore {
         && (!('managerLastActiveAt' in data) || data.managerLastActiveAt == null || data.managerLastActiveAt is timestamp)
         && (!('chatEnabled' in data) || data.chatEnabled is bool)
         && (!('chatManagerOnly' in data) || data.chatManagerOnly is bool)
-        && (!('pollMemberCreate' in data) || data.pollMemberCreate is bool);
+        && (!('pollMemberCreate' in data) || data.pollMemberCreate is bool)
+        && (!('dueReminderSettings' in data) || isValidDueReminderSettings(data.dueReminderSettings));
+    }
+
+    // Validation Blueprint: DueReminderSettings (Prompt 21)
+    function isValidDueReminderSettings(cfg) {
+      return cfg is map
+        && cfg.keys().hasAll(['autoEnabled', 'daysAfterMonthEnd', 'capDays', 'paymentNumber', 'templateBn'])
+        && cfg.keys().hasOnly(['autoEnabled', 'daysAfterMonthEnd', 'capDays', 'paymentNumber', 'templateBn'])
+        && cfg.autoEnabled is bool
+        && cfg.daysAfterMonthEnd is int
+        && cfg.daysAfterMonthEnd >= 1
+        && cfg.daysAfterMonthEnd <= 15
+        && cfg.capDays is int
+        && cfg.capDays >= 1
+        && cfg.capDays <= 30
+        && cfg.paymentNumber is string
+        && cfg.paymentNumber.size() <= 30
+        && cfg.templateBn is string
+        && cfg.templateBn.size() >= 1
+        && cfg.templateBn.size() <= 500;
     }
 
     // Validation Blueprint: MessMember
@@ -1081,7 +1102,8 @@ service cloud.firestore {
           'previousMemberId',
           'isHelper',
           'helperAssignedBy',
-          'helperAssignedAt'
+          'helperAssignedAt',
+          'dueReminderOptOut'
         ])
         && (data.uid == null || (data.uid is string && data.uid == memberId && isValidId(data.uid)))
         && data.name is string
@@ -1107,6 +1129,7 @@ service cloud.firestore {
         && (!('isHelper' in data) || data.isHelper is bool)
         && (!('helperAssignedBy' in data) || data.helperAssignedBy == null || isValidId(data.helperAssignedBy))
         && (!('helperAssignedAt' in data) || data.helperAssignedAt == null || data.helperAssignedAt is timestamp)
+        && (!('dueReminderOptOut' in data) || data.dueReminderOptOut is bool)
         && (!(data.role == 'manager' && 'status' in data && data.status == 'left'));
     }
 
@@ -1321,7 +1344,7 @@ service cloud.firestore {
         && data.actorRole is string
         && (data.actorRole == 'manager' || data.actorRole == 'member' || data.actorRole == 'admin')
         && data.type is string
-        && data.type in ['meal', 'bazar', 'deposit', 'fixed', 'member', 'month', 'settings', 'notice', 'duty', 'chat', 'poll', 'meeting']
+        && data.type in ['meal', 'bazar', 'deposit', 'fixed', 'member', 'month', 'settings', 'notice', 'duty', 'chat', 'poll', 'meeting', 'settlement']
         && (!('monthKey' in data) || data.monthKey == null || isValidMonthKey(data.monthKey))
         && (!('memberId' in data) || data.memberId == null || isValidId(data.memberId))
         && data.text is string
@@ -1556,7 +1579,7 @@ service cloud.firestore {
         && isValidId(data.userId)
         && (!('messId' in data) || data.messId == null || isValidId(data.messId))
         && data.type is string
-        && data.type in ['notice', 'bazar', 'deposit', 'duty', 'month', 'member', 'meal', 'chat', 'poll', 'meeting']
+        && data.type in ['notice', 'bazar', 'deposit', 'duty', 'month', 'member', 'meal', 'chat', 'poll', 'meeting', 'settlement']
         && data.category is string
         && data.category in ['notice', 'bazar', 'deposit', 'duty', 'month']
         && data.titleKey is string
@@ -2441,6 +2464,135 @@ service cloud.firestore {
         && (!('effectiveFrom' in poll) ? (!('effectiveFrom' in data) || data.effectiveFrom == null) : data.effectiveFrom == poll.effectiveFrom);
     }
 
+    // Validation Blueprint: Settlement (Prompt 21)
+    function isValidSettlement(data, messId) {
+      return data.keys().hasAll([
+          'messId',
+          'monthKey',
+          'fromMemberId',
+          'fromMemberName',
+          'toMemberId',
+          'toMemberName',
+          'toIsOffline',
+          'amount',
+          'method',
+          'date',
+          'note',
+          'status',
+          'createdBy',
+          'createdByName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'messId',
+          'monthKey',
+          'fromMemberId',
+          'fromMemberUid',
+          'fromMemberName',
+          'toMemberId',
+          'toMemberUid',
+          'toMemberName',
+          'toIsOffline',
+          'amount',
+          'method',
+          'date',
+          'note',
+          'status',
+          'createdBy',
+          'createdByName',
+          'confirmedBy',
+          'confirmedByName',
+          'confirmedAt',
+          'rejectedReason',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.messId == messId
+        && isValidMonthKey(data.monthKey)
+        && isValidId(data.fromMemberId)
+        && (!('fromMemberUid' in data) || data.fromMemberUid == null || isValidId(data.fromMemberUid))
+        && data.fromMemberName is string
+        && data.fromMemberName.size() >= 1
+        && data.fromMemberName.size() <= 100
+        && data.toMemberId is string
+        && (data.toMemberId == 'fund' || isValidId(data.toMemberId))
+        && (!('toMemberUid' in data) || data.toMemberUid == null || isValidId(data.toMemberUid))
+        && data.toMemberName is string
+        && data.toMemberName.size() >= 1
+        && data.toMemberName.size() <= 100
+        && data.toIsOffline is bool
+        && (data.amount is int || data.amount is float)
+        && data.amount >= 1
+        && data.amount <= 500000
+        && data.method is string
+        && data.method in ['cash', 'bkash', 'nagad', 'bank', 'other']
+        && isValidYMD(data.date)
+        && data.note is string
+        && data.note.size() <= 200
+        && data.status is string
+        && data.status in ['pending', 'confirmed', 'rejected']
+        && isValidId(data.createdBy)
+        && data.createdByName is string
+        && data.createdByName.size() >= 1
+        && data.createdByName.size() <= 100
+        && (!('confirmedBy' in data) || data.confirmedBy == null || isValidId(data.confirmedBy))
+        && (!('confirmedByName' in data) || data.confirmedByName == null || (data.confirmedByName is string && data.confirmedByName.size() <= 100))
+        && (!('confirmedAt' in data) || data.confirmedAt == null || data.confirmedAt is timestamp)
+        && (!('rejectedReason' in data) || data.rejectedReason == null || (data.rejectedReason is string && data.rejectedReason.size() <= 200))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: DueReminder (Prompt 21)
+    function isValidDueReminderLog(data, messId) {
+      return data.keys().hasAll([
+          'messId',
+          'monthKey',
+          'memberId',
+          'memberName',
+          'dueAmount',
+          'channel',
+          'messageText',
+          'sentBy',
+          'sentByName',
+          'sentAt'
+        ])
+        && data.keys().hasOnly([
+          'messId',
+          'monthKey',
+          'memberId',
+          'memberUid',
+          'memberName',
+          'dueAmount',
+          'channel',
+          'messageText',
+          'sentBy',
+          'sentByName',
+          'sentAt'
+        ])
+        && data.messId == messId
+        && isValidMonthKey(data.monthKey)
+        && isValidId(data.memberId)
+        && (!('memberUid' in data) || data.memberUid == null || isValidId(data.memberUid))
+        && data.memberName is string
+        && data.memberName.size() >= 1
+        && data.memberName.size() <= 100
+        && (data.dueAmount is int || data.dueAmount is float)
+        && data.dueAmount >= 1
+        && data.dueAmount <= 500000
+        && data.channel is string
+        && data.channel in ['in_app', 'whatsapp', 'auto']
+        && data.messageText is string
+        && data.messageText.size() >= 1
+        && data.messageText.size() <= 600
+        && isValidId(data.sentBy)
+        && data.sentByName is string
+        && data.sentByName.size() >= 1
+        && data.sentByName.size() <= 100
+        && data.sentAt is timestamp;
+    }
+
     // Collection: /users/{userId}
     match /users/{userId} {
       allow get: if (isOwner(userId) || isPlatformAdmin()) && isValidId(userId);
@@ -2635,6 +2787,10 @@ service cloud.firestore {
           || (isMessManager(messId)
             && isMessActive(messId)
             && incoming().diff(existing()).affectedKeys().hasOnly(['pollMemberCreate']))
+          // Action 13: Manager updates due reminder settings (Prompt 21)
+          || (isMessManager(messId)
+            && isMessActive(messId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['dueReminderSettings']))
         );
 
       allow delete: if false;
@@ -2723,7 +2879,10 @@ service cloud.firestore {
               && isMessActive(messId)
               && incoming().role == existing().role
               && (!('status' in existing()) || existing().status == 'active')
-              && incoming().diff(existing()).affectedKeys().hasOnly(['mobile', 'updatedAt']))
+              && (
+                incoming().diff(existing()).affectedKeys().hasOnly(['mobile', 'updatedAt'])
+                || incoming().diff(existing()).affectedKeys().hasOnly(['dueReminderOptOut', 'updatedAt'])
+              ))
             // Atomic manager handover/election swap synced with handovers/active (Prompt 19)
             || isValidHandoverMemberSwap(messId, memberId, existing(), incoming())
             // Platform Manager / Super Admin support manager transfer (active non-offline members only)
@@ -4659,6 +4818,137 @@ service cloud.firestore {
           allow delete: if false;
         }
       }
+
+      // Subcollection: /messes/{messId}/settlements/{settlementId} (Prompt 21: Settle-up payments)
+      match /settlements/{settlementId} {
+        allow get: if isSignedIn()
+          && isValidId(messId)
+          && isValidId(settlementId)
+          && isMessMember(messId)
+          && (
+            isMessManager(messId)
+            || resource.data.fromMemberId == request.auth.uid
+            || resource.data.toMemberId == request.auth.uid
+            || ('fromMemberUid' in resource.data && resource.data.fromMemberUid == request.auth.uid)
+            || ('toMemberUid' in resource.data && resource.data.toMemberUid == request.auth.uid)
+          );
+
+        allow list: if isSignedIn()
+          && isValidId(messId)
+          && isMessMember(messId)
+          && (
+            isMessManager(messId)
+            || resource.data.fromMemberId == request.auth.uid
+            || resource.data.toMemberId == request.auth.uid
+            || ('fromMemberUid' in resource.data && resource.data.fromMemberUid == request.auth.uid)
+            || ('toMemberUid' in resource.data && resource.data.toMemberUid == request.auth.uid)
+          );
+
+        allow create: if isSignedIn()
+          && isValidId(messId)
+          && isValidId(settlementId)
+          && isActiveMessMember(messId)
+          && isMessActive(messId)
+          && isValidSettlement(incoming(), messId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && incoming().fromMemberId != incoming().toMemberId
+          && (
+            // Payer or manager records a pending payment
+            (incoming().status == 'pending'
+              && (!('confirmedBy' in incoming()) || incoming().confirmedBy == null)
+              && (!('confirmedAt' in incoming()) || incoming().confirmedAt == null)
+              && (
+                isMessManager(messId)
+                || incoming().fromMemberId == request.auth.uid
+                || ('fromMemberUid' in incoming() && incoming().fromMemberUid == request.auth.uid)
+              ))
+            // Active manager confirms immediately ONLY for Mess Fund or offline receiver
+            || (isMessManager(messId)
+              && incoming().status == 'confirmed'
+              && incoming().confirmedBy == request.auth.uid
+              && incoming().confirmedAt == request.time
+              && (
+                incoming().toMemberId == 'fund'
+                || (incoming().toIsOffline == true && isOfflineMessMember(messId, incoming().toMemberId))
+              ))
+            // Online receiver directly confirms receiving payment
+            || (incoming().status == 'confirmed'
+              && incoming().confirmedBy == request.auth.uid
+              && incoming().confirmedAt == request.time
+              && (
+                incoming().toMemberId == request.auth.uid
+                || ('toMemberUid' in incoming() && incoming().toMemberUid == request.auth.uid)
+              ))
+          );
+
+        allow update: if isSignedIn()
+          && isValidId(messId)
+          && isValidId(settlementId)
+          && isActiveMessMember(messId)
+          && isMessActive(messId)
+          && isValidSettlement(incoming(), messId)
+          && existing().status == 'pending'
+          && incoming().status in ['confirmed', 'rejected']
+          && incoming().messId == existing().messId
+          && incoming().monthKey == existing().monthKey
+          && incoming().fromMemberId == existing().fromMemberId
+          && incoming().toMemberId == existing().toMemberId
+          && incoming().toIsOffline == existing().toIsOffline
+          && incoming().amount == existing().amount
+          && incoming().method == existing().method
+          && incoming().date == existing().date
+          && incoming().note == existing().note
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdByName == existing().createdByName
+          && incoming().createdAt == existing().createdAt
+          && incoming().confirmedBy == request.auth.uid
+          && incoming().confirmedAt == request.time
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status',
+            'confirmedBy',
+            'confirmedByName',
+            'confirmedAt',
+            'rejectedReason',
+            'updatedAt'
+          ])
+          && (
+            // Receiver confirms/declines own incoming payment
+            (existing().toMemberId == request.auth.uid
+              || ('toMemberUid' in existing() && existing().toMemberUid == request.auth.uid))
+            // Manager confirms/declines ONLY for Mess Fund or offline receiver
+            || (isMessManager(messId)
+              && (
+                existing().toMemberId == 'fund'
+                || existing().toIsOffline == true
+                || isOfflineMessMember(messId, existing().toMemberId)
+              ))
+            // Creator can cancel own pending typo submission
+            || (existing().createdBy == request.auth.uid && incoming().status == 'rejected')
+          );
+
+        allow delete: if false;
+      }
+
+      // Subcollection: /messes/{messId}/dueReminders/{reminderId} (Prompt 21: Manager due reminder log)
+      match /dueReminders/{reminderId} {
+        allow get: if isSignedIn() && isValidId(messId) && isValidId(reminderId) && isMessManager(messId);
+        allow list: if isSignedIn() && isValidId(messId) && isMessManager(messId);
+
+        allow create: if isSignedIn()
+          && isValidId(messId)
+          && isValidId(reminderId)
+          && isMessManager(messId)
+          && isMessActive(messId)
+          && isValidDueReminderLog(incoming(), messId)
+          && incoming().sentBy == request.auth.uid
+          && incoming().sentAt == request.time;
+
+        allow update: if false;
+        allow delete: if false;
+      }
     }
 
     // Collection: /invites/{code}
@@ -4923,6 +5213,13 @@ service cloud.firestore {
                 'meeting_reminder_1h'
               ])
               || (incoming().type == 'member' && incoming().titleKey == 'manager_changed')
+              || (incoming().type == 'settlement' && incoming().titleKey in [
+                'settlement_pending',
+                'settlement_confirmed',
+                'settlement_rejected',
+                'due_reminder',
+                'due_reminder_auto'
+              ])
             ))
           // Tier 2: Platform Manager / Super Admin creates platform broadcast notification
           || (isPlatformManagerOrSuper()

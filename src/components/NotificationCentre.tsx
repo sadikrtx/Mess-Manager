@@ -5,6 +5,7 @@ import {
   Calculator,
   CheckCheck,
   ClipboardList,
+  HandCoins,
   Megaphone,
   MessageCircle,
   ShoppingBasket,
@@ -47,6 +48,8 @@ function getNotificationIcon(type: NotificationType) {
       return { Icon: Vote, tint: 'bg-[#FFF7ED] text-[#F97316]' };
     case 'meeting':
       return { Icon: Video, tint: 'bg-[#EAF4EE] text-[#0B5D3B]' };
+    case 'settlement':
+      return { Icon: HandCoins, tint: 'bg-[#FFF7ED] text-[#F97316]' };
     default:
       return { Icon: Bell, tint: 'bg-[#EAF4EE] text-[#0B5D3B]' };
   }

@@ -1046,6 +1046,13 @@ export const ReportPage: React.FC = () => {
           <MonthComparisonCard
             comparison={comparison}
             currentMonthLabel={monthRange.label}
+            onOpenDetailed={() =>
+              navigate(
+                `/app/comparison?mess=${encodeURIComponent(
+                  selectedMess.id
+                )}&month=${encodeURIComponent(monthRange.monthKey)}`
+              )
+            }
           />
         )}
       </main>

@@ -38,6 +38,11 @@ import {
   normalizeDutySettings,
   type DutySettings,
 } from './dutyEngine';
+import {
+  DEFAULT_DUE_REMINDER_SETTINGS,
+  normalizeDueReminderSettings,
+  type DueReminderSettings,
+} from './settleUpEngine';
 
 export type MessRole = 'manager' | 'member';
 export type MessMemberStatus = 'active' | 'left';
@@ -63,6 +68,7 @@ export interface Mess {
   chatEnabled?: boolean;
   chatManagerOnly?: boolean;
   pollMemberCreate?: boolean;
+  dueReminderSettings?: DueReminderSettings;
 }
 
 export interface MessWithRole extends Mess {
@@ -98,6 +104,7 @@ export interface MessMember {
   isHelper?: boolean;
   helperAssignedBy?: string | null;
   helperAssignedAt?: Timestamp | null;
+  dueReminderOptOut?: boolean;
 }
 
 export interface MessRoom {
@@ -301,6 +308,7 @@ export function normalizeMemberDoc(
         : null,
     helperAssignedAt:
       isHelper ? ((data.helperAssignedAt as Timestamp | null | undefined) ?? null) : null,
+    dueReminderOptOut: data.dueReminderOptOut === true,
   };
 }
 
@@ -469,6 +477,7 @@ export async function createMess(params: {
     chatEnabled: true,
     chatManagerOnly: false,
     pollMemberCreate: false,
+    dueReminderSettings: { ...DEFAULT_DUE_REMINDER_SETTINGS },
     myRole: 'manager',
     myStatus: 'active',
     myLeaveDate: null,
@@ -646,6 +655,7 @@ export async function fetchUserMesses(uid: string): Promise<MessWithRole[]> {
           chatEnabled: data.chatEnabled !== false,
           chatManagerOnly: data.chatManagerOnly === true,
           pollMemberCreate: data.pollMemberCreate === true,
+          dueReminderSettings: normalizeDueReminderSettings(data.dueReminderSettings),
           myRole: normalizedMember.role,
           myStatus: normalizedMember.status,
           myLeaveDate: normalizedMember.leaveDate,

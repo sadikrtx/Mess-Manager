@@ -41,6 +41,8 @@ interface MonthCloseFlowSheetProps {
   managerUid: string;
   managerName: string;
   onClosed: (version: number) => void;
+  remainingByMemberId?: ReadonlyMap<string, number>;
+  unsettledDues?: { count: number; totalAmount: number };
 }
 
 type FlowStep = 'checklist' | 'preview' | 'confirm';
@@ -55,6 +57,8 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
   managerUid,
   managerName,
   onClosed,
+  remainingByMemberId,
+  unsettledDues,
 }) => {
   const navigate = useNavigate();
   const { members } = useMess();
@@ -90,8 +94,8 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
   }, [open, submitting, onClose]);
 
   const checklist = useMemo(
-    () => (hisab ? computePreCloseChecklist(hisab, lang) : null),
-    [hisab, lang]
+    () => (hisab ? computePreCloseChecklist(hisab, lang, unsettledDues) : null),
+    [hisab, lang, unsettledDues]
   );
 
   if (!open || !hisab || !checklist) return null;
@@ -149,6 +153,7 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
         settlementsByMemberId,
         defaultSettlement,
         existingRecord,
+        remainingByMemberId,
       });
       void notifyMonthStatusChanged({
         messId,
@@ -473,11 +478,24 @@ export const MonthCloseFlowSheet: React.FC<MonthCloseFlowSheetProps> = ({
                               {formatTaka(row.totalCredit)}
                             </div>
                           </div>
-                          <span
-                            className={`rounded-full px-2.5 py-1 text-xs font-extrabold tabular-nums shrink-0 ${pillClass}`}
-                          >
-                            {formatBalanceLabel(row.balance, 'মিলেছে', lang)}
-                          </span>
+                          <div className="flex flex-col items-end gap-0.5 shrink-0">
+                            <span
+                              className={`rounded-full px-2.5 py-1 text-xs font-extrabold tabular-nums ${pillClass}`}
+                            >
+                              {formatBalanceLabel(row.balance, 'মিলেছে', lang)}
+                            </span>
+                            {remainingByMemberId?.has(row.memberId) &&
+                              remainingByMemberId.get(row.memberId) !== row.balance && (
+                                <span className="text-[11px] font-bold text-[#0B5D3B] tabular-nums">
+                                  {bi('বাকি:', 'Left:')}{' '}
+                                  {formatBalanceLabel(
+                                    remainingByMemberId.get(row.memberId) ?? 0,
+                                    'মিলেছে',
+                                    lang
+                                  )}
+                                </span>
+                              )}
+                          </div>
                         </div>
 
                         {!isZero && (

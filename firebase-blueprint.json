@@ -147,7 +147,8 @@
         "managerLastActiveAt": { "type": "string", "format": "date-time" },
         "chatEnabled": { "type": "boolean" },
         "chatManagerOnly": { "type": "boolean" },
-        "pollMemberCreate": { "type": "boolean" }
+        "pollMemberCreate": { "type": "boolean" },
+        "dueReminderSettings": { "$ref": "#/entities/DueReminderSettings" }
       },
       "required": [
         "name",
@@ -159,6 +160,19 @@
         "inviteEnabled",
         "memberCount"
       ]
+    },
+    "DueReminderSettings": {
+      "title": "DueReminderSettings",
+      "description": "Manager-configured due payment reminder schedule, weekly frequency cap, template, and optional payment number.",
+      "type": "object",
+      "properties": {
+        "autoEnabled": { "type": "boolean" },
+        "daysAfterMonthEnd": { "type": "integer", "minimum": 1, "maximum": 15 },
+        "capDays": { "type": "integer", "minimum": 1, "maximum": 30 },
+        "paymentNumber": { "type": "string", "maxLength": 30 },
+        "templateBn": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["autoEnabled", "daysAfterMonthEnd", "capDays", "templateBn"]
     },
     "MessMember": {
       "title": "MessMember",
@@ -185,7 +199,8 @@
         "previousMemberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "isHelper": { "type": "boolean" },
         "helperAssignedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "helperAssignedAt": { "type": "string", "format": "date-time" }
+        "helperAssignedAt": { "type": "string", "format": "date-time" },
+        "dueReminderOptOut": { "type": "boolean" }
       },
       "required": ["name", "role"]
     },
@@ -415,7 +430,7 @@
         "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "actorName": { "type": "string", "minLength": 1, "maxLength": 100 },
         "actorRole": { "type": "string", "enum": ["manager", "member", "admin"] },
-        "type": { "type": "string", "enum": ["meal", "bazar", "deposit", "fixed", "member", "month", "settings", "notice", "duty", "chat", "poll"] },
+        "type": { "type": "string", "enum": ["meal", "bazar", "deposit", "fixed", "member", "month", "settings", "notice", "duty", "chat", "poll", "meeting", "settlement"] },
         "monthKey": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^\\d{4}-(0[1-9]|1[0-2])$" },
         "memberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "text": { "type": "string", "minLength": 1, "maxLength": 500 },
@@ -586,7 +601,7 @@
       "properties": {
         "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "messId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "type": { "type": "string", "enum": ["notice", "bazar", "deposit", "duty", "month", "member", "meal", "chat", "poll"] },
+        "type": { "type": "string", "enum": ["notice", "bazar", "deposit", "duty", "month", "member", "meal", "chat", "poll", "meeting", "settlement"] },
         "category": { "type": "string", "enum": ["notice", "bazar", "deposit", "duty", "month"] },
         "titleKey": { "type": "string", "minLength": 1, "maxLength": 80 },
         "title": { "type": "string", "minLength": 1, "maxLength": 160 },
@@ -1005,6 +1020,83 @@
         "decidedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["messId", "meetingId", "authorUid", "authorName", "text", "status", "createdAt"]
+    },
+    "Settlement": {
+      "title": "Settlement",
+      "description": "Settle-up payment record between mess members or to the Mess Fund with receiver confirmation.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "monthKey": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^\\d{4}-(0[1-9]|1[0-2])$" },
+        "fromMemberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromMemberUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromMemberName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "toMemberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toMemberUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toMemberName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "toIsOffline": { "type": "boolean" },
+        "amount": { "type": "number", "minimum": 1, "maximum": 500000 },
+        "method": { "type": "string", "enum": ["cash", "bkash", "nagad", "bank", "other"] },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "note": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "rejected"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "confirmedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "confirmedByName": { "type": "string", "maxLength": 100 },
+        "confirmedAt": { "type": "string", "format": "date-time" },
+        "rejectedReason": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "messId",
+        "monthKey",
+        "fromMemberId",
+        "fromMemberName",
+        "toMemberId",
+        "toMemberName",
+        "toIsOffline",
+        "amount",
+        "method",
+        "date",
+        "note",
+        "status",
+        "createdBy",
+        "createdByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DueReminder": {
+      "title": "DueReminder",
+      "description": "Manager-sent manual or auto due payment reminder log with live due amount at send time.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "monthKey": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^\\d{4}-(0[1-9]|1[0-2])$" },
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "dueAmount": { "type": "number", "minimum": 1, "maximum": 500000 },
+        "channel": { "type": "string", "enum": ["in_app", "whatsapp", "auto"] },
+        "messageText": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "sentBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sentByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "sentAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "messId",
+        "monthKey",
+        "memberId",
+        "memberName",
+        "dueAmount",
+        "channel",
+        "messageText",
+        "sentBy",
+        "sentByName",
+        "sentAt"
+      ]
     }
   },
   "firestore": {
@@ -1167,6 +1259,14 @@
     "/messes/{messId}/meetings/{meetingId}/suggestions/{suggestionId}": {
       "schema": { "$ref": "#/entities/MeetingSuggestion" },
       "description": "Agenda suggestions submitted by invited members for manager review."
+    },
+    "/messes/{messId}/settlements/{settlementId}": {
+      "schema": { "$ref": "#/entities/Settlement" },
+      "description": "Settle-up payment records between members or to the Mess Fund, readable by manager and involved members."
+    },
+    "/messes/{messId}/dueReminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/DueReminder" },
+      "description": "Append-only manager log of due reminders sent to members."
     }
   }
 }

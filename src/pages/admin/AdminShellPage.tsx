@@ -17,7 +17,7 @@ import {
 import { AdminMessesTab } from '../../components/admin/AdminMessesTab';
 import { AdminStaffTab } from '../../components/admin/AdminStaffTab';
 import { AdminUsersTab } from '../../components/admin/AdminUsersTab';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAdminAuth } from '../../contexts/AdminAuthContext';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { bi } from '../../lib/i18n';
 import type { PlatformAdminRole } from '../../lib/adminConfig';
@@ -59,7 +59,11 @@ type GateState =
   | { status: 'granted'; role: PlatformAdminRole; email: string };
 
 export const AdminShellPage: React.FC = () => {
-  const { user, authReady, logout } = useAuth();
+  const {
+    adminUser: user,
+    adminAuthReady: authReady,
+    logoutAdmin: logout,
+  } = useAdminAuth();
   const { lang, t } = usePreferences();
   const { tab: rawTab } = useParams<{ tab?: string }>();
   const navigate = useNavigate();

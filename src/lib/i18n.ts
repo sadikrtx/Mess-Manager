@@ -331,6 +331,7 @@ const DICTIONARY = {
   'settings.notif.deposit': { bn: 'জমা', en: 'Deposit' },
   'settings.notif.duty': { bn: 'ডিউটি', en: 'Duty' },
   'settings.notif.month': { bn: 'মাসের হিসাব', en: 'Monthly Hisab' },
+  'settings.notif.dueReminder': { bn: 'বাকি পরিশোধ রিমাইন্ডার', en: 'Due reminder' },
   'settings.devicePush': { bn: 'ডিভাইস পুশ', en: 'Device push' },
   'settings.pushNotConfigured': {
     bn: 'সার্ভার সেটআপ বাকি (ইন-অ্যাপ নোটিফিকেশন চালু আছে)',
@@ -655,4 +656,12 @@ export const UI_PHRASE_EN_MAP: Readonly<Record<string, string>> = {
   'মিটিং': 'Meetings',
   'মিটিংয়ে যোগ দিন': 'Join meeting',
   'মিটিংয়ের সিদ্ধান্ত': 'Meeting minutes',
+  'তুলনা': 'Comparison',
+  'হিসাব মেটানো': 'Settle up',
+  'বাকি রিমাইন্ডার': 'Due reminder',
+  'পরিশোধ করুন': 'Record payment',
+  'নগদ': 'Cash',
+  'ব্যাংক': 'Bank',
+  'মেস ফান্ড': 'Mess Fund',
+  'হিসাব অনুযায়ী': 'Based on Hisab',
 };

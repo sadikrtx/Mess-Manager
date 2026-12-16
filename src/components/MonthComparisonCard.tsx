@@ -1,16 +1,18 @@
 import React from 'react';
-import { ArrowLeftRight } from 'lucide-react';
+import { ArrowLeftRight, ChevronRight } from 'lucide-react';
 import { usePreferences } from '../contexts/PreferencesContext';
 import type { MonthComparisonResult } from '../lib/reportEngine';
 
 interface MonthComparisonCardProps {
   comparison: MonthComparisonResult;
   currentMonthLabel: string;
+  onOpenDetailed?: () => void;
 }
 
 export const MonthComparisonCard: React.FC<MonthComparisonCardProps> = ({
   comparison,
   currentMonthLabel,
+  onOpenDetailed,
 }) => {
   const { bi } = usePreferences();
 
@@ -125,6 +127,19 @@ export const MonthComparisonCard: React.FC<MonthComparisonCardProps> = ({
               {bi('আগের মাস', 'Prev month')}: {comparison.myBalance.previousLabel}
             </span>
           </div>
+        </div>
+      )}
+
+      {onOpenDetailed && (
+        <div className="pt-2 border-t border-[#E3E9E4]">
+          <button
+            type="button"
+            onClick={onOpenDetailed}
+            className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#F7F8F5] hover:bg-[#EAF4EE] text-[#0B5D3B] text-xs sm:text-sm font-bold inline-flex items-center justify-between gap-2 transition-colors cursor-pointer"
+          >
+            <span>{bi('বিস্তারিত তুলনা ও কাস্টম তারিখ', 'Detailed comparison & custom dates')}</span>
+            <ChevronRight className="w-4 h-4 shrink-0" />
+          </button>
         </div>
       )}
     </section>

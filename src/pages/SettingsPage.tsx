@@ -24,6 +24,7 @@ import type {
   TranslationKey,
 } from '../lib/i18n';
 import { getDevicePushStatus, requestDevicePushSetup } from '../lib/pushService';
+import { updateMemberDueReminderOptOut } from '../lib/settleUpService';
 
 const NOTIFICATION_TOGGLES: {
   key: NotificationCategory;
@@ -38,7 +39,7 @@ const NOTIFICATION_TOGGLES: {
 
 export const SettingsPage: React.FC = () => {
   const { user, profile } = useAuth();
-  const { selectedMess } = useMess();
+  const { selectedMess, members } = useMess();
   const { isOnline } = useOfflineSync();
   const { settings, lang, setLanguage, setTheme, setNotificationToggle, t, bi } =
     usePreferences();
@@ -47,6 +48,12 @@ export const SettingsPage: React.FC = () => {
 
   const [pushLoading, setPushLoading] = useState(false);
   const [pushStatusTick, setPushStatusTick] = useState(0);
+  const [dueOptSaving, setDueOptSaving] = useState(false);
+
+  const myMember = useMemo(
+    () => (user && selectedMess ? members.find((m) => m.uid === user.uid) ?? null : null),
+    [members, user, selectedMess]
+  );
 
   const pushStatus = useMemo(() => {
     void pushStatusTick;
@@ -69,6 +76,35 @@ export const SettingsPage: React.FC = () => {
   const handleToggleNotification = async (category: NotificationCategory) => {
     const nextValue = !settings.notifications[category];
     await setNotificationToggle(category, nextValue);
+  };
+
+  const handleToggleDueReminder = async () => {
+    if (!selectedMess || !myMember || dueOptSaving) return;
+    if (!isOnline) {
+      showToast(t('common.offlineDisabled'), 'error');
+      return;
+    }
+    const nextOptOut = !myMember.dueReminderOptOut;
+    setDueOptSaving(true);
+    try {
+      await updateMemberDueReminderOptOut({
+        messId: selectedMess.id,
+        memberId: myMember.id,
+        optOut: nextOptOut,
+      });
+      showToast(
+        nextOptOut
+          ? bi('বাকি রিমাইন্ডার বন্ধ করা হয়েছে', 'Due reminders turned off')
+          : bi('বাকি রিমাইন্ডার চালু করা হয়েছে', 'Due reminders turned on')
+      );
+    } catch {
+      showToast(
+        bi('পরিবর্তন সংরক্ষণ করা যায়নি', 'Could not update setting'),
+        'error'
+      );
+    } finally {
+      setDueOptSaving(false);
+    }
   };
 
   const handleEnableDevicePush = async () => {
@@ -272,6 +308,37 @@ export const SettingsPage: React.FC = () => {
                 </div>
               );
             })}
+
+            {/* Due reminder opt-in/out for current mess member */}
+            {selectedMess && myMember && myMember.status === 'active' && (
+              <div className="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <span className="block text-[15px] font-semibold text-[#14201A]">
+                    {t('settings.notif.dueReminder')}
+                  </span>
+                  <span className="block text-xs text-[#5B6B62]">
+                    {selectedMess.name}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  disabled={dueOptSaving || !isOnline}
+                  aria-checked={!myMember.dueReminderOptOut}
+                  aria-label={t('settings.notif.dueReminder')}
+                  onClick={() => void handleToggleDueReminder()}
+                  className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 cursor-pointer ${
+                    !myMember.dueReminderOptOut ? 'bg-[#0B5D3B]' : 'bg-[#CBD5CF]'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                      !myMember.dueReminderOptOut ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+            )}
 
             {/* Device Push (honest Layer B) */}
             <div className="px-4 sm:px-5 py-4 space-y-2.5">

@@ -85,6 +85,12 @@ function normalizeSnapshotMember(raw: unknown): MonthSnapshotMember | null {
     totalCredit: typeof obj.totalCredit === 'number' ? obj.totalCredit : 0,
     balance: typeof obj.balance === 'number' ? obj.balance : 0,
     settlement: obj.settlement === 'carry' ? 'carry' : 'settled',
+    ...(typeof obj.settledAmount === 'number'
+      ? { settledAmount: obj.settledAmount }
+      : {}),
+    ...(typeof obj.unsettledBalance === 'number'
+      ? { unsettledBalance: obj.unsettledBalance }
+      : {}),
   };
 }
 
@@ -235,6 +241,7 @@ export async function closeMonth(params: {
   settlementsByMemberId: Record<string, SettlementChoice>;
   defaultSettlement: SettlementChoice;
   existingRecord: MonthRecord | null;
+  remainingByMemberId?: ReadonlyMap<string, number>;
 }): Promise<number> {
   const {
     messId,
@@ -246,6 +253,7 @@ export async function closeMonth(params: {
     settlementsByMemberId,
     defaultSettlement,
     existingRecord,
+    remainingByMemberId,
   } = params;
 
   if (hisab.isEmptyMonth) {
@@ -258,7 +266,8 @@ export async function closeMonth(params: {
   const snapshot = buildMonthSnapshotFromHisab(
     hisab,
     settlementsByMemberId,
-    defaultSettlement
+    defaultSettlement,
+    remainingByMemberId
   );
   const nextVersion = existingRecord ? existingRecord.version + 1 : 1;
   const cleanName = managerName.trim().slice(0, 100) || 'ম্যানেজার';

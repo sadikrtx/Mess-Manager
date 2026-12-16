@@ -1,4 +1,4 @@
-import { initializeApp, type FirebaseApp } from 'firebase/app';
+import { getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   browserLocalPersistence,
   getAuth,
@@ -79,6 +79,20 @@ if (IS_FIREBASE_CONFIGURED) {
   setPersistence(auth, browserLocalPersistence).catch(() => {
     // Fallback silently if browser storage is restricted
   });
+}
+
+const adminAppName = 'mm_admin_auth_app';
+const existingAdminApp = getApps().find((a) => a.name === adminAppName);
+export const adminApp: FirebaseApp = IS_FIREBASE_CONFIGURED
+  ? (existingAdminApp || initializeApp(firebaseConfig, adminAppName))
+  : (null as unknown as FirebaseApp);
+
+export const adminAuth: Auth = IS_FIREBASE_CONFIGURED
+  ? getAuth(adminApp)
+  : (null as unknown as Auth);
+
+if (IS_FIREBASE_CONFIGURED) {
+  setPersistence(adminAuth, browserLocalPersistence).catch(() => {});
 }
 
 // Keep Google Analytics OFF in test environment so test traffic never pollutes analytics.

@@ -5,6 +5,7 @@ import { ProductionMaintenanceScreen } from './components/ProductionMaintenanceS
 import { UserAccountGuard } from './components/UserAccountGuard';
 import { IS_FIREBASE_CONFIGURED } from './config/firebase';
 import { AuthProvider } from './contexts/AuthContext';
+import { AdminAuthProvider } from './contexts/AdminAuthContext';
 import { MessProvider } from './contexts/MessContext';
 import { NotificationProvider } from './contexts/NotificationContext';
 import { OfflineSyncProvider } from './contexts/OfflineSyncContext';
@@ -16,6 +17,7 @@ import { AdminShellPage } from './pages/admin/AdminShellPage';
 import { AppShellPage } from './pages/AppShellPage';
 import { BazarBookingPage } from './pages/BazarBookingPage';
 import { BazarSettingsPage } from './pages/BazarSettingsPage';
+import { ComparisonPage } from './pages/ComparisonPage';
 import { CreateMessPage } from './pages/CreateMessPage';
 import { DepositsPage } from './pages/DepositsPage';
 import { DutyRosterPage } from './pages/DutyRosterPage';
@@ -36,6 +38,7 @@ import { PollsPage } from './pages/PollsPage';
 import { ReportPage } from './pages/ReportPage';
 import { RoomsPage } from './pages/RoomsPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { SettleUpPage } from './pages/SettleUpPage';
 import { ShoppingListPage } from './pages/ShoppingListPage';
 
 export default function App() {
@@ -241,6 +244,22 @@ export default function App() {
                   }
                 />
                 <Route
+                  path="/app/comparison"
+                  element={
+                    <UserAccountGuard>
+                      <ComparisonPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/settle-up"
+                  element={
+                    <UserAccountGuard>
+                      <SettleUpPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
                   path="/app"
                   element={
                     <UserAccountGuard>
@@ -258,9 +277,30 @@ export default function App() {
                 />
 
                 {/* Isolated Super Admin Routes */}
-                <Route path="/admin/login" element={<AdminLoginPage />} />
-                <Route path="/admin" element={<AdminShellPage />} />
-                <Route path="/admin/:tab" element={<AdminShellPage />} />
+                <Route
+                  path="/admin/login"
+                  element={
+                    <AdminAuthProvider>
+                      <AdminLoginPage />
+                    </AdminAuthProvider>
+                  }
+                />
+                <Route
+                  path="/admin"
+                  element={
+                    <AdminAuthProvider>
+                      <AdminShellPage />
+                    </AdminAuthProvider>
+                  }
+                />
+                <Route
+                  path="/admin/:tab"
+                  element={
+                    <AdminAuthProvider>
+                      <AdminShellPage />
+                    </AdminAuthProvider>
+                  }
+                />
 
                 <Route path="*" element={<Navigate to="/" replace />} />
                     </Routes>

@@ -51,6 +51,10 @@ export interface MonthSnapshotMember {
   /** Signed final balance (+পাবে, −দিবে) */
   balance: number;
   settlement: SettlementChoice;
+  /** Confirmed settlements net amount applied to this month */
+  settledAmount?: number;
+  /** Remaining signed balance after confirmed settlements (carried when settlement === 'carry') */
+  unsettledBalance?: number;
 }
 
 export interface MonthSnapshot {
@@ -99,7 +103,7 @@ export interface PreCloseBlocker {
 }
 
 export interface PreCloseWarning {
-  id: 'no_deposit' | 'negative_fund';
+  id: 'no_deposit' | 'negative_fund' | 'unsettled_dues';
   label: string;
 }
 
@@ -153,7 +157,11 @@ export function getOpeningBalance(
   if (!found || found.settlement !== 'carry') {
     return 0;
   }
-  return Number.isFinite(found.balance) ? found.balance : 0;
+  const effectiveBalance =
+    typeof found.unsettledBalance === 'number' && Number.isFinite(found.unsettledBalance)
+      ? found.unsettledBalance
+      : found.balance;
+  return Number.isFinite(effectiveBalance) ? effectiveBalance : 0;
 }
 
 /**
@@ -185,7 +193,8 @@ export function buildOpeningBalancesMap(
  */
 export function computePreCloseChecklist(
   hisab: HisabComputationResult,
-  lang: 'bn' | 'en' = 'bn'
+  lang: 'bn' | 'en' = 'bn',
+  unsettledDues?: { count: number; totalAmount: number }
 ): PreCloseChecklist {
   const en = lang === 'en';
   if (hisab.isEmptyMonth) {
@@ -249,6 +258,14 @@ export function computePreCloseChecklist(
         : `মেস ফান্ডে টাকা কম আছে (${formatSignedTaka(hisab.fundBalance)})`,
     });
   }
+  if (unsettledDues && unsettledDues.count > 0 && unsettledDues.totalAmount > 0) {
+    warnings.push({
+      id: 'unsettled_dues',
+      label: en
+        ? `${unsettledDues.count} member${unsettledDues.count > 1 ? 's have' : ' has'} unsettled dues (${formatTaka(unsettledDues.totalAmount)})`
+        : `${unsettledDues.count} জনের বাকি এখনো পরিশোধ হয়নি (${formatTaka(unsettledDues.totalAmount)})`,
+    });
+  }
 
   return {
     canClose: true,
@@ -265,38 +282,49 @@ export function computePreCloseChecklist(
 export function buildMonthSnapshotFromHisab(
   hisab: HisabComputationResult,
   settlementsByMemberId: Record<string, SettlementChoice>,
-  defaultSettlement: SettlementChoice = 'carry'
+  defaultSettlement: SettlementChoice = 'carry',
+  remainingByMemberId?: ReadonlyMap<string, number>
 ): MonthSnapshot {
-  const members: MonthSnapshotMember[] = hisab.members.map((row) => ({
-    memberId: row.memberId,
-    memberName: row.member.name,
-    isOffline: row.member.isOffline,
-    memberStatus: row.member.status,
-    ownMeals: row.ownMeals,
-    guestMeals: row.guestMeals,
-    meals: row.totalMeals,
-    ownMealCost: row.ownMealCost,
-    guestMealCost: row.guestMealCost,
-    mealCost: row.mealCost,
-    fixedShare: row.fixedShare,
-    fixedBreakdown: row.fixedBreakdown.map((b) => ({
-      costId: b.costId,
-      category: b.category,
-      title: b.title,
-      share: b.share,
-    })),
-    deposits: row.deposits,
-    ownPocketBazar: row.ownBazarPaid,
-    ownFixedPaid: row.ownFixedPaid,
-    openingBalance: row.carry,
-    totalCost: row.totalCost,
-    totalCredit: row.totalCredit,
-    balance: row.balance,
-    settlement:
-      row.balance === 0
-        ? 'settled'
-        : settlementsByMemberId[row.memberId] ?? defaultSettlement,
-  }));
+  const members: MonthSnapshotMember[] = hisab.members.map((row) => {
+    const remaining = remainingByMemberId?.get(row.memberId) ?? row.balance;
+    const settledAmt = row.balance - remaining;
+    return {
+      memberId: row.memberId,
+      memberName: row.member.name,
+      isOffline: row.member.isOffline,
+      memberStatus: row.member.status,
+      ownMeals: row.ownMeals,
+      guestMeals: row.guestMeals,
+      meals: row.totalMeals,
+      ownMealCost: row.ownMealCost,
+      guestMealCost: row.guestMealCost,
+      mealCost: row.mealCost,
+      fixedShare: row.fixedShare,
+      fixedBreakdown: row.fixedBreakdown.map((b) => ({
+        costId: b.costId,
+        category: b.category,
+        title: b.title,
+        share: b.share,
+      })),
+      deposits: row.deposits,
+      ownPocketBazar: row.ownBazarPaid,
+      ownFixedPaid: row.ownFixedPaid,
+      openingBalance: row.carry,
+      totalCost: row.totalCost,
+      totalCredit: row.totalCredit,
+      balance: row.balance,
+      settlement:
+        remaining === 0
+          ? 'settled'
+          : settlementsByMemberId[row.memberId] ?? defaultSettlement,
+      ...(settledAmt !== 0
+        ? {
+            settledAmount: settledAmt,
+            unsettledBalance: remaining,
+          }
+        : {}),
+    };
+  });
 
   return {
     totalBazar: hisab.totalBazar,

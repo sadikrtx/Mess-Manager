@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ClipboardList,
+  HandCoins,
   History,
   Info,
   Loader2,
@@ -55,6 +56,7 @@ const FILTER_KEYS: HistoryFilter[] = [
   'chat',
   'poll',
   'meeting',
+  'settlement',
   'settings',
 ];
 
@@ -137,6 +139,12 @@ function getTypeStyle(type: AuditLogType): {
         icon: <Video className="w-4 h-4" />,
         iconBg: 'bg-[#EAF4EE] text-[#0B5D3B]',
         badgeClass: 'bg-[#EAF4EE] text-[#0B5D3B]',
+      };
+    case 'settlement':
+      return {
+        icon: <HandCoins className="w-4 h-4" />,
+        iconBg: 'bg-[#FFF7ED] text-[#F97316]',
+        badgeClass: 'bg-[#FFF7ED] text-[#C2410C]',
       };
   }
 }

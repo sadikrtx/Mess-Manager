@@ -26,7 +26,8 @@ export type AuditLogType =
   | 'duty'
   | 'chat'
   | 'poll'
-  | 'meeting';
+  | 'meeting'
+  | 'settlement';
 
 export type AuditActorRole = 'manager' | 'member';
 
@@ -75,6 +76,7 @@ export const AUDIT_TYPE_LABELS: Record<AuditLogType, string> = {
   chat: 'চ্যাট',
   poll: 'ভোট',
   meeting: 'মিটিং',
+  settlement: 'হিসাব মেটানো',
 };
 
 const AUDIT_TYPE_LABELS_EN: Record<AuditLogType, string> = {
@@ -90,6 +92,7 @@ const AUDIT_TYPE_LABELS_EN: Record<AuditLogType, string> = {
   chat: 'Chat',
   poll: 'Poll',
   meeting: 'Meeting',
+  settlement: 'Settle-up',
 };
 
 export function getAuditTypeLabel(
@@ -148,6 +151,7 @@ export function normalizeAuditLogDoc(
     'chat',
     'poll',
     'meeting',
+    'settlement',
   ];
   const rawType = String(data.type ?? 'month');
   const type: AuditLogType = validTypes.includes(rawType as AuditLogType)

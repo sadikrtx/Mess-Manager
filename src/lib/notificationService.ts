@@ -33,7 +33,8 @@ export type NotificationType =
   | 'meal'
   | 'chat'
   | 'poll'
-  | 'meeting';
+  | 'meeting'
+  | 'settlement';
 
 export interface NotificationLink {
   tab: 'home' | 'meal' | 'bazar' | 'hisab' | 'more';
@@ -117,6 +118,11 @@ const NOTIFICATION_TITLES: Record<string, { bn: string; en: string }> = {
   meeting_reminder_1h: { bn: '১ ঘণ্টা পর মেস মিটিং', en: 'Meeting in 1 hour' },
   meeting_manual_reminder: { bn: 'মিটিং রিমাইন্ডার', en: 'Meeting reminder' },
   meeting_minutes_published: { bn: 'মিটিংয়ের সিদ্ধান্ত প্রকাশিত', en: 'Meeting minutes published' },
+  settlement_pending: { bn: 'হিসাব মেটানোর অনুরোধ', en: 'Settlement confirmation needed' },
+  settlement_confirmed: { bn: 'হিসাব মেটানো নিশ্চিত হয়েছে', en: 'Settlement confirmed' },
+  settlement_rejected: { bn: 'হিসাব মেটানো বাতিল হয়েছে', en: 'Settlement declined' },
+  due_reminder: { bn: 'বাকি পরিশোধের রিমাইন্ডার', en: 'Due payment reminder' },
+  due_reminder_auto: { bn: 'বাকি পরিশোধের রিমাইন্ডার', en: 'Due payment reminder' },
 };
 
 export function getNotificationDisplayTitle(
@@ -187,7 +193,8 @@ function mapNotificationDoc(
     typeRaw === 'meal' ||
     typeRaw === 'chat' ||
     typeRaw === 'poll' ||
-    typeRaw === 'meeting'
+    typeRaw === 'meeting' ||
+    typeRaw === 'settlement'
       ? typeRaw
       : 'notice';
 
@@ -387,6 +394,68 @@ export async function notifyNoticePosted(params: {
     }))
   );
 }
+
+export async function notifySettlementEvent(params: {
+  messId: string;
+  settlementId: string;
+  recipientUid: string;
+  actorUid: string;
+  titleKey: 'settlement_pending' | 'settlement_confirmed' | 'settlement_rejected';
+  body: string;
+  monthKey: string;
+  routeTab?: 'hisab' | 'home';
+}): Promise<void> {
+  if (!params.recipientUid || params.recipientUid === params.actorUid) return;
+  const route = `/app/settle-up?mess=${params.messId}&month=${encodeURIComponent(params.monthKey)}`;
+  await dispatchNotifications([
+    {
+      userId: params.recipientUid,
+      messId: params.messId,
+      type: 'settlement',
+      category: 'deposit',
+      titleKey: params.titleKey,
+      title: NOTIFICATION_TITLES[params.titleKey].bn,
+      body: params.body.slice(0, 380),
+      link: {
+        tab: params.routeTab ?? 'hisab',
+        route,
+        entryId: params.settlementId,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    },
+  ]);
+}
+
+export async function notifyDueReminder(params: {
+  messId: string;
+  recipientUid: string;
+  actorUid: string;
+  monthKey: string;
+  body: string;
+  isAuto?: boolean;
+}): Promise<void> {
+  if (!params.recipientUid || params.recipientUid === params.actorUid) return;
+  const titleKey = params.isAuto ? 'due_reminder_auto' : 'due_reminder';
+  await dispatchNotifications([
+    {
+      userId: params.recipientUid,
+      messId: params.messId,
+      type: 'settlement',
+      category: 'month',
+      titleKey,
+      title: NOTIFICATION_TITLES[titleKey].bn,
+      body: params.body.slice(0, 380),
+      link: {
+        tab: 'hisab',
+        route: `/app/settle-up?mess=${params.messId}&month=${encodeURIComponent(params.monthKey)}`,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    },
+  ]);
+}
+
 
 export async function notifyBazarNeedsApproval(params: {
   messId: string;

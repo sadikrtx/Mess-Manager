@@ -12,7 +12,6 @@ import {
   ShieldX,
 } from 'lucide-react';
 import { BrandLogo } from '../../components/BrandLogo';
-import { useAuth } from '../../contexts/AuthContext';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { bi } from '../../lib/i18n';
@@ -25,10 +24,17 @@ import {
   touchStaffLastLogin,
 } from '../../lib/adminService';
 import { getSafeUiErrorMessage } from '../../lib/authErrors';
-import { auth } from '../../lib/firebase';
+import { adminAuth } from '../../lib/firebase';
+import { useAdminAuth } from '../../contexts/AdminAuthContext';
 
 export const AdminLoginPage: React.FC = () => {
-  const { user, authReady, signInWithGoogle, signInWithEmail, logout } = useAuth();
+  const {
+    adminUser: user,
+    adminAuthReady: authReady,
+    signInWithGoogleAdmin: signInWithGoogle,
+    signInWithEmailAdmin: signInWithEmail,
+    logoutAdmin: logout,
+  } = useAdminAuth();
   const { lang, t } = usePreferences();
   const isOnline = useOnlineStatus();
   const navigate = useNavigate();
@@ -47,7 +53,7 @@ export const AdminLoginPage: React.FC = () => {
       ?.pathname || '/admin';
 
   const completeAdminVerification = async () => {
-    const currentUser = auth.currentUser;
+    const currentUser = adminAuth.currentUser;
     if (!currentUser) {
       setErrorMsg('লগইন সম্পন্ন হয়নি। আবার চেষ্টা করুন।');
       return;
