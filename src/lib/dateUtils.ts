@@ -17,6 +17,27 @@ const SHORT_MONTHS = [
   'Dec',
 ] as const;
 
+const BANGLA_MONTHS = [
+  'জানুয়ারি',
+  'ফেব্রুয়ারি',
+  'মার্চ',
+  'এপ্রিল',
+  'মে',
+  'জুন',
+  'জুলাই',
+  'আগস্ট',
+  'সেপ্টেম্বর',
+  'অক্টোবর',
+  'নভেম্বর',
+  'ডিসেম্বর',
+] as const;
+
+function monthName(month1Based: number, lang?: 'bn' | 'en'): string {
+  return lang === 'en'
+    ? SHORT_MONTHS[month1Based - 1]
+    : BANGLA_MONTHS[month1Based - 1];
+}
+
 const BANGLA_WEEKDAYS = [
   'রবিবার',
   'সোমবার',
@@ -178,10 +199,10 @@ export function getBanglaWeekdayShort(ymd: string): string {
 /**
  * Formats a plain YYYY-MM-DD string as "15 Dec 2026" without UTC Date parsing shift.
  */
-export function formatDisplayDate(ymd?: string | null, _lang?: 'bn' | 'en'): string {
+export function formatDisplayDate(ymd?: string | null, lang?: 'bn' | 'en'): string {
   if (!isValidYMD(ymd)) return '';
   const { year, month, day } = parseYMDParts(ymd);
-  return `${day} ${SHORT_MONTHS[month - 1]} ${year}`;
+  return `${day} ${monthName(month, lang)} ${year}`;
 }
 
 /**
@@ -195,10 +216,10 @@ export function formatDateHeaderBangla(ymd?: string | null): string {
 /**
  * Formats a plain YYYY-MM-DD string as "16 Dec".
  */
-export function formatShortDayMonth(ymd?: string | null): string {
+export function formatShortDayMonth(ymd?: string | null, lang?: 'bn' | 'en'): string {
   if (!isValidYMD(ymd)) return '';
   const { month, day } = parseYMDParts(ymd);
-  return `${day} ${SHORT_MONTHS[month - 1]}`;
+  return `${day} ${monthName(month, lang)}`;
 }
 
 /**
@@ -334,13 +355,13 @@ export function getMessMonthRange(
 
   let label: string;
   if (safeStartDay === 1) {
-    label = `${SHORT_MONTHS[startYM.month - 1]} ${startYM.year}`;
+    label = `${monthName(startYM.month)} ${startYM.year}`;
   } else {
     const endParts = parseYMDParts(endDate);
     if (startYM.year === endParts.year) {
-      label = `${safeStartDay} ${SHORT_MONTHS[startYM.month - 1]} – ${endParts.day} ${SHORT_MONTHS[endParts.month - 1]} ${endParts.year}`;
+      label = `${safeStartDay} ${monthName(startYM.month)} – ${endParts.day} ${monthName(endParts.month)} ${endParts.year}`;
     } else {
-      label = `${safeStartDay} ${SHORT_MONTHS[startYM.month - 1]} ${startYM.year} – ${endParts.day} ${SHORT_MONTHS[endParts.month - 1]} ${endParts.year}`;
+      label = `${safeStartDay} ${monthName(startYM.month)} ${startYM.year} – ${endParts.day} ${monthName(endParts.month)} ${endParts.year}`;
     }
   }
 
@@ -386,8 +407,12 @@ export function shiftMessMonth(
   return getMessMonthRange(nextAnchor, safeStartDay);
 }
 
-export function getMonthLabelShort(year: number, month1Based: number): string {
-  return `${SHORT_MONTHS[month1Based - 1]} ${year}`;
+export function getMonthLabelShort(
+  year: number,
+  month1Based: number,
+  lang?: 'bn' | 'en'
+): string {
+  return `${monthName(month1Based, lang)} ${year}`;
 }
 
 export function getDaysInCalendarMonth(year: number, month1Based: number): number {
