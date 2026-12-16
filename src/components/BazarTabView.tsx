@@ -550,13 +550,13 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
             <div className="flex sm:justify-end items-center justify-between gap-4">
               <span className="text-white/75">{bi('ফান্ড থেকে:', 'From Fund:')}</span>
               <span className="text-white font-bold">
-                {formatTaka(summary.fundAmount)}
+                {loading && entries.length === 0 ? '—' : formatTaka(summary.fundAmount)}
               </span>
             </div>
             <div className="flex sm:justify-end items-center justify-between gap-4">
               <span className="text-white/75">{bi('নিজের পকেট থেকে:', 'Own pocket:')}</span>
               <span className="text-[#FDBA74] font-bold">
-                {formatTaka(summary.ownAmount)}
+                {loading && entries.length === 0 ? '—' : formatTaka(summary.ownAmount)}
               </span>
             </div>
           </div>
