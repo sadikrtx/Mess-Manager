@@ -74,6 +74,7 @@ function normalizeSnapshotMember(raw: unknown): MonthSnapshotMember | null {
     guestMealCost,
     mealCost,
     fixedShare: typeof obj.fixedShare === 'number' ? obj.fixedShare : 0,
+    fineTotal: typeof obj.fineTotal === 'number' ? obj.fineTotal : 0,
     fixedBreakdown,
     deposits: typeof obj.deposits === 'number' ? obj.deposits : 0,
     ownPocketBazar:

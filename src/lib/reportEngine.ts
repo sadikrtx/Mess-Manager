@@ -74,6 +74,7 @@ export function buildFrozenHisabView(
       sm.meals === 0 &&
       sm.mealCost === 0 &&
       sm.fixedShare === 0 &&
+      (sm.fineTotal ?? 0) === 0 &&
       sm.openingBalance === 0 &&
       sm.deposits === 0 &&
       sm.ownPocketBazar === 0 &&
@@ -93,6 +94,8 @@ export function buildFrozenHisabView(
       guestMealCost: sm.guestMealCost,
       mealCost: sm.mealCost,
       fixedShare: sm.fixedShare,
+      fineTotal: sm.fineTotal ?? 0,
+      leaveDays: 0,
       fixedBreakdown: sm.fixedBreakdown,
       carry: sm.openingBalance,
       totalCost: sm.totalCost,
@@ -135,6 +138,7 @@ export function buildFrozenHisabView(
     monthFixedCostsTotal: snapshot.totalFixed,
     fundBalance: snapshot.fundBalance,
     monthFundChange: snapshot.monthDeposits - snapshot.fundBazar,
+    monthFinesTotal: rows.reduce((acc, r) => acc + r.fineTotal, 0),
     fundSummary: {
       totalDeposits: snapshot.monthDeposits,
       totalFundBazar: snapshot.fundBazar,
@@ -288,6 +292,13 @@ export function formatPersonalReportTextSummary(params: {
       en
         ? `Fixed cost share: ${formatTaka(row.fixedShare)}`
         : `ফিক্সড খরচ ভাগ: ${formatTaka(row.fixedShare)}`
+    );
+  }
+  if (row.fineTotal > 0) {
+    lines.push(
+      en
+        ? `Fine: ${formatTaka(row.fineTotal)}`
+        : `জরিমানা: ${formatTaka(row.fineTotal)}`
     );
   }
   lines.push(

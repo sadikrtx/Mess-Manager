@@ -24,6 +24,12 @@ import {
   subscribeMessMonths,
 } from '../lib/monthCloseService';
 import { updateUserLastMessId } from '../lib/userProfile';
+import {
+  EMPTY_PLAN_LEAVE_CONTEXT,
+  setLivePlanLeaveContext,
+  type PlanLeaveContext,
+} from '../lib/planLeaveFineEngine';
+import { subscribePlanLeaveFine } from '../lib/planLeaveFineService';
 
 interface MessContextValue {
   messes: MessWithRole[];
@@ -31,6 +37,8 @@ interface MessContextValue {
   members: MessMember[];
   rooms: MessRoom[];
   monthsByKey: Map<string, MonthRecord>;
+  /** Prompt 23 standing plans / leaves / fines of the selected mess */
+  planLeave: PlanLeaveContext;
   messesLoading: boolean;
   membersLoading: boolean;
   roomsLoading: boolean;
@@ -81,6 +89,9 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [rooms, setRooms] = useState<MessRoom[]>([]);
   const [monthsByKey, setMonthsByKey] = useState<Map<string, MonthRecord>>(
     () => new Map()
+  );
+  const [planLeave, setPlanLeave] = useState<PlanLeaveContext>(
+    EMPTY_PLAN_LEAVE_CONTEXT
   );
   const [messesLoading, setMessesLoading] = useState<boolean>(true);
   const [membersLoading, setMembersLoading] = useState<boolean>(false);
@@ -249,6 +260,37 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [uid, selectedMessId, refreshMembers, refreshRooms]);
 
+  // Prompt 23: live standing plans / leaves / fines for the selected mess.
+  // The registry is cleared first so a previous mess's data can never leak
+  // into this mess's meal/হিসাব resolution.
+  const selectedLeaveFixedCost = messes.find((m) => m.id === selectedMessId)
+    ?.mealSettings.leaveFixedCost;
+  useEffect(() => {
+    if (!uid || !selectedMessId) {
+      setLivePlanLeaveContext(null);
+      setPlanLeave(EMPTY_PLAN_LEAVE_CONTEXT);
+      return;
+    }
+    setLivePlanLeaveContext(null);
+    setPlanLeave({ ...EMPTY_PLAN_LEAVE_CONTEXT, messId: selectedMessId });
+    const unsub = subscribePlanLeaveFine(selectedMessId, (data) => {
+      const ctx: PlanLeaveContext = {
+        messId: selectedMessId,
+        plans: data.plans,
+        leaves: data.leaves,
+        fines: data.fines,
+        leaveFixedCost: selectedLeaveFixedCost ?? 'count',
+        ready: data.ready,
+      };
+      setLivePlanLeaveContext(ctx);
+      setPlanLeave(ctx);
+    });
+    return () => {
+      unsub();
+      setLivePlanLeaveContext(null);
+    };
+  }, [uid, selectedMessId, selectedLeaveFixedCost]);
+
   const selectMess = useCallback(
     async (messId: string) => {
       if (!uid) return;
@@ -311,6 +353,7 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
       members,
       rooms,
       monthsByKey,
+      planLeave,
       messesLoading,
       membersLoading,
       roomsLoading,
@@ -326,6 +369,7 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
       members,
       rooms,
       monthsByKey,
+      planLeave,
       messesLoading,
       membersLoading,
       roomsLoading,

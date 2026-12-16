@@ -21,6 +21,13 @@ import {
   type MonthRecord,
 } from './monthCloseEngine';
 import { buildMemberAliasMap, type MessMember } from './messService';
+import {
+  fineTotalInRange,
+  getLivePlanLeaveContext,
+  leaveDaysInRange,
+  prorataFixedShare,
+  type PlanLeaveContext,
+} from './planLeaveFineEngine';
 
 export type HisabBalanceStatus = 'pabe' | 'dibe' | 'settled';
 
@@ -48,8 +55,13 @@ export interface MemberHisabRow {
   ownMealCost: number;
   guestMealCost: number;
   mealCost: number;
-  /** Sum of stored Prompt 6 shares[] from confirmed fixed costs in this month */
+  /** Sum of stored Prompt 6 shares[] from confirmed fixed costs in this month
+      (equal-split shares reduced by leave prorata when that setting is on) */
   fixedShare: number;
+  /** Prompt 23: active fines dated in this month — own line, never in rate/fund */
+  fineTotal: number;
+  /** Prompt 23: approved-leave days inside this month */
+  leaveDays: number;
   fixedBreakdown: MemberFixedBreakdownItem[];
   /** Carry-forward due from previous month (Prompt 8); 0 when absent */
   carry: number;
@@ -114,6 +126,8 @@ export interface HisabComputationResult {
   fundBalance: number;
   /** Net fund change in THIS month alone: monthDeposits - fundBazar - monthFundFixedCosts */
   monthFundChange: number;
+  /** Prompt 23: total active fines dated in this month (all members) */
+  monthFinesTotal: number;
 }
 
 /**
@@ -237,6 +251,8 @@ export function computeHisab(params: {
   monthsByKey?: ReadonlyMap<string, MonthRecord>;
   /** Optional direct override for carry-forward signed opening balances (+পাবে / −দিবে) */
   carryByMemberId?: ReadonlyMap<string, number> | Record<string, number>;
+  /** Prompt 23 plan/leave/fine data; defaults to the live mess registry */
+  planLeave?: PlanLeaveContext | null;
 }): HisabComputationResult {
   const {
     members,
@@ -249,7 +265,10 @@ export function computeHisab(params: {
     depositRequests = [],
     monthsByKey,
     carryByMemberId,
+    planLeave,
   } = params;
+  const planLeaveCtx =
+    planLeave === undefined ? getLivePlanLeaveContext() : planLeave;
 
   const effectiveCarryMap =
     carryByMemberId ??
@@ -272,7 +291,8 @@ export function computeHisab(params: {
     startDate,
     mealEndDate,
     mealEntriesByKey,
-    mealSettings
+    mealSettings,
+    planLeaveCtx
   );
   const mealByMemberId = new Map(
     mealSummary.memberTotals.map((mt) => [mt.member.id, mt])
@@ -373,7 +393,33 @@ export function computeHisab(params: {
 
     const title = getFixedCostTitle(fc);
     for (const s of fc.shares) {
-      const shareAmt = Number.isFinite(s.share) && s.share > 0 ? s.share : 0;
+      let shareAmt = Number.isFinite(s.share) && s.share > 0 ? s.share : 0;
+      // Prompt 23: leave prorata touches ONLY equal-split shares; room/custom
+      // splits are never auto-changed by leave (note shown in the UI instead).
+      if (
+        shareAmt > 0 &&
+        fc.splitRule === 'equal' &&
+        planLeaveCtx &&
+        planLeaveCtx.leaveFixedCost === 'prorata'
+      ) {
+        const shareMember = members.find(
+          (m) => resolveMemberId(s.memberId) === m.id || m.id === s.memberId
+        );
+        if (shareMember) {
+          shareAmt = prorataFixedShare({
+            share: shareAmt,
+            eligibleDays: computeMemberDaysInMonth(shareMember, startDate, endDate),
+            leaveDays: leaveDaysInRange(
+              planLeaveCtx.leaves,
+              shareMember.id,
+              startDate,
+              endDate,
+              shareMember.previousMemberId
+            ),
+            setting: 'prorata',
+          });
+        }
+      }
       if (shareAmt <= 0) continue;
       const resolvedShareMemberId = resolveMemberId(s.memberId);
       const list = fixedBreakdownByMemberId.get(resolvedShareMemberId) ?? [];
@@ -391,9 +437,32 @@ export function computeHisab(params: {
     }
   }
 
+  // Prompt 23: fines are their own line — added to payable only, never to
+  // meal rate, bazar total or fund balance.
+  const fineByMemberId = new Map<string, number>();
+  let monthFinesTotal = 0;
+  if (planLeaveCtx) {
+    for (const member of members) {
+      const total = fineTotalInRange(
+        planLeaveCtx.fines,
+        member.id,
+        startDate,
+        endDate,
+        member.previousMemberId
+      );
+      if (total > 0) {
+        fineByMemberId.set(member.id, total);
+        monthFinesTotal += total;
+      }
+    }
+  }
+
   // 5. Empty / zero-case classification & full-precision meal rate
   const isEmptyMonth =
-    totalBazar === 0 && monthDeposits === 0 && monthFixedCostsTotal === 0;
+    totalBazar === 0 &&
+    monthDeposits === 0 &&
+    monthFixedCostsTotal === 0 &&
+    monthFinesTotal === 0;
   const hasNoMeals = !isEmptyMonth && totalMeals <= 0;
   const hasNoBazar = !isEmptyMonth && totalMeals > 0 && totalBazar === 0;
 
@@ -415,6 +484,16 @@ export function computeHisab(params: {
 
     const fixedBreakdown = fixedBreakdownByMemberId.get(member.id) ?? [];
     const fixedShare = fixedShareTotalByMemberId.get(member.id) ?? 0;
+    const fineTotal = fineByMemberId.get(member.id) ?? 0;
+    const memberLeaveDays = planLeaveCtx
+      ? leaveDaysInRange(
+          planLeaveCtx.leaves,
+          member.id,
+          startDate,
+          endDate,
+          member.previousMemberId
+        )
+      : 0;
     const carry = readCarryForMember(member, effectiveCarryMap);
 
     const deposits = depositsByMemberId.get(member.id) ?? 0;
@@ -425,6 +504,7 @@ export function computeHisab(params: {
     const hasActivity =
       totalMemberMeals > 0 ||
       fixedShare > 0 ||
+      fineTotal > 0 ||
       carry !== 0 ||
       deposits > 0 ||
       ownBazarPaid > 0 ||
@@ -439,7 +519,7 @@ export function computeHisab(params: {
     const guestMealCostRaw = mealRate !== null ? guestMeals * mealRate : 0;
     const mealCostRaw = mealRate !== null ? totalMemberMeals * mealRate : 0;
 
-    const totalCostRaw = mealCostRaw + fixedShare;
+    const totalCostRaw = mealCostRaw + fixedShare + fineTotal;
     const totalCreditRaw = deposits + ownBazarPaid + ownFixedPaid;
     // Signed opening balance (+পাবে / −দিবে) carried forward from previous closed month
     const balanceRaw = totalCreditRaw - totalCostRaw + carry;
@@ -457,6 +537,7 @@ export function computeHisab(params: {
     const isAllZero =
       totalMemberMeals === 0 &&
       fixedShare === 0 &&
+      fineTotal === 0 &&
       carry === 0 &&
       deposits === 0 &&
       ownBazarPaid === 0 &&
@@ -475,6 +556,8 @@ export function computeHisab(params: {
       guestMealCost,
       mealCost,
       fixedShare,
+      fineTotal,
+      leaveDays: memberLeaveDays,
       fixedBreakdown,
       carry,
       deposits,
@@ -562,5 +645,6 @@ export function computeHisab(params: {
     fundSummary,
     fundBalance: fundSummary.balance,
     monthFundChange,
+    monthFinesTotal,
   };
 }

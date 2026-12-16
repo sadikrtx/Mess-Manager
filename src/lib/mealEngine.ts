@@ -6,6 +6,12 @@ import {
   isValidHHMM,
   listDatesInRange,
 } from './dateUtils';
+import {
+  getLivePlanLeaveContext,
+  isOnApprovedLeave,
+  plannedDayMeals,
+  type PlanLeaveContext,
+} from './planLeaveFineEngine';
 
 export type MealType = 'breakfast' | 'lunch' | 'dinner';
 export type MealWeight = 0 | 0.5 | 1 | 1.5 | 2;
@@ -47,6 +53,10 @@ export interface MealSettings {
   surveyAutoEnabled: boolean;
   /** Prompt 17: Asia/Dhaka daily trigger time HH:MM for auto-survey (default 21:00 / রাত 9:00) */
   surveyAutoTimeHHMM: string;
+  /** Prompt 23: members may edit their own standing plan without approval (default ON) */
+  planSelfEdit: boolean;
+  /** Prompt 23: fixed-cost share on leave days — 'count' (default) or 'prorata' */
+  leaveFixedCost: 'count' | 'prorata';
 }
 
 export interface MealGuests {
@@ -97,6 +107,12 @@ export interface ResolvedMemberDayMeal {
   totalWeight: number;
   isDefault: boolean;
   updatedBy: string | null;
+  /** Prompt 23: where this day's meals came from */
+  source: 'manual' | 'leave' | 'plan' | 'default';
+  /** Prompt 23: approved leave covers this day (shown as ছুটিতে) */
+  onLeave: boolean;
+  /** Prompt 23: manual entry differs from the standing plan / leave baseline */
+  overriddenFromPlan: boolean;
 }
 
 export interface MealSlotCount {
@@ -149,6 +165,8 @@ export const DEFAULT_MEAL_SETTINGS: MealSettings = {
   autoExpireRequests: true,
   surveyAutoEnabled: false,
   surveyAutoTimeHHMM: '21:00',
+  planSelfEdit: true,
+  leaveFixedCost: 'count',
 };
 
 export const MEAL_LABELS: Record<MealType, { full: string; short: string }> = {
@@ -197,6 +215,8 @@ export function normalizeMealSettings(raw?: unknown): MealSettings {
       autoExpireRequests: DEFAULT_MEAL_SETTINGS.autoExpireRequests,
       surveyAutoEnabled: DEFAULT_MEAL_SETTINGS.surveyAutoEnabled,
       surveyAutoTimeHHMM: DEFAULT_MEAL_SETTINGS.surveyAutoTimeHHMM,
+      planSelfEdit: DEFAULT_MEAL_SETTINGS.planSelfEdit,
+      leaveFixedCost: DEFAULT_MEAL_SETTINGS.leaveFixedCost,
     };
   }
 
@@ -261,6 +281,14 @@ export function normalizeMealSettings(raw?: unknown): MealSettings {
     surveyAutoTimeHHMM: isValidHHMM(obj.surveyAutoTimeHHMM as string)
       ? (obj.surveyAutoTimeHHMM as string)
       : DEFAULT_MEAL_SETTINGS.surveyAutoTimeHHMM,
+    planSelfEdit:
+      typeof obj.planSelfEdit === 'boolean'
+        ? obj.planSelfEdit
+        : DEFAULT_MEAL_SETTINGS.planSelfEdit,
+    leaveFixedCost:
+      obj.leaveFixedCost === 'prorata' || obj.leaveFixedCost === 'count'
+        ? obj.leaveFixedCost
+        : DEFAULT_MEAL_SETTINGS.leaveFixedCost,
   };
 }
 
@@ -374,15 +402,21 @@ export function computeEntryTotalWeight(state: {
 
 /**
  * Resolves a single member's meal state & exact totalWeight for one date.
- * - Untouched (no doc) = default-ON for all currently enabled meals, 0 guests.
- * - Saved doc = uses stored flags, guests, weightsUsed, and totalWeight so past history never shifts silently.
+ * Prompt 23 resolve order: manual entry > approved leave > standing plan >
+ * default-ON. Untouched (no doc) days follow the standing plan when one
+ * covers the date, turn fully off on approved leave, and otherwise keep the
+ * original default-ON behaviour. Saved docs keep stored flags/weights so
+ * past history never shifts silently; a manual day that differs from the
+ * plan/leave baseline is flagged overriddenFromPlan ("প্ল্যান থেকে বদলানো").
  */
 export function resolveMemberDayMeal(
   member: MealEligibleMember,
   dateYMD: string,
   entry: MealEntry | undefined,
-  settings: MealSettings
+  settings: MealSettings,
+  planLeave?: PlanLeaveContext | null
 ): ResolvedMemberDayMeal {
+  const ctx = planLeave === undefined ? getLivePlanLeaveContext() : planLeave;
   const eligibility = getMemberEligibilityForDate(member, dateYMD);
   if (eligibility !== 'eligible') {
     return {
@@ -397,8 +431,22 @@ export function resolveMemberDayMeal(
       totalWeight: 0,
       isDefault: true,
       updatedBy: null,
+      source: 'default',
+      onLeave: false,
+      overriddenFromPlan: false,
     };
   }
+
+  const onLeave = ctx
+    ? isOnApprovedLeave(ctx.leaves, member.id, dateYMD, member.previousMemberId)
+    : false;
+  const planned = ctx
+    ? plannedDayMeals(ctx.plans, member.id, dateYMD, member.previousMemberId)
+    : null;
+  // Baseline the manual day is compared against (leave wins over plan).
+  const baseline = onLeave
+    ? { breakfast: false, lunch: false, dinner: false }
+    : planned;
 
   if (entry) {
     return {
@@ -413,10 +461,58 @@ export function resolveMemberDayMeal(
       totalWeight: entry.totalWeight,
       isDefault: false,
       updatedBy: entry.updatedBy,
+      source: 'manual',
+      onLeave,
+      overriddenFromPlan: baseline
+        ? entry.breakfast !== (baseline.breakfast && settings.breakfastEnabled) ||
+          entry.lunch !== baseline.lunch ||
+          entry.dinner !== baseline.dinner
+        : false,
     };
   }
 
-  // Default-ON when no document exists
+  if (onLeave) {
+    return {
+      memberId: member.id,
+      date: dateYMD,
+      eligibility: 'eligible',
+      breakfast: false,
+      lunch: false,
+      dinner: false,
+      guests: { breakfast: 0, lunch: 0, dinner: 0 },
+      weightsUsed: { ...settings.weights },
+      totalWeight: 0,
+      isDefault: true,
+      updatedBy: null,
+      source: 'leave',
+      onLeave: true,
+      overriddenFromPlan: false,
+    };
+  }
+
+  if (planned) {
+    const planState = {
+      breakfast: planned.breakfast && settings.breakfastEnabled,
+      lunch: planned.lunch,
+      dinner: planned.dinner,
+      guests: { breakfast: 0, lunch: 0, dinner: 0 },
+      weightsUsed: { ...settings.weights },
+    };
+    return {
+      memberId: member.id,
+      date: dateYMD,
+      eligibility: 'eligible',
+      ...planState,
+      totalWeight: computeEntryTotalWeight(planState),
+      isDefault: true,
+      updatedBy: null,
+      source: 'plan',
+      onLeave: false,
+      overriddenFromPlan: false,
+    };
+  }
+
+  // Default-ON when no document and no standing plan exists
   const defaultState = {
     breakfast: settings.breakfastEnabled,
     lunch: true,
@@ -433,6 +529,9 @@ export function resolveMemberDayMeal(
     totalWeight: computeEntryTotalWeight(defaultState),
     isDefault: true,
     updatedBy: null,
+    source: 'default',
+    onLeave: false,
+    overriddenFromPlan: false,
   };
 }
 
@@ -443,7 +542,8 @@ export function computeDaySummary(
   members: MealEligibleMember[],
   dateYMD: string,
   entriesByKey: ReadonlyMap<string, MealEntry>,
-  settings: MealSettings
+  settings: MealSettings,
+  planLeave?: PlanLeaveContext | null
 ): DayMealSummary {
   const byMemberId = new Map<string, ResolvedMemberDayMeal>();
   let totalMeals = 0;
@@ -457,7 +557,7 @@ export function computeDaySummary(
 
   for (const member of members) {
     const entry = resolveMemberMealEntry(entriesByKey, dateYMD, member);
-    const resolved = resolveMemberDayMeal(member, dateYMD, entry, settings);
+    const resolved = resolveMemberDayMeal(member, dateYMD, entry, settings, planLeave);
     byMemberId.set(member.id, resolved);
 
     if (resolved.eligibility !== 'eligible') continue;
@@ -500,7 +600,8 @@ export function computeMonthSummary<T extends MealEligibleMember>(
   startDate: string,
   endDate: string,
   entriesByKey: ReadonlyMap<string, MealEntry>,
-  settings: MealSettings
+  settings: MealSettings,
+  planLeave?: PlanLeaveContext | null
 ): MonthMealSummary<T> {
   const dates = listDatesInRange(startDate, endDate);
   let messTotal = 0;
@@ -512,7 +613,7 @@ export function computeMonthSummary<T extends MealEligibleMember>(
 
     for (const dateYMD of dates) {
       const entry = resolveMemberMealEntry(entriesByKey, dateYMD, member);
-      const resolved = resolveMemberDayMeal(member, dateYMD, entry, settings);
+      const resolved = resolveMemberDayMeal(member, dateYMD, entry, settings, planLeave);
       if (resolved.eligibility !== 'eligible') continue;
 
       activeDays += 1;

@@ -40,6 +40,8 @@ export interface MonthSnapshotMember {
   guestMealCost: number;
   mealCost: number;
   fixedShare: number;
+  /** Prompt 23 fines in the closed month (absent in pre-23 snapshots) */
+  fineTotal?: number;
   fixedBreakdown: MemberFixedBreakdownItem[];
   deposits: number;
   ownPocketBazar: number;
@@ -300,6 +302,7 @@ export function buildMonthSnapshotFromHisab(
       guestMealCost: row.guestMealCost,
       mealCost: row.mealCost,
       fixedShare: row.fixedShare,
+      fineTotal: row.fineTotal,
       fixedBreakdown: row.fixedBreakdown.map((b) => ({
         costId: b.costId,
         category: b.category,

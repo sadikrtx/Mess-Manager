@@ -35,6 +35,11 @@ import {
   formatCompactMealRate,
 } from './reportEngine';
 import { formatTaka } from './bazarEngine';
+import {
+  fineTotalInRange,
+  getLivePlanLeaveContext,
+  leaveDaysInRange,
+} from './planLeaveFineEngine';
 
 export type ComparisonMode = 'curr_vs_prev' | 'two_months' | 'custom_range';
 
@@ -71,7 +76,7 @@ export interface ComparisonMetricItem {
 }
 
 export interface MemberComparisonMetricItem {
-  id: 'meals' | 'mealCost' | 'fixedShare' | 'deposits' | 'balance';
+  id: 'meals' | 'mealCost' | 'fixedShare' | 'fine' | 'deposits' | 'balance';
   labelBn: string;
   labelEn: string;
   valueA: number;
@@ -381,11 +386,30 @@ export function buildPeriodStats(params: {
     const mealCost = roundHalfUpTaka(mealCostRaw);
 
     const fixedShare = fixedShareByMember.get(member.id) ?? 0;
+    const planLeaveCtx = getLivePlanLeaveContext();
+    const fineTotal = planLeaveCtx
+      ? fineTotalInRange(
+          planLeaveCtx.fines,
+          member.id,
+          spec.startDate,
+          spec.endDate,
+          member.previousMemberId
+        )
+      : 0;
+    const memberLeaveDays = planLeaveCtx
+      ? leaveDaysInRange(
+          planLeaveCtx.leaves,
+          member.id,
+          spec.startDate,
+          spec.endDate,
+          member.previousMemberId
+        )
+      : 0;
     const deposits = depositsByMember.get(member.id) ?? 0;
     const ownBazarPaid = ownBazarByMember.get(member.id) ?? 0;
     const ownFixedPaid = ownFixedByMember.get(member.id) ?? 0;
 
-    const totalCostRaw = mealCostRaw + fixedShare;
+    const totalCostRaw = mealCostRaw + fixedShare + fineTotal;
     const totalCost = roundHalfUpTaka(totalCostRaw);
     const totalCredit = roundHalfUpTaka(deposits + ownBazarPaid + ownFixedPaid);
     const balanceRaw = totalCredit - totalCostRaw;
@@ -404,6 +428,8 @@ export function buildPeriodStats(params: {
       guestMealCost,
       mealCost,
       fixedShare,
+      fineTotal,
+      leaveDays: memberLeaveDays,
       fixedBreakdown: [],
       carry: 0,
       totalCost,
@@ -420,6 +446,7 @@ export function buildPeriodStats(params: {
         memberMeals === 0 &&
         mealCost === 0 &&
         fixedShare === 0 &&
+        fineTotal === 0 &&
         deposits === 0 &&
         ownBazarPaid === 0 &&
         ownFixedPaid === 0,
@@ -749,6 +776,8 @@ export function computeDetailedComparison(params: {
     const mMealCostB = rowB?.mealCost ?? 0;
     const mFixedA = rowA?.fixedShare ?? 0;
     const mFixedB = rowB?.fixedShare ?? 0;
+    const mFineA = rowA?.fineTotal ?? 0;
+    const mFineB = rowB?.fineTotal ?? 0;
     const mDepA = rowA?.deposits ?? 0;
     const mDepB = rowB?.deposits ?? 0;
     const mBalA = rowA?.balance ?? 0;
@@ -818,6 +847,16 @@ export function computeDetailedComparison(params: {
           'Fixed share',
           mFixedA,
           mFixedB,
+          formatTaka,
+          formatTaka,
+          () => 'neutral'
+        ),
+        buildRow(
+          'fine',
+          'জরিমানা',
+          'Fine',
+          mFineA,
+          mFineB,
           formatTaka,
           formatTaka,
           () => 'neutral'

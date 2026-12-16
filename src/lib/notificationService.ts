@@ -123,6 +123,18 @@ const NOTIFICATION_TITLES: Record<string, { bn: string; en: string }> = {
   settlement_rejected: { bn: 'হিসাব মেটানো বাতিল হয়েছে', en: 'Settlement declined' },
   due_reminder: { bn: 'বাকি পরিশোধের রিমাইন্ডার', en: 'Due payment reminder' },
   due_reminder_auto: { bn: 'বাকি পরিশোধের রিমাইন্ডার', en: 'Due payment reminder' },
+  plan_change_request: { bn: 'প্ল্যান বদলের অনুরোধ', en: 'Meal plan change request' },
+  plan_updated: { bn: 'আপনার নিয়মিত মিল প্ল্যান বদলেছে', en: 'Your standing meal plan changed' },
+  plan_approved: { bn: 'প্ল্যান বদল অনুমোদিত হয়েছে', en: 'Meal plan change approved' },
+  plan_rejected: { bn: 'প্ল্যান বদল বাতিল হয়েছে', en: 'Meal plan change rejected' },
+  leave_request: { bn: 'ছুটির অনুরোধ', en: 'Leave request' },
+  leave_approved: { bn: 'ছুটি অনুমোদিত হয়েছে', en: 'Leave approved' },
+  leave_rejected: { bn: 'ছুটি বাতিল হয়েছে', en: 'Leave rejected' },
+  leave_cancelled: { bn: 'ছুটি বাতিল হয়েছে', en: 'Leave cancelled' },
+  fine_added: { bn: 'জরিমানা যোগ হয়েছে', en: 'Fine added' },
+  fine_waived: { bn: 'জরিমানা মাফ করা হয়েছে', en: 'Fine waived' },
+  fine_dispute: { bn: 'জরিমানা নিয়ে আপত্তি', en: 'Fine disputed' },
+  fine_comment: { bn: 'জরিমানায় মন্তব্য', en: 'Fine comment' },
 };
 
 export function getNotificationDisplayTitle(
