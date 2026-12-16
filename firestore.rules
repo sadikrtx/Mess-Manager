@@ -766,6 +766,8 @@ service cloud.firestore {
           'amount',
           'date',
           'method',
+          'trxId',
+          'duplicateTrxReason',
           'note',
           'status',
           'createdBy',
@@ -783,6 +785,8 @@ service cloud.firestore {
         && data.method is string
         && data.method.size() >= 1
         && data.method.size() <= 60
+        && (!('trxId' in data) || data.trxId == null || (data.trxId is string && data.trxId.size() >= 1 && data.trxId.size() <= 40))
+        && (!('duplicateTrxReason' in data) || data.duplicateTrxReason == null || (data.duplicateTrxReason is string && data.duplicateTrxReason.size() <= 200))
         && (!('note' in data) || data.note == null || (data.note is string && data.note.size() <= 300))
         && data.status is string
         && (data.status == 'confirmed' || data.status == 'void')
@@ -809,6 +813,7 @@ service cloud.firestore {
           'amount',
           'date',
           'method',
+          'trxId',
           'note',
           'status',
           'createdBy',
@@ -826,6 +831,7 @@ service cloud.firestore {
         && data.method is string
         && data.method.size() >= 1
         && data.method.size() <= 60
+        && (!('trxId' in data) || data.trxId == null || (data.trxId is string && data.trxId.size() >= 1 && data.trxId.size() <= 40))
         && (!('note' in data) || data.note == null || (data.note is string && data.note.size() <= 300))
         && data.status is string
         && (data.status == 'pending' || data.status == 'confirmed' || data.status == 'rejected')
@@ -1100,7 +1106,9 @@ service cloud.firestore {
           'chatEnabled',
           'chatManagerOnly',
           'pollMemberCreate',
-          'dueReminderSettings'
+          'dueReminderSettings',
+          'financeAlertSettings',
+          'financeAlertState'
         ])
         && data.name is string
         && data.name.size() >= 1
@@ -1129,7 +1137,9 @@ service cloud.firestore {
         && (!('chatEnabled' in data) || data.chatEnabled is bool)
         && (!('chatManagerOnly' in data) || data.chatManagerOnly is bool)
         && (!('pollMemberCreate' in data) || data.pollMemberCreate is bool)
-        && (!('dueReminderSettings' in data) || isValidDueReminderSettings(data.dueReminderSettings));
+        && (!('dueReminderSettings' in data) || isValidDueReminderSettings(data.dueReminderSettings))
+        && (!('financeAlertSettings' in data) || isValidFinanceAlertSettings(data.financeAlertSettings))
+        && (!('financeAlertState' in data) || isValidFinanceAlertState(data.financeAlertState));
     }
 
     // Validation Blueprint: DueReminderSettings (Prompt 21)
@@ -1149,6 +1159,29 @@ service cloud.firestore {
         && cfg.templateBn is string
         && cfg.templateBn.size() >= 1
         && cfg.templateBn.size() <= 500;
+    }
+
+    // Validation Blueprint: FinanceAlertSettings (Prompt 24)
+    function isValidFinanceAlertSettings(cfg) {
+      return cfg is map
+        && cfg.keys().hasAll(['lowFundEnabled', 'lowFundThreshold', 'budgetCapEnabled', 'budgetCap'])
+        && cfg.keys().hasOnly(['lowFundEnabled', 'lowFundThreshold', 'budgetCapEnabled', 'budgetCap'])
+        && cfg.lowFundEnabled is bool
+        && (cfg.lowFundThreshold is int || cfg.lowFundThreshold is float)
+        && cfg.lowFundThreshold >= 0
+        && cfg.lowFundThreshold <= 10000000
+        && cfg.budgetCapEnabled is bool
+        && (cfg.budgetCap == null || ((cfg.budgetCap is int || cfg.budgetCap is float) && cfg.budgetCap > 0 && cfg.budgetCap <= 10000000));
+    }
+
+    // Validation Blueprint: FinanceAlertState (Prompt 24, once-per-crossing)
+    function isValidFinanceAlertState(cfg) {
+      return cfg is map
+        && cfg.keys().hasAll(['lowFundActive', 'cap80MonthKey', 'cap100MonthKey'])
+        && cfg.keys().hasOnly(['lowFundActive', 'cap80MonthKey', 'cap100MonthKey'])
+        && cfg.lowFundActive is bool
+        && (cfg.cap80MonthKey == null || (cfg.cap80MonthKey is string && cfg.cap80MonthKey.size() == 7))
+        && (cfg.cap100MonthKey == null || (cfg.cap100MonthKey is string && cfg.cap100MonthKey.size() == 7));
     }
 
     // Validation Blueprint: MessMember
@@ -2864,6 +2897,14 @@ service cloud.firestore {
           || (isMessManager(messId)
             && isMessActive(messId)
             && incoming().diff(existing()).affectedKeys().hasOnly(['dueReminderSettings']))
+          // Action 14: Manager updates finance alert settings (Prompt 24)
+          || (isMessManager(messId)
+            && isMessActive(messId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['financeAlertSettings']))
+          // Action 15: Manager updates finance alert state (Prompt 24)
+          || (isMessManager(messId)
+            && isMessActive(messId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['financeAlertState']))
         );
 
       allow delete: if false;
@@ -3424,6 +3465,8 @@ service cloud.firestore {
                 'amount',
                 'date',
                 'method',
+                'trxId',
+                'duplicateTrxReason',
                 'note',
                 'updatedBy',
                 'updatedAt'
@@ -3475,6 +3518,7 @@ service cloud.firestore {
           && incoming().amount == existing().amount
           && incoming().date == existing().date
           && incoming().method == existing().method
+          && (!('trxId' in existing()) || ('trxId' in incoming() && incoming().trxId == existing().trxId))
           && incoming().createdBy == existing().createdBy
           && incoming().createdAt == existing().createdAt
           && incoming().decidedBy == request.auth.uid
@@ -5399,6 +5443,11 @@ service cloud.firestore {
                 'meeting_reminder_1h'
               ])
               || (incoming().type == 'member' && incoming().titleKey == 'manager_changed')
+              || (incoming().type == 'deposit' && incoming().titleKey in [
+                'low_fund_alert',
+                'budget_cap_80',
+                'budget_cap_100'
+              ])
               || (incoming().type == 'settlement' && incoming().titleKey in [
                 'settlement_pending',
                 'settlement_confirmed',
