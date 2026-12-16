@@ -92,7 +92,7 @@ function getBalancePillStyle(status: MemberHisabRow['status']): string {
 
 export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => {
   const { user, profile } = useAuth();
-  const { monthsByKey } = useMess();
+  const { monthsByKey, planLeave } = useMess();
   const { lang, t, bi } = usePreferences();
   const { showToast } = useToast();
   const isOnline = useOnlineStatus();
@@ -200,8 +200,9 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
       fixedCostsUpToMonth: rawSnapshot.fixedCostsUpToMonth,
       depositRequests: rawSnapshot.depositRequests,
       monthsByKey,
+      planLeave,
     });
-  }, [rawSnapshot, members, monthRange, mess.mealSettings, monthsByKey]);
+  }, [rawSnapshot, members, monthRange, mess.mealSettings, monthsByKey, planLeave]);
 
   const frozenBundle = useMemo(() => {
     if (!isClosedMonth || !monthRecord?.snapshot) return null;
@@ -224,7 +225,16 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
     }
   }, [searchParams, setSearchParams, isActiveManager, isClosedMonth, liveHisab, rawSnapshot?.ready]);
 
-  const hisab = frozenBundle ? frozenBundle.view : liveHisab;
+  // Never show readable false zeros: wait until members, the হিসাব snapshot
+  // AND plan/leave/fine data have all loaded before rendering numbers.
+  const inputsReady =
+    isClosedMonth ||
+    (Boolean(rawSnapshot?.ready) && members.length > 0 && planLeave.ready);
+  const hisab = frozenBundle
+    ? frozenBundle.view
+    : inputsReady
+      ? liveHisab
+      : null;
   const settlementsByMemberId = frozenBundle?.settlementsByMemberId ?? null;
 
   // Auto-open member detail sheet when navigated with ?openMine=1 or ?member=<id>
@@ -337,7 +347,7 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
 
   const isCurrentMonth = monthRange.monthKey === currentMonthRange.monthKey;
   const canGoNext = monthRange.monthKey < maxMonthRange.monthKey;
-  const isLoading = !isClosedMonth && (!rawSnapshot || !rawSnapshot.ready);
+  const isLoading = !isClosedMonth && !inputsReady;
 
   const handlePrevMonth = () => {
     setMonthRange((prev) => shiftMessMonth(prev.startDate, mess.monthStartDay, -1));
@@ -430,6 +440,11 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
               {isCurrentMonth ? t('hisab.running') : bi('খোলা', 'Open')}
             </span>
           )}
+          {!isClosedMonth && isCurrentMonth && (
+            <span className="rounded-full bg-[#FFF7ED] text-[#C2410C] border border-[#F97316]/30 px-2.5 py-0.5 text-xs font-bold shrink-0">
+              {bi('চলতি মাস অসম্পূর্ণ', 'Current month incomplete')}
+            </span>
+          )}
         </div>
 
         <button
@@ -461,6 +476,34 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
         </span>
         <ChevronRight className="w-4 h-4 shrink-0" />
       </button>
+
+      {/* Prompt 21 entries: তুলনা + মিটমাট (routes existed, entries were missing) */}
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          onClick={() =>
+            navigate(
+              `/app/comparison?mess=${encodeURIComponent(mess.id)}&month=${encodeURIComponent(monthRange.monthKey)}`
+            )
+          }
+          className="min-h-[48px] px-3 rounded-xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/40 hover:bg-[#EAF4EE]/50 text-[#14201A] font-bold text-sm inline-flex items-center justify-center gap-2 shadow-soft transition-colors cursor-pointer"
+        >
+          <span>{bi('তুলনা', 'Comparison')}</span>
+          <ChevronRight className="w-4 h-4 text-[#5B6B62] shrink-0" />
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            navigate(
+              `/app/settle-up?mess=${encodeURIComponent(mess.id)}&month=${encodeURIComponent(monthRange.monthKey)}`
+            )
+          }
+          className="min-h-[48px] px-3 rounded-xl bg-white border border-[#E3E9E4] hover:border-[#F97316]/50 hover:bg-[#FFF7ED]/60 text-[#14201A] font-bold text-sm inline-flex items-center justify-center gap-2 shadow-soft transition-colors cursor-pointer"
+        >
+          <span>{bi('মিটমাট ও বাকি রিমাইন্ডার', 'Settle-up & due reminders')}</span>
+          <ChevronRight className="w-4 h-4 text-[#5B6B62] shrink-0" />
+        </button>
+      </div>
 
       {/* Closed Month Lock Banner */}
       {isClosedMonth && monthRecord && (
@@ -517,9 +560,13 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
             </div>
 
             <div className="mt-1.5 flex items-baseline gap-2">
-              <span className="text-4xl sm:text-5xl font-extrabold tracking-tight tabular-nums">
-                {heroRateDisplay}
-              </span>
+              {isLoading && !hisab ? (
+                <span className="h-11 w-40 rounded-xl bg-white/15 animate-pulse" aria-hidden="true" />
+              ) : (
+                <span className="text-4xl sm:text-5xl font-extrabold tracking-tight tabular-nums">
+                  {heroRateDisplay}
+                </span>
+              )}
               {showPerMealSuffix && (
                 <span className="text-base sm:text-lg font-semibold text-white/80">
                   / {bi('মিল', 'meal')}
@@ -643,6 +690,14 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
                     {formatTaka(myRow.fixedShare)}
                   </div>
                 </div>
+                {myRow.fineTotal > 0 && (
+                  <div>
+                    <div className="text-[#5B6B62] text-xs">{bi('জরিমানা', 'Fine')}</div>
+                    <div className="font-bold text-[#DC2626]">
+                      {formatTaka(myRow.fineTotal)}
+                    </div>
+                  </div>
+                )}
                 <div>
                   <div className="text-[#5B6B62] text-xs">{bi('জমা ও নিজ খরচ', 'Total credit')}</div>
                   <div className="font-bold text-[#0B5D3B]">
@@ -682,6 +737,8 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
           {hisab && (
             <span className="text-xs font-semibold text-[#5B6B62] tabular-nums">
               {hisab.members.length} {bi('জন', 'members')}
+              {hisab.monthFinesTotal > 0 &&
+                ` · ${bi('জরিমানা', 'Fines')} ${formatTaka(hisab.monthFinesTotal)}`}
             </span>
           )}
         </div>
@@ -734,6 +791,8 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
                           {bi('মিল', 'Meals')} {formatMealNumber(row.totalMeals)} · {t('finance.deposit')}{' '}
                           {formatTaka(row.totalCredit)} · {bi('খরচ', 'Cost')}{' '}
                           {formatTaka(row.totalCost)}
+                          {row.fineTotal > 0 &&
+                            ` · ${bi('জরিমানা', 'Fine')} ${formatTaka(row.fineTotal)}`}
                         </div>
                         {isClosedMonth && row.balance !== 0 && rowSettlement && (
                           <div className="mt-1 text-[11px] font-semibold text-[#5B6B62]">
@@ -769,6 +828,7 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
                     <th className="py-3 px-3 text-right">{bi('মিল', 'Meals')}</th>
                     <th className="py-3 px-3 text-right">{bi('মিল খরচ', 'Meal cost')}</th>
                     <th className="py-3 px-3 text-right">{bi('ফিক্সড ভাগ', 'Fixed share')}</th>
+                    <th className="py-3 px-3 text-right">{bi('জরিমানা', 'Fine')}</th>
                     <th className="py-3 px-3 text-right">{bi('জমা ও নিজ খরচ', 'Total credit')}</th>
                     <th className="py-3 pl-3 pr-5 text-right">{bi('পাবে / দিবে', 'Will get / Will pay')}</th>
                   </tr>
@@ -815,6 +875,9 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
                         </td>
                         <td className="py-3.5 px-3 text-right font-medium text-[#14201A] tabular-nums">
                           {formatTaka(row.fixedShare)}
+                        </td>
+                        <td className="py-3.5 px-3 text-right font-medium text-[#DC2626] tabular-nums">
+                          {row.fineTotal > 0 ? formatTaka(row.fineTotal) : '—'}
                         </td>
                         <td className="py-3.5 px-3 text-right font-semibold text-[#0B5D3B] tabular-nums">
                           {formatTaka(row.totalCredit)}
@@ -973,6 +1036,8 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
         mealRate={hisab?.mealRate ?? null}
         hasNoBazar={hisab?.hasNoBazar ?? false}
         settlement={detailSettlement}
+        mess={mess}
+        members={members}
       />
 
       {/* Month Close Flow Sheet */}

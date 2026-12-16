@@ -327,6 +327,9 @@ export const FullMonthReportPage: React.FC<FullMonthReportPageProps> = ({
                 <th className="py-2.5 px-2 text-right w-[12%]">
                   {bi(lang, 'ফিক্সড ভাগ', 'Fixed share')}
                 </th>
+                <th className="py-2.5 px-2 text-right w-[10%]">
+                  {bi(lang, 'জরিমানা', 'Fine')}
+                </th>
                 <th className={`py-2.5 px-2 text-right ${showCarryCol ? 'w-[14%]' : 'w-[17%]'}`}>
                   {bi(lang, 'জমা (+বাজার)', 'Deposit (+Bazar)')}
                 </th>
@@ -392,6 +395,9 @@ export const FullMonthReportPage: React.FC<FullMonthReportPageProps> = ({
                       </td>
                       <td className="py-2.5 px-2 text-right font-medium text-[#14201A] tabular-nums whitespace-nowrap align-middle">
                         {formatTaka(row.fixedShare)}
+                      </td>
+                      <td className="py-2.5 px-2 text-right font-medium text-[#DC2626] tabular-nums whitespace-nowrap align-middle">
+                        {row.fineTotal > 0 ? formatTaka(row.fineTotal) : '—'}
                       </td>
                       <td className="py-2.5 px-2 text-right tabular-nums align-middle">
                         <div className="font-semibold text-[#0B5D3B] whitespace-nowrap">
@@ -606,6 +612,16 @@ export const PersonalReportPage: React.FC<PersonalReportPageProps> = ({
               )}
             </div>
 
+            {row.fineTotal > 0 && (
+              <div className="mt-3 flex items-center justify-between gap-2 text-[13px]">
+                <span className="font-medium text-[#14201A]">
+                  {bi(lang, 'জরিমানা', 'Fine')}
+                </span>
+                <span className="font-bold text-[#DC2626] tabular-nums">
+                  {formatTaka(row.fineTotal)}
+                </span>
+              </div>
+            )}
             <div className="mt-4 pt-3 border-t border-[#E3E9E4] flex items-center justify-between text-[14px] font-extrabold text-[#14201A] tabular-nums">
               <span>{bi(lang, 'মোট খরচ', 'Total cost')}</span>
               <span>{formatTaka(row.totalCost)}</span>

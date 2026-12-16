@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ChevronRight,
+  Gavel,
+  MessageCircle,
   ShoppingBasket,
   UtensilsCrossed,
   Wallet,
@@ -20,6 +22,13 @@ import {
   type SettlementChoice,
 } from '../lib/monthCloseEngine';
 import { usePreferences } from '../contexts/PreferencesContext';
+import type { MessMember, MessWithRole } from '../lib/messService';
+import { buildWhatsAppUrl } from '../lib/reportExporter';
+import {
+  normalizeDueReminderSettings,
+  renderDueReminderMessage,
+} from '../lib/settleUpEngine';
+import { FineSheet } from './PlanLeaveFineSheets';
 
 interface MemberHisabDetailSheetProps {
   open: boolean;
@@ -30,6 +39,9 @@ interface MemberHisabDetailSheetProps {
   mealRate: number | null;
   hasNoBazar: boolean;
   settlement?: SettlementChoice | null;
+  /** Prompt 23: enables the জরিমানা sheet + বাকি reminder entry */
+  mess?: MessWithRole;
+  members?: MessMember[];
 }
 
 const SheetAvatar: React.FC<{ name: string; photoURL?: string | null }> = ({
@@ -67,9 +79,12 @@ export const MemberHisabDetailSheet: React.FC<MemberHisabDetailSheetProps> = ({
   mealRate,
   hasNoBazar,
   settlement = null,
+  mess,
+  members,
 }) => {
   const navigate = useNavigate();
   const { lang, bi, t } = usePreferences();
+  const [fineSheetOpen, setFineSheetOpen] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -120,6 +135,7 @@ export const MemberHisabDetailSheet: React.FC<MemberHisabDetailSheetProps> = ({
   };
 
   return (
+    <>
     <div
       role="dialog"
       aria-modal="true"
@@ -260,6 +276,30 @@ export const MemberHisabDetailSheet: React.FC<MemberHisabDetailSheetProps> = ({
                 )}
               </div>
 
+              {/* Prompt 23: fine own line */}
+              {row.fineTotal > 0 && (
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="text-[#14201A]">{bi('জরিমানা', 'Fine')}</span>
+                  <span className="font-semibold text-[#DC2626] tabular-nums shrink-0">
+                    {formatTaka(row.fineTotal)}
+                  </span>
+                </div>
+              )}
+              {row.leaveDays > 0 && (
+                <p className="text-xs text-[#5B6B62]">
+                  {bi(
+                    `এই মাসে ছুটি ${row.leaveDays} দিন`,
+                    `${row.leaveDays} leave day(s) this month`
+                  )}
+                  {mess?.mealSettings.leaveFixedCost === 'prorata'
+                    ? bi(
+                        ' — সমান-ভাগ ফিক্সড খরচে ছুটির দিন বাদে হিসাব হয়েছে; রুম/কাস্টম ভাগ বদলায়নি।',
+                        ' — equal-split fixed share excludes leave days; room/custom splits unchanged.'
+                      )
+                    : ''}
+                </p>
+              )}
+
               {/* Total Cost */}
               <div className="pt-2.5 border-t border-[#E3E9E4] flex items-baseline justify-between gap-3 text-base">
                 <span className="font-bold text-[#14201A]">
@@ -352,6 +392,51 @@ export const MemberHisabDetailSheet: React.FC<MemberHisabDetailSheetProps> = ({
             = {formatBalanceLabel(row.balance, 'হিসাব মিলেছে', lang)}
           </section>
 
+          {/* Prompt 23: fine + due reminder entries */}
+          {mess && members && (
+            <section className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setFineSheetOpen(true)}
+                className="min-h-[48px] px-3.5 rounded-xl border border-[#F97316]/40 bg-[#FFF7ED]/60 hover:bg-[#FFF7ED] text-sm font-bold text-[#C2410C] flex items-center justify-between gap-2 transition-colors cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Gavel className="w-4 h-4 shrink-0" />
+                  <span>
+                    {mess.myRole === 'manager'
+                      ? bi('জরিমানা যোগ করুন / দেখুন', 'Add / view fines')
+                      : bi('আমার জরিমানা', 'My fines')}
+                  </span>
+                </span>
+                <ChevronRight className="w-4 h-4 shrink-0" />
+              </button>
+              {mess.myRole === 'manager' && row.balance < 0 && (
+                <a
+                  href={buildWhatsAppUrl(
+                    renderDueReminderMessage({
+                      template: normalizeDueReminderSettings(mess.dueReminderSettings).templateBn,
+                      memberName: member.name,
+                      messName: mess.name,
+                      monthLabel: monthRange.label,
+                      dueAmount: Math.abs(row.balance),
+                      paymentNumber: normalizeDueReminderSettings(mess.dueReminderSettings).paymentNumber,
+                      lang,
+                    })
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[48px] px-3.5 rounded-xl border border-[#0B5D3B]/30 bg-[#EAF4EE]/60 hover:bg-[#EAF4EE] text-sm font-bold text-[#0B5D3B] flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <MessageCircle className="w-4 h-4 shrink-0" />
+                    <span>{bi('বাকি রিমাইন্ডার (WhatsApp)', 'Due reminder (WhatsApp)')}</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 shrink-0" />
+                </a>
+              )}
+            </section>
+          )}
+
           {/* Read-Only Quick Links */}
           <section className="space-y-2">
             <div className="text-xs font-bold text-[#5B6B62]">
@@ -398,5 +483,16 @@ export const MemberHisabDetailSheet: React.FC<MemberHisabDetailSheetProps> = ({
         </div>
       </div>
     </div>
+      {mess && members && fineSheetOpen && (
+        <FineSheet
+          open
+          onClose={() => setFineSheetOpen(false)}
+          mess={mess}
+          members={members}
+          member={member}
+          monthLabel={monthRange.label}
+        />
+      )}
+    </>
   );
 };

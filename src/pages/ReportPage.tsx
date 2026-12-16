@@ -82,7 +82,7 @@ const REPORT_BASE_WIDTH = 794;
 
 export const ReportPage: React.FC = () => {
   const { user, authReady } = useAuth();
-  const { selectedMess, members, monthsByKey, messesLoading } = useMess();
+  const { selectedMess, members, monthsByKey, planLeave, messesLoading } = useMess();
   const { showToast } = useToast();
   const { lang, t } = usePreferences();
   const navigate = useNavigate();
@@ -196,8 +196,9 @@ export const ReportPage: React.FC = () => {
       fixedCostsUpToMonth: rawSnapshot.fixedCostsUpToMonth,
       depositRequests: rawSnapshot.depositRequests,
       monthsByKey,
+      planLeave,
     });
-  }, [selectedMess, rawSnapshot, members, monthRange, monthsByKey]);
+  }, [selectedMess, rawSnapshot, members, monthRange, monthsByKey, planLeave]);
 
   const frozenBundle = useMemo(() => {
     if (!isClosedMonth || !monthRecord?.snapshot) return null;

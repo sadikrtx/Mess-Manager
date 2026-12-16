@@ -4,6 +4,8 @@ import {
   AlertCircle,
   BedDouble,
   CalendarDays,
+  Scale,
+  HandCoins,
   Check,
   ChevronRight,
   ClipboardList,
@@ -528,6 +530,38 @@ export const MoreTabView: React.FC = () => {
               </span>
               <span className="block text-[15px] font-bold text-[#14201A]">
                 {t('more.history')}
+              </span>
+            </span>
+            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate(`/app/comparison${messQuery}`)}
+            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+                <Scale className="w-5 h-5" />
+              </span>
+              <span className="block text-[15px] font-bold text-[#14201A]">
+                {bi('তুলনা', 'Comparison')}
+              </span>
+            </span>
+            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate(`/app/settle-up${messQuery}`)}
+            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
+                <HandCoins className="w-5 h-5" />
+              </span>
+              <span className="block text-[15px] font-bold text-[#14201A]">
+                {bi('মিটমাট ও বাকি রিমাইন্ডার', 'Settle-up & due reminders')}
               </span>
             </span>
             <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />

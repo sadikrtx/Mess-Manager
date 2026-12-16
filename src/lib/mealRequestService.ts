@@ -295,8 +295,8 @@ function buildRequestSummaryText(params: {
 }): string {
   const slotsLabel = params.meals.map((m) => MEAL_LABELS[m].full).join('/');
   const datePart = isRangeRequestType(params.type)
-    ? `${formatShortDayMonth(params.startDate)}–${formatShortDayMonth(params.endDate)}`
-    : formatShortDayMonth(params.startDate);
+    ? `${formatShortDayMonth(params.startDate, 'bn')}–${formatShortDayMonth(params.endDate, 'bn')}`
+    : formatShortDayMonth(params.startDate, 'bn');
   const typeLabel = getMealRequestTypeLabel(params.type, 'bn', params.guestCount);
   return `${datePart} · ${slotsLabel} (${typeLabel})`;
 }
@@ -953,7 +953,7 @@ export async function startMealSurvey(params: {
       messId: params.messId,
       messName: params.messName,
       dateYMD: params.dateYMD,
-      dateLabel: formatShortDayMonth(params.dateYMD),
+      dateLabel: formatShortDayMonth(params.dateYMD, 'bn'),
       members: params.members,
       actorUid: params.actorUid,
       autoTriggered: params.autoTriggered,
@@ -1248,7 +1248,7 @@ export async function sendMealSurveyReminder(params: {
     messId: params.messId,
     messName: params.messName,
     dateYMD: params.survey.date,
-    dateLabel: formatShortDayMonth(params.survey.date),
+    dateLabel: formatShortDayMonth(params.survey.date, 'bn'),
     notRepliedMembers: params.notRepliedMembers,
     actorUid: params.actorUid,
   });

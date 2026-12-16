@@ -100,7 +100,7 @@ type SettlePageTab = 'settle' | 'reminders';
 
 export const SettleUpPage: React.FC = () => {
   const { user, profile, authReady } = useAuth();
-  const { selectedMess, members, monthsByKey, messesLoading, patchLocalMess } =
+  const { selectedMess, members, monthsByKey, planLeave, messesLoading, patchLocalMess } =
     useMess();
   const { isOnline } = useOfflineSync();
   const { lang, bi, t } = usePreferences();
@@ -243,6 +243,7 @@ export const SettleUpPage: React.FC = () => {
       fixedCostsUpToMonth: rawSnapshot.fixedCostsUpToMonth,
       depositRequests: rawSnapshot.depositRequests,
       monthsByKey,
+      planLeave,
     });
   }, [
     selectedMess,
@@ -252,6 +253,7 @@ export const SettleUpPage: React.FC = () => {
     monthRange,
     rawSnapshot,
     monthsByKey,
+    planLeave,
   ]);
 
   const postSettlement = useMemo(() => {

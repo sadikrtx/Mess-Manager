@@ -49,7 +49,7 @@ const MonthAvatar: React.FC<{ member: MessMember }> = ({ member }) => {
 
 export const MealMonthPage: React.FC = () => {
   const { user, authReady } = useAuth();
-  const { selectedMess, members, messesLoading, membersLoading } = useMess();
+  const { selectedMess, members, planLeave, messesLoading, membersLoading } = useMess();
   const { showToast } = useToast();
   const { lang, t } = usePreferences();
   const navigate = useNavigate();
@@ -133,9 +133,10 @@ export const MealMonthPage: React.FC = () => {
       monthRange.startDate,
       monthRange.endDate,
       entriesByKey,
-      selectedMess.mealSettings
+      selectedMess.mealSettings,
+      planLeave
     );
-  }, [selectedMess, members, monthRange.startDate, monthRange.endDate, entriesByKey]);
+  }, [selectedMess, members, monthRange.startDate, monthRange.endDate, entriesByKey, planLeave]);
 
   if (!authReady || messesLoading) {
     return (

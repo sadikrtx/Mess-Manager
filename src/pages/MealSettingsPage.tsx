@@ -636,6 +636,81 @@ export const MealSettingsPage: React.FC = () => {
             </section>
 
             {/* Daily Meal Survey Settings */}
+
+            {/* Prompt 23: standing plan + leave fixed-cost rules */}
+            <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 space-y-4">
+              <h2 className="text-base font-bold text-[#14201A]">
+                {bi(lang, 'নিয়মিত প্ল্যান ও ছুটি', 'Standing plan & leave')}
+              </h2>
+
+              <div className="flex items-center justify-between gap-3 pt-1">
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-[#14201A]">
+                    {bi(lang, 'সদস্য নিজের প্ল্যান বদলাতে পারবেন', 'Members can edit own plan')}
+                  </div>
+                  <div className="text-xs text-[#5B6B62]">
+                    {bi(
+                      lang,
+                      'বন্ধ করলে প্ল্যান বদলে ম্যানেজারের অনুমোদন লাগবে।',
+                      'When off, plan changes need manager approval.'
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={draft.planSelfEdit}
+                  disabled={saving || !isOnline}
+                  onClick={() =>
+                    setDraft((prev) => ({ ...prev, planSelfEdit: !prev.planSelfEdit }))
+                  }
+                  className={`min-h-[44px] min-w-[82px] px-3 rounded-xl font-bold text-sm transition-colors shrink-0 disabled:opacity-55 cursor-pointer ${
+                    draft.planSelfEdit
+                      ? 'bg-[#0B5D3B] text-white'
+                      : 'bg-[#F1F5F2] text-[#5B6B62] border border-[#D8E2DC]'
+                  }`}
+                >
+                  {draft.planSelfEdit ? bi(lang, 'চালু', 'On') : bi(lang, 'বন্ধ', 'Off')}
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#E3E9E4]">
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-[#14201A]">
+                    {bi(lang, 'ছুটির দিনে ফিক্সড খরচ', 'Fixed cost on leave days')}
+                  </div>
+                  <div className="text-xs text-[#5B6B62]">
+                    {bi(
+                      lang,
+                      'চালু = ছুটির দিনেও পুরো ভাগ · বন্ধ = উপস্থিত দিন অনুযায়ী সমান-ভাগ কমবে (রুম/কাস্টম ভাগ বদলাবে না)।',
+                      'On = full share on leave days · Off = equal share prorated by days present (room/custom unchanged).'
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={draft.leaveFixedCost === 'count'}
+                  disabled={saving || !isOnline}
+                  onClick={() =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      leaveFixedCost: prev.leaveFixedCost === 'count' ? 'prorata' : 'count',
+                    }))
+                  }
+                  className={`min-h-[44px] min-w-[82px] px-3 rounded-xl font-bold text-sm transition-colors shrink-0 disabled:opacity-55 cursor-pointer ${
+                    draft.leaveFixedCost === 'count'
+                      ? 'bg-[#0B5D3B] text-white'
+                      : 'bg-[#F1F5F2] text-[#5B6B62] border border-[#D8E2DC]'
+                  }`}
+                >
+                  {draft.leaveFixedCost === 'count'
+                    ? bi(lang, 'চালু', 'On')
+                    : bi(lang, 'বন্ধ', 'Off')}
+                </button>
+              </div>
+            </section>
+
             <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 space-y-4">
               <div className="flex items-center gap-2">
                 <ClipboardCheck className="w-5 h-5 text-[#0B5D3B]" />

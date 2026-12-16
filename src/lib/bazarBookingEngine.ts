@@ -18,6 +18,10 @@ import {
   type DutySettings,
 } from './dutyEngine';
 import { buildMemberLookupById, type MessMember } from './messService';
+import {
+  getLivePlanLeaveContext,
+  isOnApprovedLeave,
+} from './planLeaveFineEngine';
 
 export type BazarBookingStatus = 'booked' | 'done' | 'cancelled';
 export type BazarBookingEffectiveStatus =
@@ -487,7 +491,25 @@ export function planAutoRosterFill(params: {
     if (res.configured) {
       dutyConfigured = true;
     }
-    if (res.configured && res.member && res.member.status === 'active') {
+    // Prompt 23: auto-roster skips a member on approved leave that day
+    // (the day stays unbooked for the manager to assign — never silently
+    // booked to someone on leave).
+    const planLeaveCtx = getLivePlanLeaveContext();
+    const memberOnLeave =
+      res.member && planLeaveCtx
+        ? isOnApprovedLeave(
+            planLeaveCtx.leaves,
+            res.member.id,
+            dateYMD,
+            res.member.previousMemberId
+          )
+        : false;
+    if (
+      res.configured &&
+      res.member &&
+      res.member.status === 'active' &&
+      !memberOnLeave
+    ) {
       items.push({
         date: dateYMD,
         memberId: res.member.id,

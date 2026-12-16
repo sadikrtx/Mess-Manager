@@ -32,6 +32,10 @@ import {
 } from './bazarBookingEngine';
 import { buildMemberLookupById, type MessMember } from './messService';
 import {
+  getLivePlanLeaveContext,
+  isOnApprovedLeave,
+} from './planLeaveFineEngine';
+import {
   cancelBookingReminderNotifications,
   notifyBazarBookingAssigned,
   notifyBazarBookingCancelled,
@@ -218,6 +222,23 @@ export async function createOrAssignBooking(params: {
   const targetMember = lookup.get(targetMemberId);
   const targetName = targetMember?.name ?? 'সদস্য';
 
+  // Prompt 23: warn/block booking a member who is on approved leave that day.
+  const planLeaveCtx = getLivePlanLeaveContext();
+  if (
+    planLeaveCtx &&
+    planLeaveCtx.messId === params.messId &&
+    isOnApprovedLeave(
+      planLeaveCtx.leaves,
+      targetMemberId,
+      params.date,
+      targetMember?.previousMemberId
+    )
+  ) {
+    throw new Error(
+      `${targetName} ওই দিন ছুটিতে আছেন — বাজার বুকিং অন্য কাউকে দিন।`
+    );
+  }
+
   if (!params.bookingMultiPerDay) {
     const docId = buildSingleBookingDocId(params.date);
     const ref = doc(db, 'messes', params.messId, 'bookings', docId);
@@ -275,7 +296,7 @@ export async function createOrAssignBooking(params: {
           actorRole: 'manager',
           type: 'bazar',
           memberId: targetMemberId,
-          text: `${formatShortDayMonth(params.date)} তারিখের বাজার বুকিং ${targetName}-কে দিয়েছেন`,
+          text: `${formatShortDayMonth(params.date, 'bn')} তারিখের বাজার বুকিং ${targetName}-কে দিয়েছেন`,
           before: null,
           after: targetName,
         });
@@ -284,7 +305,7 @@ export async function createOrAssignBooking(params: {
           recipientUid: targetMember?.uid,
           actorUid: params.actorUid,
           dateYMD: params.date,
-          dateLabel: formatShortDayMonth(params.date),
+          dateLabel: formatShortDayMonth(params.date, 'bn'),
           bookingId: docId,
           messName: params.messName,
         });
@@ -327,7 +348,7 @@ export async function createOrAssignBooking(params: {
         actorRole: 'manager',
         type: 'bazar',
         memberId: targetMemberId,
-        text: `${formatShortDayMonth(params.date)} তারিখের বাজার বুকিং ${targetName}-কে দিয়েছেন`,
+        text: `${formatShortDayMonth(params.date, 'bn')} তারিখের বাজার বুকিং ${targetName}-কে দিয়েছেন`,
         before: null,
         after: targetName,
       });
@@ -336,7 +357,7 @@ export async function createOrAssignBooking(params: {
         recipientUid: targetMember?.uid,
         actorUid: params.actorUid,
         dateYMD: params.date,
-        dateLabel: formatShortDayMonth(params.date),
+        dateLabel: formatShortDayMonth(params.date, 'bn'),
         bookingId: docId,
         messName: params.messName,
       });
@@ -421,7 +442,7 @@ export async function cancelBooking(params: {
       actorRole: 'manager',
       type: 'bazar',
       memberId: params.booking.memberId,
-      text: `${targetName}-এর ${formatShortDayMonth(params.booking.date)} তারিখের বাজার বুকিং বাতিল করেছেন`,
+      text: `${targetName}-এর ${formatShortDayMonth(params.booking.date, 'bn')} তারিখের বাজার বুকিং বাতিল করেছেন`,
       before: 'বুক করা',
       after: 'বাতিল',
     });
@@ -431,7 +452,7 @@ export async function cancelBooking(params: {
         recipientUid: targetMember.uid,
         actorUid: params.actorUid,
         dateYMD: params.booking.date,
-        dateLabel: formatShortDayMonth(params.booking.date),
+        dateLabel: formatShortDayMonth(params.booking.date, 'bn'),
         bookingId: params.booking.id,
         messName: params.messName,
       });
@@ -598,8 +619,8 @@ export async function applyAutoRosterBookings(params: {
           dateYMD: firstDate,
           dateLabel:
             dates.length > 1
-              ? `${formatShortDayMonth(firstDate)} সহ ${dates.length} দিন`
-              : formatShortDayMonth(firstDate),
+              ? `${formatShortDayMonth(firstDate, 'bn')} সহ ${dates.length} দিন`
+              : formatShortDayMonth(firstDate, 'bn'),
           bookingId: params.bookingMultiPerDay
             ? `roster_${firstDate}`
             : buildSingleBookingDocId(firstDate),
@@ -655,8 +676,8 @@ export async function requestBookingSwap(params: {
     actorUid: params.actorUid,
     actorName: params.actorName,
     event: 'requested',
-    fromDate: formatShortDayMonth(params.fromBooking.date),
-    toDate: formatShortDayMonth(params.toBooking.date),
+    fromDate: formatShortDayMonth(params.fromBooking.date, 'bn'),
+    toDate: formatShortDayMonth(params.toBooking.date, 'bn'),
     swapId: ref.id,
   });
 
@@ -716,8 +737,8 @@ export async function respondToBookingSwap(params: {
       actorUid: params.actorUid,
       actorName: params.actorName,
       event: params.decision,
-      fromDate: formatShortDayMonth(params.swap.fromDate),
-      toDate: formatShortDayMonth(params.swap.toDate),
+      fromDate: formatShortDayMonth(params.swap.fromDate, 'bn'),
+      toDate: formatShortDayMonth(params.swap.toDate, 'bn'),
       swapId: params.swap.id,
     });
   }
@@ -728,8 +749,8 @@ export async function respondToBookingSwap(params: {
       actorName: params.actorName,
       actorRole: fromMember?.role === 'manager' ? 'manager' : 'member',
       type: 'bazar',
-      text: `${fromMember?.name ?? 'সদস্য'} (${formatShortDayMonth(params.swap.fromDate)}) ও ${toMember?.name ?? 'সদস্য'} (${formatShortDayMonth(params.swap.toDate)}) বাজার বুকিং বদল করেছেন`,
-      before: `${formatShortDayMonth(params.swap.fromDate)} ↔ ${formatShortDayMonth(params.swap.toDate)}`,
+      text: `${fromMember?.name ?? 'সদস্য'} (${formatShortDayMonth(params.swap.fromDate, 'bn')}) ও ${toMember?.name ?? 'সদস্য'} (${formatShortDayMonth(params.swap.toDate, 'bn')}) বাজার বুকিং বদল করেছেন`,
+      before: `${formatShortDayMonth(params.swap.fromDate, 'bn')} ↔ ${formatShortDayMonth(params.swap.toDate, 'bn')}`,
       after: 'বদল সম্পন্ন',
     });
   }
@@ -814,7 +835,7 @@ export async function sendManualBazarReminder(params: {
     actorUid: params.actorUid,
     messName: params.messName,
     dateYMD: params.booking.date,
-    dateLabel: formatShortDayMonth(params.booking.date),
+    dateLabel: formatShortDayMonth(params.booking.date, 'bn'),
     bookingId: params.booking.id,
     note: params.booking.note,
   });
@@ -885,7 +906,7 @@ export async function sendUnbookedTomorrowNudge(params: {
     actorUid: params.actorUid,
     actorName: params.actorName,
     tomorrowYMD: params.tomorrowYMD,
-    tomorrowLabel: formatShortDayMonth(params.tomorrowYMD),
+    tomorrowLabel: formatShortDayMonth(params.tomorrowYMD, 'bn'),
     messName: params.messName,
   });
 

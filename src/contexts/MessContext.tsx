@@ -94,6 +94,11 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
     EMPTY_PLAN_LEAVE_CONTEXT
   );
   const [messesLoading, setMessesLoading] = useState<boolean>(true);
+  // UID whose mess list has resolved at least once (prevents the no-mess
+  // onboarding flash between sign-in and the first mess fetch).
+  const [messesResolvedForUid, setMessesResolvedForUid] = useState<string | null>(
+    null
+  );
   const [membersLoading, setMembersLoading] = useState<boolean>(false);
   const [roomsLoading, setRoomsLoading] = useState<boolean>(false);
 
@@ -178,6 +183,7 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return [];
       } finally {
         setMessesLoading(false);
+        setMessesResolvedForUid(uid);
       }
     },
     [uid, chooseMessId, profileLastMessId, persistSelectedMess]
@@ -354,7 +360,7 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
       rooms,
       monthsByKey,
       planLeave,
-      messesLoading,
+      messesLoading: messesLoading || Boolean(uid && messesResolvedForUid !== uid),
       membersLoading,
       roomsLoading,
       selectMess,
@@ -371,6 +377,8 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
       monthsByKey,
       planLeave,
       messesLoading,
+      messesResolvedForUid,
+      uid,
       membersLoading,
       roomsLoading,
       selectMess,

@@ -190,7 +190,7 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
   membersLoading,
 }) => {
   const { user, profile } = useAuth();
-  const { messes, monthsByKey, selectMess, refreshMembers, refreshMesses } = useMess();
+  const { messes, monthsByKey, planLeave, selectMess, refreshMembers, refreshMesses } = useMess();
   const { isOnline, outboxItems, enqueueOfflineWrite } = useOfflineSync();
   const { lang, t, bi } = usePreferences();
   const { showToast } = useToast();
@@ -590,8 +590,9 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
       fixedCostsUpToMonth: hisabRaw.fixedCostsUpToMonth,
       depositRequests: hisabRaw.depositRequests,
       monthsByKey,
+      planLeave,
     });
-  }, [hisabRaw, members, currentMonthRange, mess.mealSettings, monthsByKey]);
+  }, [hisabRaw, members, currentMonthRange, mess.mealSettings, monthsByKey, planLeave]);
 
   const showPrevMonthCloseReminder = useMemo(() => {
     if (!isActiveManager || closeReminderDismissed) return false;
@@ -968,8 +969,9 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
   }, [todayEntries, outboxItems, mess.id, todayYMD]);
 
   const todaySummary = useMemo(
-    () => computeDaySummary(members, todayYMD, effectiveTodayEntries, mess.mealSettings),
-    [members, todayYMD, effectiveTodayEntries, mess.mealSettings]
+    () =>
+      computeDaySummary(members, todayYMD, effectiveTodayEntries, mess.mealSettings, planLeave),
+    [members, todayYMD, effectiveTodayEntries, mess.mealSettings, planLeave]
   );
 
   const enabledMeals = useMemo(

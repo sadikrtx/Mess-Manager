@@ -149,6 +149,22 @@ function getTypeStyle(type: AuditLogType): {
   }
 }
 
+
+// Older stored audit entries may contain English month abbreviations
+// ("16 Dec"); localize them for Bangla display without rewriting history.
+const EN_MONTH_TO_BN: Record<string, string> = {
+  Jan: 'জানুয়ারি', Feb: 'ফেব্রুয়ারি', Mar: 'মার্চ', Apr: 'এপ্রিল',
+  May: 'মে', Jun: 'জুন', Jul: 'জুলাই', Aug: 'আগস্ট',
+  Sep: 'সেপ্টেম্বর', Oct: 'অক্টোবর', Nov: 'নভেম্বর', Dec: 'ডিসেম্বর',
+};
+function localizeAuditText(text: string, lang: 'bn' | 'en'): string {
+  if (lang === 'en') return text;
+  return text.replace(
+    /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/g,
+    (m) => EN_MONTH_TO_BN[m] ?? m
+  );
+}
+
 export const HistoryPage: React.FC = () => {
   const { user, authReady } = useAuth();
   const { selectedMess, messesLoading } = useMess();
@@ -444,7 +460,7 @@ export const HistoryPage: React.FC = () => {
 
                             {/* Human-readable action text */}
                             <p className="text-sm text-[#14201A] font-medium leading-relaxed break-words">
-                              {entry.text}
+                              {localizeAuditText(entry.text, lang)}
                             </p>
 
                             {/* Before -> After Diff Row */}
@@ -452,7 +468,7 @@ export const HistoryPage: React.FC = () => {
                               <div className="pt-0.5 flex flex-wrap items-center gap-1.5 text-xs tabular-nums">
                                 {entry.before && (
                                   <span className="rounded-lg bg-[#FEF2F2] text-[#B91C1C] border border-[#DC2626]/15 px-2.5 py-1 font-medium break-words">
-                                    {entry.before}
+                                    {localizeAuditText(entry.before, lang)}
                                   </span>
                                 )}
                                 {entry.before && entry.after && (
@@ -460,7 +476,7 @@ export const HistoryPage: React.FC = () => {
                                 )}
                                 {entry.after && (
                                   <span className="rounded-lg bg-[#EAF4EE] text-[#0B5D3B] border border-[#0B5D3B]/15 px-2.5 py-1 font-semibold break-words">
-                                    {entry.after}
+                                    {localizeAuditText(entry.after, lang)}
                                   </span>
                                 )}
                               </div>

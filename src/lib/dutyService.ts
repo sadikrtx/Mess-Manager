@@ -152,7 +152,7 @@ export async function markDutyDoneForDate(params: {
 
   const memberName = params.resolution.member?.name ?? 'সদস্য';
   const dutyLabel = DUTY_TYPE_LABELS[params.resolution.type];
-  const dateLabel = formatShortDayMonth(params.resolution.date);
+  const dateLabel = formatShortDayMonth(params.resolution.date, 'bn');
 
   void appendAuditLog(params.messId, {
     actorUid: params.actorUid,
@@ -228,7 +228,7 @@ export async function skipDutyForDate(params: {
   }
 
   const dutyLabel = DUTY_TYPE_LABELS[params.resolution.type];
-  const dateLabel = formatShortDayMonth(params.resolution.date);
+  const dateLabel = formatShortDayMonth(params.resolution.date, 'bn');
 
   void appendAuditLog(params.messId, {
     actorUid: params.actorUid,
@@ -268,8 +268,8 @@ export async function swapDutyDays(params: {
   const refA = doc(db, 'messes', params.messId, 'dutyOverrides', idA);
   const refB = doc(db, 'messes', params.messId, 'dutyOverrides', idB);
 
-  const labelA = formatShortDayMonth(params.dayA.date);
-  const labelB = formatShortDayMonth(params.dayB.date);
+  const labelA = formatShortDayMonth(params.dayA.date, 'bn');
+  const labelB = formatShortDayMonth(params.dayB.date, 'bn');
   const nameA = params.dayA.member?.name ?? 'সদস্য';
   const nameB = params.dayB.member?.name ?? 'সদস্য';
 

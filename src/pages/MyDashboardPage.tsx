@@ -39,6 +39,16 @@ import { DepositRequestSheet } from '../components/DepositRequestSheet';
 import { MealRequestSheet } from '../components/MealRequestSheet';
 import { NotificationBell } from '../components/NotificationCentre';
 import { OfflineBanner } from '../components/OfflineBanner';
+import {
+  FineSheet,
+  LeaveSheet,
+  MealPlanSheet,
+} from '../components/PlanLeaveFineSheets';
+import {
+  currentPlanForMember,
+  isOnApprovedLeave,
+  summarizeWeeklyPlan,
+} from '../lib/planLeaveFineEngine';
 import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
 import { useNotifications } from '../contexts/NotificationContext';
@@ -163,6 +173,7 @@ export const MyDashboardPage: React.FC = () => {
     members,
     rooms,
     monthsByKey,
+    planLeave,
     messesLoading,
     membersLoading,
     selectMess,
@@ -176,6 +187,9 @@ export const MyDashboardPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [planSheetOpen, setPlanSheetOpen] = useState(false);
+  const [leaveSheetOpen, setLeaveSheetOpen] = useState(false);
+  const [fineSheetOpen, setFineSheetOpen] = useState(false);
 
   const urlMessId = searchParams.get('mess');
   const requestedMemberId = searchParams.get('member');
@@ -384,6 +398,7 @@ export const MyDashboardPage: React.FC = () => {
       fixedCostsUpToMonth: hisabRaw.fixedCostsUpToMonth,
       depositRequests: hisabRaw.depositRequests,
       monthsByKey,
+      planLeave,
     });
   }, [
     selectedMess,
@@ -394,6 +409,7 @@ export const MyDashboardPage: React.FC = () => {
     hisabRaw,
     mergedMealEntriesByKey,
     monthsByKey,
+    planLeave,
   ]);
 
   const targetHisabRow =
@@ -424,9 +440,10 @@ export const MyDashboardPage: React.FC = () => {
       targetMember,
       todayYMD,
       entry,
-      selectedMess.mealSettings
+      selectedMess.mealSettings,
+      planLeave
     );
-  }, [targetMember, selectedMess, todayYMD, mergedMealEntriesByKey]);
+  }, [targetMember, selectedMess, todayYMD, mergedMealEntriesByKey, planLeave]);
 
   const bazarAndDepositStats = useMemo(() => {
     if (!targetMember || !hisabRaw) return null;
@@ -1255,6 +1272,65 @@ export const MyDashboardPage: React.FC = () => {
                       </div>
                     </div>
                   )}
+                </section>
+
+                {/* Prompt 23: standing plan / leave / fines */}
+                <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 space-y-3">
+                  <div className="text-sm font-bold text-[#14201A]">
+                    {bi('নিয়মিত প্ল্যান', 'Standing plan')}:{' '}
+                    <span className="text-[#0B5D3B]">
+                      {(() => {
+                        const plan = currentPlanForMember(
+                          planLeave.plans,
+                          targetMember.id,
+                          todayYMD,
+                          targetMember.previousMemberId
+                        );
+                        return plan
+                          ? summarizeWeeklyPlan(plan.weekly, lang)
+                          : bi('সব মিল চালু (প্ল্যান নেই)', 'All meals on (no plan)');
+                      })()}
+                    </span>
+                    {isOnApprovedLeave(
+                      planLeave.leaves,
+                      targetMember.id,
+                      todayYMD,
+                      targetMember.previousMemberId
+                    ) && (
+                      <span className="ml-2 rounded-full bg-[#FFF7ED] text-[#C2410C] border border-[#F97316]/25 px-2 py-0.5 text-[11px] font-bold">
+                        {bi('আজ ছুটিতে', 'On leave today')}
+                      </span>
+                    )}
+                  </div>
+                  {targetHisabRow && targetHisabRow.fineTotal > 0 && (
+                    <div className="text-sm font-semibold text-[#DC2626] tabular-nums">
+                      {bi('এই মাসের জরিমানা', 'Fines this month')}{' '}
+                      {formatTaka(targetHisabRow.fineTotal)}
+                    </div>
+                  )}
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPlanSheetOpen(true)}
+                      className="min-h-[48px] px-2 rounded-xl border border-[#0B5D3B]/30 bg-[#EAF4EE]/60 text-sm font-bold text-[#0B5D3B] cursor-pointer"
+                    >
+                      {bi('আমার নিয়মিত প্ল্যান', 'My plan')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLeaveSheetOpen(true)}
+                      className="min-h-[48px] px-2 rounded-xl border border-[#F97316]/40 bg-[#FFF7ED]/60 text-sm font-bold text-[#C2410C] cursor-pointer"
+                    >
+                      {bi('ছুটি জানান', 'Leave')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFineSheetOpen(true)}
+                      className="min-h-[48px] px-2 rounded-xl border border-[#E3E9E4] bg-white text-sm font-bold text-[#14201A] cursor-pointer"
+                    >
+                      {bi('জরিমানা', 'Fines')}
+                    </button>
+                  </div>
                 </section>
 
                 {/* 3. আজকের আমার মিল Card */}
@@ -2150,6 +2226,34 @@ export const MyDashboardPage: React.FC = () => {
           onClose={() =>
             setMealRequestState((prev) => ({ ...prev, open: false }))
           }
+        />
+      )}
+      {planSheetOpen && (
+        <MealPlanSheet
+          open
+          onClose={() => setPlanSheetOpen(false)}
+          mess={selectedMess}
+          members={members}
+          member={targetMember}
+        />
+      )}
+      {leaveSheetOpen && (
+        <LeaveSheet
+          open
+          onClose={() => setLeaveSheetOpen(false)}
+          mess={selectedMess}
+          members={members}
+          member={targetMember}
+        />
+      )}
+      {fineSheetOpen && (
+        <FineSheet
+          open
+          onClose={() => setFineSheetOpen(false)}
+          mess={selectedMess}
+          members={members}
+          member={targetMember}
+          monthLabel={currentMonthRange.label}
         />
       )}
     </div>

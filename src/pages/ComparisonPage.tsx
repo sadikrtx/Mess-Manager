@@ -58,7 +58,7 @@ import {
 
 export const ComparisonPage: React.FC = () => {
   const { user, authReady } = useAuth();
-  const { selectedMess, members, monthsByKey, messesLoading } = useMess();
+  const { selectedMess, members, monthsByKey, planLeave, messesLoading } = useMess();
   const { lang, bi, t } = usePreferences();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -242,7 +242,7 @@ export const ComparisonPage: React.FC = () => {
       selectedMember: targetMember,
       lang,
     });
-  }, [selectedMess, dataset, specA, specB, members, monthsByKey, mode, targetMember, lang]);
+  }, [selectedMess, dataset, specA, specB, members, monthsByKey, mode, targetMember, lang, planLeave]);
 
   // Share / Export PNG Card
   const pngCardRef = useRef<HTMLDivElement | null>(null);

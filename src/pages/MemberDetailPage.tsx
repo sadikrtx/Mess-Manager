@@ -55,6 +55,11 @@ import { appendAuditLog } from '../lib/auditService';
 import { notifyHelperStatusChanged } from '../lib/notificationService';
 import { findNextMessMonthStartYMD } from '../lib/pollEngine';
 import { createDirectTransferOffer } from '../lib/pollService';
+import {
+  FineSheet,
+  LeaveSheet,
+  MealPlanSheet,
+} from '../components/PlanLeaveFineSheets';
 
 export const MemberDetailPage: React.FC = () => {
   const { memberId } = useParams<{ memberId: string }>();
@@ -83,6 +88,9 @@ export const MemberDetailPage: React.FC = () => {
   );
 
   const [imgErr, setImgErr] = useState(false);
+  const [planSheetOpen, setPlanSheetOpen] = useState(false);
+  const [leaveSheetOpen, setLeaveSheetOpen] = useState(false);
+  const [fineSheetOpen, setFineSheetOpen] = useState(false);
 
   // Manager edit mode
   const [editing, setEditing] = useState(false);
@@ -322,8 +330,8 @@ export const MemberDetailPage: React.FC = () => {
         afterParts.push(`বেড: ${editBed.trim() || 'নেই'}`);
       }
       if (editJoinDate !== member.joinDate) {
-        beforeParts.push(`যোগ: ${formatDisplayDate(member.joinDate)}`);
-        afterParts.push(`যোগ: ${formatDisplayDate(editJoinDate)}`);
+        beforeParts.push(`যোগ: ${formatDisplayDate(member.joinDate, 'bn')}`);
+        afterParts.push(`যোগ: ${formatDisplayDate(editJoinDate, 'bn')}`);
       }
       if (beforeParts.length > 0) {
         void appendAuditLog(selectedMess.id, {
@@ -443,9 +451,9 @@ export const MemberDetailPage: React.FC = () => {
         type: 'member',
         monthKey: null,
         memberId: member.id,
-        text: `${member.name}-কে মেস ছেড়েছেন হিসেবে চিহ্নিত করেছেন (${formatDisplayDate(leaveDateInput)})`,
+        text: `${member.name}-কে মেস ছেড়েছেন হিসেবে চিহ্নিত করেছেন (${formatDisplayDate(leaveDateInput, 'bn')})`,
         before: 'সক্রিয়',
-        after: `ছেড়ে গেছেন (${formatDisplayDate(leaveDateInput)})`,
+        after: `ছেড়ে গেছেন (${formatDisplayDate(leaveDateInput, 'bn')})`,
       });
       patchLocalMess(selectedMess.id, {
         memberCount: Math.max(1, selectedMess.memberCount - 1),
@@ -866,6 +874,31 @@ export const MemberDetailPage: React.FC = () => {
             </span>
           </button>
         )}
+
+        {/* Prompt 23: plan / leave / fine for this member */}
+        <section className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => setPlanSheetOpen(true)}
+            className="min-h-[48px] px-2 rounded-2xl border border-[#0B5D3B]/30 bg-[#EAF4EE]/60 text-sm font-bold text-[#0B5D3B] cursor-pointer"
+          >
+            {bi('নিয়মিত প্ল্যান', 'Meal plan')}
+          </button>
+          <button
+            type="button"
+            onClick={() => setLeaveSheetOpen(true)}
+            className="min-h-[48px] px-2 rounded-2xl border border-[#F97316]/40 bg-[#FFF7ED]/60 text-sm font-bold text-[#C2410C] cursor-pointer"
+          >
+            {bi('ছুটি', 'Leave')}
+          </button>
+          <button
+            type="button"
+            onClick={() => setFineSheetOpen(true)}
+            className="min-h-[48px] px-2 rounded-2xl border border-[#E3E9E4] bg-white text-sm font-bold text-[#14201A] cursor-pointer"
+          >
+            {bi('জরিমানা', 'Fines')}
+          </button>
+        </section>
 
         {/* Info Rows OR Manager Edit Form */}
         {!editing ? (
@@ -1555,6 +1588,33 @@ export const MemberDetailPage: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+      {planSheetOpen && member && (
+        <MealPlanSheet
+          open
+          onClose={() => setPlanSheetOpen(false)}
+          mess={selectedMess}
+          members={members}
+          member={member}
+        />
+      )}
+      {leaveSheetOpen && member && (
+        <LeaveSheet
+          open
+          onClose={() => setLeaveSheetOpen(false)}
+          mess={selectedMess}
+          members={members}
+          member={member}
+        />
+      )}
+      {fineSheetOpen && member && (
+        <FineSheet
+          open
+          onClose={() => setFineSheetOpen(false)}
+          mess={selectedMess}
+          members={members}
+          member={member}
+        />
       )}
     </div>
   );

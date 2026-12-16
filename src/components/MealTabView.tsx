@@ -71,6 +71,7 @@ import { MealRangeSheet } from './MealRangeSheet';
 import { MealRequestSheet } from './MealRequestSheet';
 import { MealRequestsInbox } from './MealRequestsInbox';
 import { MealSurveyCard } from './MealSurveyCard';
+import { LeaveSheet, MealPlanSheet } from './PlanLeaveFineSheets';
 
 interface MealTabViewProps {
   mess: MessWithRole;
@@ -120,7 +121,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
   membersLoading,
 }) => {
   const { user, profile } = useAuth();
-  const { monthsByKey } = useMess();
+  const { monthsByKey, planLeave } = useMess();
   const { isOnline, outboxItems, enqueueOfflineWrite } = useOfflineSync();
   const { lang, t, bi } = usePreferences();
   const { showToast } = useToast();
@@ -176,6 +177,8 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
 
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [rangeSheetOpen, setRangeSheetOpen] = useState(false);
+  const [planSheetMemberId, setPlanSheetMemberId] = useState<string | null>(null);
+  const [leaveSheetMemberId, setLeaveSheetMemberId] = useState<string | null>(null);
   const [guestModalMemberId, setGuestModalMemberId] = useState<string | null>(null);
   const [requestSheetState, setRequestSheetState] = useState<{
     open: boolean;
@@ -342,8 +345,9 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
 
   // Compute day summary from the single shared engine
   const daySummary = useMemo(
-    () => computeDaySummary(members, selectedDate, effectiveEntriesByKey, settings),
-    [members, selectedDate, effectiveEntriesByKey, settings]
+    () =>
+      computeDaySummary(members, selectedDate, effectiveEntriesByKey, settings, planLeave),
+    [members, selectedDate, effectiveEntriesByKey, settings, planLeave]
   );
 
   // Sort Everyone's Board: manager first, then alphabetical; greyed ineligible rows at bottom
@@ -563,7 +567,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
             messId: mess.id,
             recipientUid: targetMember.uid,
             actorUid: user.uid,
-            dateLabel: formatDisplayDate(selectedDate),
+            dateLabel: formatDisplayDate(selectedDate, 'bn'),
             mealName: auditMeta.mealToggleNotif.mealName,
             turnedOn: auditMeta.mealToggleNotif.turnedOn,
             entryId: saved.id,
@@ -605,7 +609,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
         [meal]: !cur[meal],
       }),
       {
-        text: `${member.name}-এর ${formatDisplayDate(selectedDate)} ${mealName} মিল ${nextVal ? 'চালু' : 'বন্ধ'} করেছেন`,
+        text: `${member.name}-এর ${formatDisplayDate(selectedDate, 'bn')} ${mealName} মিল ${nextVal ? 'চালু' : 'বন্ধ'} করেছেন`,
         before: prevVal ? 'চালু' : 'বন্ধ',
         after: nextVal ? 'চালু' : 'বন্ধ',
         mealToggleNotif: {
@@ -623,6 +627,11 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
     }
     if (!canMemberEditMeal(member, meal)) return;
     const resolved = daySummary.byMemberId.get(member.id);
+    // Prompt 23: guest meals are blocked while the member is on approved leave
+    if (resolved?.onLeave && delta > 0) {
+      showToast(bi('ছুটিতে অতিথির মিল যোগ করা যাবে না।', 'Guest meals are blocked during leave.'), 'error');
+      return;
+    }
     const prevCount = resolved ? resolved.guests[meal] : 0;
     const nextCount = Math.min(
       MAX_GUESTS_PER_MEAL,
@@ -647,7 +656,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
         };
       },
       {
-        text: `${member.name}-এর ${formatDisplayDate(selectedDate)} ${mealName} অতিথি বদলেছেন`,
+        text: `${member.name}-এর ${formatDisplayDate(selectedDate, 'bn')} ${mealName} অতিথি বদলেছেন`,
         before: `${prevCount} জন`,
         after: `${nextCount} জন`,
       }
@@ -804,6 +813,40 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
           )}
         </button>
       </nav>
+
+      {/* Prompt 23: standing plan + leave entries */}
+      {myMember && myMember.status === 'active' && (
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => setPlanSheetMemberId(myMember.id)}
+            className="min-h-[48px] px-3 rounded-2xl bg-white border border-[#E3E9E4] shadow-soft font-bold text-sm inline-flex items-center justify-center gap-2 text-[#0B5D3B] hover:border-[#0B5D3B]/40 hover:bg-[#EAF4EE]/40 cursor-pointer"
+          >
+            <CalendarRange className="w-4 h-4 shrink-0" />
+            <span className="truncate">{bi('আমার নিয়মিত প্ল্যান', 'My standing plan')}</span>
+            {mess.myRole === 'manager' &&
+              planLeave.plans.some((pl) => pl.status === 'pending') && (
+                <span className="rounded-full bg-[#FFF7ED] text-[#F97316] px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums">
+                  {planLeave.plans.filter((pl) => pl.status === 'pending').length}
+                </span>
+              )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setLeaveSheetMemberId(myMember.id)}
+            className="min-h-[48px] px-3 rounded-2xl bg-white border border-[#E3E9E4] shadow-soft font-bold text-sm inline-flex items-center justify-center gap-2 text-[#C2410C] hover:border-[#F97316]/50 hover:bg-[#FFF7ED]/60 cursor-pointer"
+          >
+            <Calendar className="w-4 h-4 shrink-0" />
+            <span className="truncate">{bi('ছুটি জানান', 'Request leave')}</span>
+            {mess.myRole === 'manager' &&
+              planLeave.leaves.some((lv) => lv.status === 'pending') && (
+                <span className="rounded-full bg-[#FFF7ED] text-[#F97316] px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums">
+                  {planLeave.leaves.filter((lv) => lv.status === 'pending').length}
+                </span>
+              )}
+          </button>
+        </div>
+      )}
 
       {activeView === 'requests' ? (
         <>
@@ -1346,10 +1389,38 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                               {t('common.offline')}
                             </span>
                           )}
+                          {resolved.onLeave && (
+                            <span className="rounded-full bg-[#FFF7ED] text-[#C2410C] border border-[#F97316]/25 px-2 py-0.5 text-[10px] font-bold">
+                              {bi('ছুটিতে', 'On leave')}
+                            </span>
+                          )}
+                          {resolved.overriddenFromPlan && (
+                            <span className="rounded-full bg-[#F7F8F5] border border-[#E3E9E4] text-[#5B6B62] px-2 py-0.5 text-[10px] font-semibold">
+                              {bi('প্ল্যান থেকে বদলানো', 'Changed from plan')}
+                            </span>
+                          )}
                           {totalMemberGuests > 0 && (
                             <span className="rounded-full bg-[#FFF7ED] text-[#C2410C] border border-[#F97316]/25 px-2 py-0.5 text-[10px] font-bold tabular-nums">
                               {bi('অতিথি', 'Guest')} +{totalMemberGuests}
                             </span>
+                          )}
+                          {canManageMeals && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => setPlanSheetMemberId(member.id)}
+                                className="text-[11px] font-semibold text-[#0B5D3B] hover:underline cursor-pointer"
+                              >
+                                {bi('প্ল্যান', 'Plan')}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setLeaveSheetMemberId(member.id)}
+                                className="text-[11px] font-semibold text-[#C2410C] hover:underline cursor-pointer"
+                              >
+                                {bi('ছুটি', 'Leave')}
+                              </button>
+                            </>
                           )}
                           {canManageMeals && (
                             <button
@@ -1511,6 +1582,20 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                               <span>{bi('ম্যানেজার বদলেছেন', 'Edited by manager')}</span>
                             </div>
                           )}
+                          {(resolved.onLeave || resolved.overriddenFromPlan) && (
+                            <div className="mt-0.5 flex flex-wrap gap-1">
+                              {resolved.onLeave && (
+                                <span className="rounded-full bg-[#FFF7ED] text-[#C2410C] border border-[#F97316]/25 px-2 py-0.5 text-[10px] font-bold">
+                                  {bi('ছুটিতে', 'On leave')}
+                                </span>
+                              )}
+                              {resolved.overriddenFromPlan && (
+                                <span className="rounded-full bg-[#F7F8F5] border border-[#E3E9E4] text-[#5B6B62] px-2 py-0.5 text-[10px] font-semibold">
+                                  {bi('প্ল্যান থেকে বদলানো', 'Changed from plan')}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
 
@@ -1636,6 +1721,28 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
       </button>
         </>
       )}
+
+      {/* Prompt 23 sheets */}
+      {planSheetMemberId &&
+        members.find((m) => m.id === planSheetMemberId) && (
+          <MealPlanSheet
+            open
+            onClose={() => setPlanSheetMemberId(null)}
+            mess={mess}
+            members={members}
+            member={members.find((m) => m.id === planSheetMemberId) as MessMember}
+          />
+        )}
+      {leaveSheetMemberId &&
+        members.find((m) => m.id === leaveSheetMemberId) && (
+          <LeaveSheet
+            open
+            onClose={() => setLeaveSheetMemberId(null)}
+            mess={mess}
+            members={members}
+            member={members.find((m) => m.id === leaveSheetMemberId) as MessMember}
+          />
+        )}
 
       {/* Calendar Picker Modal */}
       <MealDatePickerModal
