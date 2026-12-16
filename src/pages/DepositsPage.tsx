@@ -543,20 +543,20 @@ export const DepositsPage: React.FC = () => {
           <div className="mt-4 pt-4 border-t border-[#E3E9E4] space-y-1.5 text-xs sm:text-sm font-semibold text-[#5B6B62] tabular-nums">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span>
-                {bi('মোট জমা:', 'Total deposits:')} {formatTaka(summary?.totalDeposits ?? 0)}
+                {bi('মোট জমা:', 'Total deposits:')} {loading && !summary ? '—' : formatTaka(summary?.totalDeposits ?? 0)}
               </span>
               <span className="text-[#CBD5CF]">·</span>
               <span>
-                {bi('ফান্ড থেকে বাজার:', 'Fund bazar:')} {formatTaka(summary?.totalFundBazar ?? 0)}
+                {bi('ফান্ড থেকে বাজার:', 'Fund bazar:')} {loading && !summary ? '—' : formatTaka(summary?.totalFundBazar ?? 0)}
               </span>
               <span className="text-[#CBD5CF]">·</span>
               <span>
                 {bi('ফান্ড থেকে ফিক্সড খরচ:', 'Fund fixed costs:')}{' '}
-                {formatTaka(summary?.totalFundFixedCosts ?? 0)}
+                {loading && !summary ? '—' : formatTaka(summary?.totalFundFixedCosts ?? 0)}
               </span>
             </div>
             <div className="text-[#0B5D3B] font-bold">
-              {bi('এই মাসে জমা:', 'This month deposits:')} {formatTaka(summary?.monthDeposits ?? 0)}
+              {bi('এই মাসে জমা:', 'This month deposits:')} {loading && !summary ? '—' : formatTaka(summary?.monthDeposits ?? 0)}
             </div>
           </div>
         </section>
