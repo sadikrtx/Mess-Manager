@@ -6,8 +6,8 @@ import {
   onSnapshot,
   query,
   serverTimestamp,
-  setDoc,
-  updateDoc,
+  setDoc as firestoreSetDoc,
+  updateDoc as firestoreUpdateDoc,
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -24,6 +24,30 @@ import {
   type DutySettings,
   type DutyType,
 } from './dutyEngine';
+
+// Firestore write promises resolve only on server ack; without a timeout a
+// unreachable backend hangs the save spinner forever (Prompt 22 defect 1).
+const WRITE_TIMEOUT_MS = 12000;
+function withWriteTimeout<T>(promise: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error('নেটওয়ার্ক ধীর — আবার চেষ্টা করুন।')),
+        WRITE_TIMEOUT_MS
+      );
+    }),
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+const updateDoc: typeof firestoreUpdateDoc = (ref, data) =>
+  withWriteTimeout(firestoreUpdateDoc(ref, data));
+const setDoc: typeof firestoreSetDoc = (ref, data, options) =>
+  withWriteTimeout(
+    options ? firestoreSetDoc(ref, data, options) : firestoreSetDoc(ref, data)
+  );
 
 export function subscribeDutyOverrides(
   messId: string,
