@@ -156,7 +156,7 @@ service cloud.firestore {
       return isMessManager(messId) || isMessHelper(messId);
     }
     function canAccessMess(messId) {
-      return canAccessMess(messId);
+      return isActiveMessMember(messId) && isMessActive(messId);
     }
     function optBool(data, key) {
       return !(key in data) || data[key] is bool;
@@ -174,7 +174,7 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/messes/$(messId)).data;
     }
     function onlyChanged(keys) {
-      return onlyChanged(keys);
+      return incoming().diff(existing()).affectedKeys().hasOnly(keys);
     }
     function optNull(data, key) {
       return !(key in data) || data[key] == null;
