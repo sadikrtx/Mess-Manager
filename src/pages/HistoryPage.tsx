@@ -10,12 +10,15 @@ import {
   Loader2,
   Lock,
   Megaphone,
+  MessageCircle,
   ReceiptText,
   RefreshCw,
   Settings,
   ShoppingBasket,
   Users,
   UtensilsCrossed,
+  Video,
+  Vote,
   Wallet,
 } from 'lucide-react';
 import { ClosedMonthFlagsCard } from '../components/ClosedMonthFlagsCard';
@@ -49,6 +52,9 @@ const FILTER_KEYS: HistoryFilter[] = [
   'month',
   'notice',
   'duty',
+  'chat',
+  'poll',
+  'meeting',
   'settings',
 ];
 
@@ -111,6 +117,24 @@ function getTypeStyle(type: AuditLogType): {
     case 'duty':
       return {
         icon: <ClipboardList className="w-4 h-4" />,
+        iconBg: 'bg-[#EAF4EE] text-[#0B5D3B]',
+        badgeClass: 'bg-[#EAF4EE] text-[#0B5D3B]',
+      };
+    case 'chat':
+      return {
+        icon: <MessageCircle className="w-4 h-4" />,
+        iconBg: 'bg-[#EAF4EE] text-[#0B5D3B]',
+        badgeClass: 'bg-[#EAF4EE] text-[#0B5D3B]',
+      };
+    case 'poll':
+      return {
+        icon: <Vote className="w-4 h-4" />,
+        iconBg: 'bg-[#FFF7ED] text-[#F97316]',
+        badgeClass: 'bg-[#FFF7ED] text-[#C2410C]',
+      };
+    case 'meeting':
+      return {
+        icon: <Video className="w-4 h-4" />,
         iconBg: 'bg-[#EAF4EE] text-[#0B5D3B]',
         badgeClass: 'bg-[#EAF4EE] text-[#0B5D3B]',
       };

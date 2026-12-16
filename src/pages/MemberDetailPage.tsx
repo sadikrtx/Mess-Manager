@@ -3,16 +3,20 @@ import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import {
   AlertCircle,
   ArrowLeft,
+  ArrowRightLeft,
+  Award,
   BedDouble,
   Calendar,
   Check,
   Copy,
   KeyRound,
+  LayoutDashboard,
   Loader2,
   Pencil,
   Phone,
   RefreshCw,
   Share2,
+  ShieldCheck,
   Smartphone,
   UserCheck,
   UserMinus,
@@ -25,6 +29,7 @@ import { usePreferences } from '../contexts/PreferencesContext';
 import { useToast } from '../contexts/ToastContext';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import {
+  addDaysYMD,
   formatDisplayDate,
   formatTimestampDhakaDate,
   getTodayDhakaYMD,
@@ -33,6 +38,7 @@ import {
   isValidYMD,
 } from '../lib/dateUtils';
 import {
+  assignMessHelper,
   cancelClaimCode,
   createOrRegenerateClaimCode,
   isClaimCodeUsable,
@@ -40,11 +46,15 @@ import {
   markMemberLeft,
   MEMBER_CONSTRAINTS,
   reactivateMember,
+  removeMessHelper,
   updateMemberByManager,
   updateOwnMobile,
   type ClaimCodePreview,
 } from '../lib/messService';
 import { appendAuditLog } from '../lib/auditService';
+import { notifyHelperStatusChanged } from '../lib/notificationService';
+import { findNextMessMonthStartYMD } from '../lib/pollEngine';
+import { createDirectTransferOffer } from '../lib/pollService';
 
 export const MemberDetailPage: React.FC = () => {
   const { memberId } = useParams<{ memberId: string }>();
@@ -104,6 +114,14 @@ export const MemberDetailPage: React.FC = () => {
   const [claimError, setClaimError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
 
+  // Co-manager (helper) & direct manager handover
+  const [helperBusy, setHelperBusy] = useState(false);
+  const [transferModalOpen, setTransferModalOpen] = useState(false);
+  const [transferScheduleMode, setTransferScheduleMode] = useState<'immediate' | 'next_month' | 'custom'>('immediate');
+  const [transferCustomDate, setTransferCustomDate] = useState(() => addDaysYMD(getTodayDhakaYMD(), 1));
+  const [transferSubmitting, setTransferSubmitting] = useState(false);
+  const [transferError, setTransferError] = useState<string | null>(null);
+
   // Reset form states when navigating to a different member
   useEffect(() => {
     setImgErr(false);
@@ -115,6 +133,8 @@ export const MemberDetailPage: React.FC = () => {
     setLeaveError(null);
     setReactivateModalOpen(false);
     setClaimError(null);
+    setTransferModalOpen(false);
+    setTransferError(null);
   }, [memberId]);
 
   const isActiveManager = Boolean(
@@ -582,6 +602,146 @@ export const MemberDetailPage: React.FC = () => {
     }
   };
 
+  const myManagerMember = members.find(
+    (m) => m.uid === user.uid && m.role === 'manager' && m.status === 'active'
+  ) ?? null;
+
+  const nextMessMonthStartYMD = findNextMessMonthStartYMD(
+    selectedMess.monthStartDay,
+    todayYMD
+  );
+
+  const canManageHelperOrTransfer =
+    isActiveManager &&
+    member.status === 'active' &&
+    !member.isOffline &&
+    !isManagerMember &&
+    Boolean(member.uid);
+
+  const handleToggleHelper = async () => {
+    if (!canManageHelperOrTransfer || helperBusy || !member.uid) return;
+    if (!isOnline) {
+      showToast(t('common.offlineDisabled'), 'error');
+      return;
+    }
+    const willAssign = !member.isHelper;
+    setHelperBusy(true);
+    try {
+      if (willAssign) {
+        await assignMessHelper({
+          messId: selectedMess.id,
+          member,
+          managerUid: user.uid,
+        });
+      } else {
+        await removeMessHelper({
+          messId: selectedMess.id,
+          memberId: member.id,
+        });
+      }
+
+      const actorName =
+        myManagerMember?.name ||
+        profile?.name ||
+        user.displayName ||
+        'Manager';
+      void appendAuditLog(selectedMess.id, {
+        actorUid: user.uid,
+        actorName,
+        actorRole: 'manager',
+        type: 'member',
+        memberId: member.id,
+        text: willAssign
+          ? `${member.name}-কে সহ-ম্যানেজার করেছেন`
+          : `${member.name}-এর সহ-ম্যানেজার দায়িত্ব সরিয়েছেন`,
+        before: willAssign ? 'সদস্য' : 'সহ-ম্যানেজার',
+        after: willAssign ? 'সহ-ম্যানেজার' : 'সদস্য',
+      });
+      void notifyHelperStatusChanged({
+        messId: selectedMess.id,
+        messName: selectedMess.name,
+        targetUid: member.uid,
+        actorUid: user.uid,
+        assigned: willAssign,
+      });
+
+      await refreshMembers(selectedMess.id);
+      showToast(
+        willAssign
+          ? bi(`${member.name} এখন সহ-ম্যানেজার ✓`, `${member.name} assigned as Co-Manager ✓`)
+          : bi(`${member.name}-এর সহ-ম্যানেজার দায়িত্ব সরানো হয়েছে`, `Removed Co-Manager role from ${member.name}`)
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error && err.message
+          ? err.message
+          : bi('সহ-ম্যানেজার পরিবর্তন করা যায়নি।', 'Could not update co-manager.'),
+        'error'
+      );
+    } finally {
+      setHelperBusy(false);
+    }
+  };
+
+  const handleOpenTransferModal = () => {
+    if (!canManageHelperOrTransfer) return;
+    if (!isOnline) {
+      showToast(t('common.offlineDisabled'), 'error');
+      return;
+    }
+    setTransferScheduleMode('immediate');
+    setTransferCustomDate(nextMessMonthStartYMD);
+    setTransferError(null);
+    setTransferModalOpen(true);
+  };
+
+  const handleConfirmTransfer = async () => {
+    if (!canManageHelperOrTransfer || !myManagerMember || transferSubmitting) return;
+    if (!isOnline) {
+      setTransferError(t('common.offlineDisabled'));
+      return;
+    }
+    let effectiveFrom: string | null = null;
+    if (transferScheduleMode === 'next_month') {
+      effectiveFrom = nextMessMonthStartYMD;
+    } else if (transferScheduleMode === 'custom') {
+      if (!isValidYMD(transferCustomDate) || transferCustomDate <= todayYMD) {
+        setTransferError(
+          bi('আগামীকাল বা পরের একটি সঠিক তারিখ দিন।', 'Select a future date.')
+        );
+        return;
+      }
+      effectiveFrom = transferCustomDate;
+    }
+
+    setTransferSubmitting(true);
+    setTransferError(null);
+    try {
+      await createDirectTransferOffer({
+        messId: selectedMess.id,
+        messName: selectedMess.name,
+        fromMember: myManagerMember,
+        toMember: member,
+        effectiveFrom,
+      });
+      setTransferModalOpen(false);
+      showToast(
+        bi(
+          `${member.name}-কে ম্যানেজার দায়িত্ব হস্তান্তরের অনুরোধ পাঠানো হয়েছে ✓`,
+          `Manager handover offer sent to ${member.name} ✓`
+        )
+      );
+    } catch (err) {
+      setTransferError(
+        err instanceof Error && err.message
+          ? err.message
+          : bi('অনুরোধ পাঠানো যায়নি।', 'Could not send handover offer.')
+      );
+    } finally {
+      setTransferSubmitting(false);
+    }
+  };
+
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
       {/* Top Sticky Header */}
@@ -660,6 +820,13 @@ export const MemberDetailPage: React.FC = () => {
                 {isManagerMember ? t('common.manager') : t('common.member')}
               </span>
 
+              {!isManagerMember && member.isHelper && member.status === 'active' && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#EAF4EE] text-[#0B5D3B] border border-[#0B5D3B]/25 px-3 py-0.5 text-xs font-semibold">
+                  <Award className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t('role.helper')}</span>
+                </span>
+              )}
+
               <span
                 className={`rounded-full px-3 py-0.5 text-xs font-semibold ${
                   member.status === 'active'
@@ -678,6 +845,27 @@ export const MemberDetailPage: React.FC = () => {
             </div>
           </div>
         </section>
+
+        {(isActiveManager || member.uid === user.uid) && (
+          <button
+            type="button"
+            onClick={() =>
+              navigate(
+                member.uid === user.uid
+                  ? `/app/my?mess=${selectedMess.id}`
+                  : `/app/my?mess=${selectedMess.id}&member=${encodeURIComponent(member.id)}`
+              )
+            }
+            className="w-full min-h-[48px] px-4 rounded-2xl bg-white border border-[#0B5D3B]/35 hover:border-[#0B5D3B] text-[#0B5D3B] font-bold text-sm sm:text-base shadow-soft flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          >
+            <LayoutDashboard className="w-4 h-4 shrink-0" />
+            <span>
+              {member.uid === user.uid
+                ? bi('আমার স্ক্রিন দেখুন', 'Open My Dashboard')
+                : bi('সদস্য ড্যাশবোর্ড দেখুন', 'View Member Dashboard')}
+            </span>
+          </button>
+        )}
 
         {/* Info Rows OR Manager Edit Form */}
         {!editing ? (
@@ -1065,6 +1253,64 @@ export const MemberDetailPage: React.FC = () => {
           </section>
         )}
 
+        {/* Manager Only: Co-Manager (Helper) & Direct Manager Handover */}
+        {canManageHelperOrTransfer && (
+          <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 sm:p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold text-[#14201A]">
+                  {bi('সহ-ম্যানেজার ও দায়িত্ব হস্তান্তর', 'Co-Manager & Handover')}
+                </h3>
+                <p className="mt-0.5 text-xs text-[#5B6B62] leading-relaxed">
+                  {bi(
+                    'সহ-ম্যানেজার শুধু বাজার, জমা, মিল ও নোটিশে সাহায্য করতে পারেন; মেস সেটিংস বা সদস্য বদলাতে পারেন না।',
+                    'Co-Managers can help with bazar, deposits, meals & notices only; they cannot change mess settings or members.'
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                disabled={!isOnline || helperBusy}
+                title={!isOnline ? t('common.offlineDisabled') : undefined}
+                onClick={() => void handleToggleHelper()}
+                className={`min-h-[48px] px-4 rounded-xl font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer ${
+                  member.isHelper
+                    ? 'border border-[#DC2626]/35 text-[#DC2626] hover:bg-[#FEF2F2]'
+                    : 'bg-[#EAF4EE] hover:bg-[#D9ECE1] text-[#0B5D3B] border border-[#0B5D3B]/25'
+                }`}
+              >
+                {helperBusy ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Award className="w-4 h-4 shrink-0" />
+                )}
+                <span>
+                  {member.isHelper
+                    ? bi('সহ-ম্যানেজার সরান', 'Remove Co-Manager')
+                    : bi('সহ-ম্যানেজার করুন', 'Make Co-Manager')}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!isOnline}
+                title={!isOnline ? t('common.offlineDisabled') : undefined}
+                onClick={handleOpenTransferModal}
+                className="min-h-[48px] px-4 rounded-xl bg-[#FFF7ED] hover:bg-[#FFEDD5] text-[#C2410C] border border-[#F97316]/35 font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                <ArrowRightLeft className="w-4 h-4 shrink-0" />
+                <span>{bi('ম্যানেজার দায়িত্ব দিন', 'Transfer Manager Role')}</span>
+              </button>
+            </div>
+          </section>
+        )}
+
         {/* Separate Status Action Zone (Manager Only) */}
         {isActiveManager && (
           <section className="pt-2">
@@ -1195,6 +1441,113 @@ export const MemberDetailPage: React.FC = () => {
                 type="button"
                 disabled={statusSubmitting}
                 onClick={() => setReactivateModalOpen(false)}
+                className="flex-1 min-h-[48px] px-4 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
+              >
+                {t('common.cancel')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Direct Manager Transfer Modal */}
+      {transferModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/45 px-4 flex items-center justify-center"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-6 space-y-4">
+            <h2 className="text-lg font-bold text-[#14201A]">
+              {bi(
+                `${member.name}-কে ম্যানেজার দায়িত্ব দেবেন?`,
+                `Transfer manager role to ${member.name}?`
+              )}
+            </h2>
+            <p className="text-xs sm:text-sm text-[#5B6B62] leading-relaxed">
+              {bi(
+                'সদস্য সম্মতি দিলে মেসের সব হিসাব ও তথ্য আগের মতোই থাকবে, শুধু ম্যানেজার ভূমিকা বদলাবে।',
+                'Once accepted, all mess data and balances remain intact — only the manager role changes.'
+              )}
+            </p>
+
+            {transferError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3 text-sm text-[#DC2626] font-medium"
+              >
+                {transferError}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <div className="text-xs font-bold text-[#5B6B62]">
+                {bi('কখন থেকে কার্যকর হবে', 'Effective timing')}
+              </div>
+              <div className="grid grid-cols-1 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTransferScheduleMode('immediate')}
+                  className={`min-h-[44px] px-3.5 rounded-xl border text-left text-sm font-semibold transition-colors cursor-pointer ${
+                    transferScheduleMode === 'immediate'
+                      ? 'bg-[#EAF4EE] border-[#0B5D3B] text-[#0B5D3B]'
+                      : 'bg-white border-[#E3E9E4] text-[#14201A]'
+                  }`}
+                >
+                  {bi('গ্রহণ করার সাথে সাথেই', 'Immediately upon acceptance')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTransferScheduleMode('next_month')}
+                  className={`min-h-[44px] px-3.5 rounded-xl border text-left text-sm font-semibold transition-colors cursor-pointer ${
+                    transferScheduleMode === 'next_month'
+                      ? 'bg-[#EAF4EE] border-[#0B5D3B] text-[#0B5D3B]'
+                      : 'bg-white border-[#E3E9E4] text-[#14201A]'
+                  }`}
+                >
+                  {bi(
+                    `পরবর্তী মাসের শুরু থেকে (${formatDisplayDate(nextMessMonthStartYMD, 'bn')})`,
+                    `Next month start (${formatDisplayDate(nextMessMonthStartYMD, 'en')})`
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTransferScheduleMode('custom')}
+                  className={`min-h-[44px] px-3.5 rounded-xl border text-left text-sm font-semibold transition-colors cursor-pointer ${
+                    transferScheduleMode === 'custom'
+                      ? 'bg-[#EAF4EE] border-[#0B5D3B] text-[#0B5D3B]'
+                      : 'bg-white border-[#E3E9E4] text-[#14201A]'
+                  }`}
+                >
+                  {bi('নির্দিষ্ট তারিখ থেকে', 'From a custom date')}
+                </button>
+              </div>
+
+              {transferScheduleMode === 'custom' && (
+                <input
+                  type="date"
+                  min={addDaysYMD(todayYMD, 1)}
+                  value={transferCustomDate}
+                  onChange={(e) => setTransferCustomDate(e.target.value)}
+                  disabled={transferSubmitting}
+                  className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-[#14201A] text-base tabular-nums focus:outline-none focus:border-[#0B5D3B]"
+                />
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={transferSubmitting}
+                onClick={() => void handleConfirmTransfer()}
+                className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                {transferSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>{bi('অনুরোধ পাঠান', 'Send offer')}</span>
+              </button>
+              <button
+                type="button"
+                disabled={transferSubmitting}
+                onClick={() => setTransferModalOpen(false)}
                 className="flex-1 min-h-[48px] px-4 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
               >
                 {t('common.cancel')}

@@ -94,6 +94,10 @@ export const NoticesPage: React.FC = () => {
       selectedMess.myStatus === 'active'
   );
   const isActiveMember = Boolean(selectedMess && selectedMess.myStatus === 'active');
+  const canManageNotices = Boolean(
+    isActiveManager || (isActiveMember && selectedMess?.myIsHelper)
+  );
+  const noticeActorRole: 'manager' | 'member' = isActiveManager ? 'manager' : 'member';
 
   useEffect(() => {
     if (!selectedMess || !user) {
@@ -201,6 +205,7 @@ export const NoticesPage: React.FC = () => {
           notice: editingNotice,
           actorUid: user.uid,
           actorName,
+          actorRole: noticeActorRole,
           title: cleanTitle,
           body: cleanBody,
           pinned,
@@ -212,6 +217,7 @@ export const NoticesPage: React.FC = () => {
           messId: selectedMess.id,
           actorUid: user.uid,
           actorName,
+          actorRole: noticeActorRole,
           title: cleanTitle,
           body: cleanBody,
           pinned,
@@ -248,6 +254,7 @@ export const NoticesPage: React.FC = () => {
         notice,
         actorUid: user.uid,
         actorName: profile?.name || user.displayName || 'ম্যানেজার',
+        actorRole: noticeActorRole,
         pinned: !notice.pinned,
       });
       showToast(!notice.pinned ? bi('নোটিশ উপরে রাখা হয়েছে ✓', 'Notice pinned ✓') : bi('পিন সরানো হয়েছে', 'Notice unpinned'));
@@ -272,6 +279,7 @@ export const NoticesPage: React.FC = () => {
         notice: deletingNotice,
         actorUid: user.uid,
         actorName: profile?.name || user.displayName || 'ম্যানেজার',
+        actorRole: noticeActorRole,
       });
       setDeletingNotice(null);
       showToast(bi('নোটিশ মুছে ফেলা হয়েছে', 'Notice deleted'));
@@ -346,7 +354,7 @@ export const NoticesPage: React.FC = () => {
       notice.body.length > 210 || notice.body.split('\n').length > 4;
     const isExpanded = expandedIds.has(notice.id);
     const hasSeen = notice.seenBy.includes(user.uid);
-    const seenStats = isActiveManager
+    const seenStats = canManageNotices
       ? computeNoticeSeenStats(notice, members)
       : null;
     const postedTime = formatTimestampDhakaDateTime(notice.createdAt, lang);
@@ -444,9 +452,9 @@ export const NoticesPage: React.FC = () => {
         </div>
 
         {/* Footer Actions */}
-        {(isActiveMember || isActiveManager) && (
+        {(isActiveMember || canManageNotices) && (
           <div className="pt-3 border-t border-[#E3E9E4] flex flex-wrap items-center justify-between gap-2.5">
-            {/* Left: Member "দেখেছি ✓" OR Manager Seen Count */}
+            {/* Left: Member "দেখেছি ✓" OR Manager/Helper Seen Count */}
             <div className="flex flex-wrap items-center gap-2">
               {isActiveMember && !isExpiredSection && (
                 <button
@@ -471,7 +479,7 @@ export const NoticesPage: React.FC = () => {
                 </button>
               )}
 
-              {isActiveManager && seenStats && (
+              {canManageNotices && seenStats && (
                 <button
                   type="button"
                   onClick={() => setSeenModalNoticeId(notice.id)}
@@ -488,8 +496,8 @@ export const NoticesPage: React.FC = () => {
               )}
             </div>
 
-            {/* Right: Manager Controls (hidden for platform notices) */}
-            {isActiveManager && !isPlatform && (
+            {/* Right: Manager/Helper Controls (hidden for platform notices) */}
+            {canManageNotices && !isPlatform && (
               <div className="flex items-center gap-1">
                 {!isExpiredSection && (
                   <button
@@ -567,7 +575,7 @@ export const NoticesPage: React.FC = () => {
             </div>
           </div>
 
-          {isActiveManager && (
+          {canManageNotices && (
             <button
               type="button"
               disabled={!isOnline}
@@ -613,7 +621,7 @@ export const NoticesPage: React.FC = () => {
               {bi('কোনো নোটিশ নেই।', 'No notices yet.')}
             </h2>
             <p className="text-xs sm:text-sm text-[#5B6B62] max-w-sm mx-auto leading-relaxed">
-              {isActiveManager
+              {canManageNotices
                 ? bi(
                     'মেসের জরুরি খবর, ভাড়ার তারিখ বা নিয়ম সবাইকে জানাতে নোটিশ দিন।',
                     'Post a notice to share rent dates, mess rules, or urgent updates.'
@@ -623,7 +631,7 @@ export const NoticesPage: React.FC = () => {
                     'Notices posted by the manager will appear here.'
                   )}
             </p>
-            {isActiveManager && (
+            {canManageNotices && (
               <div className="pt-2">
                 <button
                   type="button"
@@ -646,8 +654,8 @@ export const NoticesPage: React.FC = () => {
           </div>
         )}
 
-        {/* Manager-only collapsed Expired Notices section */}
-        {!loading && !loadError && isActiveManager && expiredNotices.length > 0 && (
+        {/* Manager/Helper collapsed Expired Notices section */}
+        {!loading && !loadError && canManageNotices && expiredNotices.length > 0 && (
           <section className="pt-2 space-y-3">
             <button
               type="button"

@@ -6,9 +6,12 @@ import {
   CheckCheck,
   ClipboardList,
   Megaphone,
+  MessageCircle,
   ShoppingBasket,
   Users,
   UtensilsCrossed,
+  Video,
+  Vote,
   Wallet,
   X,
 } from 'lucide-react';
@@ -38,6 +41,12 @@ function getNotificationIcon(type: NotificationType) {
       return { Icon: UtensilsCrossed, tint: 'bg-[#EAF4EE] text-[#0B5D3B]' };
     case 'member':
       return { Icon: Users, tint: 'bg-[#F1F5F2] text-[#14201A]' };
+    case 'chat':
+      return { Icon: MessageCircle, tint: 'bg-[#EAF4EE] text-[#0B5D3B]' };
+    case 'poll':
+      return { Icon: Vote, tint: 'bg-[#FFF7ED] text-[#F97316]' };
+    case 'meeting':
+      return { Icon: Video, tint: 'bg-[#EAF4EE] text-[#0B5D3B]' };
     default:
       return { Icon: Bell, tint: 'bg-[#EAF4EE] text-[#0B5D3B]' };
   }

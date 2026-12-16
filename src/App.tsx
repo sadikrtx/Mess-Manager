@@ -14,6 +14,7 @@ import { AddOfflineMemberPage } from './pages/AddOfflineMemberPage';
 import { AdminLoginPage } from './pages/admin/AdminLoginPage';
 import { AdminShellPage } from './pages/admin/AdminShellPage';
 import { AppShellPage } from './pages/AppShellPage';
+import { BazarBookingPage } from './pages/BazarBookingPage';
 import { BazarSettingsPage } from './pages/BazarSettingsPage';
 import { CreateMessPage } from './pages/CreateMessPage';
 import { DepositsPage } from './pages/DepositsPage';
@@ -25,9 +26,13 @@ import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
 import { MealMonthPage } from './pages/MealMonthPage';
 import { MealSettingsPage } from './pages/MealSettingsPage';
+import { MeetingsPage } from './pages/MeetingsPage';
 import { MemberDetailPage } from './pages/MemberDetailPage';
 import { MembersPage } from './pages/MembersPage';
+import { MessChatPage } from './pages/MessChatPage';
+import { MyDashboardPage } from './pages/MyDashboardPage';
 import { NoticesPage } from './pages/NoticesPage';
+import { PollsPage } from './pages/PollsPage';
 import { ReportPage } from './pages/ReportPage';
 import { RoomsPage } from './pages/RoomsPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -132,6 +137,14 @@ export default function App() {
                   }
                 />
                 <Route
+                  path="/app/bazar-booking"
+                  element={
+                    <UserAccountGuard>
+                      <BazarBookingPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
                   path="/app/bazar-settings"
                   element={
                     <UserAccountGuard>
@@ -192,6 +205,38 @@ export default function App() {
                   element={
                     <UserAccountGuard>
                       <SettingsPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/my"
+                  element={
+                    <UserAccountGuard>
+                      <MyDashboardPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/chat"
+                  element={
+                    <UserAccountGuard>
+                      <MessChatPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/polls"
+                  element={
+                    <UserAccountGuard>
+                      <PollsPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/meetings"
+                  element={
+                    <UserAccountGuard>
+                      <MeetingsPage />
                     </UserAccountGuard>
                   }
                 />

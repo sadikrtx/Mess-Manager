@@ -67,7 +67,8 @@ export const DepositsPage: React.FC = () => {
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const monthParam = searchParams.get('month');
-  const memberFilterId = searchParams.get('member');
+  const rawMemberParam = searchParams.get('member');
+  const actionParam = searchParams.get('action');
 
   const todayYMD = getTodayDhakaYMD();
   const monthStartDay = selectedMess?.monthStartDay ?? 1;
@@ -89,6 +90,7 @@ export const DepositsPage: React.FC = () => {
   const [loadError, setLoadError] = useState(false);
 
   const [addSheetOpen, setAddSheetOpen] = useState(false);
+  const [defaultAddMemberId, setDefaultAddMemberId] = useState<string | null>(null);
   const [editingDeposit, setEditingDeposit] = useState<DepositEntry | null>(null);
   const [requestSheetOpen, setRequestSheetOpen] = useState(false);
   const [detailDeposit, setDetailDeposit] = useState<DepositEntry | null>(null);
@@ -135,6 +137,41 @@ export const DepositsPage: React.FC = () => {
     () => (user ? members.find((m) => m.uid === user.uid) ?? null : null),
     [members, user]
   );
+
+  const memberFilterId = useMemo(() => {
+    if (!rawMemberParam) return null;
+    if (rawMemberParam === 'me') {
+      return myMember?.id ?? user?.uid ?? null;
+    }
+    return rawMemberParam;
+  }, [rawMemberParam, myMember?.id, user?.uid]);
+
+  useEffect(() => {
+    if (!selectedMess || actionParam !== 'add') return;
+    const isMgr =
+      selectedMess.myStatus === 'active' &&
+      (selectedMess.myRole === 'manager' || selectedMess.myIsHelper);
+    const isClosed =
+      monthsByKey.get(monthRange.monthKey)?.status === 'closed';
+    const isFut = monthRange.monthKey > currentMonthRange.monthKey;
+    if (isMgr && !isClosed && !isFut) {
+      setEditingDeposit(null);
+      setDefaultAddMemberId(memberFilterId);
+      setAddSheetOpen(true);
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete('action');
+    setSearchParams(next, { replace: true });
+  }, [
+    actionParam,
+    selectedMess,
+    monthsByKey,
+    monthRange.monthKey,
+    currentMonthRange.monthKey,
+    memberFilterId,
+    searchParams,
+    setSearchParams,
+  ]);
 
   const monthDeposits = useMemo(
     () =>
@@ -252,6 +289,9 @@ export const DepositsPage: React.FC = () => {
 
   const isActiveMember = selectedMess.myStatus === 'active';
   const isActiveManager = selectedMess.myRole === 'manager' && isActiveMember;
+  const canManageDeposits = isActiveManager || (isActiveMember && selectedMess.myIsHelper);
+  const depositAuditRole: 'manager' | 'member' = isActiveManager ? 'manager' : 'member';
+  const depositHelperPrefix = !isActiveManager && canManageDeposits ? '[সহকারী] ' : '';
   const messQuery = `?mess=${selectedMess.id}`;
   const isCurrentMonth = monthRange.monthKey === currentMonthRange.monthKey;
   const isFutureMonth = monthRange.monthKey > currentMonthRange.monthKey;
@@ -277,7 +317,7 @@ export const DepositsPage: React.FC = () => {
       showToast(getLockedMonthToast(lang));
       return;
     }
-    if (!isActiveManager || reqBusyId) return;
+    if (!canManageDeposits || reqBusyId) return;
     setReqBusyId(req.id);
     try {
       await confirmDepositRequest({
@@ -290,11 +330,11 @@ export const DepositsPage: React.FC = () => {
       void appendAuditLog(selectedMess.id, {
         actorUid: user.uid,
         actorName: profile?.name || user.displayName || 'ম্যানেজার',
-        actorRole: 'manager',
+        actorRole: depositAuditRole,
         type: 'deposit',
         monthKey: reqMonthKey,
         memberId: req.memberId,
-        text: `${memberName}-এর ${formatTaka(req.amount)} জমার অনুরোধ নিশ্চিত করেছেন`,
+        text: `${depositHelperPrefix}${memberName}-এর ${formatTaka(req.amount)} জমার অনুরোধ নিশ্চিত করেছেন`,
         before: 'অপেক্ষমাণ',
         after: 'নিশ্চিত',
       });
@@ -330,7 +370,7 @@ export const DepositsPage: React.FC = () => {
       showToast(getLockedMonthToast(lang));
       return;
     }
-    if (!isActiveManager || reqBusyId) return;
+    if (!canManageDeposits || reqBusyId) return;
     setReqBusyId(req.id);
     try {
       await rejectDepositRequest({
@@ -343,11 +383,11 @@ export const DepositsPage: React.FC = () => {
       void appendAuditLog(selectedMess.id, {
         actorUid: user.uid,
         actorName: profile?.name || user.displayName || 'ম্যানেজার',
-        actorRole: 'manager',
+        actorRole: depositAuditRole,
         type: 'deposit',
         monthKey: reqMonthKey,
         memberId: req.memberId,
-        text: `${memberName}-এর ${formatTaka(req.amount)} জমার অনুরোধ বাতিল করেছেন`,
+        text: `${depositHelperPrefix}${memberName}-এর ${formatTaka(req.amount)} জমার অনুরোধ বাতিল করেছেন`,
         before: 'অপেক্ষমাণ',
         after: 'বাতিল',
       });
@@ -522,7 +562,7 @@ export const DepositsPage: React.FC = () => {
         </section>
 
         {/* 3. Role-Appropriate Action Button */}
-        {isActiveManager && !isFutureMonth && (
+        {canManageDeposits && !isFutureMonth && (
           <button
             type="button"
             aria-disabled={isMonthClosed}
@@ -549,7 +589,7 @@ export const DepositsPage: React.FC = () => {
           </button>
         )}
 
-        {isActiveMember && !isActiveManager && (
+        {isActiveMember && !canManageDeposits && (
           <button
             type="button"
             aria-disabled={isMonthClosed || isCurrentMonthClosed}
@@ -575,8 +615,8 @@ export const DepositsPage: React.FC = () => {
           </button>
         )}
 
-        {/* 4. Manager-Only Pending Deposit Requests */}
-        {isActiveManager && pendingRequests.length > 0 && (
+        {/* 4. Manager / Helper Pending Deposit Requests */}
+        {canManageDeposits && pendingRequests.length > 0 && (
           <section className="rounded-2xl bg-[#FFFBEB] border-2 border-[#D97706]/40 shadow-soft overflow-hidden">
             <div className="px-5 py-3.5 border-b border-[#D97706]/25 flex items-center justify-between gap-2">
               <h2 className="text-sm sm:text-base font-bold text-[#92400E] tabular-nums">
@@ -661,7 +701,7 @@ export const DepositsPage: React.FC = () => {
         )}
 
         {/* 5. Member's Own Sent Deposit Requests (including offline queued) */}
-        {!isActiveManager && (myRequests.length > 0 || myQueuedDepositRequests.length > 0) && (
+        {!canManageDeposits && (myRequests.length > 0 || myQueuedDepositRequests.length > 0) && (
           <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
             <div className="px-5 py-3.5 border-b border-[#E3E9E4] flex items-center justify-between">
               <h2 className="text-sm sm:text-base font-bold text-[#14201A]">
@@ -1053,10 +1093,12 @@ export const DepositsPage: React.FC = () => {
         members={members}
         managerUid={user.uid}
         editingDeposit={editingDeposit}
+        defaultMemberId={defaultAddMemberId}
         viewedMonthEnd={monthRange.endDate}
         onClose={() => {
           setAddSheetOpen(false);
           setEditingDeposit(null);
+          setDefaultAddMemberId(null);
         }}
         onSaved={handleDepositSaved}
       />

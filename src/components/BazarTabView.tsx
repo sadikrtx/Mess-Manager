@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
+  CalendarDays,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -19,11 +20,13 @@ import { useOfflineSync } from '../contexts/OfflineSyncContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { useToast } from '../contexts/ToastContext';
 import {
+  addDaysYMD,
   formatShortDayMonth,
   getMessMonthRange,
   getMessMonthRangeFromKey,
   getTodayDhakaYMD,
   isValidMonthKey,
+  isValidYMD,
   shiftMessMonth,
   type MessMonthRange,
 } from '../lib/dateUtils';
@@ -43,6 +46,8 @@ import {
   fetchShoppingList,
   rejectBazarEntry,
 } from '../lib/bazarService';
+import { type BazarBooking } from '../lib/bazarBookingEngine';
+import { subscribeMessBookings } from '../lib/bazarBookingService';
 import {
   buildMemberLookupById,
   type MessMember,
@@ -78,7 +83,17 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const monthParam = searchParams.get('month');
-  const memberFilterId = searchParams.get('member');
+  const rawMemberParam = searchParams.get('member');
+  const memberFilterId = useMemo(() => {
+    if (!rawMemberParam) return null;
+    if (rawMemberParam === 'me') {
+      const mine = user?.uid
+        ? members.find((m) => m.uid === user.uid)
+        : undefined;
+      return mine?.id ?? user?.uid ?? null;
+    }
+    return rawMemberParam;
+  }, [rawMemberParam, members, user?.uid]);
 
   const todayYMD = getTodayDhakaYMD();
   const currentMonthRange = useMemo(
@@ -107,6 +122,17 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
   const [editingEntry, setEditingEntry] = useState<BazarEntry | null>(null);
   const [detailEntry, setDetailEntry] = useState<BazarEntry | null>(null);
   const [pendingBusyId, setPendingBusyId] = useState<string | null>(null);
+  const [bookings, setBookings] = useState<BazarBooking[]>([]);
+  const [actionPrefill, setActionPrefill] = useState<{
+    date: string | null;
+    memberId: string | null;
+    bookingId: string | null;
+  } | null>(null);
+
+  const actionParam = searchParams.get('action');
+  const prefillDateParam = searchParams.get('date');
+  const prefillMemberParam = searchParams.get('memberId');
+  const prefillBookingIdParam = searchParams.get('bookingId');
 
   // Reset viewed month whenever mess, monthStartDay, or ?month param changes
   useEffect(() => {
@@ -181,10 +207,46 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
     void loadShoppingCounts();
   }, [loadShoppingCounts]);
 
+  useEffect(() => {
+    const unsub = subscribeMessBookings(
+      mess.id,
+      (list) => setBookings(list),
+      () => {}
+    );
+    return () => unsub();
+  }, [mess.id]);
+
+  // Deep-link ?action=add&memberId=...&date=...&bookingId=... support
+  useEffect(() => {
+    if (actionParam !== 'add' || mess.myStatus !== 'active') return;
+    setEditingEntry(null);
+    setActionPrefill({
+      date: prefillDateParam && isValidYMD(prefillDateParam) ? prefillDateParam : null,
+      memberId: prefillMemberParam ?? null,
+      bookingId: prefillBookingIdParam ?? null,
+    });
+    setEntrySheetOpen(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete('action');
+    next.delete('date');
+    next.delete('memberId');
+    next.delete('bookingId');
+    setSearchParams(next, { replace: true });
+  }, [
+    actionParam,
+    mess.myStatus,
+    prefillDateParam,
+    prefillMemberParam,
+    prefillBookingIdParam,
+    searchParams,
+    setSearchParams,
+  ]);
+
   const memberById = useMemo(() => buildMemberLookupById(members), [members]);
 
   const isActiveMember = mess.myStatus === 'active';
   const isActiveManager = mess.myRole === 'manager' && isActiveMember;
+  const canManageBazar = isActiveManager || (isActiveMember && mess.myIsHelper);
   const messQuery = `?mess=${mess.id}`;
 
   const isCurrentMonth = monthRange.startDate === currentMonthRange.startDate;
@@ -270,6 +332,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
       showToast(getLockedMonthToast(lang));
       return;
     }
+    setActionPrefill(null);
     setEditingEntry(null);
     setEntrySheetOpen(true);
   };
@@ -279,6 +342,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
       showToast(getLockedMonthToast(lang));
       return;
     }
+    setActionPrefill(null);
     setEditingEntry(entry);
     setEntrySheetOpen(true);
   };
@@ -301,8 +365,10 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
       showToast(getLockedMonthToast(lang));
       return;
     }
-    if (!user || !isActiveManager || pendingBusyId) return;
+    if (!user || !canManageBazar || pendingBusyId) return;
     setPendingBusyId(entry.id);
+    const auditRole: 'manager' | 'member' = isActiveManager ? 'manager' : 'member';
+    const helperPrefix = !isActiveManager ? '[সহকারী] ' : '';
     try {
       await approveBazarEntry({
         messId: mess.id,
@@ -314,11 +380,11 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
       void appendAuditLog(mess.id, {
         actorUid: user.uid,
         actorName: profile?.name || user.displayName || 'ম্যানেজার',
-        actorRole: 'manager',
+        actorRole: auditRole,
         type: 'bazar',
         monthKey: monthRange.monthKey,
         memberId: entry.memberId,
-        text: `${shopperName}-এর ${formatTaka(entry.amount)} বাজার অনুমোদন করেছেন`,
+        text: `${helperPrefix}${shopperName}-এর ${formatTaka(entry.amount)} বাজার অনুমোদন করেছেন`,
         before: 'অপেক্ষমাণ',
         after: 'অনুমোদিত',
       });
@@ -350,8 +416,10 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
       showToast(getLockedMonthToast(lang));
       return;
     }
-    if (!user || !isActiveManager || pendingBusyId) return;
+    if (!user || !canManageBazar || pendingBusyId) return;
     setPendingBusyId(entry.id);
+    const auditRole: 'manager' | 'member' = isActiveManager ? 'manager' : 'member';
+    const helperPrefix = !isActiveManager ? '[সহকারী] ' : '';
     try {
       await rejectBazarEntry({
         messId: mess.id,
@@ -363,11 +431,11 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
       void appendAuditLog(mess.id, {
         actorUid: user.uid,
         actorName: profile?.name || user.displayName || 'ম্যানেজার',
-        actorRole: 'manager',
+        actorRole: auditRole,
         type: 'bazar',
         monthKey: monthRange.monthKey,
         memberId: entry.memberId,
-        text: `${shopperName}-এর ${formatTaka(entry.amount)} বাজার বাতিল করেছেন`,
+        text: `${helperPrefix}${shopperName}-এর ${formatTaka(entry.amount)} বাজার বাতিল করেছেন`,
         before: 'অপেক্ষমাণ',
         after: 'বাতিল',
       });
@@ -389,6 +457,14 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
       setPendingBusyId(null);
     }
   };
+
+  const tomorrowYMD = addDaysYMD(todayYMD, 1);
+  const nextUpcomingBooking = useMemo(() => {
+    const active = bookings
+      .filter((b) => b.status === 'booked' && b.date >= todayYMD)
+      .sort((a, b) => a.date.localeCompare(b.date));
+    return active[0] ?? null;
+  }, [bookings, todayYMD]);
 
   const shoppingBadgeLabel =
     shoppingTotal === 0
@@ -568,8 +644,46 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
         </div>
       )}
 
-      {/* 4. Manager-Only Pending Approvals Card */}
-      {isActiveManager && pendingEntries.length > 0 && (
+      {/* 3b. আগামী বাজার Strip + Booking Calendar Entry */}
+      <button
+        type="button"
+        onClick={() => navigate(`/app/bazar-booking${messQuery}`)}
+        className="w-full rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/45 shadow-soft px-4 py-3.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="w-10 h-10 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+            <CalendarDays className="w-5 h-5" />
+          </span>
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-[#5B6B62]">
+              {bi('আগামী বাজার', 'Upcoming bazar')}
+            </div>
+            {nextUpcomingBooking ? (
+              <div className="text-sm font-bold text-[#14201A] truncate tabular-nums">
+                {memberById.get(nextUpcomingBooking.memberId)?.name ??
+                  bi('সদস্য', 'Member')}{' '}
+                ·{' '}
+                {nextUpcomingBooking.date === todayYMD
+                  ? bi('আজ', 'Today')
+                  : nextUpcomingBooking.date === tomorrowYMD
+                    ? bi('আগামীকাল', 'Tomorrow')
+                    : formatShortDayMonth(nextUpcomingBooking.date)}
+              </div>
+            ) : (
+              <div className="text-sm font-semibold text-[#C2410C] truncate">
+                {bi('এখনো কেউ বুক করেনি — বুক করুন', 'No booking yet — book a day')}
+              </div>
+            )}
+          </div>
+        </div>
+        <span className="text-xs font-bold text-[#0B5D3B] inline-flex items-center gap-0.5 shrink-0">
+          <span>{bi('বুকিং ক্যালেন্ডার', 'Booking calendar')}</span>
+          <ChevronRight className="w-4 h-4" />
+        </span>
+      </button>
+
+      {/* 4. Manager / Helper Pending Approvals Card */}
+      {canManageBazar && pendingEntries.length > 0 && (
         <section className="rounded-2xl bg-[#FFFBEB] border-2 border-[#D97706]/40 shadow-soft overflow-hidden">
           <div className="px-5 py-3.5 border-b border-[#D97706]/25 flex items-center justify-between gap-2">
             <h2 className="text-sm sm:text-base font-bold text-[#92400E] tabular-nums">
@@ -911,9 +1025,13 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
           editingEntry={editingEntry}
           viewedMonthStart={monthRange.startDate}
           viewedMonthEnd={monthRange.endDate}
+          prefillDate={actionPrefill?.date}
+          prefillMemberId={actionPrefill?.memberId}
+          linkedBookingId={actionPrefill?.bookingId}
           onClose={() => {
             setEntrySheetOpen(false);
             setEditingEntry(null);
+            setActionPrefill(null);
           }}
           onSaved={handleSaved}
         />

@@ -72,16 +72,32 @@
             "dinner": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" }
           },
           "required": ["breakfast", "lunch", "dinner"]
-        }
+        },
+        "requireApprovalForRequests": { "type": "boolean" },
+        "autoApproveGuestMax": { "type": "integer" },
+        "allowPastDateRequests": { "type": "boolean" },
+        "autoExpireRequests": { "type": "boolean" },
+        "surveyAutoEnabled": { "type": "boolean" },
+        "surveyAutoTimeHHMM": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" }
       },
       "required": ["breakfastEnabled", "weights", "cutoffs"]
     },
     "BazarSettings": {
       "title": "BazarSettings",
-      "description": "Manager-configured bazar approval workflow setting for a mess.",
+      "description": "Manager-configured bazar approval, booking, and reminder settings for a mess.",
       "type": "object",
       "properties": {
-        "approvalRequired": { "type": "boolean" }
+        "approvalRequired": { "type": "boolean" },
+        "bookingMultiPerDay": { "type": "boolean" },
+        "reminderEnabled": { "type": "boolean" },
+        "reminderTimes": {
+          "type": "object",
+          "properties": {
+            "eveBeforeHHMM": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+            "morningOfHHMM": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" }
+          },
+          "required": ["eveBeforeHHMM", "morningOfHHMM"]
+        }
       },
       "required": ["approvalRequired"]
     },
@@ -127,7 +143,11 @@
         "deactivatedReason": { "type": "string", "maxLength": 300 },
         "deactivatedAt": { "type": "string", "format": "date-time" },
         "deactivatedBy": { "type": "string", "maxLength": 254 },
-        "lastActivityAt": { "type": "string", "format": "date-time" }
+        "lastActivityAt": { "type": "string", "format": "date-time" },
+        "managerLastActiveAt": { "type": "string", "format": "date-time" },
+        "chatEnabled": { "type": "boolean" },
+        "chatManagerOnly": { "type": "boolean" },
+        "pollMemberCreate": { "type": "boolean" }
       },
       "required": [
         "name",
@@ -162,7 +182,10 @@
         "updatedAt": { "type": "string", "format": "date-time" },
         "activeClaimCode": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[A-HJ-KM-NP-Z2-9]{6}$" },
         "claimedFromCode": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[A-HJ-KM-NP-Z2-9]{6}$" },
-        "previousMemberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+        "previousMemberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "isHelper": { "type": "boolean" },
+        "helperAssignedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "helperAssignedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["name", "role"]
     },
@@ -392,7 +415,7 @@
         "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "actorName": { "type": "string", "minLength": 1, "maxLength": 100 },
         "actorRole": { "type": "string", "enum": ["manager", "member", "admin"] },
-        "type": { "type": "string", "enum": ["meal", "bazar", "deposit", "fixed", "member", "month", "settings", "notice", "duty"] },
+        "type": { "type": "string", "enum": ["meal", "bazar", "deposit", "fixed", "member", "month", "settings", "notice", "duty", "chat", "poll"] },
         "monthKey": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^\\d{4}-(0[1-9]|1[0-2])$" },
         "memberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "text": { "type": "string", "minLength": 1, "maxLength": 500 },
@@ -563,7 +586,7 @@
       "properties": {
         "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "messId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "type": { "type": "string", "enum": ["notice", "bazar", "deposit", "duty", "month", "member", "meal"] },
+        "type": { "type": "string", "enum": ["notice", "bazar", "deposit", "duty", "month", "member", "meal", "chat", "poll"] },
         "category": { "type": "string", "enum": ["notice", "bazar", "deposit", "duty", "month"] },
         "titleKey": { "type": "string", "minLength": 1, "maxLength": 80 },
         "title": { "type": "string", "minLength": 1, "maxLength": 160 },
@@ -599,6 +622,389 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["entryType", "clientEntryId", "targetMonthKey", "date", "memberId", "memberName", "summary", "payloadJson", "flaggedLabel", "status", "createdBy", "createdAt"]
+    },
+    "BazarBooking": {
+      "title": "BazarBooking",
+      "description": "Scheduled bazar duty booking for an Asia/Dhaka date; informational until linked with a real BazarEntry.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "note": { "type": "string", "maxLength": 200 },
+        "estimatedAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["booked", "done", "cancelled"] },
+        "bazarEntryId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lastSwapId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "cancelledBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cancelledAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["date", "memberId", "status", "createdBy", "createdAt", "updatedBy", "updatedAt"]
+    },
+    "BazarBookingSwap": {
+      "title": "BazarBookingSwap",
+      "description": "Peer-to-peer bazar booking date swap request between two active mess members.",
+      "type": "object",
+      "properties": {
+        "fromBookingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toBookingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromMemberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toMemberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "toDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "rejected", "cancelled"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "decidedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "decidedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fromBookingId", "toBookingId", "fromMemberId", "toMemberId", "fromDate", "toDate", "status", "createdBy", "createdAt"]
+    },
+    "BookingNudge": {
+      "title": "BookingNudge",
+      "description": "Once-per-day mess-wide nudge record when tomorrow's bazar is unbooked.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "nudgedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nudgedByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["date", "nudgedByUid", "nudgedByName", "createdAt"]
+    },
+    "ReminderCooldown": {
+      "title": "ReminderCooldown",
+      "description": "Per-member 1-hour manual bazar reminder cooldown record.",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lastSentBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lastSentAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberId", "lastSentBy", "lastSentAt"]
+    },
+    "MealRequest": {
+      "title": "MealRequest",
+      "description": "Member meal change, guest meal, or date-range request with auto-approval policy and manager inbox decision trail.",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "requesterUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requesterName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "type": { "type": "string", "enum": ["on", "off", "guest", "range_on", "range_off"] },
+        "startDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "endDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "meals": { "type": "array" },
+        "guestCount": { "type": "integer" },
+        "reason": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "cancelled", "expired"] },
+        "autoApproved": { "type": "boolean" },
+        "decidedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "decidedByName": { "type": "string", "maxLength": 100 },
+        "decidedAt": { "type": "string", "format": "date-time" },
+        "rejectReason": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "memberId",
+        "memberName",
+        "requesterUid",
+        "requesterName",
+        "type",
+        "startDate",
+        "endDate",
+        "meals",
+        "guestCount",
+        "status",
+        "autoApproved",
+        "createdAt"
+      ]
+    },
+    "MealSurvey": {
+      "title": "MealSurvey",
+      "description": "Daily meal survey document keyed by YYYY-MM-DD storing active app member replies and 2-hour reminder cooldown.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "autoTriggered": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "lastReminderAt": { "type": "string", "format": "date-time" },
+        "lastReminderBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "replies": { "type": "object" }
+      },
+      "required": ["date", "createdBy", "createdByName", "autoTriggered", "createdAt", "replies"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Group chat message scoped to a mess; readable/writable only by active app members of that mess.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "text": { "type": "string", "maxLength": 2000 },
+        "imageUrl": { "type": "string", "maxLength": 2048, "pattern": "^https://.*" },
+        "replyToId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "replyPreview": { "type": "object" },
+        "mentions": { "type": "array" },
+        "pinned": { "type": "boolean" },
+        "pinnedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "pinnedAt": { "type": "string", "format": "date-time" },
+        "editedAt": { "type": "string", "format": "date-time" },
+        "deleted": { "type": "boolean" },
+        "deletedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deletedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messId", "senderId", "senderName", "text", "mentions", "pinned", "deleted", "createdAt"]
+    },
+    "ChatRead": {
+      "title": "ChatRead",
+      "description": "Per-member chat read cursor storing latest read timestamp and message ID for unread badges and seen counts.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lastReadAt": { "type": "string", "format": "date-time" },
+        "lastReadMessageId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["messId", "memberId", "uid", "lastReadAt"]
+    },
+    "Poll": {
+      "title": "Poll",
+      "description": "Mess poll or manager election with options, counts, quorum, secret/open visibility, and deadline.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["general", "election"] },
+        "templateKey": { "type": "string", "enum": ["next_manager", "special_meal", "bazar_budget", "meeting_time"] },
+        "question": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "options": { "type": "array" },
+        "optionCounts": { "type": "object" },
+        "totalVotes": { "type": "integer" },
+        "multi": { "type": "boolean" },
+        "secret": { "type": "boolean" },
+        "resultVisibility": { "type": "string", "enum": ["live", "after_close"] },
+        "allowVoteChange": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["draft", "open", "closed", "cancelled"] },
+        "deadlineAt": { "type": "string", "format": "date-time" },
+        "quorum": { "type": "integer" },
+        "effectiveFrom": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "quorumMet": { "type": "boolean" },
+        "winnerOptionId": { "type": "string", "maxLength": 64 },
+        "winnerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "runnerUpUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "isTie": { "type": "boolean" },
+        "cancelReason": { "type": "string", "maxLength": 200 },
+        "lastReminderAt": { "type": "string", "format": "date-time" },
+        "lastReminderBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inactiveTriggered": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "closedAt": { "type": "string", "format": "date-time" },
+        "closedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "messId",
+        "type",
+        "question",
+        "options",
+        "optionCounts",
+        "totalVotes",
+        "multi",
+        "secret",
+        "resultVisibility",
+        "allowVoteChange",
+        "status",
+        "deadlineAt",
+        "isTie",
+        "inactiveTriggered",
+        "createdBy",
+        "createdByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VoteReceipt": {
+      "title": "VoteReceipt",
+      "description": "Public voter participation receipt keyed by uid (records participation only, never chosen options).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "votedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "votedAt", "updatedAt"]
+    },
+    "OpenVote": {
+      "title": "OpenVote",
+      "description": "Open poll choice record keyed by uid; only written and readable when poll.secret is false.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "voterName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "optionIds": { "type": "array" },
+        "votedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "voterName", "optionIds", "votedAt", "updatedAt"]
+    },
+    "SecretBallot": {
+      "title": "SecretBallot",
+      "description": "Strictly private secret ballot choice keyed by uid; readable and writable ONLY by the voter uid.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "optionIds": { "type": "array" },
+        "votedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "optionIds", "votedAt", "updatedAt"]
+    },
+    "HandoverRecord": {
+      "title": "HandoverRecord",
+      "description": "Active or recent manager handover workflow document keyed at handovers/active.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["election", "election_runnerup", "direct"] },
+        "pollId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "toUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "effectiveFrom": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "status": { "type": "string", "enum": ["pending", "scheduled", "completed", "declined", "cancelled"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "respondedAt": { "type": "string", "format": "date-time" },
+        "completedAt": { "type": "string", "format": "date-time" },
+        "declinedReason": { "type": "string", "maxLength": 200 }
+      },
+      "required": ["messId", "type", "fromUid", "fromName", "toUid", "toName", "status", "createdBy", "createdAt"]
+    },
+    "RoleHistoryEntry": {
+      "title": "RoleHistoryEntry",
+      "description": "Append-only immutable manager role transition audit entry.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "toUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "reasonType": { "type": "string", "enum": ["election", "direct", "inactivity_election"] },
+        "pollId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "effectiveFrom": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "changedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "changedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messId", "fromUid", "fromName", "toUid", "toName", "reasonType", "changedBy", "changedAt"]
+    },
+    "InactiveElectionRequest": {
+      "title": "InactiveElectionRequest",
+      "description": "Member request for a manager election when the current manager has been inactive for 30+ days.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "managerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "memberName", "managerUid", "createdAt"]
+    },
+    "Meeting": {
+      "title": "Meeting",
+      "description": "Mess meeting schedule, external join link or in-person place, invitee RSVP map, join click attendance hints, and published minutes.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "timeHHMM": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+        "durationMinutes": { "type": "integer", "minimum": 15, "maximum": 360 },
+        "startsAt": { "type": "string", "format": "date-time" },
+        "endsAt": { "type": "string", "format": "date-time" },
+        "type": { "type": "string", "enum": ["online", "in_person"] },
+        "meetingLink": { "type": "string", "maxLength": 2048 },
+        "provider": { "type": "string", "enum": ["meet", "zoom", "whatsapp", "teams", "other"] },
+        "place": { "type": "string", "maxLength": 200 },
+        "mapLink": { "type": "string", "maxLength": 2048 },
+        "agenda": { "type": "array" },
+        "inviteeMode": { "type": "string", "enum": ["all", "selected"] },
+        "inviteeIds": { "type": "array" },
+        "linkedPollId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "isElectionTemplate": { "type": "boolean" },
+        "recurrence": { "type": "string", "enum": ["none", "weekly", "monthly"] },
+        "seriesId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "seriesIndex": { "type": "integer", "minimum": 0, "maximum": 20 },
+        "seriesTotal": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "status": { "type": "string", "enum": ["scheduled", "done", "cancelled"] },
+        "cancelReason": { "type": "string", "maxLength": 200 },
+        "cancelledBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cancelledAt": { "type": "string", "format": "date-time" },
+        "rsvps": { "type": "object" },
+        "offlineStatuses": { "type": "object" },
+        "joinClicks": { "type": "object" },
+        "minutes": { "type": "object" },
+        "lastReminderAt": { "type": "string", "format": "date-time" },
+        "lastReminderBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "messId",
+        "title",
+        "date",
+        "timeHHMM",
+        "durationMinutes",
+        "startsAt",
+        "endsAt",
+        "type",
+        "agenda",
+        "inviteeMode",
+        "inviteeIds",
+        "isElectionTemplate",
+        "recurrence",
+        "status",
+        "rsvps",
+        "offlineStatuses",
+        "joinClicks",
+        "createdBy",
+        "createdByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MeetingSuggestion": {
+      "title": "MeetingSuggestion",
+      "description": "Invited member agenda point suggestion awaiting manager approval.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "meetingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "status": { "type": "string", "enum": ["pending", "approved", "declined"] },
+        "declineNote": { "type": "string", "maxLength": 160 },
+        "decidedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "decidedByName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "decidedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messId", "meetingId", "authorUid", "authorName", "text", "status", "createdAt"]
     }
   },
   "firestore": {
@@ -693,6 +1099,74 @@
     "/messes/{messId}/closedMonthFlags/{flagId}": {
       "schema": { "$ref": "#/entities/ClosedMonthFlag" },
       "description": "Offline-queued entries targeting a month that closed before sync, awaiting manager resolution."
+    },
+    "/messes/{messId}/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/BazarBooking" },
+      "description": "Scheduled bazar booking calendar slots; never alters Hisab totals directly."
+    },
+    "/messes/{messId}/bookingSwaps/{swapId}": {
+      "schema": { "$ref": "#/entities/BazarBookingSwap" },
+      "description": "Member-to-member bazar booking swap requests."
+    },
+    "/messes/{messId}/bookingNudges/{dateYMD}": {
+      "schema": { "$ref": "#/entities/BookingNudge" },
+      "description": "Daily unbooked-tomorrow manager nudge lock keyed by YYYY-MM-DD."
+    },
+    "/messes/{messId}/reminderCooldowns/{memberId}": {
+      "schema": { "$ref": "#/entities/ReminderCooldown" },
+      "description": "1-hour cooldown tracker for manager-sent manual bazar reminders."
+    },
+    "/messes/{messId}/mealRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/MealRequest" },
+      "description": "Member meal requests (on/off/guest/range) with approval policy and inbox audit trail."
+    },
+    "/messes/{messId}/surveys/{surveyId}": {
+      "schema": { "$ref": "#/entities/MealSurvey" },
+      "description": "Daily meal surveys keyed by YYYY-MM-DD with member reply map and 2-hour reminder cooldown."
+    },
+    "/messes/{messId}/chatMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Group chat messages strictly isolated to active members of that mess (denied to left members and Super Admin)."
+    },
+    "/messes/{messId}/chatReads/{memberId}": {
+      "schema": { "$ref": "#/entities/ChatRead" },
+      "description": "Per-member chat read cursor for unread count and active-member seen tally."
+    },
+    "/messes/{messId}/polls/{pollId}": {
+      "schema": { "$ref": "#/entities/Poll" },
+      "description": "Mess polls and manager elections with aggregate counts and deadlines."
+    },
+    "/messes/{messId}/polls/{pollId}/voteReceipts/{uid}": {
+      "schema": { "$ref": "#/entities/VoteReceipt" },
+      "description": "Voter participation receipts (who voted, without exposing ballot choice)."
+    },
+    "/messes/{messId}/polls/{pollId}/openVotes/{uid}": {
+      "schema": { "$ref": "#/entities/OpenVote" },
+      "description": "Open-poll voter selections; forbidden for secret polls."
+    },
+    "/messes/{messId}/polls/{pollId}/secretBallots/{uid}": {
+      "schema": { "$ref": "#/entities/SecretBallot" },
+      "description": "Strictly owner-only secret ballot choices; denied to managers and Super Admin."
+    },
+    "/messes/{messId}/handovers/{handoverId}": {
+      "schema": { "$ref": "#/entities/HandoverRecord" },
+      "description": "Manager handover / transfer state document (active)."
+    },
+    "/messes/{messId}/roleHistory/{entryId}": {
+      "schema": { "$ref": "#/entities/RoleHistoryEntry" },
+      "description": "Append-only manager role transition timeline."
+    },
+    "/messes/{messId}/inactiveRequests/{uid}": {
+      "schema": { "$ref": "#/entities/InactiveElectionRequest" },
+      "description": "Member requests to trigger a manager election after 30 days of manager inactivity."
+    },
+    "/messes/{messId}/meetings/{meetingId}": {
+      "schema": { "$ref": "#/entities/Meeting" },
+      "description": "Mess meetings readable strictly by the active manager and invited active members."
+    },
+    "/messes/{messId}/meetings/{meetingId}/suggestions/{suggestionId}": {
+      "schema": { "$ref": "#/entities/MeetingSuggestion" },
+      "description": "Agenda suggestions submitted by invited members for manager review."
     }
   }
 }

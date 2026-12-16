@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   AlertTriangle,
+  Award,
   BedDouble,
   Calculator,
   Check,
@@ -10,6 +11,8 @@ import {
   ChevronDown,
   ChevronRight,
   ClipboardList,
+  Clock,
+  ExternalLink,
   FileText,
   History,
   Home,
@@ -17,6 +20,7 @@ import {
   Lock,
   MapPin,
   Megaphone,
+  MessageCircle,
   Pin,
   Plus,
   ReceiptText,
@@ -25,6 +29,8 @@ import {
   Sparkles,
   Users,
   UtensilsCrossed,
+  Video,
+  Vote,
   Wallet,
   X,
 } from 'lucide-react';
@@ -45,6 +51,11 @@ import {
   formatTaka,
   type BazarEntry,
 } from '../lib/bazarEngine';
+import {
+  resolveBookingItem,
+  type BazarBooking,
+} from '../lib/bazarBookingEngine';
+import { subscribeMessBookings } from '../lib/bazarBookingService';
 import {
   dutyForDate,
   type DutyOverride,
@@ -78,6 +89,45 @@ import { fetchMealsForDate, saveMealEntry } from '../lib/mealService';
 import type { MessMember, MessRoom, MessWithRole } from '../lib/messService';
 import { getLatestHomeNotice, type Notice } from '../lib/noticeEngine';
 import { subscribeMessNotices } from '../lib/noticeService';
+import { addDaysYMD } from '../lib/dateUtils';
+import type { MealRequest, MealSurvey } from '../lib/mealRequestEngine';
+import {
+  subscribeMessMealRequests,
+  subscribeMessSurveys,
+} from '../lib/mealRequestService';
+import type { ChatUnreadSummary } from '../lib/chatEngine';
+import { subscribeChatUnreadSummary } from '../lib/chatService';
+import {
+  formatCountdownDhaka,
+  getEligibleVoters,
+  getPollEffectiveStatus,
+  isManagerInactive30Days,
+  type HandoverRecord,
+  type InactiveElectionRequest,
+  type Poll,
+  type VoteReceipt,
+} from '../lib/pollEngine';
+import {
+  finalizeScheduledHandover,
+  subscribeActiveHandover,
+  subscribeInactiveRequests,
+  subscribeMessPolls,
+  subscribePollVoteReceipts,
+} from '../lib/pollService';
+import {
+  canViewMeeting,
+  formatMeetingCountdown,
+  formatMeetingDateTime,
+  getMeetingEffectiveStatus,
+  getProviderLabel,
+  isMeetingInJoinWindow,
+  type Meeting,
+} from '../lib/meetingEngine';
+import {
+  ensureAutoMeetingReminders,
+  recordMeetingJoinClick,
+  subscribeMessMeetings,
+} from '../lib/meetingService';
 import { InviteCard } from './InviteCard';
 
 interface MessHomeViewProps {
@@ -139,8 +189,8 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
   rooms,
   membersLoading,
 }) => {
-  const { user } = useAuth();
-  const { messes, monthsByKey, selectMess } = useMess();
+  const { user, profile } = useAuth();
+  const { messes, monthsByKey, selectMess, refreshMembers, refreshMesses } = useMess();
   const { isOnline, outboxItems, enqueueOfflineWrite } = useOfflineSync();
   const { lang, t, bi } = usePreferences();
   const { showToast } = useToast();
@@ -177,10 +227,28 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
   const [todayMealsLoading, setTodayMealsLoading] = useState(true);
   const [togglingMeal, setTogglingMeal] = useState(false);
 
-  // Notices & Duty overrides (live)
+  // Notices & Duty overrides & Bookings & Meal requests/surveys (live)
   const [notices, setNotices] = useState<Notice[]>([]);
   const [noticesReady, setNoticesReady] = useState(false);
   const [dutyOverrides, setDutyOverrides] = useState<DutyOverride[]>([]);
+  const [bookings, setBookings] = useState<BazarBooking[]>([]);
+  const [mealRequests, setMealRequests] = useState<MealRequest[]>([]);
+  const [surveys, setSurveys] = useState<MealSurvey[]>([]);
+  const [chatUnread, setChatUnread] = useState<ChatUnreadSummary>({
+    ready: false,
+    unreadCount: 0,
+    hasMoreThanLimit: false,
+    firstUnreadMessageId: null,
+    lastReadAtMs: 0,
+  });
+  const [polls, setPolls] = useState<Poll[]>([]);
+  const [pollsReady, setPollsReady] = useState(false);
+  const [activeHandover, setActiveHandover] = useState<HandoverRecord | null>(null);
+  const [inactiveRequests, setInactiveRequests] = useState<InactiveElectionRequest[]>([]);
+  const [topPollReceipts, setTopPollReceipts] = useState<VoteReceipt[]>([]);
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [meetingsReady, setMeetingsReady] = useState(false);
+  const finalizedScheduledKeyRef = React.useRef<string | null>(null);
 
   const currentMonthRange = useMemo(
     () => getMessMonthRange(todayYMD, mess.monthStartDay),
@@ -303,21 +371,196 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
     return () => unsub();
   }, [mess.id]);
 
-  // Live duty overrides subscription (active members only; left members cannot read dutyOverrides)
+  // Live duty overrides, bazar bookings, meal requests, and meal surveys (active members only)
   useEffect(() => {
     if (isLeft) {
       setDutyOverrides([]);
+      setBookings([]);
+      setMealRequests([]);
+      setSurveys([]);
       return;
     }
-    const unsub = subscribeDutyOverrides(
+    const unsubDuty = subscribeDutyOverrides(
       mess.id,
       (list) => {
         setDutyOverrides(list);
       },
       () => {}
     );
-    return () => unsub();
+    const unsubBookings = subscribeMessBookings(
+      mess.id,
+      (list) => setBookings(list),
+      () => {}
+    );
+    const unsubRequests = subscribeMessMealRequests(
+      mess.id,
+      (list) => setMealRequests(list),
+      () => {}
+    );
+    const unsubSurveys = subscribeMessSurveys(
+      mess.id,
+      (list) => setSurveys(list),
+      () => {}
+    );
+    return () => {
+      unsubDuty();
+      unsubBookings();
+      unsubRequests();
+      unsubSurveys();
+    };
   }, [mess.id, isLeft]);
+
+  useEffect(() => {
+    if (isLeft || mess.deactivated || !user) {
+      setChatUnread({
+        ready: true,
+        unreadCount: 0,
+        hasMoreThanLimit: false,
+        firstUnreadMessageId: null,
+        lastReadAtMs: 0,
+      });
+      return;
+    }
+    setChatUnread({
+      ready: false,
+      unreadCount: 0,
+      hasMoreThanLimit: false,
+      firstUnreadMessageId: null,
+      lastReadAtMs: 0,
+    });
+    const unsub = subscribeChatUnreadSummary({
+      messId: mess.id,
+      myUid: user.uid,
+      isLeft,
+      onData: (summary) => setChatUnread(summary),
+    });
+    return () => unsub();
+  }, [mess.id, mess.deactivated, isLeft, user?.uid]);
+
+  // Live polls, active handover & inactivity election requests
+  useEffect(() => {
+    if (isLeft || mess.deactivated || !user) {
+      setPolls([]);
+      setPollsReady(true);
+      setActiveHandover(null);
+      setInactiveRequests([]);
+      return;
+    }
+    setPollsReady(false);
+    const unsubPolls = subscribeMessPolls({
+      messId: mess.id,
+      onData: (list) => {
+        setPolls(list);
+        setPollsReady(true);
+      },
+      onError: () => {
+        setPollsReady(true);
+      },
+    });
+    const unsubHandover = subscribeActiveHandover({
+      messId: mess.id,
+      onData: (h) => setActiveHandover(h),
+    });
+    const unsubInactive = subscribeInactiveRequests({
+      messId: mess.id,
+      onData: (list) => setInactiveRequests(list),
+    });
+    return () => {
+      unsubPolls();
+      unsubHandover();
+      unsubInactive();
+    };
+  }, [mess.id, mess.deactivated, isLeft, user?.uid]);
+
+  // Live upcoming meetings (strictly invitees + manager) + deterministic 1d/1h auto reminders
+  useEffect(() => {
+    if (isLeft || mess.deactivated || !user) {
+      setMeetings([]);
+      setMeetingsReady(true);
+      return;
+    }
+    setMeetingsReady(false);
+    const unsub = subscribeMessMeetings(
+      mess.id,
+      user.uid,
+      isActiveManager,
+      (list) => {
+        setMeetings(list);
+        setMeetingsReady(true);
+      },
+      () => setMeetingsReady(true)
+    );
+    return unsub;
+  }, [mess.id, mess.deactivated, isLeft, user?.uid, isActiveManager]);
+
+  useEffect(() => {
+    if (isLeft || mess.deactivated || !user || !meetingsReady || meetings.length === 0) {
+      return;
+    }
+    void ensureAutoMeetingReminders({
+      mess,
+      members,
+      meetings,
+      actorUid: user.uid,
+    });
+  }, [isLeft, mess, user, members, meetings, meetingsReady]);
+
+  // Auto-finalize scheduled manager handover once effectiveFrom arrives in Dhaka
+  useEffect(() => {
+    if (isLeft || mess.deactivated || !user || !isOnline || !activeHandover) return;
+    if (activeHandover.status !== 'scheduled') return;
+    if (
+      activeHandover.toUid !== user.uid &&
+      activeHandover.fromUid !== user.uid &&
+      !isActiveManager
+    ) {
+      return;
+    }
+    if (activeHandover.effectiveFrom && todayYMD < activeHandover.effectiveFrom) {
+      return;
+    }
+    const key = `${mess.id}_${activeHandover.effectiveFrom ?? 'now'}`;
+    if (finalizedScheduledKeyRef.current === key) return;
+    finalizedScheduledKeyRef.current = key;
+
+    const actorName =
+      members.find((m) => m.uid === user.uid)?.name ||
+      profile?.name ||
+      user.displayName ||
+      'Member';
+
+    void finalizeScheduledHandover({
+      mess,
+      handover: activeHandover,
+      members,
+      actorUid: user.uid,
+      actorName,
+    }).then(async (done) => {
+      if (done) {
+        await Promise.all([refreshMembers(mess.id), refreshMesses(mess.id)]);
+        showToast(
+          bi(
+            'নির্ধারিত ম্যানেজার হস্তান্তর সম্পন্ন হয়েছে ✓',
+            'Scheduled manager handover completed ✓'
+          )
+        );
+      }
+    });
+  }, [
+    isLeft,
+    mess,
+    user,
+    isOnline,
+    activeHandover,
+    isActiveManager,
+    todayYMD,
+    members,
+    profile?.name,
+    refreshMembers,
+    refreshMesses,
+    showToast,
+    bi,
+  ]);
 
   const financeLoading = !hisabRaw || !hisabRaw.ready;
 
@@ -428,10 +671,165 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
       .slice(0, 2);
   }, [isActiveManager, user, hisabRaw, dismissedReqIds]);
 
+  const pendingMealRequestCount = useMemo(
+    () => mealRequests.filter((r) => r.status === 'pending').length,
+    [mealRequests]
+  );
+
+  const unansweredActiveSurvey = useMemo(() => {
+    if (isLeft || !user) return null;
+    const tomorrowYMD = addDaysYMD(todayYMD, 1);
+    return (
+      surveys.find(
+        (s) =>
+          (s.date === tomorrowYMD || s.date === todayYMD) &&
+          !s.replies[user.uid]
+      ) ?? null
+    );
+  }, [surveys, isLeft, user, todayYMD]);
+
+  const eligibleVoters = useMemo(() => getEligibleVoters(members), [members]);
+
+  const currentManagerMember = useMemo(
+    () => members.find((m) => m.status === 'active' && m.role === 'manager' && m.uid) ?? null,
+    [members]
+  );
+
+  const nowMsForPolls = Date.now();
+  const topOpenPoll = useMemo(() => {
+    if (isLeft || mess.deactivated || !pollsReady) return null;
+    const open = polls
+      .filter((p) => getPollEffectiveStatus(p, nowMsForPolls) === 'open')
+      .sort((a, b) => {
+        const da = a.deadlineAtMs || Number.MAX_SAFE_INTEGER;
+        const db = b.deadlineAtMs || Number.MAX_SAFE_INTEGER;
+        if (da !== db) return da - db;
+        return b.createdAtMs - a.createdAtMs;
+      });
+    return open[0] ?? null;
+  }, [isLeft, mess.deactivated, pollsReady, polls, nowMsForPolls]);
+
+  const nextUpcomingMeeting = useMemo(() => {
+    if (isLeft || mess.deactivated || !meetingsReady || !user) return null;
+    return (
+      meetings
+        .filter(
+          (m) =>
+            canViewMeeting(m, user.uid, isActiveManager) &&
+            getMeetingEffectiveStatus(m, nowMsForPolls) === 'scheduled'
+        )
+        .sort((a, b) => a.startsAtMs - b.startsAtMs)[0] ?? null
+    );
+  }, [isLeft, mess.deactivated, meetingsReady, user, meetings, isActiveManager, nowMsForPolls]);
+
+  useEffect(() => {
+    if (!topOpenPoll || isLeft || mess.deactivated) {
+      setTopPollReceipts([]);
+      return;
+    }
+    const unsub = subscribePollVoteReceipts({
+      messId: mess.id,
+      pollId: topOpenPoll.id,
+      onData: (list) => setTopPollReceipts(list),
+    });
+    return () => unsub();
+  }, [mess.id, topOpenPoll?.id, isLeft, mess.deactivated]);
+
+  const myPendingElectionWin = useMemo(() => {
+    if (!user || isLeft || mess.deactivated || !pollsReady || !currentManagerMember?.uid) {
+      return null;
+    }
+    const latestWin = polls
+      .filter(
+        (p) =>
+          p.type === 'election' &&
+          p.status === 'closed' &&
+          !p.isTie &&
+          p.quorumMet === true &&
+          p.winnerUid === user.uid &&
+          p.winnerUid !== currentManagerMember.uid
+      )
+      .sort((a, b) => b.closedAtMs - a.closedAtMs)[0];
+    if (!latestWin) return null;
+    if (
+      activeHandover &&
+      activeHandover.pollId === latestWin.id &&
+      (activeHandover.status === 'completed' ||
+        activeHandover.status === 'scheduled' ||
+        activeHandover.status === 'declined' ||
+        activeHandover.status === 'cancelled')
+    ) {
+      return null;
+    }
+    return latestWin;
+  }, [user, isLeft, mess.deactivated, pollsReady, currentManagerMember?.uid, polls, activeHandover]);
+
+  const managerInactive30d = useMemo(
+    () =>
+      !isLeft && !mess.deactivated && !isActiveManager
+        ? isManagerInactive30Days(mess).inactive
+        : false,
+    [isLeft, mess.deactivated, isActiveManager, mess]
+  );
+
   // Build unified Action-Needed Strip items (absent with no empty box when length === 0)
   const actionItems = useMemo<ActionStripItem[]>(() => {
     const items: ActionStripItem[] = [];
+    if (
+      !isLeft &&
+      !mess.deactivated &&
+      user &&
+      (myPendingElectionWin ||
+        (activeHandover?.status === 'pending' && activeHandover.toUid === user.uid))
+    ) {
+      items.push({
+        id: 'pending-manager-handover',
+        label: bi(
+          'ম্যানেজার দায়িত্ব গ্রহণের অনুরোধ — দেখুন',
+          'Manager role handover waiting — tap to respond'
+        ),
+        to: `/app/polls?mess=${encodeURIComponent(mess.id)}&tab=election`,
+      });
+    }
+    if (
+      managerInactive30d &&
+      user &&
+      !inactiveRequests.some(
+        (r) =>
+          r.uid === user.uid &&
+          (!currentManagerMember?.uid || r.managerUid === currentManagerMember.uid)
+      )
+    ) {
+      items.push({
+        id: 'manager-inactive-30d',
+        label: bi(
+          'ম্যানেজার ৩০+ দিন নিষ্ক্রিয় — নতুন নির্বাচন অনুরোধ করুন',
+          'Manager inactive 30+ days — request election'
+        ),
+        to: `/app/polls?mess=${encodeURIComponent(mess.id)}&tab=election`,
+      });
+    }
+    if (unansweredActiveSurvey) {
+      items.push({
+        id: `survey-${unansweredActiveSurvey.id}`,
+        label: bi(
+          `আজ কার কত মিল (${formatDisplayDate(unansweredActiveSurvey.date, 'bn')}) — উত্তর দিন`,
+          `Daily meal survey (${formatDisplayDate(unansweredActiveSurvey.date, 'en')}) — tap to reply`
+        ),
+        to: `/app/meal?mess=${encodeURIComponent(mess.id)}&view=survey`,
+      });
+    }
     if (isActiveManager) {
+      if (pendingMealRequestCount > 0) {
+        items.push({
+          id: 'pending-meal-requests',
+          label: bi(
+            `${pendingMealRequestCount}টি মিল অনুরোধ অনুমোদনের অপেক্ষায়`,
+            `${pendingMealRequestCount} meal requests pending`
+          ),
+          to: `/app/meal?mess=${encodeURIComponent(mess.id)}&view=requests`,
+        });
+      }
       if (monthBazarSummary.pendingCount > 0) {
         items.push({
           id: 'pending-bazar',
@@ -498,8 +896,17 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
     }
     return items;
   }, [
-    isActiveManager,
     isLeft,
+    mess.deactivated,
+    user,
+    myPendingElectionWin,
+    activeHandover,
+    managerInactive30d,
+    inactiveRequests,
+    currentManagerMember?.uid,
+    unansweredActiveSurvey,
+    pendingMealRequestCount,
+    isActiveManager,
     monthBazarSummary.pendingCount,
     pendingDepositRequestCount,
     monthFixedSummary?.draftCount,
@@ -730,12 +1137,41 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
     }
   };
 
-  // Today's duty (shared pure function dutyForDate — identical to /app/duty)
+  // Today's duty (prefer today's active bazar booking if one exists; otherwise shared dutyForDate)
+  const todayBookedBazar = useMemo(() => {
+    if (isLeft) return null;
+    const active = bookings.filter(
+      (b) => b.date === todayYMD && b.status !== 'cancelled'
+    );
+    if (active.length === 0) return null;
+    const memberLookup = new Map<string, MessMember>();
+    for (const m of members) {
+      memberLookup.set(m.id, m);
+      if (m.previousMemberId) memberLookup.set(m.previousMemberId, m);
+    }
+    const resolved = resolveBookingItem({
+      booking: active[0],
+      bazarEntries: monthBazarEntries,
+      memberLookup,
+      todayYMD,
+    });
+    return {
+      configured: true,
+      allSkipped: false,
+      beforeStart: false,
+      memberId: resolved.booking.memberId,
+      member: resolved.member,
+      done: resolved.effectiveStatus === 'done',
+      extraCount: Math.max(0, active.length - 1),
+    };
+  }, [isLeft, bookings, todayYMD, members, monthBazarEntries]);
+
   const todayBazarDuty = useMemo(
     () =>
       isLeft
         ? null
-        : dutyForDate({
+        : todayBookedBazar ??
+          dutyForDate({
             type: 'bazar',
             dateYMD: todayYMD,
             dutySettings: mess.dutySettings,
@@ -743,7 +1179,7 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
             overrides: dutyOverrides,
             todayYMD,
           }),
-    [isLeft, todayYMD, mess.dutySettings, members, dutyOverrides]
+    [isLeft, todayBookedBazar, todayYMD, mess.dutySettings, members, dutyOverrides]
   );
 
   const todayCleaningDuty = useMemo(
@@ -879,21 +1315,29 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
           )}
         </div>
 
-        <span
-          className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold shrink-0 ${
-            isLeft
-              ? 'bg-white/15 border border-white/40 text-white'
+        <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+          {!isLeft && mess.myRole !== 'manager' && mess.myIsHelper && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#F97316]/25 border border-[#FDBA74]/60 text-white px-2.5 py-1 text-[11px] font-semibold">
+              <Award className="w-3 h-3 shrink-0" />
+              <span>{t('role.helper')}</span>
+            </span>
+          )}
+          <span
+            className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold ${
+              isLeft
+                ? 'bg-white/15 border border-white/40 text-white'
+                : mess.myRole === 'manager'
+                  ? 'bg-[#F97316] text-white'
+                  : 'border border-white/65 text-white bg-white/10'
+            }`}
+          >
+            {isLeft
+              ? t('common.left')
               : mess.myRole === 'manager'
-                ? 'bg-[#F97316] text-white'
-                : 'border border-white/65 text-white bg-white/10'
-          }`}
-        >
-          {isLeft
-            ? t('common.left')
-            : mess.myRole === 'manager'
-              ? t('common.manager')
-              : t('common.member')}
-        </span>
+                ? t('common.manager')
+                : t('common.member')}
+          </span>
+        </div>
       </div>
 
       {/* Member count + avatars row -> /app/members */}
@@ -1135,7 +1579,7 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
   const renderMyHisabCard = (
     <button
       type="button"
-      onClick={() => navigate(`/app/hisab${messQuery}&openMine=1`)}
+      onClick={() => navigate(`/app/my${messQuery}`)}
       className="w-full rounded-2xl bg-white border-2 border-[#0B5D3B]/45 hover:border-[#0B5D3B] shadow-soft p-5 text-left transition-colors cursor-pointer block"
     >
       <div className="flex items-start justify-between gap-3">
@@ -1457,6 +1901,235 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
     )
   ) : null;
 
+  // 7b. মেস চ্যাট Shortcut Card (active non-deactivated mess members only; skeleton until ready)
+  const renderMessChatCard =
+    !isLeft && !mess.deactivated ? (
+      <button
+        type="button"
+        onClick={() =>
+          navigate(`/app/chat${messQuery}`, {
+            state: { backTo: `/app${messQuery}` },
+          })
+        }
+        className="w-full rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/45 shadow-soft p-4 sm:p-5 text-left transition-colors cursor-pointer flex items-center justify-between gap-3"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="w-10 h-10 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+            <MessageCircle className="w-5 h-5" />
+          </span>
+          <div className="min-w-0">
+            <h2 className="text-base font-bold text-[#14201A] leading-tight">
+              {t('more.chat')}
+            </h2>
+            <p className="mt-0.5 text-xs font-medium text-[#5B6B62] truncate">
+              {mess.chatEnabled === false
+                ? bi('চ্যাট বন্ধ আছে', 'Chat disabled')
+                : mess.chatManagerOnly
+                  ? bi('ঘোষণা মোড (শুধু ম্যানেজার)', 'Announcement mode')
+                  : bi('মেসের সদস্যদের সাথে কথা বলুন', 'Talk with messmates')}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {!chatUnread.ready ? (
+            <span className="w-12 h-6 rounded-full bg-[#EAF4EE] animate-pulse" />
+          ) : chatUnread.unreadCount > 0 ? (
+            <span className="rounded-full bg-[#F97316] text-white px-2.5 py-0.5 text-xs font-bold tabular-nums">
+              {bi(
+                `${chatUnread.hasMoreThanLimit ? '50+' : chatUnread.unreadCount}টি নতুন`,
+                `${chatUnread.hasMoreThanLimit ? '50+' : chatUnread.unreadCount} new`
+              )}
+            </span>
+          ) : null}
+          <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+        </div>
+      </button>
+    ) : null;
+
+  // 7c. সক্রিয় ভোট / ম্যানেজার নির্বাচন Shortcut Card
+  const hasVotedTopPoll = Boolean(
+    user && topPollReceipts.some((r) => r.uid === user.uid)
+  );
+  const renderActivePollCard =
+    !isLeft && !mess.deactivated && (!pollsReady || topOpenPoll || activeHandover?.status === 'scheduled') ? (
+      !pollsReady ? (
+        <div className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-4 sm:p-5 animate-pulse space-y-2.5">
+          <div className="h-4 w-28 rounded bg-[#EAF4EE]" />
+          <div className="h-5 w-3/4 rounded bg-[#EAF4EE]" />
+        </div>
+      ) : topOpenPoll ? (
+        <button
+          type="button"
+          onClick={() =>
+            navigate(`/app/polls?mess=${encodeURIComponent(mess.id)}&poll=${encodeURIComponent(topOpenPoll.id)}`)
+          }
+          className="w-full rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/45 shadow-soft p-4 sm:p-5 text-left transition-colors cursor-pointer block"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0 flex-wrap">
+              <span className="w-8 h-8 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
+                <Vote className="w-4 h-4" />
+              </span>
+              <span className="text-xs font-bold text-[#5B6B62] uppercase tracking-wide">
+                {topOpenPoll.type === 'election'
+                  ? bi('ম্যানেজার নির্বাচন', 'Manager election')
+                  : t('more.polls')}
+              </span>
+              {topOpenPoll.deadlineAtMs > 0 && (
+                <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-2 py-0.5 text-[10px] font-bold tabular-nums">
+                  {formatCountdownDhaka(topOpenPoll.deadlineAtMs, Date.now(), lang)}
+                </span>
+              )}
+            </div>
+            <ChevronRight className="w-4 h-4 text-[#5B6B62] shrink-0" />
+          </div>
+
+          <h3 className="mt-2.5 text-sm sm:text-base font-bold text-[#14201A] line-clamp-2">
+            {topOpenPoll.question}
+          </h3>
+
+          <div className="mt-2.5 flex items-center justify-between gap-2 text-xs font-semibold tabular-nums">
+            <span className="text-[#5B6B62]">
+              {bi(
+                `ভোট দিয়েছেন ${topOpenPoll.totalVotes}/${eligibleVoters.length} জন`,
+                `${topOpenPoll.totalVotes}/${eligibleVoters.length} voted`
+              )}
+            </span>
+            {hasVotedTopPoll ? (
+              <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-2.5 py-0.5 font-bold">
+                {bi('ভোট দিয়েছেন ✓', 'Voted ✓')}
+              </span>
+            ) : (
+              <span className="rounded-full bg-[#F97316] text-white px-2.5 py-0.5 font-bold">
+                {bi('ভোট দিন', 'Vote now')}
+              </span>
+            )}
+          </div>
+        </button>
+      ) : activeHandover?.status === 'scheduled' ? (
+        <button
+          type="button"
+          onClick={() => navigate(`/app/polls${messQuery}&tab=election`)}
+          className="w-full rounded-2xl bg-white border border-[#0B5D3B]/35 hover:border-[#0B5D3B] shadow-soft p-4 sm:p-5 text-left transition-colors cursor-pointer flex items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+              <Award className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-[#0B5D3B]">
+                {bi('নির্ধারিত ম্যানেজার হস্তান্তর', 'Scheduled manager handover')}
+              </div>
+              <div className="text-sm font-bold text-[#14201A] truncate">
+                {activeHandover.toName}
+                {activeHandover.effectiveFrom
+                  ? ` · ${formatDisplayDate(activeHandover.effectiveFrom, lang)}`
+                  : ''}
+              </div>
+            </div>
+          </div>
+          <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+        </button>
+      ) : null
+    ) : null;
+
+  // 7d. আসন্ন মিটিং Shortcut Card (strictly invitees + manager; skeleton until ready)
+  const nextMeetingInWindow = nextUpcomingMeeting
+    ? isMeetingInJoinWindow(nextUpcomingMeeting, nowMsForPolls)
+    : false;
+  const renderUpcomingMeetingCard =
+    !isLeft && !mess.deactivated && (!meetingsReady || nextUpcomingMeeting) ? (
+      !meetingsReady ? (
+        <div className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-4 sm:p-5 animate-pulse space-y-2.5">
+          <div className="h-4 w-28 rounded bg-[#EAF4EE]" />
+          <div className="h-5 w-3/4 rounded bg-[#EAF4EE]" />
+        </div>
+      ) : nextUpcomingMeeting ? (
+        <div className="rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/45 shadow-soft p-4 sm:p-5 space-y-3">
+          <button
+            type="button"
+            onClick={() =>
+              navigate(
+                `/app/meetings?mess=${encodeURIComponent(mess.id)}&meeting=${encodeURIComponent(
+                  nextUpcomingMeeting.id
+                )}`
+              )
+            }
+            className="w-full text-left cursor-pointer block"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                <span className="w-8 h-8 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+                  {nextUpcomingMeeting.type === 'online' ? (
+                    <Video className="w-4 h-4" />
+                  ) : (
+                    <MapPin className="w-4 h-4" />
+                  )}
+                </span>
+                <span className="text-xs font-bold text-[#5B6B62] uppercase tracking-wide">
+                  {t('more.meetings')}
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ${
+                    nextMeetingInWindow
+                      ? 'bg-[#FFF7ED] text-[#C2410C]'
+                      : 'bg-[#EAF4EE] text-[#0B5D3B]'
+                  }`}
+                >
+                  <Clock className="w-2.5 h-2.5 inline mr-0.5" />
+                  {formatMeetingCountdown(
+                    nextUpcomingMeeting.startsAtMs,
+                    nextUpcomingMeeting.endsAtMs,
+                    nowMsForPolls,
+                    lang
+                  )}
+                </span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-[#5B6B62] shrink-0" />
+            </div>
+
+            <h3 className="mt-2.5 text-sm sm:text-base font-bold text-[#14201A] line-clamp-1">
+              {nextUpcomingMeeting.title}
+            </h3>
+
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold text-[#5B6B62]">
+              <span>{formatMeetingDateTime(nextUpcomingMeeting, lang)}</span>
+              <span>
+                ·{' '}
+                {nextUpcomingMeeting.type === 'online'
+                  ? getProviderLabel(nextUpcomingMeeting.provider, lang)
+                  : nextUpcomingMeeting.place}
+              </span>
+            </div>
+          </button>
+
+          {nextMeetingInWindow &&
+            nextUpcomingMeeting.type === 'online' &&
+            nextUpcomingMeeting.meetingLink &&
+            user && (
+              <a
+                href={nextUpcomingMeeting.meetingLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() =>
+                  void recordMeetingJoinClick({
+                    messId: mess.id,
+                    meeting: nextUpcomingMeeting,
+                    uid: user.uid,
+                  })
+                }
+                className="w-full min-h-[46px] rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs sm:text-sm font-bold px-4 py-2.5 flex items-center justify-center gap-2 transition-colors"
+              >
+                <Video className="w-4 h-4" />
+                <span>{bi('মিটিংয়ে যোগ দিন', 'Join meeting')}</span>
+                <ExternalLink className="w-3.5 h-3.5 opacity-85" />
+              </a>
+            )}
+        </div>
+      ) : null
+    ) : null;
+
   // 8. Manager Invite Card (collapsible when mess has 3+ active members)
   const renderInviteCard = isActiveManager ? (
     <InviteCard
@@ -1506,6 +2179,9 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
         {renderFundAndBazarRow}
         {renderDutyCard}
         {renderNoticePreview}
+        {renderMessChatCard}
+        {renderActivePollCard}
+        {renderUpcomingMeetingCard}
         {renderInviteCard}
         {renderQuickLinks}
       </div>
@@ -1522,12 +2198,15 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
             {renderQuickLinks}
           </div>
 
-          {/* Right Column: Action strip, ফান্ড ও বাজার, আজকের ডিউটি, নোটিশ preview, Invite card */}
+          {/* Right Column: Action strip, ফান্ড ও বাজার, আজকের ডিউটি, নোটিশ preview, চ্যাট, ভোট, মিটিং, Invite card */}
           <div className="col-span-5 space-y-5 min-w-0">
             {renderActionStrip}
             {renderFundAndBazarRow}
             {renderDutyCard}
             {renderNoticePreview}
+            {renderMessChatCard}
+            {renderActivePollCard}
+            {renderUpcomingMeetingCard}
             {renderInviteCard}
           </div>
         </div>

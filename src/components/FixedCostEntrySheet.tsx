@@ -49,6 +49,7 @@ import {
 import { createFixedCost, updateFixedCost } from '../lib/financeService';
 import { appendAuditLog } from '../lib/auditService';
 import { getLockedMonthToast } from '../lib/monthCloseEngine';
+import { notifyFixedCostSharesAssigned } from '../lib/notificationService';
 import {
   buildMemberLookupById,
   type MessMember,
@@ -444,13 +445,23 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
           before: `${formatTaka(editingCost.amount)} (${SPLIT_RULE_LABELS[editingCost.splitRule].short})`,
           after: `${formatTaka(metaCheck.parsedAmount)} (${SPLIT_RULE_LABELS[splitRule].short})`,
         });
+        if (editingCost.status === 'draft' && nextStatus === 'confirmed') {
+          void notifyFixedCostSharesAssigned({
+            messId: mess.id,
+            membersById: memberById,
+            actorUid: managerUid,
+            categoryLabel: nextTitle,
+            shares: finalShares,
+            entryId: editingCost.id,
+          });
+        }
         showToast(
           isDraftConfirm
             ? bi('খরচ নিশ্চিত করা হয়েছে ✓', 'Expense confirmed ✓')
             : bi('বদল সংরক্ষণ হয়েছে ✓', 'Changes saved ✓')
         );
       } else {
-        await createFixedCost({
+        const created = await createFixedCost({
           messId: mess.id,
           managerUid,
           category,
@@ -477,6 +488,14 @@ export const FixedCostEntrySheet: React.FC<FixedCostEntrySheetProps> = ({
           text: `ফিক্সড খরচ যোগ করেছেন — ${nextTitle} (${formatTaka(metaCheck.parsedAmount)}, ${SPLIT_RULE_LABELS[splitRule].short})`,
           before: null,
           after: formatTaka(metaCheck.parsedAmount),
+        });
+        void notifyFixedCostSharesAssigned({
+          messId: mess.id,
+          membersById: memberById,
+          actorUid: managerUid,
+          categoryLabel: nextTitle,
+          shares: finalShares,
+          entryId: created.id,
         });
         showToast(bi('ফিক্সড খরচ যোগ হয়েছে ✓', 'Fixed cost added ✓'));
       }

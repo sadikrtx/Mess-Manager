@@ -13,6 +13,7 @@ import {
   fetchMessRooms,
   fetchUserMesses,
   reconcileClaimedMemberOpenRecords,
+  touchMessLastActivity,
   type MessMember,
   type MessRoom,
   type MessWithRole,
@@ -269,6 +270,15 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
     () => messes.find((m) => m.id === selectedMessId) ?? null,
     [messes, selectedMessId]
   );
+
+  // Best-effort mess & manager activity heartbeat (used for 30-day inactivity check)
+  useEffect(() => {
+    if (!uid || !selectedMess || selectedMess.myStatus !== 'active' || selectedMess.deactivated) {
+      return;
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    void touchMessLastActivity(selectedMess.id, selectedMess.myRole === 'manager');
+  }, [uid, selectedMess?.id, selectedMess?.myStatus, selectedMess?.myRole, selectedMess?.deactivated]);
 
   // Best-effort manager background reconciliation of open-month records after an offline member claims an account
   const reconciledSignaturesRef = useRef<Set<string>>(new Set());

@@ -227,18 +227,36 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
   const hisab = frozenBundle ? frozenBundle.view : liveHisab;
   const settlementsByMemberId = frozenBundle?.settlementsByMemberId ?? null;
 
-  // Auto-open current user's detail sheet when navigated with ?openMine=1 from হোম আমার হিসাব card
+  // Auto-open member detail sheet when navigated with ?openMine=1 or ?member=<id>
   useEffect(() => {
-    if (searchParams.get('openMine') === '1' && user && hisab) {
+    if (!user || !hisab) return;
+    const openMine = searchParams.get('openMine') === '1';
+    const requestedMember = searchParams.get('member');
+    if (!openMine && !requestedMember) return;
+
+    if (openMine) {
       const mine = members.find((m) => m.uid === user.uid);
       if (mine && hisab.byMemberId.has(mine.id)) {
         setSelectedMemberId(mine.id);
       }
-      const next = new URLSearchParams(searchParams);
-      next.delete('openMine');
-      setSearchParams(next, { replace: true });
+    } else if (requestedMember) {
+      const target = members.find(
+        (m) => m.id === requestedMember || m.uid === requestedMember
+      );
+      if (
+        target &&
+        hisab.byMemberId.has(target.id) &&
+        (isActiveManager || target.uid === user.uid)
+      ) {
+        setSelectedMemberId(target.id);
+      }
     }
-  }, [searchParams, setSearchParams, user, members, hisab]);
+
+    const next = new URLSearchParams(searchParams);
+    next.delete('openMine');
+    next.delete('member');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams, user, members, hisab, isActiveManager]);
 
   // Check if previous month is still open while having data (subtle note)
   const prevMonthOpenWithData = useMemo(() => {

@@ -16,6 +16,7 @@ import {
   LogOut,
   Settings,
   ShoppingBasket,
+  User,
   UtensilsCrossed,
   X,
 } from 'lucide-react';
@@ -352,6 +353,21 @@ export const AppShellPage: React.FC = () => {
                   </div>
 
                   <div className="p-1.5">
+                    {selectedMess && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          navigate(`/app/my?mess=${selectedMess.id}`);
+                        }}
+                        className="w-full min-h-[44px] px-3 rounded-xl text-left text-sm font-semibold text-[#14201A] hover:bg-[#EAF4EE] hover:text-[#0B5D3B] flex items-center gap-2.5 transition-colors cursor-pointer"
+                      >
+                        <User className="w-4 h-4 shrink-0 text-[#0B5D3B]" />
+                        <span>{bi('আমার স্ক্রিন', 'My Dashboard')}</span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       role="menuitem"

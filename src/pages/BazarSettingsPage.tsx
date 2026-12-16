@@ -3,6 +3,8 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
+  Bell,
+  CalendarDays,
   Info,
   Loader2,
   ShieldCheck,
@@ -13,8 +15,12 @@ import { useMess } from '../contexts/MessContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { useToast } from '../contexts/ToastContext';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
-import { getMessMonthRange, getTodayDhakaYMD } from '../lib/dateUtils';
-import { bi } from '../lib/i18n';
+import {
+  getMessMonthRange,
+  getTodayDhakaYMD,
+  isValidHHMM,
+} from '../lib/dateUtils';
+import { bi, formatTimeLocalized } from '../lib/i18n';
 import {
   normalizeBazarSettings,
   type BazarSettings,
@@ -110,7 +116,18 @@ export const BazarSettingsPage: React.FC = () => {
     setSaving(true);
     setFormError(null);
     try {
-      const updated = await updateMessBazarSettings(selectedMess.id, draft);
+      const safeDraft: BazarSettings = {
+        ...draft,
+        reminderTimes: {
+          eveBeforeHHMM: isValidHHMM(draft.reminderTimes.eveBeforeHHMM)
+            ? draft.reminderTimes.eveBeforeHHMM
+            : '20:00',
+          morningOfHHMM: isValidHHMM(draft.reminderTimes.morningOfHHMM)
+            ? draft.reminderTimes.morningOfHHMM
+            : '07:00',
+        },
+      };
+      const updated = await updateMessBazarSettings(selectedMess.id, safeDraft);
       patchLocalMess(selectedMess.id, { bazarSettings: updated });
       void appendAuditLog(selectedMess.id, {
         actorUid: user.uid,
@@ -119,9 +136,9 @@ export const BazarSettingsPage: React.FC = () => {
         type: 'settings',
         monthKey: null,
         memberId: null,
-        text: 'বাজার অনুমোদন সেটিংস বদলেছেন',
-        before: savedSettings.approvalRequired ? 'অনুমোদন চালু' : 'অনুমোদন বন্ধ',
-        after: updated.approvalRequired ? 'অনুমোদন চালু' : 'অনুমোদন বন্ধ',
+        text: 'বাজার ও বুকিং সেটিংস বদলেছেন',
+        before: `${savedSettings.approvalRequired ? 'অনুমোদন চালু' : 'অনুমোদন বন্ধ'}, ${savedSettings.bookingMultiPerDay ? 'একাধিক বুকিং' : '১ জন/দিন'}, রিমাইন্ডার ${savedSettings.reminderEnabled ? 'চালু' : 'বন্ধ'}`,
+        after: `${updated.approvalRequired ? 'অনুমোদন চালু' : 'অনুমোদন বন্ধ'}, ${updated.bookingMultiPerDay ? 'একাধিক বুকিং' : '১ জন/দিন'}, রিমাইন্ডার ${updated.reminderEnabled ? 'চালু' : 'বন্ধ'}`,
       });
       showToast(t('common.saved'));
     } catch (err) {
@@ -166,27 +183,84 @@ export const BazarSettingsPage: React.FC = () => {
       <main className="flex-1 max-w-2xl w-full mx-auto px-4 py-6 space-y-5">
         {!isActiveManager ? (
           /* Read-Only View for Non-Manager Members */
-          <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3 min-w-0">
-              <span className="w-10 h-10 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
-                <ShieldCheck className="w-5 h-5" />
+          <div className="space-y-4">
+            <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-10 h-10 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-5 h-5" />
+                </span>
+                <span className="text-base font-bold text-[#14201A]">
+                  {bi(lang, 'সদস্যের বাজার অনুমোদন লাগবে', 'Require approval for member bazar')}
+                </span>
+              </div>
+              <span
+                className={`rounded-full px-3.5 py-1 text-xs font-bold shrink-0 ${
+                  savedSettings.approvalRequired
+                    ? 'bg-[#EAF4EE] text-[#0B5D3B]'
+                    : 'bg-[#F1F5F2] text-[#5B6B62]'
+                }`}
+              >
+                {savedSettings.approvalRequired
+                  ? bi(lang, 'চালু', 'On')
+                  : bi(lang, 'বন্ধ', 'Off')}
               </span>
-              <span className="text-base font-bold text-[#14201A]">
-                {bi(lang, 'সদস্যের বাজার অনুমোদন লাগবে', 'Require approval for member bazar')}
+            </section>
+
+            <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-10 h-10 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
+                  <CalendarDays className="w-5 h-5" />
+                </span>
+                <span className="text-base font-bold text-[#14201A]">
+                  {bi(lang, 'একদিনে একাধিক বুকিং', 'Multiple bookings per day')}
+                </span>
+              </div>
+              <span
+                className={`rounded-full px-3.5 py-1 text-xs font-bold shrink-0 ${
+                  savedSettings.bookingMultiPerDay
+                    ? 'bg-[#EAF4EE] text-[#0B5D3B]'
+                    : 'bg-[#F1F5F2] text-[#5B6B62]'
+                }`}
+              >
+                {savedSettings.bookingMultiPerDay
+                  ? bi(lang, 'চালু', 'On')
+                  : bi(lang, 'বন্ধ', 'Off')}
               </span>
-            </div>
-            <span
-              className={`rounded-full px-3.5 py-1 text-xs font-bold shrink-0 ${
-                savedSettings.approvalRequired
-                  ? 'bg-[#EAF4EE] text-[#0B5D3B]'
-                  : 'bg-[#F1F5F2] text-[#5B6B62]'
-              }`}
-            >
-              {savedSettings.approvalRequired
-                ? bi(lang, 'চালু', 'On')
-                : bi(lang, 'বন্ধ', 'Off')}
-            </span>
-          </section>
+            </section>
+
+            <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 space-y-2.5">
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-10 h-10 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+                    <Bell className="w-5 h-5" />
+                  </span>
+                  <span className="text-base font-bold text-[#14201A]">
+                    {bi(lang, 'বাজার বুকিং রিমাইন্ডার', 'Bazar booking reminders')}
+                  </span>
+                </div>
+                <span
+                  className={`rounded-full px-3.5 py-1 text-xs font-bold shrink-0 ${
+                    savedSettings.reminderEnabled
+                      ? 'bg-[#EAF4EE] text-[#0B5D3B]'
+                      : 'bg-[#F1F5F2] text-[#5B6B62]'
+                  }`}
+                >
+                  {savedSettings.reminderEnabled
+                    ? bi(lang, 'চালু', 'On')
+                    : bi(lang, 'বন্ধ', 'Off')}
+                </span>
+              </div>
+              {savedSettings.reminderEnabled && (
+                <div className="text-xs font-semibold text-[#5B6B62] tabular-nums pl-[52px]">
+                  {bi(
+                    lang,
+                    `আগের সন্ধ্যা ${formatTimeLocalized(savedSettings.reminderTimes.eveBeforeHHMM, lang)} · বাজারের দিন সকাল ${formatTimeLocalized(savedSettings.reminderTimes.morningOfHHMM, lang)}`,
+                    `Eve before ${formatTimeLocalized(savedSettings.reminderTimes.eveBeforeHHMM, lang)} · Morning of ${formatTimeLocalized(savedSettings.reminderTimes.morningOfHHMM, lang)}`
+                  )}
+                </div>
+              )}
+            </section>
+          </div>
         ) : (
           /* Manager Edit Form */
           <form onSubmit={handleSave} noValidate className="space-y-5">
@@ -258,6 +332,161 @@ export const BazarSettingsPage: React.FC = () => {
                   )}
                 </div>
               )}
+            </section>
+
+            {/* Booking Multi-Per-Day Setting */}
+            <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 space-y-3">
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-10 h-10 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
+                    <CalendarDays className="w-5 h-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <span className="block text-base font-bold text-[#14201A]">
+                      {bi(lang, 'একদিনে একাধিক বুকিং', 'Multiple shoppers per day')}
+                    </span>
+                    <span className="block text-xs font-medium text-[#5B6B62]">
+                      {bi(
+                        lang,
+                        'চালু থাকলে এক দিনে একাধিক সদস্য বুক করতে পারবেন (ডিফল্ট: দিনে ১ জন)।',
+                        'Allow more than one member to book the same day (default: 1 per day).'
+                      )}
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={draft.bookingMultiPerDay}
+                  disabled={saving || !isOnline}
+                  onClick={() =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      bookingMultiPerDay: !prev.bookingMultiPerDay,
+                    }))
+                  }
+                  className={`min-h-[44px] min-w-[88px] px-3.5 rounded-xl font-bold text-sm transition-colors disabled:opacity-55 shrink-0 cursor-pointer ${
+                    draft.bookingMultiPerDay
+                      ? 'bg-[#0B5D3B] text-white'
+                      : 'bg-[#F1F5F2] text-[#5B6B62] border border-[#D8E2DC]'
+                  }`}
+                >
+                  {draft.bookingMultiPerDay
+                    ? bi(lang, 'চালু', 'On')
+                    : bi(lang, 'বন্ধ', 'Off')}
+                </button>
+              </div>
+            </section>
+
+            {/* Bazar Booking Reminders Setting */}
+            <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 space-y-4">
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-10 h-10 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+                    <Bell className="w-5 h-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <span className="block text-base font-bold text-[#14201A]">
+                      {bi(lang, 'বাজার বুকিং রিমাইন্ডার', 'Bazar booking reminders')}
+                    </span>
+                    <span className="block text-xs font-medium text-[#5B6B62]">
+                      {bi(
+                        lang,
+                        'বুক করা সদস্য ও ম্যানেজারকে বাজারের আগে মনে করিয়ে দেবে।',
+                        'Remind booked shoppers and manager before bazar time.'
+                      )}
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={draft.reminderEnabled}
+                  disabled={saving || !isOnline}
+                  onClick={() =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      reminderEnabled: !prev.reminderEnabled,
+                    }))
+                  }
+                  className={`min-h-[44px] min-w-[88px] px-3.5 rounded-xl font-bold text-sm transition-colors disabled:opacity-55 shrink-0 cursor-pointer ${
+                    draft.reminderEnabled
+                      ? 'bg-[#0B5D3B] text-white'
+                      : 'bg-[#F1F5F2] text-[#5B6B62] border border-[#D8E2DC]'
+                  }`}
+                >
+                  {draft.reminderEnabled
+                    ? bi(lang, 'চালু', 'On')
+                    : bi(lang, 'বন্ধ', 'Off')}
+                </button>
+              </div>
+
+              {draft.reminderEnabled && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <label
+                      htmlFor="rem-eve-time"
+                      className="block text-xs font-bold text-[#5B6B62] mb-1.5"
+                    >
+                      {bi(lang, 'আগের দিন সন্ধ্যা', 'Evening before')}
+                    </label>
+                    <input
+                      id="rem-eve-time"
+                      type="time"
+                      value={draft.reminderTimes.eveBeforeHHMM}
+                      disabled={saving || !isOnline}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          reminderTimes: {
+                            ...prev.reminderTimes,
+                            eveBeforeHHMM: e.target.value,
+                          },
+                        }))
+                      }
+                      className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] text-sm font-bold text-[#14201A] tabular-nums focus:outline-none focus:border-[#0B5D3B]"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="rem-morn-time"
+                      className="block text-xs font-bold text-[#5B6B62] mb-1.5"
+                    >
+                      {bi(lang, 'বাজারের দিন সকাল', 'Morning of bazar')}
+                    </label>
+                    <input
+                      id="rem-morn-time"
+                      type="time"
+                      value={draft.reminderTimes.morningOfHHMM}
+                      disabled={saving || !isOnline}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          reminderTimes: {
+                            ...prev.reminderTimes,
+                            morningOfHHMM: e.target.value,
+                          },
+                        }))
+                      }
+                      className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] text-sm font-bold text-[#14201A] tabular-nums focus:outline-none focus:border-[#0B5D3B]"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] px-3.5 py-2.5 text-xs font-medium text-[#5B6B62] flex items-start gap-2">
+                <Info className="w-4 h-4 text-[#0B5D3B] shrink-0 mt-0.5" />
+                <span>
+                  {bi(
+                    lang,
+                    'অ্যাপ খোলা বা চালু থাকলে রিমাইন্ডার নোটিফিকেশন বেল-এ আসবে। অ্যাপ বন্ধ অবস্থায় সার্ভার পুশ এখনো চালু করা হয়নি।',
+                    'Reminders appear in the in-app notification bell when the app is open. Background server push is not enabled yet.'
+                  )}
+                </span>
+              </div>
             </section>
 
             <div className="flex flex-col sm:flex-row gap-2.5">

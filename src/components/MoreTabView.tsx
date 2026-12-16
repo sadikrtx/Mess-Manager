@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   BedDouble,
+  CalendarDays,
   Check,
   ChevronRight,
   ClipboardList,
@@ -11,6 +12,7 @@ import {
   Home,
   Loader2,
   Megaphone,
+  MessageCircle,
   Pencil,
   Plus,
   QrCode,
@@ -18,7 +20,10 @@ import {
   Settings,
   ShoppingBasket,
   SlidersHorizontal,
+  User,
   Users,
+  Video,
+  Vote,
   Wallet,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -27,6 +32,8 @@ import { useOfflineSync } from '../contexts/OfflineSyncContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { useToast } from '../contexts/ToastContext';
 import { appendAuditLog } from '../lib/auditService';
+import type { ChatUnreadSummary } from '../lib/chatEngine';
+import { subscribeChatUnreadSummary } from '../lib/chatService';
 import { MESS_CONSTRAINTS, updateMessInfo } from '../lib/messService';
 
 export const MoreTabView: React.FC = () => {
@@ -50,6 +57,13 @@ export const MoreTabView: React.FC = () => {
   const [editArea, setEditArea] = useState('');
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  const [chatUnread, setChatUnread] = useState<ChatUnreadSummary>({
+    ready: false,
+    unreadCount: 0,
+    hasMoreThanLimit: false,
+    firstUnreadMessageId: null,
+    lastReadAtMs: 0,
+  });
 
   const activeMemberCount = useMemo(() => {
     if (!selectedMess) return 0;
@@ -66,6 +80,33 @@ export const MoreTabView: React.FC = () => {
       setEditArea(selectedMess.area);
     }
   }, [selectedMess?.id, selectedMess?.name, selectedMess?.area]);
+
+  useEffect(() => {
+    if (!selectedMess || !user || selectedMess.myStatus !== 'active' || selectedMess.deactivated) {
+      setChatUnread({
+        ready: true,
+        unreadCount: 0,
+        hasMoreThanLimit: false,
+        firstUnreadMessageId: null,
+        lastReadAtMs: 0,
+      });
+      return;
+    }
+    setChatUnread({
+      ready: false,
+      unreadCount: 0,
+      hasMoreThanLimit: false,
+      firstUnreadMessageId: null,
+      lastReadAtMs: 0,
+    });
+    const unsub = subscribeChatUnreadSummary({
+      messId: selectedMess.id,
+      myUid: user.uid,
+      isLeft: false,
+      onData: (summary) => setChatUnread(summary),
+    });
+    return () => unsub();
+  }, [selectedMess?.id, selectedMess?.myStatus, selectedMess?.deactivated, user?.uid]);
 
   const handleSwitchMess = async (messId: string, messName: string) => {
     if (selectedMess?.id === messId) return;
@@ -184,6 +225,27 @@ export const MoreTabView: React.FC = () => {
         <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft divide-y divide-[#E3E9E4] overflow-hidden">
           <button
             type="button"
+            onClick={() => navigate(`/app/my${messQuery}`)}
+            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+                <User className="w-5 h-5" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[15px] font-bold text-[#14201A]">
+                  {bi('আমার স্ক্রিন', 'My Dashboard')}
+                </span>
+                <span className="block text-xs font-medium text-[#5B6B62]">
+                  {bi('আমার হিসাব, মিল, বাজার ও জমা', 'My balance, meals, bazar & deposits')}
+                </span>
+              </span>
+            </span>
+            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+          </button>
+
+          <button
+            type="button"
             onClick={() => navigate(`/app/members${messQuery}`)}
             className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
           >
@@ -242,6 +304,100 @@ export const MoreTabView: React.FC = () => {
             <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
           </button>
 
+          {selectedMess.myStatus === 'active' && !selectedMess.deactivated && (
+            <button
+              type="button"
+              onClick={() =>
+                navigate(`/app/chat${messQuery}`, {
+                  state: { backTo: `/app/more${messQuery}` },
+                })
+              }
+              className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+                  <MessageCircle className="w-5 h-5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[15px] font-bold text-[#14201A]">
+                    {t('more.chat')}
+                  </span>
+                  <span className="block text-xs font-medium text-[#5B6B62]">
+                    {selectedMess.chatEnabled === false
+                      ? bi('চ্যাট বন্ধ আছে', 'Chat disabled')
+                      : selectedMess.chatManagerOnly
+                        ? bi('শুধু ম্যানেজার লিখবেন', 'Manager-only mode')
+                        : bi('মেস সদস্যদের গ্রুপ চ্যাট', 'Mess group chat')}
+                  </span>
+                </span>
+              </span>
+              <span className="flex items-center gap-2 shrink-0">
+                {!chatUnread.ready ? (
+                  <span className="w-8 h-5 rounded-full bg-[#EAF4EE] animate-pulse" />
+                ) : chatUnread.unreadCount > 0 ? (
+                  <span className="rounded-full bg-[#F97316] text-white px-2.5 py-0.5 text-xs font-bold tabular-nums">
+                    {chatUnread.hasMoreThanLimit ? '50+' : chatUnread.unreadCount}
+                  </span>
+                ) : null}
+                <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+              </span>
+            </button>
+          )}
+
+          {!selectedMess.deactivated && (
+            <button
+              type="button"
+              onClick={() =>
+                navigate(`/app/polls${messQuery}`, {
+                  state: { backTo: `/app/more${messQuery}` },
+                })
+              }
+              className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
+                  <Vote className="w-5 h-5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[15px] font-bold text-[#14201A]">
+                    {t('more.polls')}
+                  </span>
+                  <span className="block text-xs font-medium text-[#5B6B62]">
+                    {bi('ভোট, মতামত ও ম্যানেজার নির্বাচন', 'Polls & manager election')}
+                  </span>
+                </span>
+              </span>
+              <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+            </button>
+          )}
+
+          {selectedMess.myStatus === 'active' && (
+            <button
+              type="button"
+              onClick={() =>
+                navigate(`/app/meetings${messQuery}`, {
+                  state: { backTo: `/app/more${messQuery}` },
+                })
+              }
+              className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+                  <Video className="w-5 h-5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[15px] font-bold text-[#14201A]">
+                    {t('more.meetings')}
+                  </span>
+                  <span className="block text-xs font-medium text-[#5B6B62]">
+                    {bi('সময়সূচি, যোগ দেওয়ার লিংক ও সিদ্ধান্ত', 'Schedule, join link & minutes')}
+                  </span>
+                </span>
+              </span>
+              <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+            </button>
+          )}
+
           {selectedMess.myStatus === 'active' && (
             <button
               type="button"
@@ -259,6 +415,27 @@ export const MoreTabView: React.FC = () => {
               <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => navigate(`/app/bazar-booking${messQuery}`)}
+            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
+                <CalendarDays className="w-5 h-5" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[15px] font-bold text-[#14201A]">
+                  {t('more.bazarBooking')}
+                </span>
+                <span className="block text-xs font-medium text-[#5B6B62]">
+                  {bi('ক্যালেন্ডার ও আগাম বুকিং', 'Calendar & upcoming shoppers')}
+                </span>
+              </span>
+            </span>
+            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+          </button>
 
           <button
             type="button"
@@ -410,6 +587,11 @@ export const MoreTabView: React.FC = () => {
                         >
                           {isManager ? t('role.manager') : t('role.member')}
                         </span>
+                        {!isManager && mess.myIsHelper && !isLeft && (
+                          <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] border border-[#0B5D3B]/20 px-2.5 py-0.5 text-[11px] font-semibold">
+                            {t('role.helper')}
+                          </span>
+                        )}
                         {isLeft && (
                           <span className="rounded-full bg-[#F1F5F2] text-[#5B6B62] px-2.5 py-0.5 text-[11px] font-semibold">
                             {bi('ছেড়ে গেছেন', 'Left')}

@@ -29,9 +29,16 @@ import {
   createBazarEntry,
   updateBazarEntry,
 } from '../lib/bazarService';
+import {
+  autoLinkBazarToMatchingBooking,
+  markBookingDoneWithBazar,
+} from '../lib/bazarBookingService';
 import { appendAuditLog } from '../lib/auditService';
 import { getLockedMonthToast } from '../lib/monthCloseEngine';
-import { notifyBazarNeedsApproval } from '../lib/notificationService';
+import {
+  notifyBazarNeedsApproval,
+  notifyManagerBazarAddedForMember,
+} from '../lib/notificationService';
 import { generateClientEntryId } from '../lib/offlineSyncEngine';
 import {
   buildMemberLookupById,
@@ -54,6 +61,10 @@ interface BazarEntrySheetProps {
   /** Current viewed mess-month bounds (used as default date / min date guidance for manager) */
   viewedMonthStart: string;
   viewedMonthEnd: string;
+  prefillDate?: string | null;
+  prefillMemberId?: string | null;
+  prefillNote?: string | null;
+  linkedBookingId?: string | null;
   onClose: () => void;
   onSaved: (savedDate: string) => void;
 }
@@ -66,6 +77,10 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
   editingEntry,
   viewedMonthStart,
   viewedMonthEnd,
+  prefillDate,
+  prefillMemberId,
+  prefillNote,
+  linkedBookingId,
   onClose,
   onSaved,
 }) => {
@@ -76,6 +91,8 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
   const { showToast } = useToast();
   const isActiveManager =
     mess.myRole === 'manager' && mess.myStatus === 'active';
+  const canManageBazar =
+    isActiveManager || (mess.myStatus === 'active' && mess.myIsHelper);
   const todayYMD = getTodayDhakaYMD();
   const yesterdayYMD = addDaysYMD(todayYMD, -1);
 
@@ -98,11 +115,11 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
   );
 
   const defaultAddDate = useMemo(() => {
-    if (isActiveManager && viewedMonthEnd < todayYMD) {
+    if (canManageBazar && viewedMonthEnd < todayYMD) {
       return viewedMonthEnd;
     }
     return todayYMD;
-  }, [isActiveManager, viewedMonthEnd, todayYMD]);
+  }, [canManageBazar, viewedMonthEnd, todayYMD]);
 
   const [memberId, setMemberId] = useState<string>('');
   const [amountRaw, setAmountRaw] = useState<string>('');
@@ -125,26 +142,41 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
       setNote(editingEntry.note ?? '');
       setFormError(null);
     } else {
-      setMemberId(
-        isActiveManager
-          ? myMember?.id ?? selectableMembers[0]?.id ?? actorUid
-          : actorUid
-      );
+      const preferredMemberId =
+        canManageBazar &&
+        prefillMemberId &&
+        selectableMembers.some((m) => m.id === prefillMemberId)
+          ? prefillMemberId
+          : canManageBazar
+            ? myMember?.id ?? selectableMembers[0]?.id ?? actorUid
+            : actorUid;
+      const preferredDate =
+        prefillDate &&
+        prefillDate <= todayYMD &&
+        (canManageBazar || prefillDate >= yesterdayYMD)
+          ? prefillDate
+          : defaultAddDate;
+      setMemberId(preferredMemberId);
       setAmountRaw('');
       setItems('');
-      setSource(isActiveManager ? 'fund' : 'own');
-      setDate(defaultAddDate);
-      setNote('');
+      setSource(canManageBazar ? 'fund' : 'own');
+      setDate(preferredDate);
+      setNote(prefillNote ?? '');
       setFormError(null);
     }
   }, [
     open,
     editingEntry,
-    isActiveManager,
+    canManageBazar,
     myMember?.id,
     selectableMembers,
     actorUid,
     defaultAddDate,
+    prefillDate,
+    prefillMemberId,
+    prefillNote,
+    todayYMD,
+    yesterdayYMD,
   ]);
 
   useEffect(() => {
@@ -160,13 +192,13 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
 
   const isEditMode = Boolean(editingEntry);
 
-  const minDate = isActiveManager
+  const minDate = canManageBazar
     ? isEditMode
       ? undefined
       : viewedMonthStart
     : yesterdayYMD;
   const maxDate =
-    isActiveManager && !isEditMode && viewedMonthEnd < todayYMD
+    canManageBazar && !isEditMode && viewedMonthEnd < todayYMD
       ? viewedMonthEnd
       : todayYMD;
 
@@ -182,12 +214,12 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
     if (saving) return;
 
     const validation = validateBazarForm({
-      memberId: isActiveManager ? memberId : actorUid,
+      memberId: canManageBazar ? memberId : actorUid,
       amountRaw,
       items,
       date,
       todayYMD,
-      isManager: isActiveManager,
+      isManager: canManageBazar,
       note,
       lang,
     });
@@ -218,7 +250,8 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
       myMember?.name ||
       (isActiveManager ? 'ম্যানেজার' : 'সদস্য');
     const actorRole = isActiveManager ? 'manager' : 'member';
-    const targetMemberId = isActiveManager ? memberId : actorUid;
+    const helperPrefix = !isActiveManager && canManageBazar ? '[সহকারী] ' : '';
+    const targetMemberId = canManageBazar ? memberId : actorUid;
     const targetMemberName =
       memberById.get(targetMemberId)?.name ?? 'সদস্য';
 
@@ -235,7 +268,7 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
           messId: mess.id,
           entryId: editingEntry.id,
           actorUid,
-          isManager: isActiveManager,
+          isManager: canManageBazar,
           date,
           memberId: targetMemberId,
           amount: validation.parsedAmount,
@@ -250,7 +283,7 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
           type: 'bazar',
           monthKey: targetMonthKey,
           memberId: targetMemberId,
-          text: `${targetMemberName}-এর ${formatShortDayMonth(date)} তারিখের বাজার বদলেছেন`,
+          text: `${helperPrefix}${targetMemberName}-এর ${formatShortDayMonth(date)} তারিখের বাজার বদলেছেন`,
           before: `${formatTaka(editingEntry.amount)} (${BAZAR_SOURCE_LABELS[editingEntry.source].short})`,
           after: `${formatTaka(validation.parsedAmount)} (${BAZAR_SOURCE_LABELS[source].short})`,
         });
@@ -274,7 +307,7 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
             items: items.trim(),
             source,
             note: note.trim() ? note.trim() : null,
-            isManager: isActiveManager,
+            isManager: canManageBazar,
             approvalRequired: mess.bazarSettings.approvalRequired,
             actorUid,
             createdAtMs: Date.now(),
@@ -294,7 +327,7 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
           clientId,
           messId: mess.id,
           actorUid,
-          isManager: isActiveManager,
+          isManager: canManageBazar,
           approvalRequired: mess.bazarSettings.approvalRequired,
           date,
           memberId: targetMemberId,
@@ -303,6 +336,23 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
           source,
           note,
         });
+        if (linkedBookingId) {
+          void markBookingDoneWithBazar({
+            messId: mess.id,
+            bookingId: linkedBookingId,
+            bazarEntryId: created.id,
+            actorUid,
+          }).catch(() => {});
+        } else {
+          void autoLinkBazarToMatchingBooking({
+            messId: mess.id,
+            date,
+            memberId: targetMemberId,
+            bazarEntryId: created.id,
+            actorUid,
+            members,
+          });
+        }
         void appendAuditLog(mess.id, {
           actorUid,
           actorName,
@@ -310,7 +360,7 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
           type: 'bazar',
           monthKey: targetMonthKey,
           memberId: targetMemberId,
-          text: `${targetMemberName}-এর ${formatShortDayMonth(date)} তারিখের বাজার যোগ করেছেন (${formatTaka(validation.parsedAmount)}, ${BAZAR_SOURCE_LABELS[source].short})`,
+          text: `${helperPrefix}${targetMemberName}-এর ${formatShortDayMonth(date)} তারিখের বাজার যোগ করেছেন (${formatTaka(validation.parsedAmount)}, ${BAZAR_SOURCE_LABELS[source].short})`,
           before: null,
           after: `${formatTaka(validation.parsedAmount)} (${created.status === 'pending' ? 'অপেক্ষমাণ' : 'অনুমোদিত'})`,
         });
@@ -324,6 +374,23 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
             items: items.trim(),
             entryId: created.id,
           });
+        } else if (canManageBazar && source === 'own') {
+          const targetMemberObj = memberById.get(targetMemberId);
+          if (
+            targetMemberObj &&
+            !targetMemberObj.isOffline &&
+            targetMemberObj.uid &&
+            targetMemberObj.uid !== actorUid
+          ) {
+            void notifyManagerBazarAddedForMember({
+              messId: mess.id,
+              recipientUid: targetMemberObj.uid,
+              actorUid,
+              amount: validation.parsedAmount,
+              items: items.trim(),
+              entryId: created.id,
+            });
+          }
         }
         showToast(
           created.status === 'pending'
@@ -405,7 +472,7 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
             <label className="block text-sm font-bold text-[#14201A] mb-2">
               {bi('কে বাজার করেছেন', 'Who shopped')}
             </label>
-            {isActiveManager ? (
+            {canManageBazar ? (
               <div className="flex flex-wrap gap-2">
                 {selectableMembers.map((m) => {
                   const selected = memberId === m.id;
@@ -612,7 +679,7 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
               }}
               className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-base font-semibold text-[#14201A] tabular-nums focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
             />
-            {!isActiveManager && (
+            {!canManageBazar && (
               <p className="mt-1.5 text-xs font-medium text-[#5B6B62]">
                 {bi(
                   'সদস্যরা শুধু আজ বা গতকালের তারিখ দিতে পারবেন।',
@@ -656,7 +723,7 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
           )}
 
           {/* Approval notice for regular members when approvalRequired is ON */}
-          {!isEditMode && !isActiveManager && mess.bazarSettings.approvalRequired && (
+          {!isEditMode && !canManageBazar && mess.bazarSettings.approvalRequired && (
             <div className="rounded-xl bg-[#FFFBEB] border border-[#D97706]/30 px-3.5 py-3 text-xs sm:text-sm font-medium text-[#92400E]">
               {bi(
                 'এই বাজার ম্যানেজারের অনুমোদনের পর মাসের হিসাবে যোগ হবে।',

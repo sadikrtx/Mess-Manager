@@ -22,12 +22,14 @@ import { useMess } from '../contexts/MessContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { appendAuditLog } from '../lib/auditService';
 import { getLockedMonthToast } from '../lib/monthCloseEngine';
+import { notifyManagerMealRangeChanged } from '../lib/notificationService';
 
 interface MealRangeSheetProps {
   open: boolean;
   messId: string;
   actorUid: string;
   isManager: boolean;
+  actorRole?: 'manager' | 'member';
   todayYMD: string;
   members: MessMember[];
   myMember: MessMember | null;
@@ -41,6 +43,7 @@ export const MealRangeSheet: React.FC<MealRangeSheetProps> = ({
   messId,
   actorUid,
   isManager,
+  actorRole,
   todayYMD,
   members,
   myMember,
@@ -211,17 +214,40 @@ export const MealRangeSheet: React.FC<MealRangeSheetProps> = ({
         (isManager ? 'ম্যানেজার' : 'সদস্য');
       const targetName = targetMember?.name ?? 'সদস্য';
 
+      const resolvedActorRole: 'manager' | 'member' =
+        actorRole ?? (isManager ? 'manager' : 'member');
+      const helperPrefix =
+        isManager && resolvedActorRole === 'member' ? '[সহকারী] ' : '';
+
       void appendAuditLog(messId, {
         actorUid,
         actorName,
-        actorRole: isManager ? 'manager' : 'member',
+        actorRole: resolvedActorRole,
         type: 'meal',
         monthKey: firstMonthKey,
         memberId: targetMember?.id ?? null,
-        text: `${targetName}-এর ${pendingPlan.targetDates.length} দিনের (${formatDisplayDate(firstDate)} – ${formatDisplayDate(lastDate)}) ${mealNames} মিল ${turnOn ? 'চালু' : 'বন্ধ'} করেছেন`,
+        text: `${helperPrefix}${targetName}-এর ${pendingPlan.targetDates.length} দিনের (${formatDisplayDate(firstDate)} – ${formatDisplayDate(lastDate)}) ${mealNames} মিল ${turnOn ? 'চালু' : 'বন্ধ'} করেছেন`,
         before: null,
         after: `${pendingPlan.targetDates.length} দিন · ${turnOn ? 'চালু' : 'বন্ধ'}`,
       });
+
+      if (
+        isManager &&
+        targetMember &&
+        !targetMember.isOffline &&
+        targetMember.uid &&
+        targetMember.uid !== actorUid
+      ) {
+        void notifyManagerMealRangeChanged({
+          messId,
+          recipientUid: targetMember.uid,
+          actorUid,
+          fromLabel: formatDisplayDate(firstDate),
+          toLabel: formatDisplayDate(lastDate),
+          dayCount: pendingPlan.targetDates.length,
+          turnedOn: turnOn,
+        });
+      }
 
       onApplied(pendingPlan.entriesToWrite, pendingPlan.targetDates.length, turnOn);
       onClose();

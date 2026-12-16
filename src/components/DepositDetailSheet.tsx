@@ -77,6 +77,10 @@ export const DepositDetailSheet: React.FC<DepositDetailSheetProps> = ({
 
   const isActiveManager =
     mess.myRole === 'manager' && mess.myStatus === 'active';
+  const canManageDeposits =
+    isActiveManager || (mess.myStatus === 'active' && mess.myIsHelper);
+  const depositAuditRole: 'manager' | 'member' = isActiveManager ? 'manager' : 'member';
+  const depositHelperPrefix = !isActiveManager && canManageDeposits ? '[সহকারী] ' : '';
   const memberById = buildMemberLookupById(members);
   const member = memberById.get(deposit.memberId) ?? null;
   const memberName = member?.name ?? bi('অজানা সদস্য', 'Unknown member');
@@ -95,7 +99,7 @@ export const DepositDetailSheet: React.FC<DepositDetailSheetProps> = ({
       showToast(getLockedMonthToast(lang));
       return;
     }
-    if (busy || !isActiveManager) return;
+    if (busy || !canManageDeposits) return;
     setBusy(true);
     setActionError(null);
     const actorName =
@@ -114,11 +118,11 @@ export const DepositDetailSheet: React.FC<DepositDetailSheetProps> = ({
       void appendAuditLog(mess.id, {
         actorUid,
         actorName,
-        actorRole: 'manager',
+        actorRole: depositAuditRole,
         type: 'deposit',
         monthKey: depMonthKey,
         memberId: deposit.memberId,
-        text: `${memberName}-এর ${formatShortDayMonth(deposit.date)} তারিখের জমা (${formatTaka(deposit.amount)}) বাতিল করেছেন${reason.trim() ? ` — ${reason.trim()}` : ''}`,
+        text: `${depositHelperPrefix}${memberName}-এর ${formatShortDayMonth(deposit.date)} তারিখের জমা (${formatTaka(deposit.amount)}) বাতিল করেছেন${reason.trim() ? ` — ${reason.trim()}` : ''}`,
         before: formatTaka(deposit.amount),
         after: 'বাতিল',
       });
@@ -300,7 +304,7 @@ export const DepositDetailSheet: React.FC<DepositDetailSheetProps> = ({
           </div>
 
           {/* Void Confirm */}
-          {confirmVoid && isActiveManager && (
+          {confirmVoid && canManageDeposits && (
             <div className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/25 p-4 space-y-3">
               <div className="text-sm font-bold text-[#991B1B]">
                 {bi('এই জমা বাতিল করতে চান?', 'Void this deposit?')}
@@ -340,7 +344,7 @@ export const DepositDetailSheet: React.FC<DepositDetailSheetProps> = ({
           )}
 
           {/* Manager Actions */}
-          {isActiveManager && !isVoid && !confirmVoid && (
+          {canManageDeposits && !isVoid && !confirmVoid && (
             <div className="flex gap-2.5 pt-1 pb-safe">
               <button
                 type="button"

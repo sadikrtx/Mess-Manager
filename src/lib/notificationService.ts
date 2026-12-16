@@ -1,6 +1,8 @@
 import {
   collection,
+  deleteDoc,
   doc,
+  getDocs,
   limit,
   onSnapshot,
   query,
@@ -28,7 +30,10 @@ export type NotificationType =
   | 'duty'
   | 'month'
   | 'member'
-  | 'meal';
+  | 'meal'
+  | 'chat'
+  | 'poll'
+  | 'meeting';
 
 export interface NotificationLink {
   tab: 'home' | 'meal' | 'bazar' | 'hisab' | 'more';
@@ -72,6 +77,46 @@ const NOTIFICATION_TITLES: Record<string, { bn: string; en: string }> = {
   member_joined: { bn: 'নতুন সদস্য যোগ দিয়েছেন', en: 'New member joined' },
   member_left: { bn: 'সদস্য মেস ছেড়েছেন', en: 'Member left mess' },
   member_claimed: { bn: 'অফলাইন সদস্য যুক্ত হয়েছেন', en: 'Offline member linked' },
+  meal_manager_changed: { bn: 'ম্যানেজার আপনার মিল বদলেছেন', en: 'Manager updated your meal' },
+  meal_manager_range: { bn: 'ম্যানেজার আপনার মিল তালিকা বদলেছেন', en: 'Manager updated your meals' },
+  bazar_added_for_member: { bn: 'আপনার নামে বাজার যোগ হয়েছে', en: 'Bazar added in your name' },
+  deposit_added: { bn: 'আপনার জমা যোগ হয়েছে', en: 'Deposit recorded' },
+  fixed_share_assigned: { bn: 'নতুন ফিক্সড খরচে আপনার ভাগ', en: 'New fixed cost share' },
+  bazar_booking_assigned: { bn: 'আপনাকে বাজারের দায়িত্ব দেওয়া হয়েছে', en: 'Bazar assigned to you' },
+  bazar_booking_cancelled: { bn: 'বাজার বুকিং বাতিল হয়েছে', en: 'Bazar booking cancelled' },
+  bazar_swap_requested: { bn: 'বাজার বদলের অনুরোধ', en: 'Bazar swap request' },
+  bazar_swap_accepted: { bn: 'বাজার বদল গৃহীত হয়েছে', en: 'Bazar swap accepted' },
+  bazar_swap_rejected: { bn: 'বাজার বদল প্রত্যাখ্যাত হয়েছে', en: 'Bazar swap declined' },
+  bazar_reminder_eve: { bn: 'আগামীকাল আপনার বাজার', en: 'Your bazar is tomorrow' },
+  bazar_reminder_morning: { bn: 'আজ আপনার বাজার', en: 'Your bazar is today' },
+  bazar_reminder_manager_tomorrow: { bn: 'আগামীকালের বাজার বুকিং', en: "Tomorrow's bazar booking" },
+  bazar_unbooked_tomorrow: { bn: 'আগামীকালের বাজার খালি', en: "Tomorrow's bazar is unbooked" },
+  bazar_manual_reminder: { bn: 'বাজার রিমাইন্ডার', en: 'Bazar reminder' },
+  bazar_member_nudge: { bn: 'আগামীকালের বাজার নিয়ে অনুরোধ', en: "Tomorrow's bazar needs booking" },
+  meal_req_new: { bn: 'নতুন মিল অনুরোধ', en: 'New meal request' },
+  meal_req_approved: { bn: 'মিল অনুরোধ অনুমোদিত হয়েছে', en: 'Meal request approved' },
+  meal_req_rejected: { bn: 'মিল অনুরোধ বাতিল হয়েছে', en: 'Meal request rejected' },
+  meal_req_expired: { bn: 'মিল অনুরোধের মেয়াদ শেষ', en: 'Meal request expired' },
+  meal_survey_new: { bn: 'আজ কার কত মিল', en: 'Daily meal survey' },
+  meal_survey_reminder: { bn: 'মিল জানানোর রিমাইন্ডার', en: 'Meal survey reminder' },
+  chat_mention: { bn: 'চ্যাটে আপনাকে মেনশন করা হয়েছে', en: 'Mentioned you in chat' },
+  poll_created: { bn: 'নতুন ভোট শুরু হয়েছে', en: 'New poll started' },
+  poll_deadline_3h: { bn: 'ভোটের সময় শেষ হতে ৩ ঘণ্টা বাকি', en: '3 hours left to vote' },
+  poll_result: { bn: 'ভোটের ফলাফল প্রকাশিত', en: 'Poll result published' },
+  election_handover_offer: { bn: 'আপনি ম্যানেজার নির্বাচিত হয়েছেন', en: 'You won the manager election' },
+  election_runnerup_offer: { bn: 'ম্যানেজার হওয়ার আমন্ত্রণ', en: 'Invitation to be Mess Manager' },
+  direct_transfer_offer: { bn: 'ম্যানেজার দায়িত্ব হস্তান্তর', en: 'Manager handover request' },
+  handover_declined: { bn: 'ম্যানেজার দায়িত্ব প্রত্যাখ্যাত', en: 'Manager handover declined' },
+  manager_changed: { bn: 'নতুন ম্যানেজার দায়িত্ব নিয়েছেন', en: 'New Mess Manager appointed' },
+  helper_assigned: { bn: 'আপনাকে সহ-ম্যানেজার করা হয়েছে', en: 'You were assigned Co-Manager' },
+  helper_removed: { bn: 'সহ-ম্যানেজার দায়িত্ব সরানো হয়েছে', en: 'Co-Manager role removed' },
+  meeting_created: { bn: 'নতুন মিটিং ডাকা হয়েছে', en: 'New meeting scheduled' },
+  meeting_updated: { bn: 'মিটিংয়ের সময়/তথ্য বদলেছে', en: 'Meeting schedule updated' },
+  meeting_cancelled: { bn: 'মিটিং বাতিল হয়েছে', en: 'Meeting cancelled' },
+  meeting_reminder_1d: { bn: 'আগামীকাল মেস মিটিং', en: 'Meeting tomorrow' },
+  meeting_reminder_1h: { bn: '১ ঘণ্টা পর মেস মিটিং', en: 'Meeting in 1 hour' },
+  meeting_manual_reminder: { bn: 'মিটিং রিমাইন্ডার', en: 'Meeting reminder' },
+  meeting_minutes_published: { bn: 'মিটিংয়ের সিদ্ধান্ত প্রকাশিত', en: 'Meeting minutes published' },
 };
 
 export function getNotificationDisplayTitle(
@@ -139,7 +184,10 @@ function mapNotificationDoc(
     typeRaw === 'duty' ||
     typeRaw === 'month' ||
     typeRaw === 'member' ||
-    typeRaw === 'meal'
+    typeRaw === 'meal' ||
+    typeRaw === 'chat' ||
+    typeRaw === 'poll' ||
+    typeRaw === 'meeting'
       ? typeRaw
       : 'notice';
 
@@ -586,3 +634,1218 @@ export async function notifyManagerMemberEvent(params: {
     },
   ]);
 }
+
+export async function notifyManagerMealChanged(params: {
+  messId: string;
+  recipientUid: string | null | undefined;
+  actorUid: string;
+  dateLabel: string;
+  mealName: string;
+  turnedOn: boolean;
+  entryId?: string | null;
+}): Promise<void> {
+  if (!params.recipientUid || params.recipientUid === params.actorUid) return;
+  await dispatchNotifications([
+    {
+      userId: params.recipientUid,
+      messId: params.messId,
+      type: 'meal',
+      category: 'month',
+      titleKey: 'meal_manager_changed',
+      title: NOTIFICATION_TITLES.meal_manager_changed.bn,
+      body: `ম্যানেজার আপনার ${params.dateLabel} ${params.mealName} মিল ${params.turnedOn ? 'চালু' : 'বন্ধ'} করেছেন।`,
+      link: {
+        tab: 'meal',
+        route: `/app/my?mess=${params.messId}#meals`,
+        entryId: params.entryId ?? null,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    },
+  ]);
+}
+
+export async function notifyManagerMealRangeChanged(params: {
+  messId: string;
+  recipientUid: string | null | undefined;
+  actorUid: string;
+  fromLabel: string;
+  toLabel: string;
+  dayCount: number;
+  turnedOn: boolean;
+}): Promise<void> {
+  if (!params.recipientUid || params.recipientUid === params.actorUid || params.dayCount <= 0) {
+    return;
+  }
+  await dispatchNotifications([
+    {
+      userId: params.recipientUid,
+      messId: params.messId,
+      type: 'meal',
+      category: 'month',
+      titleKey: 'meal_manager_range',
+      title: NOTIFICATION_TITLES.meal_manager_range.bn,
+      body: `ম্যানেজার ${params.fromLabel} থেকে ${params.toLabel} আপনার মিল ${params.turnedOn ? 'চালু' : 'বন্ধ'} করেছেন (${params.dayCount} দিন)।`,
+      link: {
+        tab: 'meal',
+        route: `/app/my?mess=${params.messId}#meals`,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    },
+  ]);
+}
+
+export async function notifyManagerBazarAddedForMember(params: {
+  messId: string;
+  recipientUid: string | null | undefined;
+  actorUid: string;
+  amount: number;
+  items: string;
+  entryId?: string | null;
+}): Promise<void> {
+  if (!params.recipientUid || params.recipientUid === params.actorUid) return;
+  const cleanItems = params.items.trim();
+  const shortItems =
+    cleanItems.length > 42 ? `${cleanItems.slice(0, 42)}…` : cleanItems;
+  await dispatchNotifications([
+    {
+      userId: params.recipientUid,
+      messId: params.messId,
+      type: 'bazar',
+      category: 'bazar',
+      titleKey: 'bazar_added_for_member',
+      title: NOTIFICATION_TITLES.bazar_added_for_member.bn,
+      body: shortItems
+        ? `আপনার নামে বাজার যোগ হয়েছে: ৳${params.amount} (${shortItems}).`
+        : `আপনার নামে বাজার যোগ হয়েছে: ৳${params.amount}।`,
+      link: {
+        tab: 'bazar',
+        route: `/app/my?mess=${params.messId}#bazar`,
+        entryId: params.entryId ?? null,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    },
+  ]);
+}
+
+export async function notifyManagerDepositAdded(params: {
+  messId: string;
+  recipientUid: string | null | undefined;
+  actorUid: string;
+  amount: number;
+  method?: string;
+  entryId?: string | null;
+}): Promise<void> {
+  if (!params.recipientUid || params.recipientUid === params.actorUid) return;
+  await dispatchNotifications([
+    {
+      userId: params.recipientUid,
+      messId: params.messId,
+      type: 'deposit',
+      category: 'deposit',
+      titleKey: 'deposit_added',
+      title: NOTIFICATION_TITLES.deposit_added.bn,
+      body: params.method
+        ? `আপনার জমা যোগ হয়েছে: ৳${params.amount} (${params.method})।`
+        : `আপনার জমা যোগ হয়েছে: ৳${params.amount}।`,
+      link: {
+        tab: 'more',
+        route: `/app/my?mess=${params.messId}#deposits`,
+        entryId: params.entryId ?? null,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    },
+  ]);
+}
+
+export async function notifyFixedCostSharesAssigned(params: {
+  messId: string;
+  membersById: ReadonlyMap<string, MessMember>;
+  actorUid: string;
+  categoryLabel: string;
+  shares: ReadonlyArray<{ memberId: string; share: number }>;
+  entryId?: string | null;
+}): Promise<void> {
+  const inputs: CreateNotificationInput[] = [];
+  for (const s of params.shares) {
+    if (!(s.share > 0)) continue;
+    const member = params.membersById.get(s.memberId);
+    if (!member || member.status !== 'active' || member.isOffline || !member.uid) {
+      continue;
+    }
+    if (member.uid === params.actorUid) continue;
+    inputs.push({
+      userId: member.uid,
+      messId: params.messId,
+      type: 'month',
+      category: 'month',
+      titleKey: 'fixed_share_assigned',
+      title: NOTIFICATION_TITLES.fixed_share_assigned.bn,
+      body: `নতুন ফিক্সড খরচে আপনার ভাগ: ৳${Math.round(s.share)} (${params.categoryLabel}).`,
+      link: {
+        tab: 'hisab',
+        route: `/app/my?mess=${params.messId}#hisab`,
+        entryId: params.entryId ?? null,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    });
+  }
+  if (inputs.length > 0) {
+    await dispatchNotifications(inputs);
+  }
+}
+
+export async function notifyBazarBookingAssigned(params: {
+  messId: string;
+  recipientUid: string | null | undefined;
+  actorUid: string;
+  dateYMD: string;
+  dateLabel: string;
+  bookingId: string;
+  messName: string;
+}): Promise<void> {
+  if (!params.recipientUid || params.recipientUid === params.actorUid) return;
+  await dispatchNotifications([
+    {
+      userId: params.recipientUid,
+      messId: params.messId,
+      type: 'bazar',
+      category: 'bazar',
+      titleKey: 'bazar_booking_assigned',
+      title: NOTIFICATION_TITLES.bazar_booking_assigned.bn,
+      body: `${params.messName} · ${params.dateLabel} তারিখে আপনাকে বাজার বুকিং দেওয়া হয়েছে।`,
+      link: {
+        tab: 'bazar',
+        route: `/app/bazar-booking?mess=${params.messId}&date=${params.dateYMD}`,
+        entryId: params.bookingId,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    },
+  ]);
+}
+
+export async function notifyBazarBookingCancelled(params: {
+  messId: string;
+  recipientUid: string | null | undefined;
+  actorUid: string;
+  dateYMD: string;
+  dateLabel: string;
+  bookingId: string;
+  messName: string;
+}): Promise<void> {
+  if (!params.recipientUid || params.recipientUid === params.actorUid) return;
+  await dispatchNotifications([
+    {
+      userId: params.recipientUid,
+      messId: params.messId,
+      type: 'bazar',
+      category: 'bazar',
+      titleKey: 'bazar_booking_cancelled',
+      title: NOTIFICATION_TITLES.bazar_booking_cancelled.bn,
+      body: `${params.messName} · ${params.dateLabel} তারিখের বাজার বুকিং বাতিল করা হয়েছে।`,
+      link: {
+        tab: 'bazar',
+        route: `/app/bazar-booking?mess=${params.messId}&date=${params.dateYMD}`,
+        entryId: params.bookingId,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    },
+  ]);
+}
+
+export async function notifyBazarSwapEvent(params: {
+  messId: string;
+  recipientUid: string | null | undefined;
+  actorUid: string;
+  actorName: string;
+  event: 'requested' | 'accepted' | 'rejected';
+  fromDate: string;
+  toDate: string;
+  swapId: string;
+}): Promise<void> {
+  if (!params.recipientUid || params.recipientUid === params.actorUid) return;
+  const titleKey =
+    params.event === 'requested'
+      ? 'bazar_swap_requested'
+      : params.event === 'accepted'
+        ? 'bazar_swap_accepted'
+        : 'bazar_swap_rejected';
+  const body =
+    params.event === 'requested'
+      ? `${params.actorName} ${params.fromDate}-এর বদলে ${params.toDate}-এর বাজার বদল করতে চান।`
+      : params.event === 'accepted'
+        ? `${params.actorName} আপনার বাজার বদলের অনুরোধ (${params.fromDate} ↔ ${params.toDate}) গ্রহণ করেছেন।`
+        : `${params.actorName} আপনার বাজার বদলের অনুরোধ (${params.fromDate} ↔ ${params.toDate}) ফিরিয়ে দিয়েছেন।`;
+
+  await dispatchNotifications([
+    {
+      userId: params.recipientUid,
+      messId: params.messId,
+      type: 'bazar',
+      category: 'bazar',
+      titleKey,
+      title: NOTIFICATION_TITLES[titleKey].bn,
+      body,
+      link: {
+        tab: 'bazar',
+        route: `/app/bazar-booking?mess=${params.messId}&tab=swaps`,
+        entryId: params.swapId,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    },
+  ]);
+}
+
+export async function notifyManualBazarReminder(params: {
+  messId: string;
+  recipientUid: string;
+  actorUid: string;
+  messName: string;
+  dateYMD: string;
+  dateLabel: string;
+  bookingId: string;
+  note?: string | null;
+}): Promise<void> {
+  if (!params.recipientUid || params.recipientUid === params.actorUid) return;
+  const noteSuffix = params.note ? ` (${params.note})` : '';
+  await dispatchNotifications([
+    {
+      userId: params.recipientUid,
+      messId: params.messId,
+      type: 'bazar',
+      category: 'bazar',
+      titleKey: 'bazar_manual_reminder',
+      title: NOTIFICATION_TITLES.bazar_manual_reminder.bn,
+      body: `${params.messName} · ম্যানেজার মনে করিয়ে দিয়েছেন: ${params.dateLabel} আপনার বাজার${noteSuffix}।`,
+      link: {
+        tab: 'bazar',
+        route: `/app/bazar-booking?mess=${params.messId}&date=${params.dateYMD}`,
+        entryId: params.bookingId,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    },
+  ]);
+}
+
+export async function notifyManagerUnbookedNudge(params: {
+  messId: string;
+  members: MessMember[];
+  actorUid: string;
+  actorName: string;
+  tomorrowYMD: string;
+  tomorrowLabel: string;
+  messName: string;
+}): Promise<void> {
+  const managerUid = getMessManagerUid(params.members);
+  if (!managerUid || managerUid === params.actorUid) return;
+  await dispatchNotifications([
+    {
+      userId: managerUid,
+      messId: params.messId,
+      type: 'bazar',
+      category: 'bazar',
+      titleKey: 'bazar_member_nudge',
+      title: NOTIFICATION_TITLES.bazar_member_nudge.bn,
+      body: `${params.messName} · ${params.actorName} জানিয়েছেন আগামীকাল (${params.tomorrowLabel}) বাজার খালি আছে।`,
+      link: {
+        tab: 'bazar',
+        route: `/app/bazar-booking?mess=${params.messId}&date=${params.tomorrowYMD}`,
+        entryId: null,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    },
+  ]);
+}
+
+export async function dispatchScheduledBazarReminder(params: {
+  id: string;
+  userId: string;
+  actorUid: string;
+  messId: string;
+  titleKey:
+    | 'bazar_reminder_eve'
+    | 'bazar_reminder_morning'
+    | 'bazar_reminder_manager_tomorrow'
+    | 'bazar_unbooked_tomorrow';
+  titleBn: string;
+  bodyBn: string;
+  dateYMD: string;
+  bookingId: string | null;
+}): Promise<boolean> {
+  if (!params.userId || !params.actorUid) return false;
+  try {
+    await setDoc(doc(db, 'notifications', params.id), {
+      userId: params.userId,
+      messId: params.messId,
+      type: 'bazar',
+      category: 'bazar',
+      titleKey: params.titleKey,
+      title: params.titleBn,
+      body: params.bodyBn.slice(0, 400),
+      link: {
+        tab: 'bazar',
+        route: `/app/bazar-booking?mess=${params.messId}&date=${params.dateYMD}`,
+        entryId: params.bookingId,
+        messId: params.messId,
+      },
+      read: false,
+      createdAt: serverTimestamp(),
+      actorId: params.actorUid,
+    });
+    return true;
+  } catch (err) {
+    // Expected when deterministic doc already exists or offline
+    console.debug('Scheduled bazar reminder skipped:', err);
+    return false;
+  }
+}
+
+export async function cancelBookingReminderNotifications(params: {
+  uid: string;
+  bookingId: string;
+  dateYMD: string;
+}): Promise<void> {
+  if (!params.uid || !params.bookingId) return;
+  const candidateIds = [
+    `bkrem_${params.bookingId}_eve_${params.dateYMD}`.slice(0, 120),
+    `bkrem_${params.bookingId}_morn_${params.dateYMD}`.slice(0, 120),
+  ];
+  await Promise.all(
+    candidateIds.map((id) =>
+      deleteDoc(doc(db, 'notifications', id)).catch(() => {
+        // Ignore if doc does not exist or belongs to another user
+      })
+    )
+  );
+}
+
+export async function notifyMealRequestSubmitted(params: {
+  messId: string;
+  members: MessMember[];
+  actorUid: string;
+  actorName: string;
+  targetMemberName: string;
+  summaryText: string;
+  requestId: string;
+}): Promise<void> {
+  const managerUid = getMessManagerUid(params.members);
+  if (!managerUid || managerUid === params.actorUid) return;
+  const bodyPrefix =
+    params.actorName === params.targetMemberName
+      ? params.actorName
+      : `${params.actorName} (${params.targetMemberName})`;
+  await dispatchNotifications([
+    {
+      userId: managerUid,
+      messId: params.messId,
+      type: 'meal',
+      category: 'month',
+      titleKey: 'meal_req_new',
+      title: NOTIFICATION_TITLES.meal_req_new.bn,
+      body: `${bodyPrefix}: ${params.summaryText}`,
+      link: {
+        tab: 'meal',
+        route: `/app/meal?mess=${params.messId}&view=requests`,
+        entryId: params.requestId,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    },
+  ]);
+}
+
+export async function notifyMealRequestDecision(params: {
+  messId: string;
+  recipientUids: ReadonlyArray<string | null | undefined>;
+  actorUid: string;
+  approved: boolean;
+  summaryText: string;
+  requestId: string | null;
+}): Promise<void> {
+  const titleKey = params.approved ? 'meal_req_approved' : 'meal_req_rejected';
+  const uniqueRecipients = Array.from(
+    new Set(
+      params.recipientUids.filter(
+        (u): u is string => Boolean(u) && u !== params.actorUid
+      )
+    )
+  );
+  if (uniqueRecipients.length === 0) return;
+
+  await dispatchNotifications(
+    uniqueRecipients.map((userId) => ({
+      userId,
+      messId: params.messId,
+      type: 'meal',
+      category: 'month',
+      titleKey,
+      title: NOTIFICATION_TITLES[titleKey].bn,
+      body: params.summaryText,
+      link: {
+        tab: 'meal',
+        route: `/app/meal?mess=${params.messId}&view=requests`,
+        entryId: params.requestId,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    }))
+  );
+}
+
+export async function notifyMealRequestExpired(params: {
+  messId: string;
+  recipientUid: string | null | undefined;
+  actorUid: string;
+  summaryText: string;
+  requestId: string;
+}): Promise<void> {
+  if (!params.recipientUid) return;
+  await dispatchNotifications([
+    {
+      userId: params.recipientUid,
+      messId: params.messId,
+      type: 'meal',
+      category: 'month',
+      titleKey: 'meal_req_expired',
+      title: NOTIFICATION_TITLES.meal_req_expired.bn,
+      body: params.summaryText,
+      link: {
+        tab: 'meal',
+        route: `/app/meal?mess=${params.messId}&view=requests`,
+        entryId: params.requestId,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+      allowSelf: true,
+    },
+  ]);
+}
+
+export async function notifyMealSurveyStarted(params: {
+  messId: string;
+  messName: string;
+  dateYMD: string;
+  dateLabel: string;
+  members: MessMember[];
+  actorUid: string;
+  autoTriggered: boolean;
+}): Promise<void> {
+  const recipients = params.members
+    .filter(
+      (m) =>
+        m.status === 'active' &&
+        !m.isOffline &&
+        Boolean(m.uid) &&
+        (params.autoTriggered || m.uid !== params.actorUid)
+    )
+    .map((m) => m.uid as string);
+
+  if (recipients.length === 0) return;
+
+  await Promise.all(
+    recipients.map((userId) => {
+      const deterministicId = `msurvey_${params.messId}_${params.dateYMD}_${userId}`.slice(
+        0,
+        120
+      );
+      return setDoc(doc(db, 'notifications', deterministicId), {
+        userId,
+        messId: params.messId,
+        type: 'meal',
+        category: 'month',
+        titleKey: 'meal_survey_new',
+        title: NOTIFICATION_TITLES.meal_survey_new.bn,
+        body: `${params.messName} · ${params.dateLabel}-এর মিল জানান।`,
+        link: {
+          tab: 'meal',
+          route: `/app/meal?mess=${params.messId}&view=survey`,
+          entryId: params.dateYMD,
+          messId: params.messId,
+        },
+        read: false,
+        createdAt: serverTimestamp(),
+        actorId: params.actorUid,
+      }).catch(() => {
+        // Ignore if deterministic notification already exists or offline
+      });
+    })
+  );
+}
+
+export async function notifyMealSurveyReminder(params: {
+  messId: string;
+  messName: string;
+  dateYMD: string;
+  dateLabel: string;
+  notRepliedMembers: MessMember[];
+  actorUid: string;
+}): Promise<void> {
+  const recipients = params.notRepliedMembers
+    .filter(
+      (m) =>
+        m.status === 'active' &&
+        !m.isOffline &&
+        Boolean(m.uid) &&
+        m.uid !== params.actorUid
+    )
+    .map((m) => m.uid as string);
+
+  if (recipients.length === 0) return;
+
+  await dispatchNotifications(
+    recipients.map((userId) => ({
+      userId,
+      messId: params.messId,
+      type: 'meal',
+      category: 'month',
+      titleKey: 'meal_survey_reminder',
+      title: NOTIFICATION_TITLES.meal_survey_reminder.bn,
+      body: `${params.messName} · ${params.dateLabel}-এর মিল এখনো জানাননি।`,
+      link: {
+        tab: 'meal',
+        route: `/app/meal?mess=${params.messId}&view=survey`,
+        entryId: params.dateYMD,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    }))
+  );
+}
+
+export async function cancelSurveyReminderNotifications(params: {
+  messId: string;
+  dateYMD: string;
+  uid: string;
+}): Promise<void> {
+  if (!params.uid || !params.messId || !params.dateYMD) return;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'notifications'),
+        where('userId', '==', params.uid),
+        limit(100)
+      )
+    );
+    const matchingDocs = snap.docs.filter((d) => {
+      const data = d.data() as Record<string, unknown>;
+      if (data.read === true) return false;
+      if (data.messId !== params.messId) return false;
+      const titleKey = String(data.titleKey ?? '');
+      if (titleKey !== 'meal_survey_new' && titleKey !== 'meal_survey_reminder') {
+        return false;
+      }
+      const link =
+        data.link && typeof data.link === 'object'
+          ? (data.link as Record<string, unknown>)
+          : {};
+      return link.entryId === params.dateYMD;
+    });
+    if (matchingDocs.length === 0) return;
+    const batch = writeBatch(db);
+    for (const d of matchingDocs) {
+      batch.update(d.ref, { read: true });
+    }
+    await batch.commit();
+  } catch (err) {
+    console.debug('Survey reminder cleanup skipped:', err);
+  }
+}
+
+export async function notifyChatMentions(params: {
+  messId: string;
+  messName: string;
+  messageId: string;
+  actorUid: string;
+  actorName: string;
+  text: string;
+  mentionedUids: ReadonlyArray<string>;
+  members: ReadonlyArray<MessMember>;
+}): Promise<void> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+  if (!params.messId || !params.messageId || !params.actorUid) return;
+
+  const activeAppUids = new Set(
+    params.members
+      .filter((m) => m.status === 'active' && !m.isOffline && Boolean(m.uid))
+      .map((m) => m.uid as string)
+  );
+
+  const recipients = Array.from(new Set(params.mentionedUids)).filter(
+    (uid) => uid && uid !== params.actorUid && activeAppUids.has(uid)
+  );
+  if (recipients.length === 0) return;
+
+  const snippet = params.text.replace(/\s+/g, ' ').trim().slice(0, 140);
+  const body = snippet
+    ? `${params.messName} · ${params.actorName}: ${snippet}`.slice(0, 380)
+    : `${params.messName} · ${params.actorName} আপনাকে মেনশন করেছেন`;
+
+  await Promise.all(
+    recipients.map((userId) => {
+      const cleanMess = params.messId.slice(0, 30);
+      const cleanMsg = params.messageId.slice(0, 36);
+      const cleanUser = userId.slice(0, 36);
+      const docId = `chatm_${cleanMess}_${cleanMsg}_${cleanUser}`;
+      return setDoc(doc(db, 'notifications', docId), {
+        userId,
+        messId: params.messId,
+        type: 'chat',
+        category: 'notice',
+        titleKey: 'chat_mention',
+        title: NOTIFICATION_TITLES.chat_mention.bn,
+        body,
+        link: {
+          tab: 'more',
+          route: `/app/chat?mess=${params.messId}&msg=${params.messageId}`,
+          entryId: params.messageId,
+          messId: params.messId,
+        },
+        read: false,
+        createdAt: serverTimestamp(),
+        actorId: params.actorUid,
+      }).catch(() => {
+        // Ignore if already exists or transient offline failure
+      });
+    })
+  );
+}
+
+export async function notifyPollCreated(params: {
+  messId: string;
+  messName: string;
+  pollId: string;
+  question: string;
+  isElection: boolean;
+  actorUid: string;
+  members: ReadonlyArray<MessMember>;
+}): Promise<void> {
+  const recipients = params.members
+    .filter(
+      (m) =>
+        m.status === 'active' &&
+        !m.isOffline &&
+        Boolean(m.uid) &&
+        m.uid !== params.actorUid
+    )
+    .map((m) => m.uid as string);
+
+  if (recipients.length === 0) return;
+
+  const prefix = params.isElection ? 'ম্যানেজার নির্বাচন' : 'নতুন ভোট';
+  const body = `${params.messName} · ${prefix}: ${params.question}`.slice(0, 380);
+
+  await dispatchNotifications(
+    recipients.map((userId) => ({
+      userId,
+      messId: params.messId,
+      type: 'poll',
+      category: 'notice',
+      titleKey: 'poll_created',
+      title: NOTIFICATION_TITLES.poll_created.bn,
+      body,
+      link: {
+        tab: 'more',
+        route: `/app/polls?mess=${params.messId}&poll=${params.pollId}`,
+        entryId: params.pollId,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    }))
+  );
+}
+
+export async function notifyPollDeadlineReminder(params: {
+  messId: string;
+  messName: string;
+  pollId: string;
+  question: string;
+  nonVoterUids: ReadonlyArray<string>;
+  actorUid: string;
+  deterministicAuto3h?: boolean;
+}): Promise<void> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+  const cleanPollId = params.pollId.slice(0, 36);
+  const recipients = Array.from(new Set(params.nonVoterUids)).filter(Boolean);
+  if (recipients.length === 0) return;
+
+  const body = `${params.messName} · "${params.question.slice(0, 140)}" — এখনো ভোট দেননি।`.slice(
+    0,
+    380
+  );
+
+  if (params.deterministicAuto3h) {
+    await Promise.all(
+      recipients.map((userId) => {
+        const docId = `pollrem3h_${cleanPollId}_${userId.slice(0, 48)}`;
+        return setDoc(doc(db, 'notifications', docId), {
+          userId,
+          messId: params.messId,
+          type: 'poll',
+          category: 'notice',
+          titleKey: 'poll_deadline_3h',
+          title: NOTIFICATION_TITLES.poll_deadline_3h.bn,
+          body,
+          link: {
+            tab: 'more',
+            route: `/app/polls?mess=${params.messId}&poll=${params.pollId}`,
+            entryId: params.pollId,
+            messId: params.messId,
+          },
+          read: false,
+          createdAt: serverTimestamp(),
+          actorId: params.actorUid,
+        }).catch(() => {});
+      })
+    );
+    return;
+  }
+
+  await dispatchNotifications(
+    recipients.map((userId) => ({
+      userId,
+      messId: params.messId,
+      type: 'poll',
+      category: 'notice',
+      titleKey: 'poll_deadline_3h',
+      title: NOTIFICATION_TITLES.poll_deadline_3h.bn,
+      body,
+      allowSelf: true,
+      link: {
+        tab: 'more',
+        route: `/app/polls?mess=${params.messId}&poll=${params.pollId}`,
+        entryId: params.pollId,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    }))
+  );
+}
+
+export async function notifyPollResultPublished(params: {
+  messId: string;
+  messName: string;
+  pollId: string;
+  question: string;
+  resultSummary: string;
+  actorUid: string;
+  members: ReadonlyArray<MessMember>;
+}): Promise<void> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+  const recipients = params.members
+    .filter((m) => m.status === 'active' && !m.isOffline && Boolean(m.uid))
+    .map((m) => m.uid as string);
+
+  if (recipients.length === 0) return;
+
+  const body = `${params.messName} · ${params.question.slice(0, 120)} — ${params.resultSummary}`.slice(
+    0,
+    380
+  );
+  const cleanPollId = params.pollId.slice(0, 36);
+
+  await Promise.all(
+    recipients.map((userId) => {
+      const docId = `pollres_${cleanPollId}_${userId.slice(0, 48)}`;
+      return setDoc(doc(db, 'notifications', docId), {
+        userId,
+        messId: params.messId,
+        type: 'poll',
+        category: 'notice',
+        titleKey: 'poll_result',
+        title: NOTIFICATION_TITLES.poll_result.bn,
+        body,
+        link: {
+          tab: 'more',
+          route: `/app/polls?mess=${params.messId}&poll=${params.pollId}`,
+          entryId: params.pollId,
+          messId: params.messId,
+        },
+        read: false,
+        createdAt: serverTimestamp(),
+        actorId: params.actorUid,
+      }).catch(() => {});
+    })
+  );
+}
+
+export async function notifyHandoverOffer(params: {
+  messId: string;
+  messName: string;
+  toUid: string;
+  actorUid: string;
+  kind: 'election' | 'runnerup' | 'direct';
+  effectiveFrom: string | null;
+}): Promise<void> {
+  const titleKey =
+    params.kind === 'election'
+      ? 'election_handover_offer'
+      : params.kind === 'runnerup'
+        ? 'election_runnerup_offer'
+        : 'direct_transfer_offer';
+  const schedulePart = params.effectiveFrom
+    ? ` (${params.effectiveFrom} থেকে কার্যকর)`
+    : '';
+  const body =
+    params.kind === 'election'
+      ? `${params.messName} · ভোটে আপনি জয়ী হয়েছেন${schedulePart}। গ্রহণ করতে ট্যাপ করুন।`
+      : `${params.messName} · আপনাকে মেস ম্যানেজার করার অনুরোধ পাঠানো হয়েছে${schedulePart}।`;
+
+  await dispatchNotifications([
+    {
+      userId: params.toUid,
+      messId: params.messId,
+      type: 'poll',
+      category: 'notice',
+      titleKey,
+      title: NOTIFICATION_TITLES[titleKey].bn,
+      body: body.slice(0, 380),
+      link: {
+        tab: 'more',
+        route: `/app/polls?mess=${params.messId}`,
+        entryId: 'active',
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    },
+  ]);
+}
+
+export async function notifyHandoverDeclined(params: {
+  messId: string;
+  messName: string;
+  managerUid: string;
+  declinerUid: string;
+  declinerName: string;
+}): Promise<void> {
+  await dispatchNotifications([
+    {
+      userId: params.managerUid,
+      messId: params.messId,
+      type: 'poll',
+      category: 'notice',
+      titleKey: 'handover_declined',
+      title: NOTIFICATION_TITLES.handover_declined.bn,
+      body: `${params.messName} · ${params.declinerName} ম্যানেজার দায়িত্ব গ্রহণ করেননি।`,
+      link: {
+        tab: 'more',
+        route: `/app/polls?mess=${params.messId}`,
+        entryId: 'active',
+        messId: params.messId,
+      },
+      actorId: params.declinerUid,
+    },
+  ]);
+}
+
+export async function notifyManagerChanged(params: {
+  messId: string;
+  messName: string;
+  newManagerUid: string;
+  newManagerName: string;
+  actorUid: string;
+  members: ReadonlyArray<MessMember>;
+}): Promise<void> {
+  const recipients = params.members
+    .filter((m) => m.status === 'active' && !m.isOffline && Boolean(m.uid))
+    .map((m) => m.uid as string);
+  if (recipients.length === 0) return;
+
+  await dispatchNotifications(
+    recipients.map((userId) => ({
+      userId,
+      messId: params.messId,
+      type: 'member',
+      category: 'notice',
+      titleKey: 'manager_changed',
+      title: NOTIFICATION_TITLES.manager_changed.bn,
+      body: `${params.messName} · ${params.newManagerName} এখন নতুন মেস ম্যানেজার।`,
+      allowSelf: true,
+      link: {
+        tab: 'home',
+        route: `/app?mess=${params.messId}`,
+        entryId: params.newManagerUid,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    }))
+  );
+}
+
+export async function notifyHelperStatusChanged(params: {
+  messId: string;
+  messName: string;
+  targetUid: string;
+  actorUid: string;
+  assigned: boolean;
+}): Promise<void> {
+  const titleKey = params.assigned ? 'helper_assigned' : 'helper_removed';
+  await dispatchNotifications([
+    {
+      userId: params.targetUid,
+      messId: params.messId,
+      type: 'member',
+      category: 'notice',
+      titleKey,
+      title: NOTIFICATION_TITLES[titleKey].bn,
+      body: params.assigned
+        ? `${params.messName} · আপনি এখন সহ-ম্যানেজার হিসেবে বাজার, জমা, মিল ও নোটিশে সাহায্য করতে পারবেন।`
+        : `${params.messName} · আপনার সহ-ম্যানেজার দায়িত্ব সরানো হয়েছে।`,
+      link: {
+        tab: 'home',
+        route: `/app?mess=${params.messId}`,
+        entryId: params.targetUid,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    },
+  ]);
+}
+
+function resolveInviteeRecipients(
+  inviteeIds: ReadonlyArray<string>,
+  members: ReadonlyArray<MessMember>
+): string[] {
+  const activeUids = new Set(
+    members
+      .filter((m) => m.status === 'active' && !m.isOffline && Boolean(m.uid))
+      .map((m) => m.uid as string)
+  );
+  return inviteeIds.filter((uid) => activeUids.has(uid));
+}
+
+export async function notifyMeetingCreated(params: {
+  messId: string;
+  messName: string;
+  meetingId: string;
+  title: string;
+  dateTimeLabel: string;
+  recurringCount?: number;
+  actorUid: string;
+  inviteeIds: ReadonlyArray<string>;
+  members: ReadonlyArray<MessMember>;
+}): Promise<void> {
+  const recipients = resolveInviteeRecipients(params.inviteeIds, params.members).filter(
+    (uid) => uid !== params.actorUid
+  );
+  if (recipients.length === 0) return;
+  const repeatSuffix =
+    params.recurringCount && params.recurringCount > 1
+      ? ` (মোট ${params.recurringCount}টি সিরিজ মিটিং)`
+      : '';
+  const body = `${params.messName} · "${params.title.slice(0, 90)}" — ${params.dateTimeLabel}${repeatSuffix}`.slice(
+    0,
+    380
+  );
+
+  await dispatchNotifications(
+    recipients.map((userId) => ({
+      userId,
+      messId: params.messId,
+      type: 'meeting',
+      category: 'notice',
+      titleKey: 'meeting_created',
+      title: NOTIFICATION_TITLES.meeting_created.bn,
+      body,
+      link: {
+        tab: 'more',
+        route: `/app/meetings?mess=${params.messId}&meeting=${params.meetingId}`,
+        entryId: params.meetingId,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    }))
+  );
+}
+
+export async function notifyMeetingUpdatedOrCancelled(params: {
+  messId: string;
+  messName: string;
+  meetingId: string;
+  title: string;
+  dateTimeLabel: string;
+  kind: 'updated' | 'cancelled';
+  reason?: string | null;
+  seriesCount?: number;
+  actorUid: string;
+  inviteeIds: ReadonlyArray<string>;
+  members: ReadonlyArray<MessMember>;
+}): Promise<void> {
+  const recipients = resolveInviteeRecipients(params.inviteeIds, params.members).filter(
+    (uid) => uid !== params.actorUid
+  );
+  if (recipients.length === 0) return;
+
+  const titleKey = params.kind === 'cancelled' ? 'meeting_cancelled' : 'meeting_updated';
+  const seriesPart =
+    params.seriesCount && params.seriesCount > 1
+      ? ` (${params.seriesCount}টি মিটিং)`
+      : '';
+  const reasonPart =
+    params.kind === 'cancelled' && params.reason
+      ? ` · কারণ: ${params.reason}`
+      : '';
+  const body =
+    params.kind === 'cancelled'
+      ? `${params.messName} · "${params.title.slice(0, 80)}" (${params.dateTimeLabel}) বাতিল হয়েছে${seriesPart}${reasonPart}`.slice(
+          0,
+          380
+        )
+      : `${params.messName} · "${params.title.slice(0, 80)}" — নতুন সময়: ${params.dateTimeLabel}${seriesPart}`.slice(
+          0,
+          380
+        );
+
+  await dispatchNotifications(
+    recipients.map((userId) => ({
+      userId,
+      messId: params.messId,
+      type: 'meeting',
+      category: 'notice',
+      titleKey,
+      title: NOTIFICATION_TITLES[titleKey].bn,
+      body,
+      link: {
+        tab: 'more',
+        route: `/app/meetings?mess=${params.messId}&meeting=${params.meetingId}`,
+        entryId: params.meetingId,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    }))
+  );
+}
+
+export async function notifyMeetingReminder(params: {
+  messId: string;
+  messName: string;
+  meetingId: string;
+  title: string;
+  dateTimeLabel: string;
+  kind: '1d' | '1h' | 'manual';
+  actorUid: string;
+  inviteeIds: ReadonlyArray<string>;
+  members: ReadonlyArray<MessMember>;
+}): Promise<void> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+  const activeInvitees = resolveInviteeRecipients(params.inviteeIds, params.members);
+  const recipients =
+    params.kind === 'manual'
+      ? activeInvitees.filter((uid) => uid !== params.actorUid)
+      : activeInvitees;
+  if (recipients.length === 0) return;
+
+  const titleKey =
+    params.kind === '1d'
+      ? 'meeting_reminder_1d'
+      : params.kind === '1h'
+        ? 'meeting_reminder_1h'
+        : 'meeting_manual_reminder';
+  const body = `${params.messName} · "${params.title.slice(0, 90)}" — ${params.dateTimeLabel}`.slice(
+    0,
+    380
+  );
+
+  if (params.kind === '1d' || params.kind === '1h') {
+    const cleanMtgId = params.meetingId.slice(0, 36);
+    const prefix = params.kind === '1d' ? 'mtg1d' : 'mtg1h';
+    await Promise.all(
+      recipients.map((userId) => {
+        const docId = `${prefix}_${cleanMtgId}_${userId.slice(0, 48)}`;
+        return setDoc(doc(db, 'notifications', docId), {
+          userId,
+          messId: params.messId,
+          type: 'meeting',
+          category: 'notice',
+          titleKey,
+          title: NOTIFICATION_TITLES[titleKey].bn,
+          body,
+          link: {
+            tab: 'more',
+            route: `/app/meetings?mess=${params.messId}&meeting=${params.meetingId}`,
+            entryId: params.meetingId,
+            messId: params.messId,
+          },
+          read: false,
+          createdAt: serverTimestamp(),
+          actorId: params.actorUid,
+        }).catch(() => {});
+      })
+    );
+    return;
+  }
+
+  await dispatchNotifications(
+    recipients.map((userId) => ({
+      userId,
+      messId: params.messId,
+      type: 'meeting',
+      category: 'notice',
+      titleKey,
+      title: NOTIFICATION_TITLES[titleKey].bn,
+      body,
+      link: {
+        tab: 'more',
+        route: `/app/meetings?mess=${params.messId}&meeting=${params.meetingId}`,
+        entryId: params.meetingId,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    }))
+  );
+}
+
+export async function notifyMeetingMinutesPublished(params: {
+  messId: string;
+  messName: string;
+  meetingId: string;
+  title: string;
+  decisionCount: number;
+  actionCount: number;
+  actorUid: string;
+  inviteeIds: ReadonlyArray<string>;
+  members: ReadonlyArray<MessMember>;
+}): Promise<void> {
+  const recipients = resolveInviteeRecipients(params.inviteeIds, params.members).filter(
+    (uid) => uid !== params.actorUid
+  );
+  if (recipients.length === 0) return;
+
+  const body = `${params.messName} · "${params.title.slice(0, 90)}" — ${params.decisionCount}টি সিদ্ধান্ত ও ${params.actionCount}টি করণীয় প্রকাশিত হয়েছে।`.slice(
+    0,
+    380
+  );
+
+  await dispatchNotifications(
+    recipients.map((userId) => ({
+      userId,
+      messId: params.messId,
+      type: 'meeting',
+      category: 'notice',
+      titleKey: 'meeting_minutes_published',
+      title: NOTIFICATION_TITLES.meeting_minutes_published.bn,
+      body,
+      link: {
+        tab: 'more',
+        route: `/app/meetings?mess=${params.messId}&meeting=${params.meetingId}`,
+        entryId: params.meetingId,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    }))
+  );
+}
+
+
+
+

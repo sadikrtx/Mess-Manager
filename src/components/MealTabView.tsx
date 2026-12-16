@@ -1,16 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Calendar,
   CalendarRange,
   Check,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
+  Inbox,
   Loader2,
   Lock,
   Minus,
   Plus,
   Search,
+  Send,
   Settings,
   UserPlus,
   UtensilsCrossed,
@@ -50,13 +53,24 @@ import {
   type MealType,
 } from '../lib/mealEngine';
 import { fetchMealsForDate, saveMealEntry } from '../lib/mealService';
+import type { MealRequest, MealRequestType, MealSurvey } from '../lib/mealRequestEngine';
+import {
+  subscribeMessMealRequests,
+  subscribeMessSurveys,
+} from '../lib/mealRequestService';
 import type { MessMember, MessWithRole } from '../lib/messService';
 import { appendAuditLog } from '../lib/auditService';
 import { getLockedMonthToast } from '../lib/monthCloseEngine';
-import { notifyGuestMealAdded } from '../lib/notificationService';
+import {
+  notifyGuestMealAdded,
+  notifyManagerMealChanged,
+} from '../lib/notificationService';
 import { ClosedMonthLockBanner } from './ClosedMonthLockBanner';
 import { MealDatePickerModal } from './MealDatePickerModal';
 import { MealRangeSheet } from './MealRangeSheet';
+import { MealRequestSheet } from './MealRequestSheet';
+import { MealRequestsInbox } from './MealRequestsInbox';
+import { MealSurveyCard } from './MealSurveyCard';
 
 interface MealTabViewProps {
   mess: MessWithRole;
@@ -111,6 +125,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
   const { lang, t, bi } = usePreferences();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [clock, setClock] = useState(() => ({
     todayYMD: getTodayDhakaYMD(),
@@ -124,17 +139,62 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
   const [saveBadge, setSaveBadge] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [searchQuery, setSearchQuery] = useState('');
 
-  const [datePickerOpen, setDatePickerOpen] = useState(false);
-  const [rangeSheetOpen, setRangeSheetOpen] = useState(false);
-  const [guestModalMemberId, setGuestModalMemberId] = useState<string | null>(null);
-
-  const savedTimerRef = useRef<number | null>(null);
-  const saveCounterRef = useRef<number>(0);
-
   const settings = mess.mealSettings;
   const enabledMeals = useMemo(() => getEnabledMeals(settings), [settings]);
   const isActiveManager = mess.myRole === 'manager' && mess.myStatus === 'active';
+  const canManageMeals =
+    isActiveManager || (mess.myStatus === 'active' && mess.myIsHelper);
+  const mealAuditRole: 'manager' | 'member' = isActiveManager ? 'manager' : 'member';
+  const mealHelperPrefix = !isActiveManager && canManageMeals ? '[সহকারী] ' : '';
   const messQuery = `?mess=${mess.id}`;
+
+  const viewParam = searchParams.get('view');
+  const activeView: 'board' | 'requests' | 'survey' =
+    viewParam === 'requests' ? 'requests' : viewParam === 'survey' ? 'survey' : 'board';
+
+  const setActiveView = (nextView: 'board' | 'requests' | 'survey') => {
+    const next = new URLSearchParams(searchParams);
+    next.set('mess', mess.id);
+    if (nextView === 'board') {
+      next.delete('view');
+    } else {
+      next.set('view', nextView);
+    }
+    setSearchParams(next);
+  };
+
+  const memberFilterParam = searchParams.get('member');
+  useEffect(() => {
+    if (!memberFilterParam || !canManageMeals) return;
+    const match = members.find(
+      (m) => m.id === memberFilterParam || m.uid === memberFilterParam
+    );
+    if (match) {
+      setSearchQuery(match.name);
+    }
+  }, [memberFilterParam, members, canManageMeals]);
+
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
+  const [rangeSheetOpen, setRangeSheetOpen] = useState(false);
+  const [guestModalMemberId, setGuestModalMemberId] = useState<string | null>(null);
+  const [requestSheetState, setRequestSheetState] = useState<{
+    open: boolean;
+    defaultDateYMD: string;
+    defaultType: MealRequestType;
+    defaultMeals?: MealType[];
+  }>({
+    open: false,
+    defaultDateYMD: getTodayDhakaYMD(),
+    defaultType: 'off',
+  });
+
+  const [mealRequests, setMealRequests] = useState<MealRequest[]>([]);
+  const [requestsLoading, setRequestsLoading] = useState<boolean>(true);
+  const [surveys, setSurveys] = useState<MealSurvey[]>([]);
+  const [surveysLoading, setSurveysLoading] = useState<boolean>(true);
+
+  const savedTimerRef = useRef<number | null>(null);
+  const saveCounterRef = useRef<number>(0);
 
   // Tick Asia/Dhaka clock every 30s so cutoff locks activate automatically without refresh
   useEffect(() => {
@@ -184,6 +244,38 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
     };
   }, []);
 
+  useEffect(() => {
+    if (mess.myStatus === 'left') {
+      setMealRequests([]);
+      setSurveys([]);
+      setRequestsLoading(false);
+      setSurveysLoading(false);
+      return;
+    }
+    setRequestsLoading(true);
+    setSurveysLoading(true);
+    const unsubReqs = subscribeMessMealRequests(
+      mess.id,
+      (list) => {
+        setMealRequests(list);
+        setRequestsLoading(false);
+      },
+      () => setRequestsLoading(false)
+    );
+    const unsubSurveys = subscribeMessSurveys(
+      mess.id,
+      (list) => {
+        setSurveys(list);
+        setSurveysLoading(false);
+      },
+      () => setSurveysLoading(false)
+    );
+    return () => {
+      unsubReqs();
+      unsubSurveys();
+    };
+  }, [mess.id, mess.myStatus]);
+
   // 7-day strip covering the week (Sun..Sat) of selectedDate — fits mobile without horizontal scroll
   const weekDays = useMemo(() => {
     const wd = getWeekdayIndex(selectedDate);
@@ -195,6 +287,25 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
     () => (user ? members.find((m) => m.uid === user.uid) ?? null : null),
     [members, user]
   );
+
+  const pendingRequestsCount = useMemo(
+    () => mealRequests.filter((r) => r.status === 'pending').length,
+    [mealRequests]
+  );
+
+  const tomorrowYMD = useMemo(() => addDaysYMD(clock.todayYMD, 1), [clock.todayYMD]);
+  const unansweredActiveSurvey = useMemo(() => {
+    if (!user || !myMember || myMember.status !== 'active' || myMember.isOffline) {
+      return null;
+    }
+    for (const d of [tomorrowYMD, clock.todayYMD]) {
+      const s = surveys.find((item) => item.date === d);
+      if (s && !s.replies[user.uid]) {
+        return s;
+      }
+    }
+    return null;
+  }, [user, myMember, surveys, tomorrowYMD, clock.todayYMD]);
 
   // Overlay any queued offline meal toggles for this mess + selectedDate
   const effectiveEntriesByKey = useMemo(() => {
@@ -281,7 +392,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
     if (!user || isMonthClosed) return false;
     const resolved = daySummary.byMemberId.get(member.id);
     if (!resolved || resolved.eligibility !== 'eligible') return false;
-    if (isActiveManager) return true;
+    if (canManageMeals) return true;
     if (member.uid !== user.uid || mess.myStatus !== 'active') return false;
     return !isMealLockedForMember(meal, selectedDate, settings, clock);
   };
@@ -299,7 +410,15 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
       dinner: boolean;
       guests: MealGuests;
     },
-    auditMeta?: { text: string; before: string; after: string }
+    auditMeta?: {
+      text: string;
+      before: string;
+      after: string;
+      mealToggleNotif?: {
+        mealName: string;
+        turnedOn: boolean;
+      };
+    }
   ) => {
     if (!user) return;
     if (isMonthClosed) {
@@ -419,18 +538,35 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
             setSaveBadge('idle');
           }, 1800);
         }
-        // Record audit log only when manager edits another member's meal (not own normal toggles)
-        if (isActiveManager && targetMember.uid !== user.uid && auditMeta) {
+        // Record audit log when manager or helper edits another member's meal
+        if (canManageMeals && targetMember.uid !== user.uid && auditMeta) {
           void appendAuditLog(mess.id, {
             actorUid: user.uid,
             actorName: profile?.name || user.displayName || 'ম্যানেজার',
-            actorRole: 'manager',
+            actorRole: mealAuditRole,
             type: 'meal',
             monthKey: currentMonthRange.monthKey,
             memberId: targetMember.id,
-            text: auditMeta.text,
+            text: `${mealHelperPrefix}${auditMeta.text}`,
             before: auditMeta.before,
             after: auditMeta.after,
+          });
+        }
+        if (
+          canManageMeals &&
+          !targetMember.isOffline &&
+          targetMember.uid &&
+          targetMember.uid !== user.uid &&
+          auditMeta?.mealToggleNotif
+        ) {
+          void notifyManagerMealChanged({
+            messId: mess.id,
+            recipientUid: targetMember.uid,
+            actorUid: user.uid,
+            dateLabel: formatDisplayDate(selectedDate),
+            mealName: auditMeta.mealToggleNotif.mealName,
+            turnedOn: auditMeta.mealToggleNotif.turnedOn,
+            entryId: saved.id,
           });
         }
       })
@@ -472,6 +608,10 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
         text: `${member.name}-এর ${formatDisplayDate(selectedDate)} ${mealName} মিল ${nextVal ? 'চালু' : 'বন্ধ'} করেছেন`,
         before: prevVal ? 'চালু' : 'বন্ধ',
         after: nextVal ? 'চালু' : 'বন্ধ',
+        mealToggleNotif: {
+          mealName,
+          turnedOn: nextVal,
+        },
       }
     );
   };
@@ -512,8 +652,8 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
         after: `${nextCount} জন`,
       }
     );
-    // Notify target member when manager adds a guest meal on their behalf
-    if (isOnline && user && isActiveManager && delta > 0 && member.uid && member.uid !== user.uid) {
+    // Notify target member when manager or helper adds a guest meal on their behalf
+    if (isOnline && user && canManageMeals && delta > 0 && member.uid && member.uid !== user.uid) {
       void notifyGuestMealAdded({
         messId: mess.id,
         recipientUid: member.uid,
@@ -524,11 +664,8 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
     }
   };
 
-  const handleRangeApplied = (
-    written: MealEntry[],
-    daysCount: number,
-    turnOn: boolean
-  ) => {
+  const mergeMutatedEntries = (written: MealEntry[]) => {
+    if (written.length === 0) return;
     setEntriesByKey((prev) => {
       let changed = false;
       const next = new Map(prev);
@@ -540,6 +677,14 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
       }
       return changed ? next : prev;
     });
+  };
+
+  const handleRangeApplied = (
+    written: MealEntry[],
+    daysCount: number,
+    turnOn: boolean
+  ) => {
+    mergeMutatedEntries(written);
     showToast(
       bi(
         `${daysCount} দিনের মিল ${turnOn ? 'চালু' : 'বন্ধ'} হয়েছে ✓`,
@@ -590,8 +735,147 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
     return MEAL_LABELS[meal].short;
   };
 
+  const actorDisplayName =
+    profile?.name || user?.displayName || myMember?.name || bi('সদস্য', 'Member');
+  const canSubmitMealRequest = Boolean(
+    myMember && myMember.status === 'active' && !myMember.isOffline
+  );
+
   return (
     <div className="space-y-4 sm:space-y-5">
+      {/* Top Segmented Tabs: মিল বোর্ড / অনুরোধ / আজ কার কত মিল */}
+      <nav
+        aria-label={bi('মিল বিভাগ', 'Meal sections')}
+        className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-1.5 grid grid-cols-3 gap-1"
+      >
+        <button
+          type="button"
+          onClick={() => setActiveView('board')}
+          className={`min-h-[44px] px-2 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+            activeView === 'board'
+              ? 'bg-[#0B5D3B] text-white'
+              : 'text-[#5B6B62] hover:bg-[#F7F8F5] hover:text-[#14201A]'
+          }`}
+        >
+          <UtensilsCrossed className="w-4 h-4 shrink-0" />
+          <span className="truncate">{bi('মিল বোর্ড', 'Board')}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveView('requests')}
+          className={`min-h-[44px] px-2 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+            activeView === 'requests'
+              ? 'bg-[#0B5D3B] text-white'
+              : 'text-[#5B6B62] hover:bg-[#F7F8F5] hover:text-[#14201A]'
+          }`}
+        >
+          <Inbox className="w-4 h-4 shrink-0" />
+          <span className="truncate">{bi('অনুরোধ', 'Requests')}</span>
+          {pendingRequestsCount > 0 && (
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums shrink-0 ${
+                activeView === 'requests'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-[#FFF7ED] text-[#F97316]'
+              }`}
+            >
+              {pendingRequestsCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveView('survey')}
+          className={`min-h-[44px] px-2 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+            activeView === 'survey'
+              ? 'bg-[#0B5D3B] text-white'
+              : 'text-[#5B6B62] hover:bg-[#F7F8F5] hover:text-[#14201A]'
+          }`}
+        >
+          <ClipboardCheck className="w-4 h-4 shrink-0" />
+          <span className="truncate">{bi('আজ কার কত মিল', 'Survey')}</span>
+          {unansweredActiveSurvey && (
+            <span
+              aria-label={bi('উত্তর বাকি', 'Reply pending')}
+              className="w-2 h-2 rounded-full bg-[#F97316] shrink-0"
+            />
+          )}
+        </button>
+      </nav>
+
+      {activeView === 'requests' ? (
+        <>
+          {closedMonthRecord && <ClosedMonthLockBanner record={closedMonthRecord} />}
+          <MealRequestsInbox
+            messId={mess.id}
+            isManager={canManageMeals}
+            actorRole={mealAuditRole}
+            viewerUid={user?.uid ?? ''}
+            viewerName={actorDisplayName}
+            members={members}
+            settings={settings}
+            monthStartDay={mess.monthStartDay}
+            monthsByKey={monthsByKey}
+            requests={mealRequests}
+            loading={requestsLoading}
+            isMonthClosed={isMonthClosed}
+            onMealsMutated={mergeMutatedEntries}
+            onNewRequest={() =>
+              setRequestSheetState({
+                open: true,
+                defaultDateYMD: selectedDate,
+                defaultType: 'off',
+              })
+            }
+          />
+        </>
+      ) : activeView === 'survey' ? (
+        <>
+          {closedMonthRecord && <ClosedMonthLockBanner record={closedMonthRecord} />}
+          <MealSurveyCard
+            mess={mess}
+            members={members}
+            surveys={surveys}
+            loading={surveysLoading}
+            clock={clock}
+            monthsByKey={monthsByKey}
+            viewerUid={user?.uid ?? ''}
+            viewerName={actorDisplayName}
+            isManager={canManageMeals}
+            onMealsMutated={mergeMutatedEntries}
+          />
+        </>
+      ) : (
+        <>
+          {unansweredActiveSurvey && (
+            <button
+              type="button"
+              onClick={() => setActiveView('survey')}
+              className="w-full rounded-2xl bg-[#FFF7ED] border border-[#F97316]/30 hover:border-[#F97316]/55 px-4 py-3 text-left flex items-center justify-between gap-3 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-[#F97316] text-white flex items-center justify-center shrink-0">
+                  <ClipboardCheck className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-[#14201A] truncate">
+                    {bi(
+                      'আজ কার কত মিল জরিপ চলছে',
+                      'Daily meal survey is open'
+                    )}
+                  </div>
+                  <div className="text-xs font-medium text-[#9A3412] tabular-nums truncate">
+                    {formatDisplayDate(unansweredActiveSurvey.date, lang)} —{' '}
+                    {bi('ট্যাপ করে উত্তর দিন', 'Tap to submit your reply')}
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-[#C2410C] shrink-0" />
+            </button>
+          )}
+
       {/* 1. Date Header Bar + 7-Day Strip */}
       <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-3.5 sm:p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
@@ -809,9 +1093,27 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                             {formatMealNumber(weightVal)} {bi('মিল', 'meal')}
                           </span>
                           {!editable && lockText && (
-                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#5B6B62]">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#5B6B62]">
                               <Lock className="w-3.5 h-3.5" />
                               <span>{lockText}</span>
+                              {canSubmitMealRequest &&
+                                !isMonthClosed &&
+                                !canManageMeals && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setRequestSheetState({
+                                        open: true,
+                                        defaultDateYMD: selectedDate,
+                                        defaultType: isOn ? 'off' : 'on',
+                                        defaultMeals: [meal],
+                                      })
+                                    }
+                                    className="rounded-lg bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#F97316]/30 text-[#C2410C] px-2 py-0.5 text-[11px] font-bold cursor-pointer"
+                                  >
+                                    {bi('অনুরোধ করুন', 'Request')}
+                                  </button>
+                                )}
                             </span>
                           )}
                         </div>
@@ -910,31 +1212,63 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
         </section>
       )}
 
-      {/* 4. Range Off/On Trigger */}
-      {(isActiveManager || mess.myStatus === 'active') && (
-        <button
-          type="button"
-          aria-disabled={isMonthClosed}
-          onClick={() => {
-            if (isMonthClosed) {
-              showToast(getLockedMonthToast(lang));
-              return;
-            }
-            setRangeSheetOpen(true);
-          }}
-          className={`w-full min-h-[48px] px-5 rounded-2xl bg-white border border-[#E3E9E4] shadow-soft font-bold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors ${
-            isMonthClosed
-              ? 'text-[#5B6B62] opacity-65 cursor-not-allowed'
-              : 'hover:border-[#0B5D3B]/40 hover:bg-[#EAF4EE]/40 text-[#0B5D3B] cursor-pointer'
+      {/* 4. Range Off/On + Meal Request Triggers */}
+      {(canManageMeals || mess.myStatus === 'active') && (
+        <div
+          className={`grid gap-3 ${
+            canSubmitMealRequest ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'
           }`}
         >
-          {isMonthClosed ? (
-            <Lock className="w-4 h-4" />
-          ) : (
-            <CalendarRange className="w-5 h-5" />
+          <button
+            type="button"
+            aria-disabled={isMonthClosed}
+            onClick={() => {
+              if (isMonthClosed) {
+                showToast(getLockedMonthToast(lang));
+                return;
+              }
+              setRangeSheetOpen(true);
+            }}
+            className={`w-full min-h-[48px] px-5 rounded-2xl bg-white border border-[#E3E9E4] shadow-soft font-bold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors ${
+              isMonthClosed
+                ? 'text-[#5B6B62] opacity-65 cursor-not-allowed'
+                : 'hover:border-[#0B5D3B]/40 hover:bg-[#EAF4EE]/40 text-[#0B5D3B] cursor-pointer'
+            }`}
+          >
+            {isMonthClosed ? (
+              <Lock className="w-4 h-4" />
+            ) : (
+              <CalendarRange className="w-5 h-5" />
+            )}
+            <span>{bi('একসাথে বন্ধ/চালু', 'Bulk ON / OFF')}</span>
+          </button>
+
+          {canSubmitMealRequest && (
+            <button
+              type="button"
+              aria-disabled={isMonthClosed}
+              onClick={() => {
+                if (isMonthClosed) {
+                  showToast(getLockedMonthToast(lang));
+                  return;
+                }
+                setRequestSheetState({
+                  open: true,
+                  defaultDateYMD: selectedDate,
+                  defaultType: 'off',
+                });
+              }}
+              className={`w-full min-h-[48px] px-5 rounded-2xl bg-white border border-[#E3E9E4] shadow-soft font-bold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors ${
+                isMonthClosed
+                  ? 'text-[#5B6B62] opacity-65 cursor-not-allowed'
+                  : 'hover:border-[#F97316]/50 hover:bg-[#FFF7ED]/60 text-[#C2410C] cursor-pointer'
+              }`}
+            >
+              <Send className="w-4 h-4" />
+              <span>{bi('মিল / অতিথি অনুরোধ', 'Meal / guest request')}</span>
+            </button>
           )}
-          <span>{bi('একসাথে বন্ধ/চালু', 'Bulk ON / OFF')}</span>
-        </button>
+        </div>
       )}
 
       {/* 5. Everyone's Board ("সবার মিল") */}
@@ -1017,7 +1351,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                               {bi('অতিথি', 'Guest')} +{totalMemberGuests}
                             </span>
                           )}
-                          {isActiveManager && (
+                          {canManageMeals && (
                             <button
                               type="button"
                               aria-disabled={isMonthClosed}
@@ -1160,6 +1494,11 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                                 {t('common.manager')}
                               </span>
                             )}
+                            {member.isHelper && member.role !== 'manager' && (
+                              <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] border border-[#0B5D3B]/25 px-2 py-0.5 text-[10px] font-semibold shrink-0">
+                                {t('role.helper')}
+                              </span>
+                            )}
                             {member.isOffline && (
                               <span className="rounded-full bg-[#F7F8F5] border border-[#E3E9E4] text-[#5B6B62] px-2 py-0.5 text-[10px] font-semibold shrink-0">
                                 {t('common.offline')}
@@ -1206,7 +1545,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                       })}
 
                       <div className="flex justify-center">
-                        {isActiveManager ? (
+                        {canManageMeals ? (
                           <button
                             type="button"
                             aria-disabled={isMonthClosed}
@@ -1295,6 +1634,8 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
         </div>
         <ChevronRight className="w-5 h-5 text-[#0B5D3B] shrink-0" />
       </button>
+        </>
+      )}
 
       {/* Calendar Picker Modal */}
       <MealDatePickerModal
@@ -1310,7 +1651,8 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
         open={rangeSheetOpen}
         messId={mess.id}
         actorUid={user?.uid ?? ''}
-        isManager={isActiveManager}
+        isManager={canManageMeals}
+        actorRole={mealAuditRole}
         todayYMD={clock.todayYMD}
         members={members}
         myMember={myMember}
@@ -1319,8 +1661,8 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
         onClose={() => setRangeSheetOpen(false)}
       />
 
-      {/* Manager Quick Guest Modal for Any Member */}
-      {isActiveManager && guestModalMember && guestModalResolved && (
+      {/* Manager / Helper Quick Guest Modal for Any Member */}
+      {canManageMeals && guestModalMember && guestModalResolved && (
         <div
           role="dialog"
           aria-modal="true"
@@ -1394,6 +1736,32 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
             </button>
           </div>
         </div>
+      )}
+
+      {/* Meal Request Modal / Sheet */}
+      {canSubmitMealRequest && (
+        <MealRequestSheet
+          open={requestSheetState.open}
+          messId={mess.id}
+          actorUid={user?.uid ?? ''}
+          actorName={actorDisplayName}
+          isManager={canManageMeals}
+          actorRole={mealAuditRole}
+          todayYMD={clock.todayYMD}
+          nowHHMM={clock.nowHHMM}
+          defaultDateYMD={requestSheetState.defaultDateYMD}
+          defaultType={requestSheetState.defaultType}
+          defaultMeals={requestSheetState.defaultMeals}
+          members={members}
+          myMember={myMember}
+          settings={settings}
+          monthStartDay={mess.monthStartDay}
+          monthsByKey={monthsByKey}
+          onSubmitted={(res) => mergeMutatedEntries(res.writtenEntries)}
+          onClose={() =>
+            setRequestSheetState((prev) => ({ ...prev, open: false }))
+          }
+        />
       )}
     </div>
   );

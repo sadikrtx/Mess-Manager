@@ -3,6 +3,7 @@ import {
   addDaysYMD,
   formatDisplayDate,
   formatShortDayMonth,
+  isValidHHMM,
   isValidYMD,
   timestampToDhakaYMD,
 } from './dateUtils';
@@ -11,8 +12,16 @@ export type BazarSource = 'fund' | 'own';
 export type BazarStatus = 'approved' | 'pending' | 'void' | 'rejected';
 export type BazarFilter = 'all' | 'fund' | 'own' | 'mine';
 
+export interface BazarReminderTimes {
+  eveBeforeHHMM: string;
+  morningOfHHMM: string;
+}
+
 export interface BazarSettings {
   approvalRequired: boolean;
+  bookingMultiPerDay: boolean;
+  reminderEnabled: boolean;
+  reminderTimes: BazarReminderTimes;
 }
 
 export interface BazarEntry {
@@ -70,6 +79,12 @@ export interface BazarDateGroup {
 
 export const DEFAULT_BAZAR_SETTINGS: BazarSettings = {
   approvalRequired: false,
+  bookingMultiPerDay: false,
+  reminderEnabled: true,
+  reminderTimes: {
+    eveBeforeHHMM: '20:00',
+    morningOfHHMM: '07:00',
+  },
 };
 
 export const BAZAR_CONSTRAINTS = {
@@ -172,11 +187,36 @@ export function formatTaka(amount: number): string {
  */
 export function normalizeBazarSettings(raw?: unknown): BazarSettings {
   if (!raw || typeof raw !== 'object') {
-    return { ...DEFAULT_BAZAR_SETTINGS };
+    return {
+      ...DEFAULT_BAZAR_SETTINGS,
+      reminderTimes: { ...DEFAULT_BAZAR_SETTINGS.reminderTimes },
+    };
   }
   const obj = raw as Record<string, unknown>;
+  const rawTimes =
+    obj.reminderTimes && typeof obj.reminderTimes === 'object'
+      ? (obj.reminderTimes as Record<string, unknown>)
+      : {};
+  const eveBeforeHHMM =
+    typeof rawTimes.eveBeforeHHMM === 'string' && isValidHHMM(rawTimes.eveBeforeHHMM)
+      ? rawTimes.eveBeforeHHMM.trim()
+      : DEFAULT_BAZAR_SETTINGS.reminderTimes.eveBeforeHHMM;
+  const morningOfHHMM =
+    typeof rawTimes.morningOfHHMM === 'string' && isValidHHMM(rawTimes.morningOfHHMM)
+      ? rawTimes.morningOfHHMM.trim()
+      : DEFAULT_BAZAR_SETTINGS.reminderTimes.morningOfHHMM;
+
   return {
     approvalRequired: Boolean(obj.approvalRequired),
+    bookingMultiPerDay: Boolean(obj.bookingMultiPerDay),
+    reminderEnabled:
+      typeof obj.reminderEnabled === 'boolean'
+        ? obj.reminderEnabled
+        : DEFAULT_BAZAR_SETTINGS.reminderEnabled,
+    reminderTimes: {
+      eveBeforeHHMM,
+      morningOfHHMM,
+    },
   };
 }
 

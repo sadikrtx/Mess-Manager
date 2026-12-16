@@ -16,6 +16,7 @@ import {
 import { createDeposit, updateDeposit } from '../lib/financeService';
 import { appendAuditLog } from '../lib/auditService';
 import { getLockedMonthToast } from '../lib/monthCloseEngine';
+import { notifyManagerDepositAdded } from '../lib/notificationService';
 import { buildMemberLookupById, type MessMember, type MessWithRole } from '../lib/messService';
 import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
@@ -28,6 +29,7 @@ interface DepositEntrySheetProps {
   members: MessMember[];
   managerUid: string;
   editingDeposit: DepositEntry | null;
+  defaultMemberId?: string | null;
   viewedMonthEnd: string;
   onClose: () => void;
   onSaved: (savedDate: string) => void;
@@ -39,6 +41,7 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
   members,
   managerUid,
   editingDeposit,
+  defaultMemberId = null,
   viewedMonthEnd,
   onClose,
   onSaved,
@@ -100,7 +103,8 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
       setNote(editingDeposit.note ?? '');
       setFormError(null);
     } else {
-      setMemberId('');
+      const preselected = defaultMemberId ? memberById.get(defaultMemberId) : null;
+      setMemberId(preselected && preselected.status === 'active' ? preselected.id : '');
       setAmountRaw('');
       setDate(defaultDate);
       setMethodChip('নগদ');
@@ -108,7 +112,7 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
       setNote('');
       setFormError(null);
     }
-  }, [open, editingDeposit, defaultDate, memberById]);
+  }, [open, editingDeposit, defaultMemberId, defaultDate, memberById]);
 
   useEffect(() => {
     if (!open) return;
@@ -166,6 +170,10 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
       user?.displayName ||
       members.find((m) => m.uid === managerUid)?.name ||
       'ম্যানেজার';
+    const isActualManager =
+      mess.myRole === 'manager' && mess.myStatus === 'active';
+    const auditRole: 'manager' | 'member' = isActualManager ? 'manager' : 'member';
+    const helperPrefix = !isActualManager ? '[সহকারী] ' : '';
     const targetMemberName =
       memberById.get(memberId)?.name ?? 'সদস্য';
 
@@ -186,11 +194,11 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
         void appendAuditLog(mess.id, {
           actorUid: managerUid,
           actorName,
-          actorRole: 'manager',
+          actorRole: auditRole,
           type: 'deposit',
           monthKey: targetMonthKey,
           memberId,
-          text: `${targetMemberName}-এর ${formatShortDayMonth(date)} তারিখের জমা বদলেছেন`,
+          text: `${helperPrefix}${targetMemberName}-এর ${formatShortDayMonth(date)} তারিখের জমা বদলেছেন`,
           before: `${formatTaka(editingDeposit.amount)} (${editingDeposit.method})`,
           after: `${formatTaka(validation.parsedAmount)} (${resolvedMethod})`,
         });
@@ -198,7 +206,7 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
         onSaved(date);
         onClose();
       } else {
-        await createDeposit({
+        const created = await createDeposit({
           messId: mess.id,
           managerUid,
           memberId,
@@ -210,14 +218,30 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
         void appendAuditLog(mess.id, {
           actorUid: managerUid,
           actorName,
-          actorRole: 'manager',
+          actorRole: auditRole,
           type: 'deposit',
           monthKey: targetMonthKey,
           memberId,
-          text: `${targetMemberName}-এর জমা যোগ করেছেন (${formatTaka(validation.parsedAmount)}, ${resolvedMethod})`,
+          text: `${helperPrefix}${targetMemberName}-এর জমা যোগ করেছেন (${formatTaka(validation.parsedAmount)}, ${resolvedMethod})`,
           before: null,
           after: formatTaka(validation.parsedAmount),
         });
+        const targetMemberObj = memberById.get(memberId);
+        if (
+          targetMemberObj &&
+          !targetMemberObj.isOffline &&
+          targetMemberObj.uid &&
+          targetMemberObj.uid !== managerUid
+        ) {
+          void notifyManagerDepositAdded({
+            messId: mess.id,
+            recipientUid: targetMemberObj.uid,
+            actorUid: managerUid,
+            amount: validation.parsedAmount,
+            method: resolvedMethod,
+            entryId: created.id,
+          });
+        }
         showToast(bi('জমা যোগ হয়েছে ✓', 'Deposit added ✓'));
         onSaved(date);
         onClose();

@@ -101,6 +101,9 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
 
   const isActiveMember = mess.myStatus === 'active';
   const isActiveManager = mess.myRole === 'manager' && isActiveMember;
+  const canManageBazar = isActiveManager || (isActiveMember && mess.myIsHelper);
+  const bazarAuditRole: 'manager' | 'member' = isActiveManager ? 'manager' : 'member';
+  const bazarHelperPrefix = !isActiveManager && canManageBazar ? '[সহকারী] ' : '';
   const todayYMD = getTodayDhakaYMD();
 
   const memberById = buildMemberLookupById(members);
@@ -115,7 +118,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
   const allowEdit = canEditBazarEntry({
     entry,
     actorUid,
-    isActiveManager,
+    isActiveManager: canManageBazar,
     isActiveMember,
     approvalRequired: mess.bazarSettings.approvalRequired,
     todayYMD,
@@ -140,7 +143,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
       showToast(getLockedMonthToast(lang));
       return;
     }
-    if (busy || !isActiveManager) return;
+    if (busy || !canManageBazar) return;
     setBusy(true);
     setActionError(null);
     try {
@@ -152,11 +155,11 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
       void appendAuditLog(mess.id, {
         actorUid,
         actorName,
-        actorRole: 'manager',
+        actorRole: bazarAuditRole,
         type: 'bazar',
         monthKey: entryMonthKey,
         memberId: entry.memberId,
-        text: `${shopperName}-এর ${formatShortDayMonth(entry.date)} তারিখের বাজার (${formatTaka(entry.amount)}) অনুমোদন করেছেন`,
+        text: `${bazarHelperPrefix}${shopperName}-এর ${formatShortDayMonth(entry.date)} তারিখের বাজার (${formatTaka(entry.amount)}) অনুমোদন করেছেন`,
         before: 'অপেক্ষমাণ',
         after: 'অনুমোদিত',
       });
@@ -189,7 +192,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
       showToast(getLockedMonthToast(lang));
       return;
     }
-    if (busy || !isActiveManager) return;
+    if (busy || !canManageBazar) return;
     setBusy(true);
     setActionError(null);
     try {
@@ -212,11 +215,11 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
       void appendAuditLog(mess.id, {
         actorUid,
         actorName,
-        actorRole: 'manager',
+        actorRole: bazarAuditRole,
         type: 'bazar',
         monthKey: entryMonthKey,
         memberId: entry.memberId,
-        text: `${shopperName}-এর ${formatShortDayMonth(entry.date)} তারিখের বাজার (${formatTaka(entry.amount)}) বাতিল করেছেন${reason.trim() ? ` — ${reason.trim()}` : ''}`,
+        text: `${bazarHelperPrefix}${shopperName}-এর ${formatShortDayMonth(entry.date)} তারিখের বাজার (${formatTaka(entry.amount)}) বাতিল করেছেন${reason.trim() ? ` — ${reason.trim()}` : ''}`,
         before: BAZAR_STATUS_LABELS[entry.status],
         after: 'বাতিল',
       });
@@ -453,7 +456,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
             </div>
 
             {/* Void / Reject Confirmation Box */}
-            {confirmMode !== 'none' && isActiveManager && (
+            {confirmMode !== 'none' && canManageBazar && (
               <div className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/25 p-4 space-y-3">
                 <div className="text-sm font-bold text-[#991B1B]">
                   {bi('এই বাজার বাতিল করতে চান?', 'Cancel this bazar entry?')}
@@ -495,7 +498,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
             {/* Action Buttons */}
             {confirmMode === 'none' && (
               <div className="flex flex-wrap gap-2.5 pt-1 pb-safe">
-                {isActiveManager && isPending && (
+                {canManageBazar && isPending && (
                   <button
                     type="button"
                     disabled={busy}
@@ -544,7 +547,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
                   </button>
                 )}
 
-                {isActiveManager && !isCancelled && (
+                {canManageBazar && !isCancelled && (
                   <button
                     type="button"
                     disabled={busy}

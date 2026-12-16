@@ -68,6 +68,11 @@ service cloud.firestore {
       return string(d.year()) + '-' + pad2(d.month()) + '-' + pad2(d.day());
     }
 
+    function dhakaTwoDaysAgoYMD() {
+      let d = request.time + duration.value(6, 'h') - duration.value(2, 'd');
+      return string(d.year()) + '-' + pad2(d.month()) + '-' + pad2(d.day());
+    }
+
     function dhakaTomorrowYMD() {
       let d = request.time + duration.value(6, 'h') + duration.value(1, 'd');
       return string(d.year()) + '-' + pad2(d.month()) + '-' + pad2(d.day());
@@ -75,6 +80,11 @@ service cloud.firestore {
 
     function dhakaMaxFutureYMD() {
       let d = request.time + duration.value(6, 'h') + duration.value(30, 'd');
+      return string(d.year()) + '-' + pad2(d.month()) + '-' + pad2(d.day());
+    }
+
+    function dhakaBookingMaxFutureYMD() {
+      let d = request.time + duration.value(6, 'h') + duration.value(65, 'd');
       return string(d.year()) + '-' + pad2(d.month()) + '-' + pad2(d.day());
     }
 
@@ -183,6 +193,37 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)).data.role == 'manager';
     }
 
+    function isMessHelper(messId) {
+      return isActiveMessMember(messId)
+        && get(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)).data.role == 'member'
+        && 'isHelper' in get(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)).data
+        && get(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)).data.isHelper == true
+        && (!('isOffline' in get(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)).data)
+          || get(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)).data.isOffline != true);
+    }
+
+    function isMessManagerOrHelper(messId) {
+      return isMessManager(messId) || isMessHelper(messId);
+    }
+
+    function isOfflineMessMember(messId, memberId) {
+      return !exists(/databases/$(database)/documents/messes/$(messId)/members/$(memberId))
+        || ('isOffline' in get(/databases/$(database)/documents/messes/$(messId)/members/$(memberId)).data
+          && get(/databases/$(database)/documents/messes/$(messId)/members/$(memberId)).data.isOffline == true)
+        || get(/databases/$(database)/documents/messes/$(messId)/members/$(memberId)).data.uid == null;
+    }
+
+    function messPollMemberCreate(messData) {
+      return ('pollMemberCreate' in messData) && messData.pollMemberCreate == true;
+    }
+
+    function messManagerInactive30d(messId) {
+      let m = get(/databases/$(database)/documents/messes/$(messId)).data;
+      return ('managerLastActiveAt' in m && m.managerLastActiveAt != null)
+        ? request.time >= m.managerLastActiveAt + duration.value(30, 'd')
+        : request.time >= m.createdAt + duration.value(30, 'd');
+    }
+
     // Prompt 8: Mess-month lock helpers (respecting mess.monthStartDay)
     function messStartDay(messId) {
       let m = get(/databases/$(database)/documents/messes/$(messId)).data;
@@ -221,7 +262,17 @@ service cloud.firestore {
     function isValidMealSettings(ms) {
       return ms is map
         && ms.keys().hasAll(['breakfastEnabled', 'weights', 'cutoffs'])
-        && ms.keys().hasOnly(['breakfastEnabled', 'weights', 'cutoffs'])
+        && ms.keys().hasOnly([
+          'breakfastEnabled',
+          'weights',
+          'cutoffs',
+          'requireApprovalForRequests',
+          'autoApproveGuestMax',
+          'allowPastDateRequests',
+          'autoExpireRequests',
+          'surveyAutoEnabled',
+          'surveyAutoTimeHHMM'
+        ])
         && ms.breakfastEnabled is bool
         && ms.weights is map
         && ms.weights.keys().hasAll(['breakfast', 'lunch', 'dinner'])
@@ -234,14 +285,31 @@ service cloud.firestore {
         && ms.cutoffs.keys().hasOnly(['breakfast', 'lunch', 'dinner'])
         && isValidHHMM(ms.cutoffs.breakfast)
         && isValidHHMM(ms.cutoffs.lunch)
-        && isValidHHMM(ms.cutoffs.dinner);
+        && isValidHHMM(ms.cutoffs.dinner)
+        && (!('requireApprovalForRequests' in ms) || ms.requireApprovalForRequests is bool)
+        && (!('autoApproveGuestMax' in ms) || (ms.autoApproveGuestMax is int && ms.autoApproveGuestMax >= 0 && ms.autoApproveGuestMax <= 10))
+        && (!('allowPastDateRequests' in ms) || ms.allowPastDateRequests is bool)
+        && (!('autoExpireRequests' in ms) || ms.autoExpireRequests is bool)
+        && (!('surveyAutoEnabled' in ms) || ms.surveyAutoEnabled is bool)
+        && (!('surveyAutoTimeHHMM' in ms) || isValidHHMM(ms.surveyAutoTimeHHMM));
+    }
+
+    function isValidBazarReminderTimes(rt) {
+      return rt is map
+        && rt.keys().hasAll(['eveBeforeHHMM', 'morningOfHHMM'])
+        && rt.keys().hasOnly(['eveBeforeHHMM', 'morningOfHHMM'])
+        && isValidHHMM(rt.eveBeforeHHMM)
+        && isValidHHMM(rt.morningOfHHMM);
     }
 
     function isValidBazarSettings(bs) {
       return bs is map
         && bs.keys().hasAll(['approvalRequired'])
-        && bs.keys().hasOnly(['approvalRequired'])
-        && bs.approvalRequired is bool;
+        && bs.keys().hasOnly(['approvalRequired', 'bookingMultiPerDay', 'reminderEnabled', 'reminderTimes'])
+        && bs.approvalRequired is bool
+        && (!('bookingMultiPerDay' in bs) || bs.bookingMultiPerDay is bool)
+        && (!('reminderEnabled' in bs) || bs.reminderEnabled is bool)
+        && (!('reminderTimes' in bs) || isValidBazarReminderTimes(bs.reminderTimes));
     }
 
     function isValidDutyTypeConfig(dc) {
@@ -272,10 +340,66 @@ service cloud.firestore {
         : false;
     }
 
+    function messBookingMultiPerDay(messData) {
+      return ('bazarSettings' in messData && messData.bazarSettings is map && 'bookingMultiPerDay' in messData.bazarSettings)
+        ? messData.bazarSettings.bookingMultiPerDay == true
+        : false;
+    }
+
+    function messChatEnabled(messData) {
+      return !('chatEnabled' in messData) || messData.chatEnabled != false;
+    }
+
+    function messChatManagerOnly(messData) {
+      return ('chatManagerOnly' in messData) && messData.chatManagerOnly == true;
+    }
+
     function messBreakfastEnabled(messData) {
       return ('mealSettings' in messData && messData.mealSettings is map && 'breakfastEnabled' in messData.mealSettings)
         ? messData.mealSettings.breakfastEnabled
         : true;
+    }
+
+    function messRequireApprovalForRequests(messData) {
+      return ('mealSettings' in messData && messData.mealSettings is map && 'requireApprovalForRequests' in messData.mealSettings)
+        ? messData.mealSettings.requireApprovalForRequests == true
+        : true;
+    }
+
+    function messAutoApproveGuestMax(messData) {
+      return ('mealSettings' in messData
+          && messData.mealSettings is map
+          && 'autoApproveGuestMax' in messData.mealSettings
+          && messData.mealSettings.autoApproveGuestMax is int)
+        ? messData.mealSettings.autoApproveGuestMax
+        : 0;
+    }
+
+    function messAllowPastDateRequests(messData) {
+      return ('mealSettings' in messData && messData.mealSettings is map && 'allowPastDateRequests' in messData.mealSettings)
+        ? messData.mealSettings.allowPastDateRequests == true
+        : false;
+    }
+
+    function messAutoExpireRequests(messData) {
+      return ('mealSettings' in messData && messData.mealSettings is map && 'autoExpireRequests' in messData.mealSettings)
+        ? messData.mealSettings.autoExpireRequests == true
+        : true;
+    }
+
+    function messSurveyAutoEnabled(messData) {
+      return ('mealSettings' in messData && messData.mealSettings is map && 'surveyAutoEnabled' in messData.mealSettings)
+        ? messData.mealSettings.surveyAutoEnabled == true
+        : false;
+    }
+
+    function messSurveyAutoTimeHHMM(messData) {
+      return ('mealSettings' in messData
+          && messData.mealSettings is map
+          && 'surveyAutoTimeHHMM' in messData.mealSettings
+          && isValidHHMM(messData.mealSettings.surveyAutoTimeHHMM))
+        ? messData.mealSettings.surveyAutoTimeHHMM
+        : '21:00';
     }
 
     function messWeightBreakfast(messData) {
@@ -429,6 +553,42 @@ service cloud.firestore {
           || (prev.lunch == true && prev.guests.lunch == 0))
         && (!isDinnerLockedForMember(prev.date, messData)
           || (prev.dinner == true && prev.guests.dinner == 0));
+    }
+
+    function memberAutoApproveGuestsCreateAllowed(messData, next) {
+      let maxG = messAutoApproveGuestMax(messData);
+      let defaultB = messBreakfastEnabled(messData);
+      return maxG > 0
+        && next.date >= dhakaTodayYMD()
+        && next.date <= dhakaMaxFutureYMD()
+        && memberMatchesMessWeights(messData, next)
+        && (!isBreakfastLockedForMember(next.date, messData) || next.breakfast == defaultB)
+        && (!isLunchLockedForMember(next.date, messData) || next.lunch == true)
+        && (!isDinnerLockedForMember(next.date, messData) || next.dinner == true)
+        && next.guests.breakfast <= maxG
+        && next.guests.lunch <= maxG
+        && next.guests.dinner <= maxG;
+    }
+
+    function memberAutoApproveGuestsUpdateAllowed(messData, prev, next) {
+      let maxG = messAutoApproveGuestMax(messData);
+      return maxG > 0
+        && next.date >= dhakaTodayYMD()
+        && next.date <= dhakaMaxFutureYMD()
+        && memberMatchesMessWeights(messData, next)
+        && (!isBreakfastLockedForMember(next.date, messData) || next.breakfast == prev.breakfast)
+        && (!isLunchLockedForMember(next.date, messData) || next.lunch == prev.lunch)
+        && (!isDinnerLockedForMember(next.date, messData) || next.dinner == prev.dinner)
+        && next.guests.breakfast <= prev.guests.breakfast + maxG
+        && next.guests.lunch <= prev.guests.lunch + maxG
+        && next.guests.dinner <= prev.guests.dinner + maxG;
+    }
+
+    function memberAutoApproveAllCreateAllowed(messData, next) {
+      return !messRequireApprovalForRequests(messData)
+        && next.date <= dhakaMaxFutureYMD()
+        && (next.date >= dhakaTodayYMD() || messAllowPastDateRequests(messData))
+        && memberMatchesMessWeights(messData, next);
     }
 
     // Validation Blueprint: BazarEntry
@@ -862,7 +1022,11 @@ service cloud.firestore {
           'deactivatedReason',
           'deactivatedAt',
           'deactivatedBy',
-          'lastActivityAt'
+          'lastActivityAt',
+          'managerLastActiveAt',
+          'chatEnabled',
+          'chatManagerOnly',
+          'pollMemberCreate'
         ])
         && data.name is string
         && data.name.size() >= 1
@@ -886,7 +1050,11 @@ service cloud.firestore {
         && (!('deactivatedReason' in data) || data.deactivatedReason == null || (data.deactivatedReason is string && data.deactivatedReason.size() <= 300))
         && (!('deactivatedAt' in data) || data.deactivatedAt == null || data.deactivatedAt is timestamp)
         && (!('deactivatedBy' in data) || data.deactivatedBy == null || (data.deactivatedBy is string && data.deactivatedBy.size() <= 254))
-        && (!('lastActivityAt' in data) || data.lastActivityAt == null || data.lastActivityAt is timestamp);
+        && (!('lastActivityAt' in data) || data.lastActivityAt == null || data.lastActivityAt is timestamp)
+        && (!('managerLastActiveAt' in data) || data.managerLastActiveAt == null || data.managerLastActiveAt is timestamp)
+        && (!('chatEnabled' in data) || data.chatEnabled is bool)
+        && (!('chatManagerOnly' in data) || data.chatManagerOnly is bool)
+        && (!('pollMemberCreate' in data) || data.pollMemberCreate is bool);
     }
 
     // Validation Blueprint: MessMember
@@ -910,7 +1078,10 @@ service cloud.firestore {
           'updatedAt',
           'activeClaimCode',
           'claimedFromCode',
-          'previousMemberId'
+          'previousMemberId',
+          'isHelper',
+          'helperAssignedBy',
+          'helperAssignedAt'
         ])
         && (data.uid == null || (data.uid is string && data.uid == memberId && isValidId(data.uid)))
         && data.name is string
@@ -933,6 +1104,9 @@ service cloud.firestore {
         && (!('activeClaimCode' in data) || data.activeClaimCode == null || isValidInviteCode(data.activeClaimCode))
         && (!('claimedFromCode' in data) || data.claimedFromCode == null || isValidInviteCode(data.claimedFromCode))
         && (!('previousMemberId' in data) || data.previousMemberId == null || isValidId(data.previousMemberId))
+        && (!('isHelper' in data) || data.isHelper is bool)
+        && (!('helperAssignedBy' in data) || data.helperAssignedBy == null || isValidId(data.helperAssignedBy))
+        && (!('helperAssignedAt' in data) || data.helperAssignedAt == null || data.helperAssignedAt is timestamp)
         && (!(data.role == 'manager' && 'status' in data && data.status == 'left'));
     }
 
@@ -1147,7 +1321,7 @@ service cloud.firestore {
         && data.actorRole is string
         && (data.actorRole == 'manager' || data.actorRole == 'member' || data.actorRole == 'admin')
         && data.type is string
-        && data.type in ['meal', 'bazar', 'deposit', 'fixed', 'member', 'month', 'settings', 'notice', 'duty']
+        && data.type in ['meal', 'bazar', 'deposit', 'fixed', 'member', 'month', 'settings', 'notice', 'duty', 'chat', 'poll', 'meeting']
         && (!('monthKey' in data) || data.monthKey == null || isValidMonthKey(data.monthKey))
         && (!('memberId' in data) || data.memberId == null || isValidId(data.memberId))
         && data.text is string
@@ -1382,7 +1556,7 @@ service cloud.firestore {
         && isValidId(data.userId)
         && (!('messId' in data) || data.messId == null || isValidId(data.messId))
         && data.type is string
-        && data.type in ['notice', 'bazar', 'deposit', 'duty', 'month', 'member', 'meal']
+        && data.type in ['notice', 'bazar', 'deposit', 'duty', 'month', 'member', 'meal', 'chat', 'poll', 'meeting']
         && data.category is string
         && data.category in ['notice', 'bazar', 'deposit', 'duty', 'month']
         && data.titleKey is string
@@ -1473,6 +1647,800 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    // Validation Blueprint: BazarBooking (Prompt 16)
+    function isValidBazarBooking(data) {
+      return data.keys().hasAll([
+          'date',
+          'memberId',
+          'status',
+          'createdBy',
+          'createdAt',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'date',
+          'memberId',
+          'note',
+          'estimatedAmount',
+          'status',
+          'bazarEntryId',
+          'lastSwapId',
+          'createdBy',
+          'createdAt',
+          'updatedBy',
+          'updatedAt',
+          'cancelledBy',
+          'cancelledAt'
+        ])
+        && isValidYMD(data.date)
+        && isValidId(data.memberId)
+        && (!('note' in data) || data.note == null || (data.note is string && data.note.size() <= 160))
+        && (!('estimatedAmount' in data) || data.estimatedAmount == null || ((data.estimatedAmount is int || data.estimatedAmount is float) && data.estimatedAmount >= 0 && data.estimatedAmount <= 500000))
+        && data.status is string
+        && data.status in ['booked', 'done', 'cancelled']
+        && (!('bazarEntryId' in data) || data.bazarEntryId == null || isValidId(data.bazarEntryId))
+        && (!('lastSwapId' in data) || data.lastSwapId == null || isValidId(data.lastSwapId))
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp
+        && (!('cancelledBy' in data) || data.cancelledBy == null || isValidId(data.cancelledBy))
+        && (!('cancelledAt' in data) || data.cancelledAt == null || data.cancelledAt is timestamp);
+    }
+
+    // Validation Blueprint: BazarBookingSwap (Prompt 16)
+    function isValidBookingSwap(data) {
+      return data.keys().hasAll([
+          'fromBookingId',
+          'toBookingId',
+          'fromMemberId',
+          'toMemberId',
+          'fromDate',
+          'toDate',
+          'status',
+          'createdBy',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'fromBookingId',
+          'toBookingId',
+          'fromMemberId',
+          'toMemberId',
+          'fromDate',
+          'toDate',
+          'status',
+          'createdBy',
+          'createdAt',
+          'decidedBy',
+          'decidedAt'
+        ])
+        && isValidId(data.fromBookingId)
+        && isValidId(data.toBookingId)
+        && data.fromBookingId != data.toBookingId
+        && isValidId(data.fromMemberId)
+        && isValidId(data.toMemberId)
+        && data.fromMemberId != data.toMemberId
+        && isValidYMD(data.fromDate)
+        && isValidYMD(data.toDate)
+        && data.status is string
+        && data.status in ['pending', 'accepted', 'rejected', 'cancelled']
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && (!('decidedBy' in data) || data.decidedBy == null || isValidId(data.decidedBy))
+        && (!('decidedAt' in data) || data.decidedAt == null || data.decidedAt is timestamp);
+    }
+
+    function isValidBookingSwapAcceptance(messId, bookingId, swapId) {
+      let swapBefore = get(/databases/$(database)/documents/messes/$(messId)/bookingSwaps/$(swapId)).data;
+      let swapAfter = getAfter(/databases/$(database)/documents/messes/$(messId)/bookingSwaps/$(swapId)).data;
+      return exists(/databases/$(database)/documents/messes/$(messId)/bookingSwaps/$(swapId))
+        && swapBefore.status == 'pending'
+        && swapBefore.toMemberId == request.auth.uid
+        && swapAfter.status == 'accepted'
+        && (
+          (bookingId == swapBefore.fromBookingId && incoming().memberId == swapBefore.toMemberId)
+          || (bookingId == swapBefore.toBookingId && incoming().memberId == swapBefore.fromMemberId)
+        );
+    }
+
+    // Validation Blueprint: BookingNudge (Prompt 16)
+    function isValidBookingNudge(data, dateYMD) {
+      return data.keys().hasAll(['date', 'nudgedByUid', 'nudgedByName', 'createdAt'])
+        && data.keys().hasOnly(['date', 'nudgedByUid', 'nudgedByName', 'createdAt'])
+        && isValidYMD(data.date)
+        && data.date == dateYMD
+        && isValidId(data.nudgedByUid)
+        && data.nudgedByName is string
+        && data.nudgedByName.size() >= 1
+        && data.nudgedByName.size() <= 100
+        && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: ReminderCooldown (Prompt 16)
+    function isValidReminderCooldown(data, memberId) {
+      return data.keys().hasAll(['memberId', 'lastSentBy', 'lastSentAt'])
+        && data.keys().hasOnly(['memberId', 'lastSentBy', 'lastSentAt'])
+        && isValidId(data.memberId)
+        && data.memberId == memberId
+        && isValidId(data.lastSentBy)
+        && data.lastSentAt is timestamp;
+    }
+
+    // Validation Blueprint: MealRequest (Prompt 17)
+    function isValidMealRequest(data) {
+      return data.keys().hasAll([
+          'memberId',
+          'memberName',
+          'requesterUid',
+          'requesterName',
+          'type',
+          'startDate',
+          'endDate',
+          'meals',
+          'guestCount',
+          'status',
+          'autoApproved',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'memberId',
+          'memberName',
+          'requesterUid',
+          'requesterName',
+          'type',
+          'startDate',
+          'endDate',
+          'meals',
+          'guestCount',
+          'reason',
+          'status',
+          'autoApproved',
+          'decidedBy',
+          'decidedByName',
+          'decidedAt',
+          'rejectReason',
+          'createdAt'
+        ])
+        && isValidId(data.memberId)
+        && data.memberName is string
+        && data.memberName.size() >= 1
+        && data.memberName.size() <= 100
+        && isValidId(data.requesterUid)
+        && data.requesterName is string
+        && data.requesterName.size() >= 1
+        && data.requesterName.size() <= 100
+        && data.type is string
+        && data.type in ['on', 'off', 'guest', 'range_on', 'range_off']
+        && isValidYMD(data.startDate)
+        && isValidYMD(data.endDate)
+        && data.endDate >= data.startDate
+        && data.endDate <= dhakaMaxFutureYMD()
+        && data.meals is list
+        && data.meals.size() >= 1
+        && data.meals.size() <= 3
+        && (data.meals[0] in ['breakfast', 'lunch', 'dinner'])
+        && data.guestCount is int
+        && data.guestCount >= 0
+        && data.guestCount <= 50
+        && (data.type != 'guest' || data.guestCount >= 1)
+        && (!('reason' in data) || data.reason == null || (data.reason is string && data.reason.size() <= 240))
+        && data.status is string
+        && data.status in ['pending', 'approved', 'rejected', 'cancelled', 'expired']
+        && data.autoApproved is bool
+        && (!('decidedBy' in data) || data.decidedBy == null || isValidId(data.decidedBy))
+        && (!('decidedByName' in data) || data.decidedByName == null || (data.decidedByName is string && data.decidedByName.size() <= 100))
+        && (!('decidedAt' in data) || data.decidedAt == null || data.decidedAt is timestamp)
+        && (!('rejectReason' in data) || data.rejectReason == null || (data.rejectReason is string && data.rejectReason.size() <= 200))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMealSurveyReply(reply) {
+      return reply is map
+        && reply.keys().hasAll(['memberId', 'breakfast', 'lunch', 'dinner', 'guests', 'repliedAt'])
+        && reply.keys().hasOnly(['memberId', 'breakfast', 'lunch', 'dinner', 'guests', 'repliedAt', 'viaRequestId'])
+        && isValidId(reply.memberId)
+        && reply.breakfast is bool
+        && reply.lunch is bool
+        && reply.dinner is bool
+        && reply.guests is map
+        && reply.guests.keys().hasAll(['breakfast', 'lunch', 'dinner'])
+        && reply.guests.keys().hasOnly(['breakfast', 'lunch', 'dinner'])
+        && isValidGuestCount(reply.guests.breakfast)
+        && isValidGuestCount(reply.guests.lunch)
+        && isValidGuestCount(reply.guests.dinner)
+        && reply.repliedAt == request.time
+        && (!('viaRequestId' in reply) || reply.viaRequestId == null || isValidId(reply.viaRequestId));
+    }
+
+    // Validation Blueprint: MealSurvey (Prompt 17)
+    function isValidMealSurvey(data, surveyId) {
+      return data.keys().hasAll(['date', 'createdBy', 'createdByName', 'autoTriggered', 'createdAt', 'replies'])
+        && data.keys().hasOnly([
+          'date',
+          'createdBy',
+          'createdByName',
+          'autoTriggered',
+          'createdAt',
+          'lastReminderAt',
+          'lastReminderBy',
+          'replies'
+        ])
+        && isValidYMD(surveyId)
+        && isValidYMD(data.date)
+        && data.date == surveyId
+        && isValidId(data.createdBy)
+        && data.createdByName is string
+        && data.createdByName.size() >= 1
+        && data.createdByName.size() <= 100
+        && data.autoTriggered is bool
+        && data.createdAt is timestamp
+        && (!('lastReminderAt' in data) || data.lastReminderAt == null || data.lastReminderAt is timestamp)
+        && (!('lastReminderBy' in data) || data.lastReminderBy == null || isValidId(data.lastReminderBy))
+        && data.replies is map
+        && data.replies.size() <= 200;
+    }
+
+    function isValidChatReplyPreview(rp) {
+      return rp is map
+        && rp.keys().hasAll(['senderName', 'textSnippet'])
+        && rp.keys().hasOnly(['senderName', 'textSnippet'])
+        && rp.senderName is string
+        && rp.senderName.size() >= 1
+        && rp.senderName.size() <= 100
+        && rp.textSnippet is string
+        && rp.textSnippet.size() <= 120;
+    }
+
+    // Validation Blueprint: ChatMessage (Prompt 18)
+    function isValidChatMessage(data, messId) {
+      return data.keys().hasAll([
+          'messId',
+          'senderId',
+          'senderName',
+          'text',
+          'mentions',
+          'pinned',
+          'deleted',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'messId',
+          'senderId',
+          'senderName',
+          'text',
+          'imageUrl',
+          'replyToId',
+          'replyPreview',
+          'mentions',
+          'pinned',
+          'pinnedBy',
+          'pinnedAt',
+          'editedAt',
+          'deleted',
+          'deletedBy',
+          'deletedAt',
+          'createdAt'
+        ])
+        && data.messId == messId
+        && isValidId(data.senderId)
+        && data.senderName is string
+        && data.senderName.size() >= 1
+        && data.senderName.size() <= 100
+        && data.text is string
+        && data.text.size() <= 2000
+        && (!('imageUrl' in data) || data.imageUrl == null || isValidHttpsUrl(data.imageUrl))
+        && (!('replyToId' in data) || data.replyToId == null || isValidId(data.replyToId))
+        && (!('replyPreview' in data) || data.replyPreview == null || isValidChatReplyPreview(data.replyPreview))
+        && data.mentions is list
+        && data.mentions.size() <= 20
+        && (data.mentions.size() == 0 || isValidId(data.mentions[0]))
+        && data.pinned is bool
+        && (!('pinnedBy' in data) || data.pinnedBy == null || isValidId(data.pinnedBy))
+        && (!('pinnedAt' in data) || data.pinnedAt == null || data.pinnedAt is timestamp)
+        && (!('editedAt' in data) || data.editedAt == null || data.editedAt is timestamp)
+        && data.deleted is bool
+        && (!('deletedBy' in data) || data.deletedBy == null || isValidId(data.deletedBy))
+        && (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is timestamp)
+        && data.createdAt is timestamp
+        && (data.deleted == true
+          ? (data.text == '' && (!('imageUrl' in data) || data.imageUrl == null) && data.pinned == false)
+          : (data.text.size() >= 1 || ('imageUrl' in data && data.imageUrl != null)));
+    }
+
+    // Validation Blueprint: ChatRead (Prompt 18)
+    function isValidChatRead(data, messId, memberId) {
+      return data.keys().hasAll(['messId', 'memberId', 'uid', 'lastReadAt'])
+        && data.keys().hasOnly(['messId', 'memberId', 'uid', 'lastReadAt', 'lastReadMessageId'])
+        && data.messId == messId
+        && data.memberId == memberId
+        && data.uid == memberId
+        && data.lastReadAt is timestamp
+        && (!('lastReadMessageId' in data) || data.lastReadMessageId == null || isValidId(data.lastReadMessageId));
+    }
+
+    // Validation Blueprint: Poll (Prompt 19)
+    function isValidPoll(data, messId) {
+      return data.keys().hasAll([
+          'messId',
+          'type',
+          'question',
+          'options',
+          'optionCounts',
+          'totalVotes',
+          'multi',
+          'secret',
+          'resultVisibility',
+          'allowVoteChange',
+          'status',
+          'deadlineAt',
+          'isTie',
+          'inactiveTriggered',
+          'createdBy',
+          'createdByName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'messId',
+          'type',
+          'templateKey',
+          'question',
+          'options',
+          'optionCounts',
+          'totalVotes',
+          'multi',
+          'secret',
+          'resultVisibility',
+          'allowVoteChange',
+          'status',
+          'deadlineAt',
+          'quorum',
+          'effectiveFrom',
+          'quorumMet',
+          'winnerOptionId',
+          'winnerUid',
+          'runnerUpUid',
+          'isTie',
+          'cancelReason',
+          'lastReminderAt',
+          'lastReminderBy',
+          'inactiveTriggered',
+          'createdBy',
+          'createdByName',
+          'createdAt',
+          'closedAt',
+          'closedBy',
+          'updatedAt'
+        ])
+        && data.messId == messId
+        && data.type in ['general', 'election']
+        && (!('templateKey' in data) || data.templateKey == null || data.templateKey in ['next_manager', 'special_meal', 'bazar_budget', 'meeting_time'])
+        && data.question is string
+        && data.question.size() >= 1
+        && data.question.size() <= 200
+        && data.options is list
+        && data.options.size() >= 2
+        && data.options.size() <= 6
+        && data.options[0] is map
+        && data.options[0].keys().hasAll(['id', 'label'])
+        && data.options[0].label is string
+        && data.options[0].label.size() >= 1
+        && data.options[0].label.size() <= 80
+        && data.optionCounts is map
+        && data.totalVotes is int
+        && data.totalVotes >= 0
+        && data.totalVotes <= 500
+        && data.multi is bool
+        && (data.type != 'election' || data.multi == false)
+        && data.secret is bool
+        && data.resultVisibility in ['live', 'after_close']
+        && data.allowVoteChange is bool
+        && data.status in ['draft', 'open', 'closed', 'cancelled']
+        && data.deadlineAt is timestamp
+        && (!('quorum' in data) || data.quorum == null || (data.quorum is int && data.quorum >= 1 && data.quorum <= 500))
+        && (!('effectiveFrom' in data) || data.effectiveFrom == null || isValidYMD(data.effectiveFrom))
+        && (!('quorumMet' in data) || data.quorumMet == null || data.quorumMet is bool)
+        && (!('winnerOptionId' in data) || data.winnerOptionId == null || (data.winnerOptionId is string && data.winnerOptionId.size() <= 64))
+        && (!('winnerUid' in data) || data.winnerUid == null || isValidId(data.winnerUid))
+        && (!('runnerUpUid' in data) || data.runnerUpUid == null || isValidId(data.runnerUpUid))
+        && data.isTie is bool
+        && (!('cancelReason' in data) || data.cancelReason == null || (data.cancelReason is string && data.cancelReason.size() <= 200))
+        && (!('lastReminderAt' in data) || data.lastReminderAt == null || data.lastReminderAt is timestamp)
+        && (!('lastReminderBy' in data) || data.lastReminderBy == null || isValidId(data.lastReminderBy))
+        && data.inactiveTriggered is bool
+        && isValidId(data.createdBy)
+        && data.createdByName is string
+        && data.createdByName.size() >= 1
+        && data.createdByName.size() <= 100
+        && data.createdAt is timestamp
+        && (!('closedAt' in data) || data.closedAt == null || data.closedAt is timestamp)
+        && (!('closedBy' in data) || data.closedBy == null || isValidId(data.closedBy))
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: OpenVote (Prompt 19)
+    function isValidOpenVote(data, uid) {
+      return data.keys().hasAll(['uid', 'voterName', 'optionIds', 'votedAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'voterName', 'optionIds', 'votedAt', 'updatedAt'])
+        && data.uid == uid
+        && data.voterName is string
+        && data.voterName.size() >= 1
+        && data.voterName.size() <= 100
+        && data.optionIds is list
+        && data.optionIds.size() >= 1
+        && data.optionIds.size() <= 6
+        && data.optionIds[0] is string
+        && data.votedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    // Validation Blueprint: SecretBallot (Prompt 19)
+    function isValidSecretBallot(data, uid) {
+      return data.keys().hasAll(['uid', 'optionIds', 'votedAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'optionIds', 'votedAt', 'updatedAt'])
+        && data.uid == uid
+        && data.optionIds is list
+        && data.optionIds.size() >= 1
+        && data.optionIds.size() <= 6
+        && data.optionIds[0] is string
+        && data.votedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    // Validation Blueprint: HandoverRecord (Prompt 19)
+    function isValidHandoverRecord(data, messId) {
+      return data.keys().hasAll(['messId', 'type', 'fromUid', 'fromName', 'toUid', 'toName', 'status', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly([
+          'messId',
+          'type',
+          'pollId',
+          'fromUid',
+          'fromName',
+          'toUid',
+          'toName',
+          'effectiveFrom',
+          'status',
+          'createdBy',
+          'createdAt',
+          'respondedAt',
+          'completedAt',
+          'declinedReason'
+        ])
+        && data.messId == messId
+        && data.type in ['election', 'election_runnerup', 'direct']
+        && (!('pollId' in data) || data.pollId == null || isValidId(data.pollId))
+        && isValidId(data.fromUid)
+        && data.fromName is string
+        && data.fromName.size() >= 1
+        && data.fromName.size() <= 100
+        && isValidId(data.toUid)
+        && data.toUid != data.fromUid
+        && data.toName is string
+        && data.toName.size() >= 1
+        && data.toName.size() <= 100
+        && (!('effectiveFrom' in data) || data.effectiveFrom == null || isValidYMD(data.effectiveFrom))
+        && data.status in ['pending', 'scheduled', 'completed', 'declined', 'cancelled']
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && (!('respondedAt' in data) || data.respondedAt == null || data.respondedAt is timestamp)
+        && (!('completedAt' in data) || data.completedAt == null || data.completedAt is timestamp)
+        && (!('declinedReason' in data) || data.declinedReason == null || (data.declinedReason is string && data.declinedReason.size() <= 200));
+    }
+
+    // Validation Blueprint: RoleHistoryEntry (Prompt 19)
+    function isValidRoleHistoryEntry(data, messId) {
+      return data.keys().hasAll(['messId', 'fromUid', 'fromName', 'toUid', 'toName', 'reasonType', 'changedBy', 'changedAt'])
+        && data.keys().hasOnly(['messId', 'fromUid', 'fromName', 'toUid', 'toName', 'reasonType', 'pollId', 'effectiveFrom', 'changedBy', 'changedAt'])
+        && data.messId == messId
+        && isValidId(data.fromUid)
+        && data.fromName is string
+        && data.fromName.size() >= 1
+        && data.fromName.size() <= 100
+        && isValidId(data.toUid)
+        && data.toUid != data.fromUid
+        && data.toName is string
+        && data.toName.size() >= 1
+        && data.toName.size() <= 100
+        && data.reasonType in ['election', 'direct', 'inactivity_election']
+        && (!('pollId' in data) || data.pollId == null || isValidId(data.pollId))
+        && (!('effectiveFrom' in data) || data.effectiveFrom == null || isValidYMD(data.effectiveFrom))
+        && isValidId(data.changedBy)
+        && data.changedAt == request.time;
+    }
+
+    // Validation Blueprint: InactiveElectionRequest (Prompt 19)
+    function isValidInactiveRequest(data, uid) {
+      return data.keys().hasAll(['uid', 'memberName', 'managerUid', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'memberName', 'managerUid', 'createdAt'])
+        && data.uid == uid
+        && data.memberName is string
+        && data.memberName.size() >= 1
+        && data.memberName.size() <= 100
+        && isValidId(data.managerUid)
+        && data.createdAt == request.time;
+    }
+
+    // Validation Blueprint: MeetingMinutes (Prompt 20)
+    function isValidMeetingMinutes(m) {
+      return m is map
+        && m.keys().hasAll(['decisions', 'actions'])
+        && m.keys().hasOnly([
+          'decisions',
+          'actions',
+          'linkedPollQuestion',
+          'linkedPollSummary',
+          'publishedAt',
+          'publishedBy',
+          'publishedByName',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && m.decisions is list
+        && m.decisions.size() <= 25
+        && (m.decisions.size() == 0 || (m.decisions[0] is string && m.decisions[0].size() >= 1 && m.decisions[0].size() <= 260))
+        && m.actions is list
+        && m.actions.size() <= 25
+        && (
+          m.actions.size() == 0
+          || (
+            m.actions[0] is map
+            && m.actions[0].keys().hasAll(['id', 'assigneeName', 'task'])
+            && m.actions[0].keys().hasOnly(['id', 'assigneeUid', 'assigneeName', 'task', 'dueDate'])
+            && isValidId(m.actions[0].id)
+            && (!('assigneeUid' in m.actions[0]) || m.actions[0].assigneeUid == null || isValidId(m.actions[0].assigneeUid))
+            && m.actions[0].assigneeName is string
+            && m.actions[0].assigneeName.size() >= 1
+            && m.actions[0].assigneeName.size() <= 100
+            && m.actions[0].task is string
+            && m.actions[0].task.size() >= 1
+            && m.actions[0].task.size() <= 220
+            && (!('dueDate' in m.actions[0]) || m.actions[0].dueDate == null || isValidYMD(m.actions[0].dueDate))
+          )
+        )
+        && (!('linkedPollQuestion' in m) || m.linkedPollQuestion == null || (m.linkedPollQuestion is string && m.linkedPollQuestion.size() <= 200))
+        && (!('linkedPollSummary' in m) || m.linkedPollSummary == null || (m.linkedPollSummary is string && m.linkedPollSummary.size() <= 400))
+        && (!('publishedAt' in m) || m.publishedAt == null || m.publishedAt is timestamp)
+        && (!('publishedBy' in m) || m.publishedBy == null || isValidId(m.publishedBy))
+        && (!('publishedByName' in m) || m.publishedByName == null || (m.publishedByName is string && m.publishedByName.size() <= 100))
+        && (!('updatedAt' in m) || m.updatedAt == null || m.updatedAt is timestamp)
+        && (!('updatedBy' in m) || m.updatedBy == null || isValidId(m.updatedBy));
+    }
+
+    // Validation Blueprint: Meeting (Prompt 20)
+    function isValidMeeting(data, messId) {
+      return data.keys().hasAll([
+          'messId',
+          'title',
+          'date',
+          'timeHHMM',
+          'durationMinutes',
+          'startsAt',
+          'endsAt',
+          'type',
+          'agenda',
+          'inviteeMode',
+          'inviteeIds',
+          'isElectionTemplate',
+          'recurrence',
+          'status',
+          'rsvps',
+          'offlineStatuses',
+          'joinClicks',
+          'createdBy',
+          'createdByName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'messId',
+          'title',
+          'date',
+          'timeHHMM',
+          'durationMinutes',
+          'startsAt',
+          'endsAt',
+          'type',
+          'meetingLink',
+          'provider',
+          'place',
+          'mapLink',
+          'agenda',
+          'inviteeMode',
+          'inviteeIds',
+          'linkedPollId',
+          'isElectionTemplate',
+          'recurrence',
+          'seriesId',
+          'seriesIndex',
+          'seriesTotal',
+          'status',
+          'cancelReason',
+          'cancelledBy',
+          'cancelledAt',
+          'rsvps',
+          'offlineStatuses',
+          'joinClicks',
+          'minutes',
+          'lastReminderAt',
+          'lastReminderBy',
+          'createdBy',
+          'createdByName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.messId == messId
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 150
+        && isValidYMD(data.date)
+        && isValidHHMM(data.timeHHMM)
+        && data.durationMinutes is int
+        && data.durationMinutes >= 15
+        && data.durationMinutes <= 360
+        && data.startsAt is timestamp
+        && data.endsAt is timestamp
+        && data.endsAt > data.startsAt
+        && data.type in ['online', 'in_person']
+        && (
+          data.type == 'online'
+            ? (
+              'meetingLink' in data
+              && isValidHttpsUrl(data.meetingLink)
+              && 'provider' in data
+              && data.provider in ['meet', 'zoom', 'whatsapp', 'teams', 'other']
+              && (!('place' in data) || data.place == null)
+              && (!('mapLink' in data) || data.mapLink == null)
+            )
+            : (
+              'place' in data
+              && data.place is string
+              && data.place.size() >= 1
+              && data.place.size() <= 200
+              && (!('mapLink' in data) || data.mapLink == null || isValidHttpsUrl(data.mapLink))
+              && (!('meetingLink' in data) || data.meetingLink == null)
+              && (!('provider' in data) || data.provider == null)
+            )
+        )
+        && data.agenda is list
+        && data.agenda.size() <= 20
+        && (
+          data.agenda.size() == 0
+          || (
+            data.agenda[0] is map
+            && data.agenda[0].keys().hasAll(['id', 'text'])
+            && data.agenda[0].keys().hasOnly(['id', 'text', 'suggestedByUid', 'suggestedByName'])
+            && isValidId(data.agenda[0].id)
+            && data.agenda[0].text is string
+            && data.agenda[0].text.size() >= 1
+            && data.agenda[0].text.size() <= 200
+          )
+        )
+        && data.inviteeMode in ['all', 'selected']
+        && data.inviteeIds is list
+        && data.inviteeIds.size() >= 1
+        && data.inviteeIds.size() <= 100
+        && isValidId(data.inviteeIds[0])
+        && (!('linkedPollId' in data) || data.linkedPollId == null || isValidId(data.linkedPollId))
+        && data.isElectionTemplate is bool
+        && data.recurrence in ['none', 'weekly', 'monthly']
+        && (!('seriesId' in data) || data.seriesId == null || isValidId(data.seriesId))
+        && (!('seriesIndex' in data) || data.seriesIndex == null || (data.seriesIndex is int && data.seriesIndex >= 0 && data.seriesIndex <= 20))
+        && (!('seriesTotal' in data) || data.seriesTotal == null || (data.seriesTotal is int && data.seriesTotal >= 1 && data.seriesTotal <= 20))
+        && data.status in ['scheduled', 'done', 'cancelled']
+        && (!('cancelReason' in data) || data.cancelReason == null || (data.cancelReason is string && data.cancelReason.size() <= 200))
+        && (!('cancelledBy' in data) || data.cancelledBy == null || isValidId(data.cancelledBy))
+        && (!('cancelledAt' in data) || data.cancelledAt == null || data.cancelledAt is timestamp)
+        && data.rsvps is map
+        && data.rsvps.size() <= 100
+        && data.offlineStatuses is map
+        && data.offlineStatuses.size() <= 100
+        && data.joinClicks is map
+        && data.joinClicks.size() <= 100
+        && (!('minutes' in data) || data.minutes == null || isValidMeetingMinutes(data.minutes))
+        && (!('lastReminderAt' in data) || data.lastReminderAt == null || data.lastReminderAt is timestamp)
+        && (!('lastReminderBy' in data) || data.lastReminderBy == null || isValidId(data.lastReminderBy))
+        && isValidId(data.createdBy)
+        && data.createdByName is string
+        && data.createdByName.size() >= 1
+        && data.createdByName.size() <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: MeetingSuggestion (Prompt 20)
+    function isValidMeetingSuggestion(data, messId, meetingId) {
+      return data.keys().hasAll(['messId', 'meetingId', 'authorUid', 'authorName', 'text', 'status', 'createdAt'])
+        && data.keys().hasOnly([
+          'messId',
+          'meetingId',
+          'authorUid',
+          'authorName',
+          'text',
+          'status',
+          'declineNote',
+          'decidedBy',
+          'decidedByName',
+          'createdAt',
+          'decidedAt'
+        ])
+        && data.messId == messId
+        && data.meetingId == meetingId
+        && isValidId(data.authorUid)
+        && data.authorName is string
+        && data.authorName.size() >= 1
+        && data.authorName.size() <= 100
+        && data.text is string
+        && data.text.size() >= 1
+        && data.text.size() <= 200
+        && data.status in ['pending', 'approved', 'declined']
+        && (!('declineNote' in data) || data.declineNote == null || (data.declineNote is string && data.declineNote.size() <= 160))
+        && (!('decidedBy' in data) || data.decidedBy == null || isValidId(data.decidedBy))
+        && (!('decidedByName' in data) || data.decidedByName == null || (data.decidedByName is string && data.decidedByName.size() <= 100))
+        && data.createdAt is timestamp
+        && (!('decidedAt' in data) || data.decidedAt == null || data.decidedAt is timestamp);
+    }
+
+    // Atomic manager handover swap validation shared between members/{id} and handovers/active
+    function isValidHandoverMemberSwap(messId, memberId, prev, next) {
+      let hAfter = getAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active).data;
+      return isActiveMessMember(messId)
+        && isMessActive(messId)
+        && prev.uid != null
+        && (!('isOffline' in prev) || prev.isOffline == false)
+        && (!('status' in prev) || prev.status == 'active')
+        && next.isHelper == false
+        && next.diff(prev).affectedKeys().hasOnly(['role', 'isHelper', 'updatedAt'])
+        && existsAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active)
+        && hAfter.messId == messId
+        && hAfter.status == 'completed'
+        && (request.auth.uid == hAfter.toUid || request.auth.uid == hAfter.fromUid)
+        && (
+          (memberId == hAfter.toUid
+            && prev.role == 'member'
+            && next.role == 'manager'
+            && existsAfter(/databases/$(database)/documents/messes/$(messId)/members/$(hAfter.fromUid))
+            && getAfter(/databases/$(database)/documents/messes/$(messId)/members/$(hAfter.fromUid)).data.role == 'member')
+          || (memberId == hAfter.fromUid
+            && prev.role == 'manager'
+            && next.role == 'member'
+            && existsAfter(/databases/$(database)/documents/messes/$(messId)/members/$(hAfter.toUid))
+            && getAfter(/databases/$(database)/documents/messes/$(messId)/members/$(hAfter.toUid)).data.role == 'manager')
+        );
+    }
+
+    function isValidHandoverCompletionWrite(messId, data) {
+      return data.status == 'completed'
+        && data.completedAt == request.time
+        && (!('effectiveFrom' in data) || data.effectiveFrom == null || dhakaTodayYMD() >= data.effectiveFrom)
+        && exists(/databases/$(database)/documents/messes/$(messId)/members/$(data.fromUid))
+        && exists(/databases/$(database)/documents/messes/$(messId)/members/$(data.toUid))
+        && get(/databases/$(database)/documents/messes/$(messId)/members/$(data.fromUid)).data.role == 'manager'
+        && get(/databases/$(database)/documents/messes/$(messId)/members/$(data.toUid)).data.role == 'member'
+        && (!('status' in get(/databases/$(database)/documents/messes/$(messId)/members/$(data.toUid)).data)
+          || get(/databases/$(database)/documents/messes/$(messId)/members/$(data.toUid)).data.status == 'active')
+        && !isOfflineMessMember(messId, data.toUid)
+        && existsAfter(/databases/$(database)/documents/messes/$(messId)/members/$(data.fromUid))
+        && existsAfter(/databases/$(database)/documents/messes/$(messId)/members/$(data.toUid))
+        && getAfter(/databases/$(database)/documents/messes/$(messId)/members/$(data.fromUid)).data.role == 'member'
+        && getAfter(/databases/$(database)/documents/messes/$(messId)/members/$(data.toUid)).data.role == 'manager';
+    }
+
+    function isValidElectionWinnerAuthorization(messId, data) {
+      let poll = get(/databases/$(database)/documents/messes/$(messId)/polls/$(data.pollId)).data;
+      return data.type == 'election'
+        && 'pollId' in data
+        && isValidId(data.pollId)
+        && exists(/databases/$(database)/documents/messes/$(messId)/polls/$(data.pollId))
+        && poll.type == 'election'
+        && poll.status == 'closed'
+        && poll.isTie == false
+        && poll.quorumMet == true
+        && poll.winnerUid == request.auth.uid
+        && data.toUid == request.auth.uid
+        && (!('effectiveFrom' in poll) ? (!('effectiveFrom' in data) || data.effectiveFrom == null) : data.effectiveFrom == poll.effectiveFrom);
+    }
+
     // Collection: /users/{userId}
     match /users/{userId} {
       allow get: if (isOwner(userId) || isPlatformAdmin()) && isValidId(userId);
@@ -1533,15 +2501,30 @@ service cloud.firestore {
           && existsAfter(/databases/$(database)/documents/messes/$(messId)/members/$(userId))
           && getAfter(/databases/$(database)/documents/messes/$(messId)/members/$(userId)).data.role == incoming().role;
 
-        // Platform Manager / Super Admin atomic role sync during support manager transfer
-        allow update: if isPlatformManagerOrSuper()
+        // Atomic role sync during platform transfer OR mess handover/election swap
+        allow update: if isSignedIn()
           && isValidId(userId)
           && isValidId(messId)
           && isValidUserMembership(incoming(), messId)
           && incoming().messId == existing().messId
           && incoming().joinedAt == existing().joinedAt
           && incoming().diff(existing()).affectedKeys().hasOnly(['role'])
-          && getAfter(/databases/$(database)/documents/messes/$(messId)/members/$(userId)).data.role == incoming().role;
+          && getAfter(/databases/$(database)/documents/messes/$(messId)/members/$(userId)).data.role == incoming().role
+          && (
+            isPlatformManagerOrSuper()
+            || (isActiveMessMember(messId)
+              && isMessActive(messId)
+              && existsAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active)
+              && getAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active).data.status == 'completed'
+              && (
+                request.auth.uid == getAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active).data.toUid
+                || request.auth.uid == getAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active).data.fromUid
+              )
+              && (
+                userId == getAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active).data.toUid
+                || userId == getAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active).data.fromUid
+              ))
+          );
 
         allow delete: if isOwner(userId) && isUserActive(userId) && isValidId(userId) && isValidId(messId);
       }
@@ -1619,11 +2602,17 @@ service cloud.firestore {
           || (isMessManager(messId)
             && isMessActive(messId)
             && incoming().diff(existing()).affectedKeys().hasOnly(['dutySettings']))
-          // Action 9: Active member updates lastActivityAt heartbeat (Prompt 11)
+          // Action 9: Active member updates lastActivityAt (manager also updates managerLastActiveAt) (Prompt 11 + 19)
           || (isActiveMessMember(messId)
             && isMessActive(messId)
-            && incoming().diff(existing()).affectedKeys().hasOnly(['lastActivityAt'])
-            && incoming().lastActivityAt == request.time)
+            && (
+              (incoming().diff(existing()).affectedKeys().hasOnly(['lastActivityAt'])
+                && incoming().lastActivityAt == request.time)
+              || (isMessManager(messId)
+                && incoming().diff(existing()).affectedKeys().hasOnly(['lastActivityAt', 'managerLastActiveAt'])
+                && incoming().lastActivityAt == request.time
+                && incoming().managerLastActiveAt == request.time)
+            ))
           // Action 10: Platform Manager / Super Admin deactivates or reactivates mess (Prompt 11)
           || (isPlatformManagerOrSuper()
             && incoming().diff(existing()).affectedKeys().hasOnly(['deactivated', 'deactivatedReason', 'deactivatedAt', 'deactivatedBy'])
@@ -1638,6 +2627,14 @@ service cloud.firestore {
                 && incoming().deactivatedAt == null
                 && incoming().deactivatedReason == null)
             ))
+          // Action 11: Manager updates mess chat settings (Prompt 18)
+          || (isMessManager(messId)
+            && isMessActive(messId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['chatEnabled', 'chatManagerOnly']))
+          // Action 12: Manager updates poll member-create setting (Prompt 19)
+          || (isMessManager(messId)
+            && isMessActive(messId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['pollMemberCreate']))
         );
 
       allow delete: if false;
@@ -1703,6 +2700,7 @@ service cloud.firestore {
             (isMessManager(messId)
               && isMessActive(messId)
               && incoming().role == existing().role
+              && !('isHelper' in incoming() && incoming().isHelper == true && (incoming().role == 'manager' || ('isOffline' in incoming() && incoming().isOffline == true) || ('status' in incoming() && incoming().status == 'left')))
               && incoming().diff(existing()).affectedKeys().hasOnly([
                 'name',
                 'mobile',
@@ -1715,7 +2713,10 @@ service cloud.firestore {
                 'appJoinedAt',
                 'createdAt',
                 'updatedAt',
-                'activeClaimCode'
+                'activeClaimCode',
+                'isHelper',
+                'helperAssignedBy',
+                'helperAssignedAt'
               ]))
             || (memberId == request.auth.uid
               && isUserActive(request.auth.uid)
@@ -1723,6 +2724,8 @@ service cloud.firestore {
               && incoming().role == existing().role
               && (!('status' in existing()) || existing().status == 'active')
               && incoming().diff(existing()).affectedKeys().hasOnly(['mobile', 'updatedAt']))
+            // Atomic manager handover/election swap synced with handovers/active (Prompt 19)
+            || isValidHandoverMemberSwap(messId, memberId, existing(), incoming())
             // Platform Manager / Super Admin support manager transfer (active non-offline members only)
             || (isPlatformManagerOrSuper()
               && existing().uid != null
@@ -1795,14 +2798,24 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId))
           && isDateWithinMembership(messId, incoming().memberId, incoming().date)
           && (
-            isMessManager(messId)
+            isMessManagerOrHelper(messId)
             || (isActiveMessMember(messId)
               && incoming().memberId == request.auth.uid
-              && incoming().date >= dhakaTodayYMD()
-              && incoming().date <= dhakaMaxFutureYMD()
-              && memberRespectsCutoffsOnCreate(
-                get(/databases/$(database)/documents/messes/$(messId)).data,
-                incoming()
+              && (
+                (incoming().date >= dhakaTodayYMD()
+                  && incoming().date <= dhakaMaxFutureYMD()
+                  && memberRespectsCutoffsOnCreate(
+                    get(/databases/$(database)/documents/messes/$(messId)).data,
+                    incoming()
+                  ))
+                || memberAutoApproveAllCreateAllowed(
+                  get(/databases/$(database)/documents/messes/$(messId)).data,
+                  incoming()
+                )
+                || memberAutoApproveGuestsCreateAllowed(
+                  get(/databases/$(database)/documents/messes/$(messId)).data,
+                  incoming()
+                )
               ))
           );
 
@@ -1817,15 +2830,26 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId))
           && isDateWithinMembership(messId, incoming().memberId, incoming().date)
           && (
-            isMessManager(messId)
+            isMessManagerOrHelper(messId)
             || (isActiveMessMember(messId)
               && incoming().memberId == request.auth.uid
-              && incoming().date >= dhakaTodayYMD()
-              && incoming().date <= dhakaMaxFutureYMD()
-              && memberRespectsCutoffsOnUpdate(
-                get(/databases/$(database)/documents/messes/$(messId)).data,
-                existing(),
-                incoming()
+              && (
+                (incoming().date >= dhakaTodayYMD()
+                  && incoming().date <= dhakaMaxFutureYMD()
+                  && memberRespectsCutoffsOnUpdate(
+                    get(/databases/$(database)/documents/messes/$(messId)).data,
+                    existing(),
+                    incoming()
+                  ))
+                || memberAutoApproveAllCreateAllowed(
+                  get(/databases/$(database)/documents/messes/$(messId)).data,
+                  incoming()
+                )
+                || memberAutoApproveGuestsUpdateAllowed(
+                  get(/databases/$(database)/documents/messes/$(messId)).data,
+                  existing(),
+                  incoming()
+                )
               ))
           );
 
@@ -1835,7 +2859,7 @@ service cloud.firestore {
           && isMessActive(messId)
           && isDateMonthOpen(messId, existing().date)
           && (
-            isMessManager(messId)
+            isMessManagerOrHelper(messId)
             || (isActiveMessMember(messId)
               && existing().memberId == request.auth.uid
               && existing().date >= dhakaTodayYMD()
@@ -1865,13 +2889,13 @@ service cloud.firestore {
           && isDateMonthOpen(messId, incoming().date)
           && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId))
           && (
-            // Branch A: Manager creates approved entry for any member (incl. offline) on any non-future date
-            (isMessManager(messId)
+            // Branch A: Manager or Co-Manager creates approved entry for any member (incl. offline) on any non-future date
+            (isMessManagerOrHelper(messId)
               && incoming().status == 'approved'
               && (!('approvedBy' in incoming()) || incoming().approvedBy == null || incoming().approvedBy == request.auth.uid))
             // Branch B: Active member creates own entry for today/yesterday; status forced by approvalRequired
             || (isActiveMessMember(messId)
-              && !isMessManager(messId)
+              && !isMessManagerOrHelper(messId)
               && incoming().memberId == request.auth.uid
               && (incoming().date == dhakaTodayYMD() || incoming().date == dhakaYesterdayYMD())
               && (!('approvedBy' in incoming()) || incoming().approvedBy == null)
@@ -1895,8 +2919,8 @@ service cloud.firestore {
           && isDateMonthOpen(messId, incoming().date)
           && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId))
           && (
-            // Manager Action 1: Edit details of an approved or pending entry
-            (isMessManager(messId)
+            // Manager / Helper Action 1: Edit details of an approved or pending entry
+            (isMessManagerOrHelper(messId)
               && (existing().status == 'approved' || existing().status == 'pending')
               && incoming().status == existing().status
               && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -1910,8 +2934,8 @@ service cloud.firestore {
                 'updatedBy',
                 'updatedAt'
               ]))
-            // Manager Action 2: Approve a pending entry
-            || (isMessManager(messId)
+            // Manager / Helper Action 2: Approve a pending entry
+            || (isMessManagerOrHelper(messId)
               && existing().status == 'pending'
               && incoming().status == 'approved'
               && incoming().approvedBy == request.auth.uid
@@ -1921,8 +2945,8 @@ service cloud.firestore {
                 'updatedBy',
                 'updatedAt'
               ]))
-            // Manager Action 3: Reject a pending entry
-            || (isMessManager(messId)
+            // Manager / Helper Action 3: Reject a pending entry
+            || (isMessManagerOrHelper(messId)
               && existing().status == 'pending'
               && incoming().status == 'rejected'
               && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -1931,8 +2955,8 @@ service cloud.firestore {
                 'updatedBy',
                 'updatedAt'
               ]))
-            // Manager Action 4: Void an approved or pending entry
-            || (isMessManager(messId)
+            // Manager / Helper Action 4: Void an approved or pending entry
+            || (isMessManagerOrHelper(messId)
               && (existing().status == 'approved' || existing().status == 'pending')
               && incoming().status == 'void'
               && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -1943,7 +2967,7 @@ service cloud.firestore {
               ]))
             // Member Action: Edit own entry ONLY on same Dhaka creation day (and only while pending if approval is ON)
             || (isActiveMessMember(messId)
-              && !isMessManager(messId)
+              && !isMessManagerOrHelper(messId)
               && existing().createdBy == request.auth.uid
               && existing().memberId == request.auth.uid
               && incoming().memberId == request.auth.uid
@@ -2023,7 +3047,7 @@ service cloud.firestore {
           && isValidId(depositId)
           && isMessActive(messId)
           && isValidDeposit(incoming())
-          && isMessManager(messId)
+          && isMessManagerOrHelper(messId)
           && incoming().status == 'confirmed'
           && incoming().createdBy == request.auth.uid
           && incoming().createdAt == request.time
@@ -2038,7 +3062,7 @@ service cloud.firestore {
           && isValidId(depositId)
           && isMessActive(messId)
           && isValidDeposit(incoming())
-          && isMessManager(messId)
+          && isMessManagerOrHelper(messId)
           && existing().status == 'confirmed'
           && incoming().createdBy == existing().createdBy
           && incoming().createdAt == existing().createdAt
@@ -2083,7 +3107,7 @@ service cloud.firestore {
           && isMessActive(messId)
           && isValidDepositRequest(incoming())
           && isActiveMessMember(messId)
-          && !isMessManager(messId)
+          && !isMessManagerOrHelper(messId)
           && incoming().memberId == request.auth.uid
           && incoming().createdBy == request.auth.uid
           && incoming().createdAt == request.time
@@ -2099,7 +3123,7 @@ service cloud.firestore {
           && isValidId(requestId)
           && isMessActive(messId)
           && isValidDepositRequest(incoming())
-          && isMessManager(messId)
+          && isMessManagerOrHelper(messId)
           && existing().status == 'pending'
           && isDateMonthOpen(messId, existing().date)
           && incoming().memberId == existing().memberId
@@ -2294,7 +3318,7 @@ service cloud.firestore {
           && isMessMember(messId)
           && (
             isMessManager(messId)
-            || resource.data.type in ['month', 'settings', 'notice', 'duty']
+            || resource.data.type in ['month', 'settings', 'notice', 'duty', 'chat', 'poll', 'meeting']
             || ('memberId' in resource.data && resource.data.memberId == request.auth.uid)
           );
 
@@ -2303,7 +3327,7 @@ service cloud.firestore {
           && isMessMember(messId)
           && (
             isMessManager(messId)
-            || resource.data.type in ['month', 'settings', 'notice', 'duty']
+            || resource.data.type in ['month', 'settings', 'notice', 'duty', 'chat', 'poll', 'meeting']
             || ('memberId' in resource.data && resource.data.memberId == request.auth.uid)
           );
 
@@ -2345,8 +3369,8 @@ service cloud.firestore {
           && incoming().deleted == false
           && incoming().seenBy.size() == 0
           && (
-            // Tier 1: Active mess manager creates normal mess notice
-            (isMessManager(messId)
+            // Tier 1: Active mess manager or helper creates normal mess notice
+            (isMessManagerOrHelper(messId)
               && isMessActive(messId)
               && (!('source' in incoming()) || incoming().source == 'mess')
               && (!('broadcastId' in incoming()) || incoming().broadcastId == null))
@@ -2380,8 +3404,8 @@ service cloud.firestore {
           && incoming().createdByName == existing().createdByName
           && incoming().createdAt == existing().createdAt
           && (
-            // Tier 1: Mess manager edits, pins/unpins, or soft-deletes non-platform notices ONLY
-            (isMessManager(messId)
+            // Tier 1: Mess manager or helper edits, pins/unpins, or soft-deletes non-platform notices ONLY
+            (isMessManagerOrHelper(messId)
               && isMessActive(messId)
               && (!('source' in existing()) || existing().source != 'platform')
               && incoming().updatedAt == request.time
@@ -2515,6 +3539,1125 @@ service cloud.firestore {
           ]);
 
         allow delete: if false;
+      }
+
+      // Subcollection: /messes/{messId}/bookings/{bookingId} (Prompt 16)
+      match /bookings/{bookingId} {
+        allow get: if isSignedIn() && isValidId(messId) && isValidId(bookingId) && isMessMember(messId);
+        allow list: if isSignedIn() && isValidId(messId) && isMessMember(messId);
+
+        allow create: if isSignedIn()
+          && isValidId(messId)
+          && isValidId(bookingId)
+          && isActiveMessMember(messId)
+          && isMessActive(messId)
+          && isValidBazarBooking(incoming())
+          && incoming().createdBy == request.auth.uid
+          && incoming().updatedBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && incoming().status == 'booked'
+          && (!('bazarEntryId' in incoming()) || incoming().bazarEntryId == null)
+          && (!('lastSwapId' in incoming()) || incoming().lastSwapId == null)
+          && (!('cancelledBy' in incoming()) || incoming().cancelledBy == null)
+          && (!('cancelledAt' in incoming()) || incoming().cancelledAt == null)
+          && incoming().date >= dhakaTodayYMD()
+          && incoming().date <= dhakaBookingMaxFutureYMD()
+          && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId))
+          && get(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId)).data.status == 'active'
+          && (
+            !messBookingMultiPerDay(get(/databases/$(database)/documents/messes/$(messId)).data)
+              ? bookingId == 'day_' + incoming().date
+              : bookingId.matches('^bk_' + incoming().date + '_[a-zA-Z0-9]+$')
+          )
+          && (isMessManager(messId) || incoming().memberId == request.auth.uid);
+
+        allow update: if isSignedIn()
+          && isValidId(messId)
+          && isValidId(bookingId)
+          && isActiveMessMember(messId)
+          && isMessActive(messId)
+          && isValidBazarBooking(incoming())
+          && incoming().date == existing().date
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedBy == request.auth.uid
+          && incoming().updatedAt == request.time
+          && (
+            // Branch 1: Rebook a cancelled single-day booking slot
+            (existing().status == 'cancelled'
+              && incoming().status == 'booked'
+              && incoming().date >= dhakaTodayYMD()
+              && incoming().date <= dhakaBookingMaxFutureYMD()
+              && (!('bazarEntryId' in incoming()) || incoming().bazarEntryId == null)
+              && (!('cancelledBy' in incoming()) || incoming().cancelledBy == null)
+              && (!('cancelledAt' in incoming()) || incoming().cancelledAt == null)
+              && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId))
+              && get(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId)).data.status == 'active'
+              && (isMessManager(messId) || incoming().memberId == request.auth.uid))
+            // Branch 2: Manager edits, reassigns, cancels, or links bazar entry as done
+            || (isMessManager(messId)
+              && existing().status in ['booked', 'done']
+              && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId))
+              && (
+                incoming().status == 'cancelled'
+                  ? (incoming().cancelledBy == request.auth.uid && incoming().cancelledAt == request.time)
+                  : (incoming().status == 'done'
+                      ? (incoming().bazarEntryId is string
+                          && existsAfter(/databases/$(database)/documents/messes/$(messId)/bazar/$(incoming().bazarEntryId)))
+                      : true)
+              ))
+            // Branch 3: Member cancels own active today/future booking
+            || (existing().status == 'booked'
+              && incoming().status == 'cancelled'
+              && existing().memberId == request.auth.uid
+              && existing().date >= dhakaTodayYMD()
+              && incoming().memberId == existing().memberId
+              && incoming().cancelledBy == request.auth.uid
+              && incoming().cancelledAt == request.time
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'cancelledBy',
+                'cancelledAt',
+                'updatedBy',
+                'updatedAt'
+              ]))
+            // Branch 4: Member marks own active booking done with an actual bazar entry
+            || (existing().status == 'booked'
+              && incoming().status == 'done'
+              && existing().memberId == request.auth.uid
+              && incoming().memberId == existing().memberId
+              && incoming().bazarEntryId is string
+              && existsAfter(/databases/$(database)/documents/messes/$(messId)/bazar/$(incoming().bazarEntryId))
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'bazarEntryId',
+                'updatedBy',
+                'updatedAt'
+              ]))
+            // Branch 5: Peer-to-peer booking swap acceptance (atomic batch)
+            || (existing().status == 'booked'
+              && incoming().status == 'booked'
+              && existing().date >= dhakaTodayYMD()
+              && incoming().lastSwapId is string
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'memberId',
+                'lastSwapId',
+                'updatedBy',
+                'updatedAt'
+              ])
+              && isValidBookingSwapAcceptance(messId, bookingId, incoming().lastSwapId))
+          );
+
+        allow delete: if false;
+      }
+
+      // Subcollection: /messes/{messId}/bookingSwaps/{swapId} (Prompt 16)
+      match /bookingSwaps/{swapId} {
+        allow get: if isSignedIn() && isValidId(messId) && isValidId(swapId) && isMessMember(messId);
+        allow list: if isSignedIn() && isValidId(messId) && isMessMember(messId);
+
+        allow create: if isSignedIn()
+          && isValidId(messId)
+          && isValidId(swapId)
+          && isActiveMessMember(messId)
+          && isMessActive(messId)
+          && isValidBookingSwap(incoming())
+          && incoming().status == 'pending'
+          && incoming().createdBy == request.auth.uid
+          && incoming().fromMemberId == request.auth.uid
+          && incoming().createdAt == request.time
+          && (!('decidedBy' in incoming()) || incoming().decidedBy == null)
+          && (!('decidedAt' in incoming()) || incoming().decidedAt == null)
+          && incoming().fromDate >= dhakaTodayYMD()
+          && incoming().toDate >= dhakaTodayYMD()
+          && exists(/databases/$(database)/documents/messes/$(messId)/bookings/$(incoming().fromBookingId))
+          && get(/databases/$(database)/documents/messes/$(messId)/bookings/$(incoming().fromBookingId)).data.status == 'booked'
+          && get(/databases/$(database)/documents/messes/$(messId)/bookings/$(incoming().fromBookingId)).data.memberId == request.auth.uid
+          && get(/databases/$(database)/documents/messes/$(messId)/bookings/$(incoming().fromBookingId)).data.date == incoming().fromDate
+          && exists(/databases/$(database)/documents/messes/$(messId)/bookings/$(incoming().toBookingId))
+          && get(/databases/$(database)/documents/messes/$(messId)/bookings/$(incoming().toBookingId)).data.status == 'booked'
+          && get(/databases/$(database)/documents/messes/$(messId)/bookings/$(incoming().toBookingId)).data.memberId == incoming().toMemberId
+          && get(/databases/$(database)/documents/messes/$(messId)/bookings/$(incoming().toBookingId)).data.date == incoming().toDate;
+
+        allow update: if isSignedIn()
+          && isValidId(messId)
+          && isValidId(swapId)
+          && isActiveMessMember(messId)
+          && isMessActive(messId)
+          && isValidBookingSwap(incoming())
+          && existing().status == 'pending'
+          && incoming().fromBookingId == existing().fromBookingId
+          && incoming().toBookingId == existing().toBookingId
+          && incoming().fromMemberId == existing().fromMemberId
+          && incoming().toMemberId == existing().toMemberId
+          && incoming().fromDate == existing().fromDate
+          && incoming().toDate == existing().toDate
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().decidedBy == request.auth.uid
+          && incoming().decidedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'decidedBy', 'decidedAt'])
+          && (
+            (existing().fromMemberId == request.auth.uid && incoming().status == 'cancelled')
+            || (existing().toMemberId == request.auth.uid
+              && incoming().status in ['accepted', 'rejected']
+              && (
+                incoming().status == 'rejected'
+                || (
+                  getAfter(/databases/$(database)/documents/messes/$(messId)/bookings/$(existing().fromBookingId)).data.memberId == existing().toMemberId
+                  && getAfter(/databases/$(database)/documents/messes/$(messId)/bookings/$(existing().fromBookingId)).data.lastSwapId == swapId
+                  && getAfter(/databases/$(database)/documents/messes/$(messId)/bookings/$(existing().toBookingId)).data.memberId == existing().fromMemberId
+                  && getAfter(/databases/$(database)/documents/messes/$(messId)/bookings/$(existing().toBookingId)).data.lastSwapId == swapId
+                )
+              ))
+          );
+
+        allow delete: if false;
+      }
+
+      // Subcollection: /messes/{messId}/bookingNudges/{dateYMD} (Prompt 16)
+      match /bookingNudges/{dateYMD} {
+        allow get: if isSignedIn() && isValidId(messId) && isValidYMD(dateYMD) && isMessMember(messId);
+        allow list: if isSignedIn() && isValidId(messId) && isMessMember(messId);
+
+        allow create: if isSignedIn()
+          && isValidId(messId)
+          && isValidYMD(dateYMD)
+          && isActiveMessMember(messId)
+          && isMessActive(messId)
+          && isValidBookingNudge(incoming(), dateYMD)
+          && dateYMD == dhakaTomorrowYMD()
+          && incoming().nudgedByUid == request.auth.uid
+          && incoming().createdAt == request.time;
+
+        allow update, delete: if false;
+      }
+
+      // Subcollection: /messes/{messId}/reminderCooldowns/{memberId} (Prompt 16)
+      match /reminderCooldowns/{memberId} {
+        allow get: if isSignedIn() && isValidId(messId) && isValidId(memberId) && isMessManager(messId);
+        allow list: if false;
+
+        allow create: if isSignedIn()
+          && isValidId(messId)
+          && isValidId(memberId)
+          && isMessManager(messId)
+          && isMessActive(messId)
+          && isValidReminderCooldown(incoming(), memberId)
+          && incoming().lastSentBy == request.auth.uid
+          && incoming().lastSentAt == request.time;
+
+        allow update: if isSignedIn()
+          && isValidId(messId)
+          && isValidId(memberId)
+          && isMessManager(messId)
+          && isMessActive(messId)
+          && isValidReminderCooldown(incoming(), memberId)
+          && incoming().memberId == existing().memberId
+          && incoming().lastSentBy == request.auth.uid
+          && incoming().lastSentAt == request.time
+          && request.time >= existing().lastSentAt + duration.value(59, 'm');
+
+        allow delete: if false;
+      }
+
+      // Subcollection: /messes/{messId}/mealRequests/{requestId} (Prompt 17)
+      match /mealRequests/{requestId} {
+        allow get: if isSignedIn() && isValidId(messId) && isValidId(requestId) && (isMessMember(messId) || isPlatformAdmin());
+        allow list: if isSignedIn() && isValidId(messId) && (isMessMember(messId) || isPlatformAdmin());
+
+        allow create: if isSignedIn()
+          && isValidId(messId)
+          && isValidId(requestId)
+          && isActiveMessMember(messId)
+          && isMessActive(messId)
+          && isValidMealRequest(incoming())
+          && incoming().requesterUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && isDateMonthOpen(messId, incoming().startDate)
+          && isDateMonthOpen(messId, incoming().endDate)
+          && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId))
+          && (!('isOffline' in get(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId)).data)
+              || get(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId)).data.isOffline != true)
+          && (
+            isMessManagerOrHelper(messId)
+            || incoming().startDate >= dhakaTodayYMD()
+            || messAllowPastDateRequests(get(/databases/$(database)/documents/messes/$(messId)).data)
+          )
+          && (
+            // Branch 1: Pending request waiting in manager inbox
+            (incoming().status == 'pending'
+              && incoming().autoApproved == false
+              && (!('decidedBy' in incoming()) || incoming().decidedBy == null)
+              && (!('decidedByName' in incoming()) || incoming().decidedByName == null)
+              && (!('decidedAt' in incoming()) || incoming().decidedAt == null)
+              && (!('rejectReason' in incoming()) || incoming().rejectReason == null))
+            // Branch 2: Auto-approved request (manager/helper OR eligible self policy) committed atomically with meals
+            || (incoming().status == 'approved'
+              && incoming().autoApproved == true
+              && incoming().decidedBy == request.auth.uid
+              && incoming().decidedAt == request.time
+              && (!('rejectReason' in incoming()) || incoming().rejectReason == null)
+              && (
+                isMessManagerOrHelper(messId)
+                || (incoming().memberId == request.auth.uid
+                  && (
+                    !messRequireApprovalForRequests(get(/databases/$(database)/documents/messes/$(messId)).data)
+                    || (incoming().type == 'guest'
+                      && incoming().startDate >= dhakaTodayYMD()
+                      && incoming().guestCount <= messAutoApproveGuestMax(get(/databases/$(database)/documents/messes/$(messId)).data))
+                    || (incoming().type in ['on', 'off', 'range_on', 'range_off']
+                      && incoming().startDate >= dhakaTodayYMD())
+                  ))
+              ))
+          );
+
+        allow update: if isSignedIn()
+          && isValidId(messId)
+          && isValidId(requestId)
+          && isActiveMessMember(messId)
+          && isMessActive(messId)
+          && isValidMealRequest(incoming())
+          && existing().status == 'pending'
+          && incoming().memberId == existing().memberId
+          && incoming().memberName == existing().memberName
+          && incoming().requesterUid == existing().requesterUid
+          && incoming().requesterName == existing().requesterName
+          && incoming().type == existing().type
+          && incoming().startDate == existing().startDate
+          && incoming().endDate == existing().endDate
+          && incoming().meals == existing().meals
+          && incoming().guestCount == existing().guestCount
+          && incoming().autoApproved == existing().autoApproved
+          && incoming().createdAt == existing().createdAt
+          && (
+            // Action 1: Manager or helper approves pending request (commits atomically with meal entry on single-date types)
+            (isMessManagerOrHelper(messId)
+              && incoming().status == 'approved'
+              && isDateMonthOpen(messId, existing().startDate)
+              && isDateMonthOpen(messId, existing().endDate)
+              && incoming().decidedBy == request.auth.uid
+              && incoming().decidedAt == request.time
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'decidedBy',
+                'decidedByName',
+                'decidedAt',
+                'rejectReason'
+              ])
+              && (existing().type in ['range_on', 'range_off']
+                || existsAfter(/databases/$(database)/documents/messes/$(messId)/meals/$(existing().startDate + '_' + existing().memberId))))
+            // Action 2: Manager or helper rejects pending request
+            || (isMessManagerOrHelper(messId)
+              && incoming().status == 'rejected'
+              && incoming().decidedBy == request.auth.uid
+              && incoming().decidedAt == request.time
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'decidedBy',
+                'decidedByName',
+                'decidedAt',
+                'rejectReason'
+              ]))
+            // Action 3: Requester cancels own pending request
+            || (existing().requesterUid == request.auth.uid
+              && incoming().status == 'cancelled'
+              && incoming().decidedBy == request.auth.uid
+              && incoming().decidedAt == request.time
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'decidedBy',
+                'decidedByName',
+                'decidedAt'
+              ]))
+            // Action 4: Auto-expire stale pending request (>= 2 days past endDate)
+            || (incoming().status == 'expired'
+              && messAutoExpireRequests(get(/databases/$(database)/documents/messes/$(messId)).data) == true
+              && existing().endDate <= dhakaTwoDaysAgoYMD()
+              && incoming().decidedAt == request.time
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'decidedAt'
+              ]))
+          );
+
+        allow delete: if false;
+      }
+
+      // Subcollection: /messes/{messId}/surveys/{surveyId} (Prompt 17)
+      match /surveys/{surveyId} {
+        allow get: if isSignedIn() && isValidId(messId) && isValidYMD(surveyId) && (isMessMember(messId) || isPlatformAdmin());
+        allow list: if isSignedIn() && isValidId(messId) && (isMessMember(messId) || isPlatformAdmin());
+
+        allow create: if isSignedIn()
+          && isValidId(messId)
+          && isValidYMD(surveyId)
+          && isActiveMessMember(messId)
+          && isMessActive(messId)
+          && isValidMealSurvey(incoming(), surveyId)
+          && isDateMonthOpen(messId, surveyId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().replies.size() == 0
+          && (!('lastReminderAt' in incoming()) || incoming().lastReminderAt == null)
+          && (!('lastReminderBy' in incoming()) || incoming().lastReminderBy == null)
+          && (
+            (isMessManagerOrHelper(messId) && incoming().autoTriggered == false && (surveyId == dhakaTodayYMD() || surveyId == dhakaTomorrowYMD()))
+            || (incoming().autoTriggered == true
+              && messSurveyAutoEnabled(get(/databases/$(database)/documents/messes/$(messId)).data) == true
+              && surveyId == dhakaTomorrowYMD()
+              && dhakaNowHHMM() >= messSurveyAutoTimeHHMM(get(/databases/$(database)/documents/messes/$(messId)).data))
+          );
+
+        allow update: if isSignedIn()
+          && isValidId(messId)
+          && isValidYMD(surveyId)
+          && isActiveMessMember(messId)
+          && isMessActive(messId)
+          && isValidMealSurvey(incoming(), surveyId)
+          && incoming().date == existing().date
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdByName == existing().createdByName
+          && incoming().autoTriggered == existing().autoTriggered
+          && incoming().createdAt == existing().createdAt
+          && (
+            // Action 1: Active member replies for themselves in replies[uid]
+            (incoming().diff(existing()).affectedKeys().hasOnly(['replies'])
+              && incoming().replies.diff(existing().replies).affectedKeys().hasOnly([request.auth.uid])
+              && request.auth.uid in incoming().replies
+              && incoming().replies.size() >= existing().replies.size()
+              && isValidMealSurveyReply(incoming().replies[request.auth.uid]))
+            // Action 2: Manager or helper triggers reminder to non-replied active members (2-hour server-enforced cooldown)
+            || (isMessManagerOrHelper(messId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['lastReminderAt', 'lastReminderBy'])
+              && incoming().lastReminderBy == request.auth.uid
+              && incoming().lastReminderAt == request.time
+              && (existing().lastReminderAt == null
+                || request.time >= existing().lastReminderAt + duration.value(119, 'm')))
+          );
+
+        allow delete: if false;
+      }
+
+      // Subcollection: /messes/{messId}/chatMessages/{messageId} (Prompt 18: Mess chat)
+      // Strictly active members of THIS mess ONLY (left members, non-members, and Super Admin denied).
+      match /chatMessages/{messageId} {
+        allow get: if isSignedIn()
+          && isValidId(messId)
+          && isValidId(messageId)
+          && isActiveMessMember(messId)
+          && isMessActive(messId);
+        allow list: if isSignedIn()
+          && isValidId(messId)
+          && isActiveMessMember(messId)
+          && isMessActive(messId);
+
+        allow create: if isSignedIn()
+          && isValidId(messId)
+          && isValidId(messageId)
+          && isActiveMessMember(messId)
+          && isMessActive(messId)
+          && isValidChatMessage(incoming(), messId)
+          && incoming().senderId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().deleted == false
+          && incoming().pinned == false
+          && (!('pinnedBy' in incoming()) || incoming().pinnedBy == null)
+          && (!('pinnedAt' in incoming()) || incoming().pinnedAt == null)
+          && (!('editedAt' in incoming()) || incoming().editedAt == null)
+          && (!('deletedBy' in incoming()) || incoming().deletedBy == null)
+          && (!('deletedAt' in incoming()) || incoming().deletedAt == null)
+          && messChatEnabled(get(/databases/$(database)/documents/messes/$(messId)).data)
+          && (
+            !messChatManagerOnly(get(/databases/$(database)/documents/messes/$(messId)).data)
+            || isMessManager(messId)
+          );
+
+        allow update: if isSignedIn()
+          && isValidId(messId)
+          && isValidId(messageId)
+          && isActiveMessMember(messId)
+          && isMessActive(messId)
+          && isValidChatMessage(incoming(), messId)
+          && incoming().messId == existing().messId
+          && incoming().senderId == existing().senderId
+          && incoming().senderName == existing().senderName
+          && incoming().createdAt == existing().createdAt
+          && ((!('replyToId' in existing()) && !('replyToId' in incoming()))
+              || (('replyToId' in existing()) && ('replyToId' in incoming()) && incoming().replyToId == existing().replyToId))
+          && (
+            // Action 1: Sender edits own non-deleted text within 15 minutes
+            (existing().deleted == false
+              && incoming().deleted == false
+              && existing().senderId == request.auth.uid
+              && incoming().text.size() >= 1
+              && request.time <= existing().createdAt + duration.value(15, 'm')
+              && incoming().editedAt == request.time
+              && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'mentions', 'editedAt']))
+            // Action 2: Sender or Manager soft-deletes message and scrubs content
+            || (existing().deleted == false
+              && (existing().senderId == request.auth.uid || isMessManager(messId))
+              && incoming().deleted == true
+              && incoming().deletedBy == request.auth.uid
+              && incoming().deletedAt == request.time
+              && incoming().text == ''
+              && (!('imageUrl' in incoming()) || incoming().imageUrl == null)
+              && incoming().mentions.size() == 0
+              && (!('replyPreview' in incoming()) || incoming().replyPreview == null)
+              && incoming().pinned == false
+              && (!('pinnedBy' in incoming()) || incoming().pinnedBy == null)
+              && (!('pinnedAt' in incoming()) || incoming().pinnedAt == null)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'deleted',
+                'deletedBy',
+                'deletedAt',
+                'text',
+                'imageUrl',
+                'mentions',
+                'replyPreview',
+                'pinned',
+                'pinnedBy',
+                'pinnedAt'
+              ]))
+            // Action 3: Manager pins or unpins a non-deleted message
+            || (isMessManager(messId)
+              && existing().deleted == false
+              && incoming().pinned is bool
+              && (
+                (incoming().pinned == true
+                  && incoming().pinnedBy == request.auth.uid
+                  && incoming().pinnedAt == request.time)
+                || (incoming().pinned == false
+                  && (!('pinnedBy' in incoming()) || incoming().pinnedBy == null)
+                  && (!('pinnedAt' in incoming()) || incoming().pinnedAt == null))
+              )
+              && incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'pinnedBy', 'pinnedAt']))
+          );
+
+        allow delete: if false;
+      }
+
+      // Subcollection: /messes/{messId}/chatReads/{memberId} (Prompt 18: Per-member read cursor)
+      // Strictly active members of THIS mess ONLY (left members and Super Admin denied).
+      match /chatReads/{memberId} {
+        allow get: if isSignedIn()
+          && isValidId(messId)
+          && isValidId(memberId)
+          && isActiveMessMember(messId)
+          && isMessActive(messId);
+        allow list: if isSignedIn()
+          && isValidId(messId)
+          && isActiveMessMember(messId)
+          && isMessActive(messId);
+
+        allow create, update: if isSignedIn()
+          && isValidId(messId)
+          && isValidId(memberId)
+          && memberId == request.auth.uid
+          && isActiveMessMember(messId)
+          && isMessActive(messId)
+          && isValidChatRead(incoming(), messId, memberId)
+          && incoming().lastReadAt == request.time;
+
+        allow delete: if false;
+      }
+
+      // Subcollection: /messes/{messId}/polls/{pollId} (Prompt 19: Poll/Vote + Manager Election)
+      match /polls/{pollId} {
+        allow get: if isSignedIn() && isValidId(messId) && isValidId(pollId) && isActiveMessMember(messId);
+        allow list: if isSignedIn() && isValidId(messId) && isActiveMessMember(messId);
+
+        allow create: if isSignedIn()
+          && isValidId(messId)
+          && isValidId(pollId)
+          && isActiveMessMember(messId)
+          && isMessActive(messId)
+          && isValidPoll(incoming(), messId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && incoming().totalVotes == 0
+          && incoming().isTie == false
+          && (!('quorumMet' in incoming()) || incoming().quorumMet == null)
+          && (!('winnerOptionId' in incoming()) || incoming().winnerOptionId == null)
+          && (!('winnerUid' in incoming()) || incoming().winnerUid == null)
+          && (!('runnerUpUid' in incoming()) || incoming().runnerUpUid == null)
+          && (!('cancelReason' in incoming()) || incoming().cancelReason == null)
+          && (!('lastReminderAt' in incoming()) || incoming().lastReminderAt == null)
+          && (!('lastReminderBy' in incoming()) || incoming().lastReminderBy == null)
+          && (!('closedAt' in incoming()) || incoming().closedAt == null)
+          && (!('closedBy' in incoming()) || incoming().closedBy == null)
+          && (
+            (isMessManager(messId) && (incoming().status == 'open' || incoming().status == 'draft'))
+            || (incoming().status == 'open'
+              && incoming().type == 'general'
+              && messPollMemberCreate(get(/databases/$(database)/documents/messes/$(messId)).data))
+            || (incoming().status == 'open'
+              && incoming().type == 'election'
+              && incoming().inactiveTriggered == true
+              && exists(/databases/$(database)/documents/messes/$(messId)/inactiveRequests/$(request.auth.uid))
+              && messManagerInactive30d(messId))
+          );
+
+        allow update: if isSignedIn()
+          && isValidId(messId)
+          && isValidId(pollId)
+          && isActiveMessMember(messId)
+          && isMessActive(messId)
+          && isValidPoll(incoming(), messId)
+          && incoming().messId == existing().messId
+          && incoming().type == existing().type
+          && incoming().question == existing().question
+          && incoming().options == existing().options
+          && incoming().multi == existing().multi
+          && incoming().secret == existing().secret
+          && incoming().resultVisibility == existing().resultVisibility
+          && incoming().allowVoteChange == existing().allowVoteChange
+          && incoming().inactiveTriggered == existing().inactiveTriggered
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdByName == existing().createdByName
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action 1: Active non-offline app member casts or updates vote atomically with voteReceipts/{uid}
+            (existing().status == 'open'
+              && request.time < existing().deadlineAt
+              && !isOfflineMessMember(messId, request.auth.uid)
+              && incoming().totalVotes >= existing().totalVotes
+              && incoming().totalVotes <= existing().totalVotes + 1
+              && existsAfter(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)/voteReceipts/$(request.auth.uid))
+              && incoming().diff(existing()).affectedKeys().hasOnly(['optionCounts', 'totalVotes', 'updatedAt']))
+            // Action 2: Manager publishes draft poll
+            || (isMessManager(messId)
+              && existing().status == 'draft'
+              && incoming().status == 'open'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+            // Action 3: Close poll (manager anytime, OR any active non-offline member after deadline lazy auto-close)
+            || (existing().status == 'open'
+              && incoming().status == 'closed'
+              && incoming().closedAt == request.time
+              && incoming().closedBy == request.auth.uid
+              && (isMessManager(messId) || (request.time >= existing().deadlineAt && !isOfflineMessMember(messId, request.auth.uid)))
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'quorumMet',
+                'winnerOptionId',
+                'winnerUid',
+                'runnerUpUid',
+                'isTie',
+                'closedAt',
+                'closedBy',
+                'updatedAt'
+              ]))
+            // Action 4: Manager extends poll deadline
+            || (isMessManager(messId)
+              && existing().status in ['open', 'closed']
+              && incoming().status == 'open'
+              && incoming().deadlineAt > request.time
+              && (!('quorumMet' in incoming()) || incoming().quorumMet == null)
+              && (!('winnerOptionId' in incoming()) || incoming().winnerOptionId == null)
+              && (!('winnerUid' in incoming()) || incoming().winnerUid == null)
+              && (!('runnerUpUid' in incoming()) || incoming().runnerUpUid == null)
+              && incoming().isTie == false
+              && (!('closedAt' in incoming()) || incoming().closedAt == null)
+              && (!('closedBy' in incoming()) || incoming().closedBy == null)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'deadlineAt',
+                'quorumMet',
+                'winnerOptionId',
+                'winnerUid',
+                'runnerUpUid',
+                'isTie',
+                'closedAt',
+                'closedBy',
+                'updatedAt'
+              ]))
+            // Action 5: Manager cancels poll with reason
+            || (isMessManager(messId)
+              && existing().status in ['draft', 'open']
+              && incoming().status == 'cancelled'
+              && incoming().cancelReason is string
+              && incoming().cancelReason.size() >= 3
+              && incoming().closedAt == request.time
+              && incoming().closedBy == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'cancelReason',
+                'closedAt',
+                'closedBy',
+                'updatedAt'
+              ]))
+            // Action 6: Manual (2h cooldown) or 3h-before-deadline poll reminder
+            || (existing().status == 'open'
+              && incoming().lastReminderBy == request.auth.uid
+              && incoming().lastReminderAt == request.time
+              && (
+                isMessManager(messId)
+                || (request.time >= existing().deadlineAt - duration.value(3, 'h')
+                  && request.time < existing().deadlineAt
+                  && !isOfflineMessMember(messId, request.auth.uid))
+              )
+              && (existing().lastReminderAt == null
+                || request.time >= existing().lastReminderAt + duration.value(119, 'm'))
+              && incoming().diff(existing()).affectedKeys().hasOnly(['lastReminderAt', 'lastReminderBy', 'updatedAt']))
+          );
+
+        allow delete: if isSignedIn()
+          && isValidId(messId)
+          && isValidId(pollId)
+          && isMessActive(messId)
+          && existing().totalVotes == 0
+          && (isMessManager(messId) || (isActiveMessMember(messId) && existing().createdBy == request.auth.uid));
+
+        // Participation receipt: reveals WHO voted, NEVER chosen options
+        match /voteReceipts/{uid} {
+          allow get: if isSignedIn() && isValidId(messId) && isValidId(pollId) && isValidId(uid) && isActiveMessMember(messId);
+          allow list: if isSignedIn() && isValidId(messId) && isValidId(pollId) && isActiveMessMember(messId);
+
+          allow create: if isSignedIn()
+            && isValidId(messId)
+            && isValidId(pollId)
+            && isValidId(uid)
+            && uid == request.auth.uid
+            && isActiveMessMember(messId)
+            && isMessActive(messId)
+            && !isOfflineMessMember(messId, uid)
+            && incoming().keys().hasAll(['uid', 'votedAt', 'updatedAt'])
+            && incoming().keys().hasOnly(['uid', 'votedAt', 'updatedAt'])
+            && incoming().uid == uid
+            && incoming().votedAt == request.time
+            && incoming().updatedAt == request.time;
+
+          allow update: if isSignedIn()
+            && isValidId(messId)
+            && isValidId(pollId)
+            && isValidId(uid)
+            && uid == request.auth.uid
+            && isActiveMessMember(messId)
+            && isMessActive(messId)
+            && !isOfflineMessMember(messId, uid)
+            && get(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)).data.allowVoteChange == true
+            && incoming().keys().hasAll(['uid', 'votedAt', 'updatedAt'])
+            && incoming().keys().hasOnly(['uid', 'votedAt', 'updatedAt'])
+            && incoming().uid == existing().uid
+            && incoming().votedAt == existing().votedAt
+            && incoming().updatedAt == request.time;
+
+          allow delete: if false;
+        }
+
+        // Open ballots: readable and writable ONLY when poll.secret == false
+        match /openVotes/{uid} {
+          allow get: if isSignedIn()
+            && isValidId(messId)
+            && isValidId(pollId)
+            && isValidId(uid)
+            && isActiveMessMember(messId)
+            && get(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)).data.secret == false;
+          allow list: if isSignedIn()
+            && isValidId(messId)
+            && isValidId(pollId)
+            && isActiveMessMember(messId)
+            && get(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)).data.secret == false;
+
+          allow create: if isSignedIn()
+            && isValidId(messId)
+            && isValidId(pollId)
+            && isValidId(uid)
+            && uid == request.auth.uid
+            && isActiveMessMember(messId)
+            && isMessActive(messId)
+            && !isOfflineMessMember(messId, uid)
+            && get(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)).data.secret == false
+            && isValidOpenVote(incoming(), uid)
+            && incoming().votedAt == request.time;
+
+          allow update: if isSignedIn()
+            && isValidId(messId)
+            && isValidId(pollId)
+            && isValidId(uid)
+            && uid == request.auth.uid
+            && isActiveMessMember(messId)
+            && isMessActive(messId)
+            && !isOfflineMessMember(messId, uid)
+            && get(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)).data.secret == false
+            && get(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)).data.allowVoteChange == true
+            && isValidOpenVote(incoming(), uid)
+            && incoming().votedAt == existing().votedAt;
+
+          allow delete: if false;
+        }
+
+        // Secret ballots: strictly private to owner uid (NEVER readable by manager or Super Admin)
+        match /secretBallots/{uid} {
+          allow get: if isSignedIn()
+            && isValidId(messId)
+            && isValidId(pollId)
+            && isValidId(uid)
+            && uid == request.auth.uid
+            && isActiveMessMember(messId);
+          allow list: if false;
+
+          allow create: if isSignedIn()
+            && isValidId(messId)
+            && isValidId(pollId)
+            && isValidId(uid)
+            && uid == request.auth.uid
+            && isActiveMessMember(messId)
+            && isMessActive(messId)
+            && !isOfflineMessMember(messId, uid)
+            && get(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)).data.secret == true
+            && isValidSecretBallot(incoming(), uid)
+            && incoming().votedAt == request.time;
+
+          allow update: if isSignedIn()
+            && isValidId(messId)
+            && isValidId(pollId)
+            && isValidId(uid)
+            && uid == request.auth.uid
+            && isActiveMessMember(messId)
+            && isMessActive(messId)
+            && !isOfflineMessMember(messId, uid)
+            && get(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)).data.secret == true
+            && get(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)).data.allowVoteChange == true
+            && isValidSecretBallot(incoming(), uid)
+            && incoming().votedAt == existing().votedAt;
+
+          allow delete: if false;
+        }
+      }
+
+      // Subcollection: /messes/{messId}/handovers/{handoverId} (Prompt 19: Manager Handover & Election Acceptance)
+      match /handovers/{handoverId} {
+        allow get: if isSignedIn() && isValidId(messId) && handoverId == 'active' && isActiveMessMember(messId);
+        allow list: if isSignedIn() && isValidId(messId) && isActiveMessMember(messId);
+
+        allow create: if isSignedIn()
+          && isValidId(messId)
+          && handoverId == 'active'
+          && isActiveMessMember(messId)
+          && isMessActive(messId)
+          && isValidHandoverRecord(incoming(), messId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && (
+            // Tier 1: Manager creates a direct or runner-up pending handover offer
+            (isMessManager(messId)
+              && incoming().type in ['direct', 'election_runnerup']
+              && incoming().status == 'pending'
+              && incoming().fromUid == request.auth.uid
+              && !isOfflineMessMember(messId, incoming().toUid))
+            // Tier 2: Election winner declines, schedules future effective date, or completes atomic swap
+            || (isValidElectionWinnerAuthorization(messId, incoming())
+              && (
+                (incoming().status == 'declined' && incoming().respondedAt == request.time)
+                || (incoming().status == 'scheduled' && incoming().respondedAt == request.time && 'effectiveFrom' in incoming() && incoming().effectiveFrom != null && incoming().effectiveFrom > dhakaTodayYMD())
+                || (incoming().status == 'completed' && incoming().respondedAt == request.time && isValidHandoverCompletionWrite(messId, incoming()))
+              ))
+          );
+
+        allow update: if isSignedIn()
+          && isValidId(messId)
+          && handoverId == 'active'
+          && isActiveMessMember(messId)
+          && isMessActive(messId)
+          && isValidHandoverRecord(incoming(), messId)
+          && (
+            // Branch A: Starting/recording a new handover cycle after previous completed/declined/cancelled cycle
+            (existing().status in ['completed', 'declined', 'cancelled']
+              && incoming().createdBy == request.auth.uid
+              && incoming().createdAt == request.time
+              && (
+                (isMessManager(messId)
+                  && incoming().type in ['direct', 'election_runnerup']
+                  && incoming().status == 'pending'
+                  && incoming().fromUid == request.auth.uid
+                  && !isOfflineMessMember(messId, incoming().toUid))
+                || (isValidElectionWinnerAuthorization(messId, incoming())
+                  && (
+                    (incoming().status == 'declined' && incoming().respondedAt == request.time)
+                    || (incoming().status == 'scheduled' && incoming().respondedAt == request.time && 'effectiveFrom' in incoming() && incoming().effectiveFrom != null && incoming().effectiveFrom > dhakaTodayYMD())
+                    || (incoming().status == 'completed' && incoming().respondedAt == request.time && isValidHandoverCompletionWrite(messId, incoming()))
+                  ))
+              ))
+            // Branch B: Responding to an active pending offer (accept -> scheduled/completed, decline, or manager cancel)
+            || (existing().status == 'pending'
+              && incoming().fromUid == existing().fromUid
+              && incoming().toUid == existing().toUid
+              && incoming().type == existing().type
+              && incoming().createdBy == existing().createdBy
+              && incoming().createdAt == existing().createdAt
+              && (
+                (request.auth.uid == existing().toUid
+                  && (
+                    (incoming().status == 'declined' && incoming().respondedAt == request.time)
+                    || (incoming().status == 'scheduled' && incoming().respondedAt == request.time && 'effectiveFrom' in incoming() && incoming().effectiveFrom != null && incoming().effectiveFrom > dhakaTodayYMD())
+                    || (incoming().status == 'completed' && isValidHandoverCompletionWrite(messId, incoming()))
+                  ))
+                || (isMessManager(messId)
+                  && incoming().status == 'cancelled'
+                  && incoming().respondedAt == request.time)
+              ))
+            // Branch C: Finalizing or cancelling a scheduled handover
+            || (existing().status == 'scheduled'
+              && incoming().fromUid == existing().fromUid
+              && incoming().toUid == existing().toUid
+              && incoming().type == existing().type
+              && incoming().createdBy == existing().createdBy
+              && incoming().createdAt == existing().createdAt
+              && (
+                ((request.auth.uid == existing().toUid || isMessManager(messId))
+                  && incoming().status == 'completed'
+                  && isValidHandoverCompletionWrite(messId, incoming()))
+                || (isMessManager(messId)
+                  && incoming().status == 'cancelled'
+                  && incoming().respondedAt == request.time)
+              ))
+          );
+
+        allow delete: if false;
+      }
+
+      // Subcollection: /messes/{messId}/roleHistory/{entryId} (Prompt 19: Immutable Role Transition Log)
+      match /roleHistory/{entryId} {
+        allow get: if isSignedIn() && isValidId(messId) && isValidId(entryId) && isActiveMessMember(messId);
+        allow list: if isSignedIn() && isValidId(messId) && isActiveMessMember(messId);
+
+        allow create: if isSignedIn()
+          && isValidId(messId)
+          && isValidId(entryId)
+          && isActiveMessMember(messId)
+          && isMessActive(messId)
+          && isValidRoleHistoryEntry(incoming(), messId)
+          && incoming().changedBy == request.auth.uid
+          && existsAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active)
+          && getAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active).data.status == 'completed'
+          && getAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active).data.fromUid == incoming().fromUid
+          && getAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active).data.toUid == incoming().toUid;
+
+        allow update, delete: if false;
+      }
+
+      // Subcollection: /messes/{messId}/inactiveRequests/{uid} (Prompt 19: 30-day Manager Inactivity Requests)
+      match /inactiveRequests/{uid} {
+        allow get: if isSignedIn() && isValidId(messId) && isValidId(uid) && isActiveMessMember(messId);
+        allow list: if isSignedIn() && isValidId(messId) && isActiveMessMember(messId);
+
+        allow create: if isSignedIn()
+          && isValidId(messId)
+          && isValidId(uid)
+          && uid == request.auth.uid
+          && isActiveMessMember(messId)
+          && isMessActive(messId)
+          && !isMessManager(messId)
+          && !isOfflineMessMember(messId, uid)
+          && isValidInactiveRequest(incoming(), uid)
+          && messManagerInactive30d(messId);
+
+        allow update: if isSignedIn()
+          && isValidId(messId)
+          && isValidId(uid)
+          && uid == request.auth.uid
+          && isActiveMessMember(messId)
+          && isMessActive(messId)
+          && !isMessManager(messId)
+          && !isOfflineMessMember(messId, uid)
+          && existing().managerUid != incoming().managerUid
+          && isValidInactiveRequest(incoming(), uid)
+          && messManagerInactive30d(messId);
+
+        allow delete: if false;
+      }
+
+      // Subcollection: /messes/{messId}/meetings/{meetingId} (Prompt 20: Schedule, Join Link, RSVP & Minutes)
+      // Strictly invitees + active manager ONLY; non-invitees, left members, and non-members see nothing.
+      match /meetings/{meetingId} {
+        allow get: if isSignedIn()
+          && isValidId(messId)
+          && isValidId(meetingId)
+          && isActiveMessMember(messId)
+          && (isMessManager(messId) || request.auth.uid in resource.data.inviteeIds);
+
+        allow list: if isSignedIn()
+          && isValidId(messId)
+          && isActiveMessMember(messId)
+          && (isMessManager(messId) || request.auth.uid in resource.data.inviteeIds);
+
+        allow create: if isSignedIn()
+          && isValidId(messId)
+          && isValidId(meetingId)
+          && isMessManager(messId)
+          && isMessActive(messId)
+          && isValidMeeting(incoming(), messId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && incoming().status == 'scheduled'
+          && (!('cancelReason' in incoming()) || incoming().cancelReason == null)
+          && (!('cancelledBy' in incoming()) || incoming().cancelledBy == null)
+          && (!('cancelledAt' in incoming()) || incoming().cancelledAt == null)
+          && (!('minutes' in incoming()) || incoming().minutes == null)
+          && (!('lastReminderAt' in incoming()) || incoming().lastReminderAt == null)
+          && (!('lastReminderBy' in incoming()) || incoming().lastReminderBy == null)
+          && incoming().rsvps.size() == 0
+          && incoming().joinClicks.size() == 0;
+
+        allow update: if isSignedIn()
+          && isValidId(messId)
+          && isValidId(meetingId)
+          && isActiveMessMember(messId)
+          && isMessActive(messId)
+          && isValidMeeting(incoming(), messId)
+          && incoming().messId == existing().messId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdByName == existing().createdByName
+          && incoming().createdAt == existing().createdAt
+          && incoming().recurrence == existing().recurrence
+          && incoming().updatedAt == request.time
+          && (
+            // Action 1: Active manager edits meeting details, agenda, invitees, marks done, or updates offline verbal RSVP
+            (isMessManager(messId)
+              && existing().status != 'cancelled'
+              && incoming().status in ['scheduled', 'done']
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'title',
+                'date',
+                'timeHHMM',
+                'durationMinutes',
+                'startsAt',
+                'endsAt',
+                'type',
+                'meetingLink',
+                'provider',
+                'place',
+                'mapLink',
+                'agenda',
+                'inviteeMode',
+                'inviteeIds',
+                'linkedPollId',
+                'isElectionTemplate',
+                'status',
+                'offlineStatuses',
+                'updatedAt'
+              ]))
+            // Action 2: Active manager cancels meeting with reason
+            || (isMessManager(messId)
+              && existing().status == 'scheduled'
+              && incoming().status == 'cancelled'
+              && incoming().cancelledBy == request.auth.uid
+              && incoming().cancelledAt == request.time
+              && incoming().cancelReason is string
+              && incoming().cancelReason.size() >= 3
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'cancelReason',
+                'cancelledBy',
+                'cancelledAt',
+                'updatedAt'
+              ]))
+            // Action 3: Active manager publishes or updates meeting minutes (allowed even after done)
+            || (isMessManager(messId)
+              && existing().status != 'cancelled'
+              && incoming().minutes != null
+              && incoming().status in ['scheduled', 'done']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['minutes', 'status', 'updatedAt']))
+            // Action 4: Active manager sends manual reminder (cooldown tracked via lastReminderAt)
+            || (isMessManager(messId)
+              && existing().status == 'scheduled'
+              && incoming().lastReminderAt == request.time
+              && incoming().lastReminderBy == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['lastReminderAt', 'lastReminderBy', 'updatedAt']))
+            // Action 5: Invited active non-offline member sets or changes own RSVP
+            || (existing().status == 'scheduled'
+              && request.auth.uid in existing().inviteeIds
+              && !isOfflineMessMember(messId, request.auth.uid)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['rsvps', 'updatedAt'])
+              && incoming().rsvps.diff(existing().rsvps).affectedKeys().hasOnly([request.auth.uid])
+              && incoming().rsvps[request.auth.uid] in ['going', 'not_going', 'maybe'])
+            // Action 6: Invited active non-offline member logs Join click within [startsAt - 15m, endsAt]
+            || (existing().status == 'scheduled'
+              && request.auth.uid in existing().inviteeIds
+              && !isOfflineMessMember(messId, request.auth.uid)
+              && request.time >= existing().startsAt - duration.value(15, 'm')
+              && request.time <= existing().endsAt
+              && incoming().diff(existing()).affectedKeys().hasOnly(['joinClicks', 'updatedAt'])
+              && incoming().joinClicks.diff(existing().joinClicks).affectedKeys().hasOnly([request.auth.uid])
+              && incoming().joinClicks[request.auth.uid] is int
+              && incoming().joinClicks[request.auth.uid] > 0)
+          );
+
+        allow delete: if false;
+
+        // Agenda suggestions by invited members for manager review
+        match /suggestions/{suggestionId} {
+          allow get: if isSignedIn()
+            && isValidId(messId)
+            && isValidId(meetingId)
+            && isValidId(suggestionId)
+            && isActiveMessMember(messId)
+            && (
+              isMessManager(messId)
+              || request.auth.uid in get(/databases/$(database)/documents/messes/$(messId)/meetings/$(meetingId)).data.inviteeIds
+            );
+
+          allow list: if isSignedIn()
+            && isValidId(messId)
+            && isValidId(meetingId)
+            && isActiveMessMember(messId)
+            && (
+              isMessManager(messId)
+              || request.auth.uid in get(/databases/$(database)/documents/messes/$(messId)/meetings/$(meetingId)).data.inviteeIds
+            );
+
+          allow create: if isSignedIn()
+            && isValidId(messId)
+            && isValidId(meetingId)
+            && isValidId(suggestionId)
+            && isActiveMessMember(messId)
+            && isMessActive(messId)
+            && !isOfflineMessMember(messId, request.auth.uid)
+            && isValidMeetingSuggestion(incoming(), messId, meetingId)
+            && incoming().authorUid == request.auth.uid
+            && incoming().status == 'pending'
+            && incoming().createdAt == request.time
+            && (!('decidedBy' in incoming()) || incoming().decidedBy == null)
+            && (!('decidedAt' in incoming()) || incoming().decidedAt == null)
+            && exists(/databases/$(database)/documents/messes/$(messId)/meetings/$(meetingId))
+            && get(/databases/$(database)/documents/messes/$(messId)/meetings/$(meetingId)).data.status == 'scheduled'
+            && (
+              isMessManager(messId)
+              || request.auth.uid in get(/databases/$(database)/documents/messes/$(messId)/meetings/$(meetingId)).data.inviteeIds
+            );
+
+          allow update: if isSignedIn()
+            && isValidId(messId)
+            && isValidId(meetingId)
+            && isValidId(suggestionId)
+            && isMessManager(messId)
+            && isMessActive(messId)
+            && isValidMeetingSuggestion(incoming(), messId, meetingId)
+            && existing().status == 'pending'
+            && incoming().status in ['approved', 'declined']
+            && incoming().messId == existing().messId
+            && incoming().meetingId == existing().meetingId
+            && incoming().authorUid == existing().authorUid
+            && incoming().authorName == existing().authorName
+            && incoming().text == existing().text
+            && incoming().createdAt == existing().createdAt
+            && incoming().decidedBy == request.auth.uid
+            && incoming().decidedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'declineNote',
+              'decidedBy',
+              'decidedByName',
+              'decidedAt'
+            ]);
+
+          allow delete: if false;
+        }
       }
     }
 
@@ -2753,12 +4896,34 @@ service cloud.firestore {
         && incoming().read == false
         && incoming().createdAt == request.time
         && (
-          // Tier 1: Same-mess active member notifies another member of the SAME mess (or self daily duty check)
+          // Tier 1: Same-mess active member notifies another member of the SAME mess (or self daily duty / bazar booking scheduled check)
           (incoming().messId != null
             && isMessActive(incoming().messId)
             && isActiveMessMember(incoming().messId)
             && exists(/databases/$(database)/documents/messes/$(incoming().messId)/members/$(incoming().userId))
-            && (incoming().userId != request.auth.uid || incoming().type == 'duty'))
+            && (
+              incoming().userId != request.auth.uid
+              || incoming().type == 'duty'
+              || (incoming().type == 'bazar' && incoming().titleKey in [
+                'bazar_reminder_eve',
+                'bazar_reminder_morning',
+                'bazar_reminder_manager_tomorrow',
+                'bazar_unbooked_tomorrow'
+              ])
+              || (incoming().type == 'meal' && incoming().titleKey in [
+                'meal_survey_new',
+                'meal_req_expired'
+              ])
+              || (incoming().type == 'poll' && incoming().titleKey in [
+                'poll_deadline_3h',
+                'poll_result'
+              ])
+              || (incoming().type == 'meeting' && incoming().titleKey in [
+                'meeting_reminder_1d',
+                'meeting_reminder_1h'
+              ])
+              || (incoming().type == 'member' && incoming().titleKey == 'manager_changed')
+            ))
           // Tier 2: Platform Manager / Super Admin creates platform broadcast notification
           || (isPlatformManagerOrSuper()
             && incoming().type == 'notice'

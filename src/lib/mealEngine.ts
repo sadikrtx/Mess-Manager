@@ -29,10 +29,24 @@ export interface MealCutoffs {
   dinner: string;
 }
 
+export const MAX_AUTO_APPROVE_GUESTS = 10;
+
 export interface MealSettings {
   breakfastEnabled: boolean;
   weights: MealWeights;
   cutoffs: MealCutoffs;
+  /** Prompt 17: require manager approval for after-cutoff / guest / past-date requests (default ON) */
+  requireApprovalForRequests: boolean;
+  /** Prompt 17: auto-approve member guest meal requests up to N guests (0 = OFF by default) */
+  autoApproveGuestMax: number;
+  /** Prompt 17: allow members to request past-date meal edits within open months (default OFF) */
+  allowPastDateRequests: boolean;
+  /** Prompt 17: auto-expire pending requests 2 days after their target date (default ON) */
+  autoExpireRequests: boolean;
+  /** Prompt 17: auto-start daily meal survey for tomorrow at surveyAutoTimeHHMM (default OFF) */
+  surveyAutoEnabled: boolean;
+  /** Prompt 17: Asia/Dhaka daily trigger time HH:MM for auto-survey (default 21:00 / রাত 9:00) */
+  surveyAutoTimeHHMM: string;
 }
 
 export interface MealGuests {
@@ -129,6 +143,12 @@ export const DEFAULT_MEAL_SETTINGS: MealSettings = {
     lunch: '09:00',
     dinner: '16:00',
   },
+  requireApprovalForRequests: true,
+  autoApproveGuestMax: 0,
+  allowPastDateRequests: false,
+  autoExpireRequests: true,
+  surveyAutoEnabled: false,
+  surveyAutoTimeHHMM: '21:00',
 };
 
 export const MEAL_LABELS: Record<MealType, { full: string; short: string }> = {
@@ -162,8 +182,8 @@ export function isValidMealWeight(value: unknown): value is MealWeight {
 }
 
 /**
- * Safely normalizes `mess.mealSettings`, falling back to Prompt 4 defaults if absent
- * (so messes created in Prompts 2–3 work immediately without data migration).
+ * Safely normalizes `mess.mealSettings`, falling back to Prompt 4/17 defaults if absent
+ * (so messes created in earlier Prompts work immediately without data migration).
  */
 export function normalizeMealSettings(raw?: unknown): MealSettings {
   if (!raw || typeof raw !== 'object') {
@@ -171,6 +191,12 @@ export function normalizeMealSettings(raw?: unknown): MealSettings {
       breakfastEnabled: DEFAULT_MEAL_SETTINGS.breakfastEnabled,
       weights: { ...DEFAULT_MEAL_SETTINGS.weights },
       cutoffs: { ...DEFAULT_MEAL_SETTINGS.cutoffs },
+      requireApprovalForRequests: DEFAULT_MEAL_SETTINGS.requireApprovalForRequests,
+      autoApproveGuestMax: DEFAULT_MEAL_SETTINGS.autoApproveGuestMax,
+      allowPastDateRequests: DEFAULT_MEAL_SETTINGS.allowPastDateRequests,
+      autoExpireRequests: DEFAULT_MEAL_SETTINGS.autoExpireRequests,
+      surveyAutoEnabled: DEFAULT_MEAL_SETTINGS.surveyAutoEnabled,
+      surveyAutoTimeHHMM: DEFAULT_MEAL_SETTINGS.surveyAutoTimeHHMM,
     };
   }
 
@@ -181,6 +207,12 @@ export function normalizeMealSettings(raw?: unknown): MealSettings {
   const rawCutoffs = (obj.cutoffs && typeof obj.cutoffs === 'object'
     ? obj.cutoffs
     : {}) as Record<string, unknown>;
+
+  const rawGuestMax =
+    typeof obj.autoApproveGuestMax === 'number' &&
+    Number.isFinite(obj.autoApproveGuestMax)
+      ? Math.min(MAX_AUTO_APPROVE_GUESTS, Math.max(0, Math.round(obj.autoApproveGuestMax)))
+      : DEFAULT_MEAL_SETTINGS.autoApproveGuestMax;
 
   return {
     breakfastEnabled:
@@ -209,6 +241,26 @@ export function normalizeMealSettings(raw?: unknown): MealSettings {
         ? (rawCutoffs.dinner as string)
         : DEFAULT_MEAL_SETTINGS.cutoffs.dinner,
     },
+    requireApprovalForRequests:
+      typeof obj.requireApprovalForRequests === 'boolean'
+        ? obj.requireApprovalForRequests
+        : DEFAULT_MEAL_SETTINGS.requireApprovalForRequests,
+    autoApproveGuestMax: rawGuestMax,
+    allowPastDateRequests:
+      typeof obj.allowPastDateRequests === 'boolean'
+        ? obj.allowPastDateRequests
+        : DEFAULT_MEAL_SETTINGS.allowPastDateRequests,
+    autoExpireRequests:
+      typeof obj.autoExpireRequests === 'boolean'
+        ? obj.autoExpireRequests
+        : DEFAULT_MEAL_SETTINGS.autoExpireRequests,
+    surveyAutoEnabled:
+      typeof obj.surveyAutoEnabled === 'boolean'
+        ? obj.surveyAutoEnabled
+        : DEFAULT_MEAL_SETTINGS.surveyAutoEnabled,
+    surveyAutoTimeHHMM: isValidHHMM(obj.surveyAutoTimeHHMM as string)
+      ? (obj.surveyAutoTimeHHMM as string)
+      : DEFAULT_MEAL_SETTINGS.surveyAutoTimeHHMM,
   };
 }
 

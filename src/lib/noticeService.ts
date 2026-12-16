@@ -49,6 +49,7 @@ export async function createNotice(params: {
   messId: string;
   actorUid: string;
   actorName: string;
+  actorRole?: 'manager' | 'member';
   title: string;
   body: string;
   pinned: boolean;
@@ -83,13 +84,16 @@ export async function createNotice(params: {
     handleFirestoreError(error, OperationType.CREATE, `messes/${params.messId}/notices/${ref.id}`);
   }
 
+  const role = params.actorRole ?? 'manager';
+  const prefix = role === 'member' ? '[সহকারী] ' : '';
+
   // Best-effort audit log for notice post
   await appendAuditLog(params.messId, {
     actorUid: params.actorUid,
     actorName: params.actorName,
-    actorRole: 'manager',
+    actorRole: role,
     type: 'notice',
-    text: `নতুন নোটিশ দিয়েছেন: "${cleanTitle}"`,
+    text: `${prefix}নতুন নোটিশ দিয়েছেন: "${cleanTitle}"`,
     after: params.pinned ? 'পিন করা' : null,
   });
 
@@ -101,6 +105,7 @@ export async function updateNotice(params: {
   notice: Notice;
   actorUid: string;
   actorName: string;
+  actorRole?: 'manager' | 'member';
   title: string;
   body: string;
   pinned: boolean;
@@ -134,12 +139,15 @@ export async function updateNotice(params: {
     );
   }
 
+  const role = params.actorRole ?? 'manager';
+  const prefix = role === 'member' ? '[সহকারী] ' : '';
+
   await appendAuditLog(params.messId, {
     actorUid: params.actorUid,
     actorName: params.actorName,
-    actorRole: 'manager',
+    actorRole: role,
     type: 'notice',
-    text: `নোটিশ বদলিয়েছেন: "${cleanTitle}"`,
+    text: `${prefix}নোটিশ বদলিয়েছেন: "${cleanTitle}"`,
     before: params.notice.title !== cleanTitle ? params.notice.title : null,
     after: params.notice.title !== cleanTitle ? cleanTitle : null,
   });
@@ -150,6 +158,7 @@ export async function toggleNoticePin(params: {
   notice: Notice;
   actorUid: string;
   actorName: string;
+  actorRole?: 'manager' | 'member';
   pinned: boolean;
 }): Promise<void> {
   const ref = doc(db, 'messes', params.messId, 'notices', params.notice.id);
@@ -166,14 +175,17 @@ export async function toggleNoticePin(params: {
     );
   }
 
+  const role = params.actorRole ?? 'manager';
+  const prefix = role === 'member' ? '[সহকারী] ' : '';
+
   await appendAuditLog(params.messId, {
     actorUid: params.actorUid,
     actorName: params.actorName,
-    actorRole: 'manager',
+    actorRole: role,
     type: 'notice',
     text: params.pinned
-      ? `নোটিশ উপরে পিন করেছেন: "${params.notice.title}"`
-      : `নোটিশের পিন সরিয়েছেন: "${params.notice.title}"`,
+      ? `${prefix}নোটিশ উপরে পিন করেছেন: "${params.notice.title}"`
+      : `${prefix}নোটিশের পিন সরিয়েছেন: "${params.notice.title}"`,
   });
 }
 
@@ -182,6 +194,7 @@ export async function softDeleteNotice(params: {
   notice: Notice;
   actorUid: string;
   actorName: string;
+  actorRole?: 'manager' | 'member';
 }): Promise<void> {
   const ref = doc(db, 'messes', params.messId, 'notices', params.notice.id);
   try {
@@ -197,12 +210,15 @@ export async function softDeleteNotice(params: {
     );
   }
 
+  const role = params.actorRole ?? 'manager';
+  const prefix = role === 'member' ? '[সহকারী] ' : '';
+
   await appendAuditLog(params.messId, {
     actorUid: params.actorUid,
     actorName: params.actorName,
-    actorRole: 'manager',
+    actorRole: role,
     type: 'notice',
-    text: `নোটিশ মুছে দিয়েছেন: "${params.notice.title}"`,
+    text: `${prefix}নোটিশ মুছে দিয়েছেন: "${params.notice.title}"`,
   });
 }
 

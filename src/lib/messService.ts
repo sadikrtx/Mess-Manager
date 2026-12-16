@@ -59,12 +59,17 @@ export interface Mess {
   deactivated?: boolean;
   deactivatedReason?: string | null;
   lastActivityAt?: Timestamp | null;
+  managerLastActiveAt?: Timestamp | null;
+  chatEnabled?: boolean;
+  chatManagerOnly?: boolean;
+  pollMemberCreate?: boolean;
 }
 
 export interface MessWithRole extends Mess {
   myRole: MessRole;
   myStatus: MessMemberStatus;
   myLeaveDate: string | null;
+  myIsHelper: boolean;
 }
 
 export interface MessMember {
@@ -90,6 +95,9 @@ export interface MessMember {
   activeClaimCode: string | null;
   claimedFromCode?: string | null;
   previousMemberId?: string | null;
+  isHelper?: boolean;
+  helperAssignedBy?: string | null;
+  helperAssignedAt?: Timestamp | null;
 }
 
 export interface MessRoom {
@@ -260,6 +268,12 @@ export function normalizeMemberDoc(
       ? data.previousMemberId.trim()
       : null;
 
+  const isHelper =
+    !isOffline &&
+    status === 'active' &&
+    data.role !== 'manager' &&
+    data.isHelper === true;
+
   return {
     id: docId,
     uid,
@@ -280,6 +294,13 @@ export function normalizeMemberDoc(
     activeClaimCode: isOffline ? rawClaimCode : null,
     claimedFromCode: rawClaimedFromCode,
     previousMemberId,
+    isHelper,
+    helperAssignedBy:
+      isHelper && typeof data.helperAssignedBy === 'string' && data.helperAssignedBy
+        ? data.helperAssignedBy
+        : null,
+    helperAssignedAt:
+      isHelper ? ((data.helperAssignedAt as Timestamp | null | undefined) ?? null) : null,
   };
 }
 
@@ -445,9 +466,13 @@ export async function createMess(params: {
     dutySettings: createDefaultDutySettings(todayYMD),
     deactivated: false,
     deactivatedReason: null,
+    chatEnabled: true,
+    chatManagerOnly: false,
+    pollMemberCreate: false,
     myRole: 'manager',
     myStatus: 'active',
     myLeaveDate: null,
+    myIsHelper: false,
   };
 }
 
@@ -616,9 +641,15 @@ export async function fetchUserMesses(uid: string): Promise<MessWithRole[]> {
               : null,
           lastActivityAt:
             (data.lastActivityAt as Timestamp | null | undefined) ?? null,
+          managerLastActiveAt:
+            (data.managerLastActiveAt as Timestamp | null | undefined) ?? null,
+          chatEnabled: data.chatEnabled !== false,
+          chatManagerOnly: data.chatManagerOnly === true,
+          pollMemberCreate: data.pollMemberCreate === true,
           myRole: normalizedMember.role,
           myStatus: normalizedMember.status,
           myLeaveDate: normalizedMember.leaveDate,
+          myIsHelper: Boolean(normalizedMember.isHelper),
         };
       } catch {
         return null;
@@ -946,6 +977,9 @@ export async function markMemberLeft(params: {
     leaveDate: cleanLeaveDate,
     joinDate: params.member.joinDate,
     isOffline: params.member.isOffline,
+    isHelper: false,
+    helperAssignedBy: null,
+    helperAssignedAt: null,
     updatedAt: serverTimestamp(),
   });
   batch.update(doc(db, 'messes', params.messId), {
@@ -1639,20 +1673,101 @@ const MESS_ACTIVITY_THROTTLE_MS = 5 * 60 * 1000;
 
 /**
  * Best-effort throttled heartbeat updating messes/{messId}.lastActivityAt
- * so active-mess counts reflect genuine usage without excessive writes.
+ * (and managerLastActiveAt when the active manager is online).
  */
-export async function touchMessLastActivity(messId: string): Promise<void> {
+export async function touchMessLastActivity(
+  messId: string,
+  isActiveManager = false
+): Promise<void> {
   if (!messId) return;
   const now = Date.now();
-  const prev = lastActivityTouchedByMess.get(messId) ?? 0;
+  const key = isActiveManager ? `${messId}:mgr` : messId;
+  const prev = lastActivityTouchedByMess.get(key) ?? 0;
   if (now - prev < MESS_ACTIVITY_THROTTLE_MS) return;
-  lastActivityTouchedByMess.set(messId, now);
+  lastActivityTouchedByMess.set(key, now);
   try {
-    await updateDoc(doc(db, 'messes', messId), {
+    const payload: Record<string, unknown> = {
       lastActivityAt: serverTimestamp(),
-    });
+    };
+    if (isActiveManager) {
+      payload.managerLastActiveAt = serverTimestamp();
+    }
+    await updateDoc(doc(db, 'messes', messId), payload);
   } catch {
     // non-critical heartbeat (e.g., if mess is deactivated or user left)
   }
 }
+
+export async function updateMessChatSettings(params: {
+  messId: string;
+  chatEnabled: boolean;
+  chatManagerOnly: boolean;
+}): Promise<void> {
+  const path = `messes/${params.messId}`;
+  try {
+    await updateDoc(doc(db, 'messes', params.messId), {
+      chatEnabled: params.chatEnabled,
+      chatManagerOnly: params.chatManagerOnly,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateMessPollSettings(params: {
+  messId: string;
+  pollMemberCreate: boolean;
+}): Promise<void> {
+  const path = `messes/${params.messId}`;
+  try {
+    await updateDoc(doc(db, 'messes', params.messId), {
+      pollMemberCreate: params.pollMemberCreate,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function assignMessHelper(params: {
+  messId: string;
+  member: MessMember;
+  managerUid: string;
+}): Promise<void> {
+  if (params.member.isOffline || !params.member.uid) {
+    throw new Error('অফলাইন সদস্যকে সহ-ম্যানেজার করা যাবে না।');
+  }
+  if (params.member.status !== 'active' || params.member.role === 'manager') {
+    throw new Error('কেবল সক্রিয় অ্যাপ সদস্যকে সহ-ম্যানেজার করা যাবে।');
+  }
+  const path = `messes/${params.messId}/members/${params.member.id}`;
+  try {
+    await updateDoc(doc(db, 'messes', params.messId, 'members', params.member.id), {
+      isHelper: true,
+      helperAssignedBy: params.managerUid,
+      helperAssignedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeMessHelper(params: {
+  messId: string;
+  memberId: string;
+}): Promise<void> {
+  const path = `messes/${params.messId}/members/${params.memberId}`;
+  try {
+    await updateDoc(doc(db, 'messes', params.messId, 'members', params.memberId), {
+      isHelper: false,
+      helperAssignedBy: null,
+      helperAssignedAt: null,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+
 

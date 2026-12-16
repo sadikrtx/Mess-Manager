@@ -1,13 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
+  AlertTriangle,
   ArrowLeft,
+  Award,
   BedDouble,
   ChevronDown,
   ChevronRight,
   ChevronUp,
   UserPlus,
   Users,
+  Vote,
 } from 'lucide-react';
 import { OfflineBanner } from '../components/OfflineBanner';
 import { useAuth } from '../contexts/AuthContext';
@@ -16,6 +19,7 @@ import { usePreferences } from '../contexts/PreferencesContext';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { formatDisplayDate } from '../lib/dateUtils';
 import type { MessMember } from '../lib/messService';
+import { isManagerInactive30Days } from '../lib/pollEngine';
 
 const MemberAvatar: React.FC<{ member: MessMember; muted?: boolean }> = ({
   member,
@@ -160,7 +164,7 @@ export const MembersPage: React.FC = () => {
       <OfflineBanner />
 
       <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-5">
-        {/* Count Strip + Mobile Manager CTA */}
+        {/* Count Strip + Election Link + Mobile Manager CTA */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="inline-flex items-center gap-2 text-sm sm:text-base font-bold text-[#14201A] tabular-nums">
             <Users className="w-4 h-4 text-[#0B5D3B]" />
@@ -175,19 +179,55 @@ export const MembersPage: React.FC = () => {
             </span>
           </div>
 
-          {isActiveManager && (
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            {selectedMess.myStatus === 'active' && !selectedMess.deactivated && (
+              <button
+                type="button"
+                onClick={() => navigate(`/app/polls${messQuery}&tab=election`)}
+                className="min-h-[44px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/45 text-[#0B5D3B] text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Vote className="w-4 h-4 shrink-0" />
+                <span>{bi('ম্যানেজার নির্বাচন ও ইতিহাস', 'Manager election & history')}</span>
+              </button>
+            )}
+
+            {isActiveManager && (
+              <button
+                type="button"
+                disabled={!isOnline}
+                title={!isOnline ? t('common.offlineDisabled') : undefined}
+                onClick={() => navigate(`/app/members/add${messQuery}`)}
+                className="sm:hidden w-full min-h-[48px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-base font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                <UserPlus className="w-5 h-5" />
+                <span>{bi('অফলাইন সদস্য যোগ করুন', 'Add offline member')}</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* 30-day Manager Inactivity Alert for active non-manager members */}
+        {!isActiveManager &&
+          selectedMess.myStatus === 'active' &&
+          !selectedMess.deactivated &&
+          isManagerInactive30Days(selectedMess).inactive && (
             <button
               type="button"
-              disabled={!isOnline}
-              title={!isOnline ? t('common.offlineDisabled') : undefined}
-              onClick={() => navigate(`/app/members/add${messQuery}`)}
-              className="sm:hidden w-full min-h-[48px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-base font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+              onClick={() => navigate(`/app/polls${messQuery}&tab=election`)}
+              className="w-full rounded-2xl bg-[#FFFBEB] border border-[#D97706]/35 px-4 py-3 text-left flex items-center justify-between gap-3 cursor-pointer hover:border-[#D97706]"
             >
-              <UserPlus className="w-5 h-5" />
-              <span>{bi('অফলাইন সদস্য যোগ করুন', 'Add offline member')}</span>
+              <span className="flex items-center gap-2.5 min-w-0">
+                <AlertTriangle className="w-4 h-4 text-[#D97706] shrink-0" />
+                <span className="text-xs sm:text-sm font-bold text-[#92400E]">
+                  {bi(
+                    'ম্যানেজার ৩০+ দিন নিষ্ক্রিয় — নতুন ম্যানেজার নির্বাচন অনুরোধ করুন',
+                    'Manager inactive 30+ days — request a new manager election'
+                  )}
+                </span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-[#B45309] shrink-0" />
             </button>
           )}
-        </div>
 
         {/* Active Members Grid/List */}
         {membersLoading && members.length === 0 ? (
@@ -224,6 +264,12 @@ export const MembersPage: React.FC = () => {
                         {isManager && (
                           <span className="rounded-full bg-[#FFF7ED] text-[#F97316] border border-[#F97316]/25 px-2.5 py-0.5 text-[11px] font-semibold">
                             {t('common.manager')}
+                          </span>
+                        )}
+                        {!isManager && member.isHelper && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#EAF4EE] text-[#0B5D3B] border border-[#0B5D3B]/20 px-2.5 py-0.5 text-[11px] font-semibold">
+                            <Award className="w-3 h-3 shrink-0" />
+                            <span>{t('role.helper')}</span>
                           </span>
                         )}
                         {member.isOffline && (

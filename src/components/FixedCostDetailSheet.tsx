@@ -27,6 +27,7 @@ import {
 import { confirmFixedCostDraft, voidFixedCost } from '../lib/financeService';
 import { appendAuditLog } from '../lib/auditService';
 import { getLockedMonthToast } from '../lib/monthCloseEngine';
+import { notifyFixedCostSharesAssigned } from '../lib/notificationService';
 import {
   buildMemberLookupById,
   type MessMember,
@@ -142,6 +143,14 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
         text: `খসড়া ফিক্সড খরচ নিশ্চিত করেছেন — ${title} (${formatTaka(cost.amount)})`,
         before: 'খসড়া',
         after: 'নিশ্চিত',
+      });
+      void notifyFixedCostSharesAssigned({
+        messId: mess.id,
+        membersById: memberById,
+        actorUid,
+        categoryLabel: title,
+        shares: cost.shares,
+        entryId: cost.id,
       });
       showToast(bi('খরচ নিশ্চিত করা হয়েছে ✓', 'Expense confirmed ✓'));
       onMutated();

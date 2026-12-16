@@ -28,7 +28,8 @@ export type OfflineEntryType =
   | 'deposit_request_create'
   | 'meal_upsert'
   | 'shopping_add'
-  | 'shopping_toggle';
+  | 'shopping_toggle'
+  | 'chat_send';
 
 export interface OfflineBazarCreateItem {
   id: string;
@@ -102,12 +103,30 @@ export interface OfflineShoppingToggleItem {
   createdAtMs: number;
 }
 
+export interface OfflineChatSendItem {
+  id: string;
+  kind: 'chat_send';
+  messId: string;
+  messName: string;
+  senderId: string;
+  senderName: string;
+  text: string;
+  replyToId: string | null;
+  replyPreview: {
+    senderName: string;
+    textSnippet: string;
+  } | null;
+  mentions: string[];
+  createdAtMs: number;
+}
+
 export type OfflineOutboxItem =
   | OfflineBazarCreateItem
   | OfflineDepositRequestCreateItem
   | OfflineMealUpsertItem
   | OfflineShoppingAddItem
-  | OfflineShoppingToggleItem;
+  | OfflineShoppingToggleItem
+  | OfflineChatSendItem;
 
 export type ClosedMonthFlagStatus = 'pending' | 'accepted_next_month' | 'voided';
 
@@ -223,6 +242,13 @@ export function upsertOutboxItem(
   const next = [...existing];
   next[idx] = item;
   return next;
+}
+
+export function removeOutboxItem(
+  existing: OfflineOutboxItem[],
+  itemId: string
+): OfflineOutboxItem[] {
+  return existing.filter((x) => x.id !== itemId);
 }
 
 export const CLOSED_MONTH_FLAG_LABEL = 'বন্ধ মাসের এন্ট্রি — ম্যানেজার দেখুন';
@@ -358,6 +384,54 @@ export async function flushOfflineOutbox(uid: string): Promise<SyncFlushResult> 
         continue;
       }
 
+      if (item.kind === 'chat_send') {
+        await setDoc(doc(db, 'messes', item.messId, 'chatMessages', item.id), {
+          messId: item.messId,
+          senderId: item.senderId,
+          senderName: item.senderName.slice(0, 100),
+          text: item.text.trim().slice(0, 2000),
+          imageUrl: null,
+          replyToId: item.replyToId || null,
+          replyPreview: item.replyPreview || null,
+          mentions: item.mentions.slice(0, 20),
+          pinned: false,
+          pinnedBy: null,
+          pinnedAt: null,
+          editedAt: null,
+          deleted: false,
+          deletedBy: null,
+          deletedAt: null,
+          createdAt: serverTimestamp(),
+        });
+        if (item.mentions.length > 0) {
+          for (const recipientUid of item.mentions) {
+            if (!recipientUid || recipientUid === item.senderId) continue;
+            const docId = `chatm_${item.messId.slice(0, 30)}_${item.id.slice(0, 36)}_${recipientUid.slice(0, 36)}`;
+            const snippet = item.text.replace(/\s+/g, ' ').trim().slice(0, 140);
+            void setDoc(doc(db, 'notifications', docId), {
+              userId: recipientUid,
+              messId: item.messId,
+              type: 'chat',
+              category: 'notice',
+              titleKey: 'chat_mention',
+              title: 'চ্যাটে আপনাকে মেনশন করা হয়েছে',
+              body: `${item.messName} · ${item.senderName}: ${snippet}`.slice(0, 380),
+              link: {
+                tab: 'more',
+                route: `/app/chat?mess=${item.messId}&msg=${item.id}`,
+                entryId: item.id,
+                messId: item.messId,
+              },
+              read: false,
+              createdAt: serverTimestamp(),
+              actorId: item.senderId,
+            }).catch(() => {});
+          }
+        }
+        syncedCount += 1;
+        continue;
+      }
+
       // 3. Month-scoped items: check if target month was closed meanwhile
       const targetMonthKey = getMessMonthKey(item.date, item.monthStartDay);
       const monthCacheKey = `${item.messId}_${targetMonthKey}`;
@@ -486,7 +560,9 @@ export async function flushOfflineOutbox(uid: string): Promise<SyncFlushResult> 
         rejectedMessages.push(
           item.kind === 'meal_upsert'
             ? `অফলাইনে করা মিল পরিবর্তন (${item.date}) কাট-অফ/নিয়মের কারণে গ্রহণ হয়নি।`
-            : `অফলাইন এন্ট্রি (${item.kind}) অনুমতির কারণে sync হয়নি।`
+            : item.kind === 'chat_send'
+              ? 'চ্যাট বন্ধ/সীমিত বা মেসের সদস্যপদ না থাকায় অফলাইন মেসেজ পাঠানো যায়নি।'
+              : `অফলাইন এন্ট্রি (${item.kind}) অনুমতির কারণে sync হয়নি।`
         );
       } else {
         // Network/transient error — keep in outbox for next retry

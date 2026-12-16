@@ -17,6 +17,7 @@ import { db } from '../lib/firebase';
 import {
   flushOfflineOutbox,
   readOfflineOutbox,
+  removeOutboxItem,
   subscribeClosedMonthFlags,
   upsertOutboxItem,
   writeOfflineOutbox,
@@ -33,6 +34,7 @@ interface OfflineSyncContextValue {
   closedMonthFlags: ClosedMonthFlag[];
   pendingFlagsCount: number;
   enqueueOfflineWrite: (item: OfflineOutboxItem) => void;
+  discardOfflineWrite: (itemId: string) => void;
   syncNow: () => Promise<void>;
   dismissSyncError: () => void;
 }
@@ -84,6 +86,18 @@ export const OfflineSyncProvider: React.FC<{ children: React.ReactNode }> = ({
       if (!uid) return;
       setOutboxItems((prev) => {
         const next = upsertOutboxItem(prev, item);
+        writeOfflineOutbox(uid, next);
+        return next;
+      });
+    },
+    [uid]
+  );
+
+  const discardOfflineWrite = useCallback(
+    (itemId: string) => {
+      if (!uid) return;
+      setOutboxItems((prev) => {
+        const next = removeOutboxItem(prev, itemId);
         writeOfflineOutbox(uid, next);
         return next;
       });
@@ -167,6 +181,7 @@ export const OfflineSyncProvider: React.FC<{ children: React.ReactNode }> = ({
       closedMonthFlags,
       pendingFlagsCount,
       enqueueOfflineWrite,
+      discardOfflineWrite,
       syncNow,
       dismissSyncError: () => setLastSyncError(null),
     }),
@@ -178,6 +193,7 @@ export const OfflineSyncProvider: React.FC<{ children: React.ReactNode }> = ({
       closedMonthFlags,
       pendingFlagsCount,
       enqueueOfflineWrite,
+      discardOfflineWrite,
       syncNow,
     ]
   );
