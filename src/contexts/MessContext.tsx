@@ -155,15 +155,15 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (chosen !== profileLastMessId) {
             void persistSelectedMess(uid, chosen);
           }
-        } else if (profileLastMessId) {
-          void persistSelectedMess(uid, null);
         }
+        // Empty list may be a partial/failed read — never clear saved
+        // lastMessId here; it is only replaced when a mess is chosen.
 
         return list;
       } catch (err) {
+        // Transient fetch error must not flash onboarding or clear the
+        // saved selected mess — keep previous state (Prompt 22).
         console.error('Failed to load user messes:', err);
-        setMesses([]);
-        setSelectedMessId(null);
         return [];
       } finally {
         setMessesLoading(false);

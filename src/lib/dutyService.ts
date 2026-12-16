@@ -72,7 +72,7 @@ export async function updateMessDutySettings(params: {
     handleFirestoreError(error, OperationType.UPDATE, `messes/${params.messId}`);
   }
 
-  await appendAuditLog(params.messId, {
+  void appendAuditLog(params.messId, {
     actorUid: params.actorUid,
     actorName: params.actorName,
     actorRole: 'manager',
@@ -130,7 +130,7 @@ export async function markDutyDoneForDate(params: {
   const dutyLabel = DUTY_TYPE_LABELS[params.resolution.type];
   const dateLabel = formatShortDayMonth(params.resolution.date);
 
-  await appendAuditLog(params.messId, {
+  void appendAuditLog(params.messId, {
     actorUid: params.actorUid,
     actorName: params.actorName,
     actorRole: params.actorRole,
@@ -206,7 +206,7 @@ export async function skipDutyForDate(params: {
   const dutyLabel = DUTY_TYPE_LABELS[params.resolution.type];
   const dateLabel = formatShortDayMonth(params.resolution.date);
 
-  await appendAuditLog(params.messId, {
+  void appendAuditLog(params.messId, {
     actorUid: params.actorUid,
     actorName: params.actorName,
     actorRole: params.actorRole,
@@ -284,7 +284,7 @@ export async function swapDutyDays(params: {
   }
 
   const dutyLabel = DUTY_TYPE_LABELS[params.type];
-  await appendAuditLog(params.messId, {
+  void appendAuditLog(params.messId, {
     actorUid: params.actorUid,
     actorName: params.actorName,
     actorRole: 'manager',

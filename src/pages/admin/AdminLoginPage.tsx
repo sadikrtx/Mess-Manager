@@ -63,7 +63,7 @@ export const AdminLoginPage: React.FC = () => {
     if (!resolution.allowed) {
       clearAdminSession(currentUser.uid);
       if (resolution.email) {
-        await appendPlatformAudit({
+        void appendPlatformAudit({
           actorEmail: resolution.email,
           action: 'login_denied',
           targetType: 'auth',
@@ -77,7 +77,7 @@ export const AdminLoginPage: React.FC = () => {
 
     startAdminSession(currentUser.uid);
     await touchStaffLastLogin(resolution.email);
-    await appendPlatformAudit({
+    void appendPlatformAudit({
       actorEmail: resolution.email,
       action: 'login_success',
       targetType: 'auth',

@@ -92,7 +92,7 @@ export const AdminShellPage: React.FC = () => {
         clearAdminSession(user.uid);
         if (res.email && loggedDeniedRef.current !== `${user.uid}:${res.reasonCode}`) {
           loggedDeniedRef.current = `${user.uid}:${res.reasonCode}`;
-          await appendPlatformAudit({
+          void appendPlatformAudit({
             actorEmail: res.email,
             action: 'login_denied',
             targetType: 'auth',
@@ -158,7 +158,7 @@ export const AdminShellPage: React.FC = () => {
 
   const handleAdminLogout = useCallback(async () => {
     if (gate.status === 'granted') {
-      await appendPlatformAudit({
+      void appendPlatformAudit({
         actorEmail: gate.email,
         action: 'logout',
         targetType: 'auth',
