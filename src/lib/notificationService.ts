@@ -135,6 +135,9 @@ const NOTIFICATION_TITLES: Record<string, { bn: string; en: string }> = {
   fine_waived: { bn: 'জরিমানা মাফ করা হয়েছে', en: 'Fine waived' },
   fine_dispute: { bn: 'জরিমানা নিয়ে আপত্তি', en: 'Fine disputed' },
   fine_comment: { bn: 'জরিমানায় মন্তব্য', en: 'Fine comment' },
+  low_fund_alert: { bn: 'ফান্ডে টাকা কমে গেছে', en: 'Mess fund is running low' },
+  budget_cap_80: { bn: 'বাজেটের 80% খরচ হয়ে গেছে', en: '80% of bazar budget used' },
+  budget_cap_100: { bn: 'বাজেট শেষ হয়ে গেছে', en: 'Bazar budget fully used' },
 };
 
 export function getNotificationDisplayTitle(
@@ -1930,3 +1933,41 @@ export async function notifyMeetingMinutesPublished(params: {
 
 
 
+
+/**
+ * Prompt 24: manager-only finance alert (low fund / budget cap), sent to the
+ * manager themself once per crossing — the persisted alert state on the mess
+ * doc is what prevents repeats. In-app only; no push claim.
+ */
+export async function notifyFinanceAlert(params: {
+  messId: string;
+  managerUid: string;
+  kind: 'low_fund' | 'cap_80' | 'cap_100';
+  body: string;
+}): Promise<void> {
+  const titleKey =
+    params.kind === 'low_fund'
+      ? 'low_fund_alert'
+      : params.kind === 'cap_80'
+        ? 'budget_cap_80'
+        : 'budget_cap_100';
+  await dispatchNotifications([
+    {
+      userId: params.managerUid,
+      messId: params.messId,
+      type: 'deposit',
+      category: 'deposit',
+      titleKey,
+      title: NOTIFICATION_TITLES[titleKey].bn,
+      body: params.body.slice(0, 380),
+      link: {
+        tab: 'hisab',
+        route: `/app/deposits?mess=${params.messId}`,
+        entryId: titleKey,
+        messId: params.messId,
+      },
+      actorId: params.managerUid,
+      allowSelf: true,
+    },
+  ]);
+}

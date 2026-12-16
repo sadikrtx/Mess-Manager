@@ -33,6 +33,7 @@ import {
   type FundBalanceSummary,
 } from './financeEngine';
 import type { MessMember, MessRoom } from './messService';
+import { normalizeTrxId } from './depositProEngine';
 
 export function normalizeDepositDoc(
   docId: string,
@@ -50,6 +51,11 @@ export function normalizeDepositDoc(
     amount,
     date: String(data.date ?? ''),
     method: String(data.method ?? 'নগদ'),
+    trxId: normalizeTrxId(typeof data.trxId === 'string' ? data.trxId : null),
+    duplicateTrxReason:
+      typeof data.duplicateTrxReason === 'string' && data.duplicateTrxReason.trim()
+        ? data.duplicateTrxReason
+        : null,
     note: typeof data.note === 'string' && data.note.trim() ? data.note : null,
     status,
     createdBy: String(data.createdBy ?? ''),
@@ -83,6 +89,7 @@ export function normalizeDepositRequestDoc(
     amount,
     date: String(data.date ?? ''),
     method: String(data.method ?? 'নগদ'),
+    trxId: normalizeTrxId(typeof data.trxId === 'string' ? data.trxId : null),
     note: typeof data.note === 'string' && data.note.trim() ? data.note : null,
     status,
     createdBy: String(data.createdBy ?? ''),
@@ -380,6 +387,8 @@ export async function createDeposit(params: {
   amount: number;
   date: string;
   method: string;
+  trxId?: string | null;
+  duplicateTrxReason?: string | null;
   note?: string | null;
 }): Promise<DepositEntry> {
   const ref = doc(collection(db, 'messes', params.messId, 'deposits'));
@@ -394,6 +403,10 @@ export async function createDeposit(params: {
     amount: cleanAmount,
     date: params.date,
     method: cleanMethod,
+    trxId: normalizeTrxId(params.trxId),
+    duplicateTrxReason: params.duplicateTrxReason?.trim()
+      ? params.duplicateTrxReason.trim().slice(0, FINANCE_CONSTRAINTS.DUPLICATE_TRX_REASON_MAX)
+      : null,
     note: cleanNote,
     status: 'confirmed' as const,
     createdBy: params.managerUid,
@@ -428,6 +441,8 @@ export async function updateDeposit(params: {
   amount: number;
   date: string;
   method: string;
+  trxId?: string | null;
+  duplicateTrxReason?: string | null;
   note?: string | null;
 }): Promise<void> {
   const cleanAmount = roundTaka(params.amount);
@@ -443,6 +458,10 @@ export async function updateDeposit(params: {
       amount: cleanAmount,
       date: params.date,
       method: cleanMethod,
+      trxId: normalizeTrxId(params.trxId),
+      duplicateTrxReason: params.duplicateTrxReason?.trim()
+        ? params.duplicateTrxReason.trim().slice(0, FINANCE_CONSTRAINTS.DUPLICATE_TRX_REASON_MAX)
+        : null,
       note: cleanNote,
       updatedBy: params.managerUid,
       updatedAt: serverTimestamp(),
@@ -480,6 +499,7 @@ export async function createDepositRequest(params: {
   amount: number;
   date: string;
   method: string;
+  trxId?: string | null;
   note?: string | null;
   clientId?: string;
 }): Promise<DepositRequestEntry> {
@@ -497,6 +517,7 @@ export async function createDepositRequest(params: {
     amount: cleanAmount,
     date: params.date,
     method: cleanMethod,
+    trxId: normalizeTrxId(params.trxId),
     note: cleanNote,
     status: 'pending' as const,
     createdBy: params.memberUid,
@@ -531,6 +552,7 @@ export async function confirmDepositRequest(params: {
   messId: string;
   request: DepositRequestEntry;
   managerUid: string;
+  duplicateTrxReason?: string | null;
 }): Promise<string> {
   const depositRef = doc(collection(db, 'messes', params.messId, 'deposits'));
   const requestRef = doc(
@@ -547,6 +569,10 @@ export async function confirmDepositRequest(params: {
     amount: roundTaka(params.request.amount),
     date: params.request.date,
     method: params.request.method.trim().slice(0, FINANCE_CONSTRAINTS.METHOD_MAX),
+    trxId: normalizeTrxId(params.request.trxId),
+    duplicateTrxReason: params.duplicateTrxReason?.trim()
+      ? params.duplicateTrxReason.trim().slice(0, FINANCE_CONSTRAINTS.DUPLICATE_TRX_REASON_MAX)
+      : null,
     note: params.request.note,
     status: 'confirmed',
     createdBy: params.managerUid,

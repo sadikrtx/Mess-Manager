@@ -59,6 +59,7 @@ export interface OfflineDepositRequestCreateItem {
   memberName: string;
   amount: number;
   method: string;
+  trxId?: string | null;
   note: string | null;
   actorUid: string;
   createdAtMs: number;
@@ -517,6 +518,7 @@ export async function flushOfflineOutbox(uid: string): Promise<SyncFlushResult> 
           amount: roundTaka(item.amount),
           date: item.date,
           method: item.method,
+          trxId: item.trxId ?? null,
           note: item.note,
           status: 'pending',
           createdBy: item.actorUid,

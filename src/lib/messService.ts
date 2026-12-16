@@ -43,6 +43,12 @@ import {
   normalizeDueReminderSettings,
   type DueReminderSettings,
 } from './settleUpEngine';
+import {
+  normalizeFinanceAlertSettings,
+  normalizeFinanceAlertState,
+  type FinanceAlertSettings,
+  type FinanceAlertState,
+} from './depositProEngine';
 
 export type MessRole = 'manager' | 'member';
 export type MessMemberStatus = 'active' | 'left';
@@ -69,6 +75,10 @@ export interface Mess {
   chatManagerOnly?: boolean;
   pollMemberCreate?: boolean;
   dueReminderSettings?: DueReminderSettings;
+  /** Prompt 24: low-fund + budget-cap settings (manager) */
+  financeAlertSettings?: FinanceAlertSettings;
+  /** Prompt 24: once-per-crossing alert state */
+  financeAlertState?: FinanceAlertState;
 }
 
 export interface MessWithRole extends Mess {
@@ -656,6 +666,8 @@ export async function fetchUserMesses(uid: string): Promise<MessWithRole[]> {
           chatManagerOnly: data.chatManagerOnly === true,
           pollMemberCreate: data.pollMemberCreate === true,
           dueReminderSettings: normalizeDueReminderSettings(data.dueReminderSettings),
+          financeAlertSettings: normalizeFinanceAlertSettings(data.financeAlertSettings),
+          financeAlertState: normalizeFinanceAlertState(data.financeAlertState),
           myRole: normalizedMember.role,
           myStatus: normalizedMember.status,
           myLeaveDate: normalizedMember.leaveDate,

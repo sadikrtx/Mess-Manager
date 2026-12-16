@@ -40,6 +40,10 @@ export interface DepositEntry {
   amount: number;
   date: string; // YYYY-MM-DD (Asia/Dhaka)
   method: string;
+  /** Prompt 24: mobile-banking TrxID (optional, stored trimmed+uppercase) */
+  trxId?: string | null;
+  /** Prompt 24: manager reason when a duplicate TrxID was confirmed anyway */
+  duplicateTrxReason?: string | null;
   note: string | null;
   status: DepositStatus;
   createdBy: string;
@@ -55,6 +59,8 @@ export interface DepositRequestEntry {
   amount: number;
   date: string; // YYYY-MM-DD (Asia/Dhaka)
   method: string;
+  /** Prompt 24: mobile-banking TrxID (optional) */
+  trxId?: string | null;
   note: string | null;
   status: DepositRequestStatus;
   createdBy: string;
@@ -148,12 +154,15 @@ export const FINANCE_CONSTRAINTS = {
   NOTE_MAX: 300,
   VOID_REASON_MAX: 200,
   CUSTOM_NAME_MAX: 80,
+  TRX_ID_MAX: 40,
+  DUPLICATE_TRX_REASON_MAX: 200,
 } as const;
 
 export const DEPOSIT_METHOD_CHIPS = [
   'নগদ',
   'বিকাশ',
   'নগদ (মোবাইল)',
+  'রকেট',
   'ব্যাংক',
   'অন্যান্য',
 ] as const;
@@ -269,7 +278,9 @@ export function getDepositMethodLabel(
     case 'বিকাশ':
       return 'bKash';
     case 'নগদ (মোবাইল)':
-      return 'Nagad (Mobile)';
+      return 'Nagad';
+    case 'রকেট':
+      return 'Rocket';
     case 'ব্যাংক':
       return 'Bank';
     case 'অন্যান্য':
