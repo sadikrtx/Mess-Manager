@@ -259,6 +259,75 @@ service cloud.firestore {
       return isMonthOpen(messId, dateToMessMonthKey(messId, ymd));
     }
 
+
+    // Prompt 23: standing plan / leave / fine validation
+    function isValidDayPlan(d) {
+      return d is map
+        && d.keys().hasOnly(['breakfast', 'lunch', 'dinner'])
+        && d.breakfast is bool && d.lunch is bool && d.dinner is bool;
+    }
+
+    function isValidWeeklyPlan(w) {
+      return w is map
+        && w.keys().hasOnly(['sat', 'sun', 'mon', 'tue', 'wed', 'thu', 'fri'])
+        && isValidDayPlan(w.sat) && isValidDayPlan(w.sun)
+        && isValidDayPlan(w.mon) && isValidDayPlan(w.tue)
+        && isValidDayPlan(w.wed) && isValidDayPlan(w.thu)
+        && isValidDayPlan(w.fri);
+    }
+
+    function isValidMealPlanDoc(data) {
+      return data.keys().hasOnly(['messId', 'memberId', 'weekly', 'effectiveFrom', 'status', 'createdBy', 'createdByName', 'decidedBy', 'decidedByName', 'createdAt', 'updatedAt'])
+        && isValidId(data.memberId)
+        && isValidWeeklyPlan(data.weekly)
+        && isValidYMD(data.effectiveFrom)
+        && data.status in ['active', 'superseded', 'pending', 'rejected']
+        && isValidId(data.createdBy)
+        && data.createdByName is string && data.createdByName.size() <= 100
+        && (data.decidedBy == null || isValidId(data.decidedBy))
+        && (data.decidedByName == null || (data.decidedByName is string && data.decidedByName.size() <= 100));
+    }
+
+    function isValidLeaveDoc(data) {
+      return data.keys().hasOnly(['messId', 'memberId', 'fromDate', 'toDate', 'appliesFrom', 'reason', 'status', 'createdBy', 'createdByName', 'decidedBy', 'decidedByName', 'createdAt', 'updatedAt'])
+        && isValidId(data.memberId)
+        && isValidYMD(data.fromDate) && isValidYMD(data.toDate)
+        && isValidYMD(data.appliesFrom)
+        && data.toDate >= data.fromDate
+        && data.appliesFrom >= data.fromDate
+        && data.reason is string && data.reason.size() <= 300
+        && data.status in ['pending', 'approved', 'rejected', 'cancelled']
+        && isValidId(data.createdBy)
+        && data.createdByName is string && data.createdByName.size() <= 100
+        && (data.decidedBy == null || isValidId(data.decidedBy))
+        && (data.decidedByName == null || (data.decidedByName is string && data.decidedByName.size() <= 100));
+    }
+
+    function isValidFineDoc(data) {
+      return data.keys().hasOnly(['messId', 'memberId', 'amount', 'reason', 'date', 'note', 'status', 'createdBy', 'createdByName', 'waivedBy', 'waivedByName', 'waiveReason', 'waivedAtMs', 'comments', 'createdAt', 'updatedAt'])
+        && isValidId(data.memberId)
+        && (data.amount is int || data.amount is float)
+        && data.amount > 0 && data.amount <= 1000000
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 200
+        && isValidYMD(data.date)
+        && data.note is string && data.note.size() <= 300
+        && data.status in ['active', 'waived']
+        && isValidId(data.createdBy)
+        && data.createdByName is string && data.createdByName.size() <= 100
+        && (data.waivedBy == null || isValidId(data.waivedBy))
+        && (data.waivedByName == null || (data.waivedByName is string && data.waivedByName.size() <= 100))
+        && (data.waiveReason == null || (data.waiveReason is string && data.waiveReason.size() <= 300))
+        && (data.waivedAtMs == null || data.waivedAtMs is int)
+        && data.comments is list && data.comments.size() <= 50;
+    }
+
+    function messPlanSelfEditAllowed(messId) {
+      let m = get(/databases/$(database)/documents/messes/$(messId)).data;
+      return !('mealSettings' in m)
+        || !('planSelfEdit' in m.mealSettings)
+        || m.mealSettings.planSelfEdit != false;
+    }
+
     function isValidMealSettings(ms) {
       return ms is map
         && ms.keys().hasAll(['breakfastEnabled', 'weights', 'cutoffs'])
@@ -271,7 +340,9 @@ service cloud.firestore {
           'allowPastDateRequests',
           'autoExpireRequests',
           'surveyAutoEnabled',
-          'surveyAutoTimeHHMM'
+          'surveyAutoTimeHHMM',
+          'planSelfEdit',
+          'leaveFixedCost'
         ])
         && ms.breakfastEnabled is bool
         && ms.weights is map
@@ -291,7 +362,9 @@ service cloud.firestore {
         && (!('allowPastDateRequests' in ms) || ms.allowPastDateRequests is bool)
         && (!('autoExpireRequests' in ms) || ms.autoExpireRequests is bool)
         && (!('surveyAutoEnabled' in ms) || ms.surveyAutoEnabled is bool)
-        && (!('surveyAutoTimeHHMM' in ms) || isValidHHMM(ms.surveyAutoTimeHHMM));
+        && (!('surveyAutoTimeHHMM' in ms) || isValidHHMM(ms.surveyAutoTimeHHMM))
+        && (!('planSelfEdit' in ms) || ms.planSelfEdit is bool)
+        && (!('leaveFixedCost' in ms) || ms.leaveFixedCost in ['count', 'prorata']);
     }
 
     function isValidBazarReminderTimes(rt) {
@@ -3028,6 +3101,119 @@ service cloud.firestore {
                 existing()
               ))
           );
+      }
+
+
+      // Prompt 23: standing meal plans. Read is mess-wide (shared board/হিসাব
+      // resolution needs every member's plan, like meals); writes are
+      // own-plan or manager only, and a member can never self-approve.
+      match /mealPlans/{planId} {
+        allow get, list: if isSignedIn() && isValidId(messId) && (isMessMember(messId) || isPlatformAdmin());
+        allow create: if isSignedIn() && isValidId(messId) && isValidId(planId)
+          && isMessActive(messId)
+          && isValidMealPlanDoc(incoming())
+          && incoming().messId == messId
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().effectiveFrom >= dhakaTodayYMD()
+          && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId))
+          && (
+            (isMessManager(messId) && incoming().status in ['active', 'pending'])
+            || (isActiveMessMember(messId)
+              && incoming().memberId == request.auth.uid
+              && (incoming().status == 'pending'
+                || (incoming().status == 'active' && messPlanSelfEditAllowed(messId))))
+          );
+        allow update: if isSignedIn() && isValidId(messId) && isValidId(planId)
+          && isMessActive(messId)
+          && isValidMealPlanDoc(incoming())
+          && incoming().memberId == existing().memberId
+          && incoming().weekly == existing().weekly
+          && incoming().effectiveFrom == existing().effectiveFrom
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'decidedBy', 'decidedByName', 'updatedAt'])
+          && (
+            isMessManager(messId)
+            || (isActiveMessMember(messId)
+              && existing().memberId == request.auth.uid
+              && existing().status == 'active'
+              && incoming().status == 'superseded')
+          );
+        allow delete: if false;
+      }
+
+      // Prompt 23: leave/away. Member requests stay pending until the
+      // manager decides — self-approval is impossible in rules.
+      match /leaves/{leaveId} {
+        allow get, list: if isSignedIn() && isValidId(messId) && (isMessMember(messId) || isPlatformAdmin());
+        allow create: if isSignedIn() && isValidId(messId) && isValidId(leaveId)
+          && isMessActive(messId)
+          && isValidLeaveDoc(incoming())
+          && incoming().messId == messId
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId))
+          && (
+            (isMessManager(messId) && incoming().status in ['approved', 'pending'])
+            || (isActiveMessMember(messId)
+              && incoming().memberId == request.auth.uid
+              && incoming().status == 'pending'
+              && incoming().fromDate >= dhakaTodayYMD())
+          );
+        allow update: if isSignedIn() && isValidId(messId) && isValidId(leaveId)
+          && isMessActive(messId)
+          && isValidLeaveDoc(incoming())
+          && incoming().memberId == existing().memberId
+          && incoming().fromDate == existing().fromDate
+          && incoming().toDate == existing().toDate
+          && incoming().appliesFrom == existing().appliesFrom
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'decidedBy', 'decidedByName', 'updatedAt'])
+          && (
+            isMessManager(messId)
+            || (isActiveMessMember(messId)
+              && existing().memberId == request.auth.uid
+              && existing().status in ['pending', 'approved']
+              && incoming().status == 'cancelled'
+              && existing().toDate >= dhakaTodayYMD())
+          );
+        allow delete: if false;
+      }
+
+      // Prompt 23: fines. Manager creates/edits/waives; the fined member may
+      // only append a dispute/comment — amount/status can never change.
+      match /fines/{fineId} {
+        allow get, list: if isSignedIn() && isValidId(messId) && (isMessMember(messId) || isPlatformAdmin());
+        allow create: if isSignedIn() && isValidId(messId) && isValidId(fineId)
+          && isMessActive(messId)
+          && isMessManager(messId)
+          && isValidFineDoc(incoming())
+          && incoming().messId == messId
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().status == 'active'
+          && incoming().comments.size() == 0
+          && isDateMonthOpen(messId, incoming().date)
+          && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId));
+        allow update: if isSignedIn() && isValidId(messId) && isValidId(fineId)
+          && isMessActive(messId)
+          && isValidFineDoc(incoming())
+          && incoming().memberId == existing().memberId
+          && incoming().date == existing().date
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && isDateMonthOpen(messId, existing().date)
+          && (
+            (isMessManager(messId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['amount', 'reason', 'note', 'status', 'waivedBy', 'waivedByName', 'waiveReason', 'waivedAtMs', 'comments', 'updatedAt']))
+            || (isActiveMessMember(messId)
+              && existing().memberId == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['comments', 'updatedAt'])
+              && incoming().comments.size() == existing().comments.size() + 1)
+          );
+        allow delete: if false;
       }
 
       // Subcollection: /messes/{messId}/bazar/{entryId}
