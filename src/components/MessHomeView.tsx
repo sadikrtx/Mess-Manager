@@ -1690,10 +1690,12 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
               : formatSignedTaka(fundSummary?.balance ?? 0)}
           </div>
           <div className="mt-1 text-[11px] font-medium text-[#5B6B62] tabular-nums truncate">
-            {bi(
-              `জমা: ${formatTaka(fundSummary?.monthDeposits ?? 0)}`,
-              `Deposit: ${formatTaka(fundSummary?.monthDeposits ?? 0)}`
-            )}
+            {financeLoading && !fundSummary
+              ? '—'
+              : bi(
+                  `জমা: ${formatTaka(fundSummary?.monthDeposits ?? 0)}`,
+                  `Deposit: ${formatTaka(fundSummary?.monthDeposits ?? 0)}`
+                )}
           </div>
         </div>
       </button>
@@ -1719,10 +1721,12 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
               : formatTaka(monthBazarSummary.totalAmount)}
           </div>
           <div className="mt-1 text-[11px] font-medium text-[#5B6B62] tabular-nums truncate">
-            {bi(
-              `ফান্ড ${formatTaka(monthBazarSummary.fundAmount)} · নিজ ${formatTaka(monthBazarSummary.ownAmount)}`,
-              `Fund ${formatTaka(monthBazarSummary.fundAmount)} · Own ${formatTaka(monthBazarSummary.ownAmount)}`
-            )}
+            {financeLoading && monthBazarEntries.length === 0
+              ? '—'
+              : bi(
+                  `ফান্ড ${formatTaka(monthBazarSummary.fundAmount)} · নিজ ${formatTaka(monthBazarSummary.ownAmount)}`,
+                  `Fund ${formatTaka(monthBazarSummary.fundAmount)} · Own ${formatTaka(monthBazarSummary.ownAmount)}`
+                )}
           </div>
         </div>
       </button>
