@@ -1,131 +1,99 @@
 rules_version = '2';
-
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Global default-deny safety net
     match /{document=**} {
       allow read, write: if false;
     }
-
-    // Reusable hardened primitives
     function isSignedIn() {
       return request.auth != null;
     }
-
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
-
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
-
     function isValidInviteCode(code) {
       return code is string && code.size() == 6 && code.matches('^[A-HJ-KM-NP-Z2-9]{6}$');
     }
-
     function isValidYMD(val) {
       return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
     }
-
     function isValidMonthKey(val) {
       return val is string && val.size() == 7 && val.matches('^\\d{4}-(0[1-9]|1[0-2])$');
     }
-
     function isValidHHMM(val) {
       return val is string && val.size() == 5 && val.matches('^([01]\\d|2[0-3]):[0-5]\\d$');
     }
-
     function isValidMealWeight(w) {
       return (w is int || w is float) && (w == 0 || w == 0.5 || w == 1 || w == 1.5 || w == 2);
     }
-
     function isValidGuestCount(n) {
       return n is int && n >= 0 && n <= 50;
     }
-
     function pad2(n) {
       return n < 10 ? '0' + string(n) : string(n);
     }
-
-    // Asia/Dhaka is permanently UTC+6 (no DST)
     function dhakaNow() {
       return request.time + duration.value(6, 'h');
     }
-
     function timestampToDhakaYMD(ts) {
       let d = ts + duration.value(6, 'h');
       return string(d.year()) + '-' + pad2(d.month()) + '-' + pad2(d.day());
     }
-
     function dhakaTodayYMD() {
       let d = dhakaNow();
       return string(d.year()) + '-' + pad2(d.month()) + '-' + pad2(d.day());
     }
-
     function dhakaYesterdayYMD() {
       let d = request.time + duration.value(6, 'h') - duration.value(1, 'd');
       return string(d.year()) + '-' + pad2(d.month()) + '-' + pad2(d.day());
     }
-
     function dhakaTwoDaysAgoYMD() {
       let d = request.time + duration.value(6, 'h') - duration.value(2, 'd');
       return string(d.year()) + '-' + pad2(d.month()) + '-' + pad2(d.day());
     }
-
     function dhakaTomorrowYMD() {
       let d = request.time + duration.value(6, 'h') + duration.value(1, 'd');
       return string(d.year()) + '-' + pad2(d.month()) + '-' + pad2(d.day());
     }
-
     function dhakaMaxFutureYMD() {
       let d = request.time + duration.value(6, 'h') + duration.value(30, 'd');
       return string(d.year()) + '-' + pad2(d.month()) + '-' + pad2(d.day());
     }
-
     function dhakaBookingMaxFutureYMD() {
       let d = request.time + duration.value(6, 'h') + duration.value(65, 'd');
       return string(d.year()) + '-' + pad2(d.month()) + '-' + pad2(d.day());
     }
-
     function dhakaNowHHMM() {
       let d = dhakaNow();
       return pad2(d.hours()) + ':' + pad2(d.minutes());
     }
-
     function incoming() {
       return request.resource.data;
     }
-
     function existing() {
       return resource.data;
     }
-
     function isValidHttpsUrl(val) {
       return val is string
         && val.size() >= 8
         && val.size() <= 2048
         && val.matches('^https://.*');
     }
-
     function isValidPhotoURL(data) {
       return !('photoURL' in data)
         || data.photoURL == null
         || isValidHttpsUrl(data.photoURL);
     }
-
     function isValidLastMessId(data) {
       return !('lastMessId' in data)
         || data.lastMessId == null
         || isValidId(data.lastMessId);
     }
-
-    // Prompt 11: Super Admin allowlist — MUST match lowercase SUPER_ADMIN_EMAILS in src/lib/adminConfig.ts
-    // Replace the placeholder below with your real lowercase owner email(s) before deploying to production.
     function superAdminEmails() {
       return ['sadikrtx3060@gmail.com'];
     }
-
     function isValidEmailDocId(val) {
       return val is string
         && val.size() >= 3
@@ -133,66 +101,54 @@ service cloud.firestore {
         && val == val.lower()
         && val.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
     }
-
     function isVerifiedAuthEmail() {
       return isSignedIn()
         && request.auth.token.email is string
         && request.auth.token.email_verified == true;
     }
-
     function authEmailLower() {
       return request.auth.token.email.lower();
     }
-
     function isSuperAdmin() {
       return isVerifiedAuthEmail()
         && authEmailLower() in superAdminEmails();
     }
-
     function isActiveAdminStaff() {
       return isVerifiedAuthEmail()
         && exists(/databases/$(database)/documents/platformAdmins/$(authEmailLower()))
         && get(/databases/$(database)/documents/platformAdmins/$(authEmailLower())).data.active == true;
     }
-
     function isPlatformAdmin() {
       return isSuperAdmin() || isActiveAdminStaff();
     }
-
     function isPlatformManagerOrSuper() {
       return isSuperAdmin()
         || (isActiveAdminStaff()
           && get(/databases/$(database)/documents/platformAdmins/$(authEmailLower())).data.role == 'manager');
     }
-
     function isUserActive(uid) {
       return !exists(/databases/$(database)/documents/users/$(uid))
         || !('deactivated' in get(/databases/$(database)/documents/users/$(uid)).data)
         || get(/databases/$(database)/documents/users/$(uid)).data.deactivated != true;
     }
-
     function isMessActive(messId) {
       return !('deactivated' in get(/databases/$(database)/documents/messes/$(messId)).data)
         || get(/databases/$(database)/documents/messes/$(messId)).data.deactivated != true;
     }
-
     function isMessMember(messId) {
       return isSignedIn()
         && exists(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid));
     }
-
     function isActiveMessMember(messId) {
       return isMessMember(messId)
         && isUserActive(request.auth.uid)
         && (!('status' in get(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)).data)
             || get(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)).data.status == 'active');
     }
-
     function isMessManager(messId) {
       return isActiveMessMember(messId)
         && get(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)).data.role == 'manager';
     }
-
     function isMessHelper(messId) {
       return isActiveMessMember(messId)
         && get(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)).data.role == 'member'
@@ -201,37 +157,30 @@ service cloud.firestore {
         && (!('isOffline' in get(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)).data)
           || get(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)).data.isOffline != true);
     }
-
     function isMessManagerOrHelper(messId) {
       return isMessManager(messId) || isMessHelper(messId);
     }
-
     function isOfflineMessMember(messId, memberId) {
       return !exists(/databases/$(database)/documents/messes/$(messId)/members/$(memberId))
         || ('isOffline' in get(/databases/$(database)/documents/messes/$(messId)/members/$(memberId)).data
           && get(/databases/$(database)/documents/messes/$(messId)/members/$(memberId)).data.isOffline == true)
         || get(/databases/$(database)/documents/messes/$(messId)/members/$(memberId)).data.uid == null;
     }
-
     function messPollMemberCreate(messData) {
       return ('pollMemberCreate' in messData) && messData.pollMemberCreate == true;
     }
-
     function messManagerInactive30d(messId) {
       let m = get(/databases/$(database)/documents/messes/$(messId)).data;
       return ('managerLastActiveAt' in m && m.managerLastActiveAt != null)
         ? request.time >= m.managerLastActiveAt + duration.value(30, 'd')
         : request.time >= m.createdAt + duration.value(30, 'd');
     }
-
-    // Prompt 8: Mess-month lock helpers (respecting mess.monthStartDay)
     function messStartDay(messId) {
       let m = get(/databases/$(database)/documents/messes/$(messId)).data;
       return ('monthStartDay' in m && m.monthStartDay is int && m.monthStartDay >= 1 && m.monthStartDay <= 28)
         ? m.monthStartDay
         : 1;
     }
-
     function dateToMessMonthKey(messId, ymd) {
       let startDay = messStartDay(messId);
       let y = int(ymd[0:4]);
@@ -241,7 +190,6 @@ service cloud.firestore {
         ? string(y) + '-' + pad2(mo)
         : (mo == 1 ? string(y - 1) + '-12' : string(y) + '-' + pad2(mo - 1));
     }
-
     function nextMonthKey(monthKey) {
       let y = int(monthKey[0:4]);
       let mo = int(monthKey[5:7]);
@@ -249,24 +197,18 @@ service cloud.firestore {
         ? string(y + 1) + '-01'
         : string(y) + '-' + pad2(mo + 1);
     }
-
     function isMonthOpen(messId, monthKey) {
       return !exists(/databases/$(database)/documents/messes/$(messId)/months/$(monthKey))
         || get(/databases/$(database)/documents/messes/$(messId)/months/$(monthKey)).data.status != 'closed';
     }
-
     function isDateMonthOpen(messId, ymd) {
       return isMonthOpen(messId, dateToMessMonthKey(messId, ymd));
     }
-
-
-    // Prompt 23: standing plan / leave / fine validation
     function isValidDayPlan(d) {
       return d is map
         && d.keys().hasOnly(['breakfast', 'lunch', 'dinner'])
         && d.breakfast is bool && d.lunch is bool && d.dinner is bool;
     }
-
     function isValidWeeklyPlan(w) {
       return w is map
         && w.keys().hasOnly(['sat', 'sun', 'mon', 'tue', 'wed', 'thu', 'fri'])
@@ -275,7 +217,6 @@ service cloud.firestore {
         && isValidDayPlan(w.wed) && isValidDayPlan(w.thu)
         && isValidDayPlan(w.fri);
     }
-
     function isValidMealPlanDoc(data) {
       return data.keys().hasOnly(['messId', 'memberId', 'weekly', 'effectiveFrom', 'status', 'createdBy', 'createdByName', 'decidedBy', 'decidedByName', 'createdAt', 'updatedAt'])
         && isValidId(data.memberId)
@@ -287,7 +228,6 @@ service cloud.firestore {
         && (data.decidedBy == null || isValidId(data.decidedBy))
         && (data.decidedByName == null || (data.decidedByName is string && data.decidedByName.size() <= 100));
     }
-
     function isValidLeaveDoc(data) {
       return data.keys().hasOnly(['messId', 'memberId', 'fromDate', 'toDate', 'appliesFrom', 'reason', 'status', 'createdBy', 'createdByName', 'decidedBy', 'decidedByName', 'createdAt', 'updatedAt'])
         && isValidId(data.memberId)
@@ -302,7 +242,6 @@ service cloud.firestore {
         && (data.decidedBy == null || isValidId(data.decidedBy))
         && (data.decidedByName == null || (data.decidedByName is string && data.decidedByName.size() <= 100));
     }
-
     function isValidFineDoc(data) {
       return data.keys().hasOnly(['messId', 'memberId', 'amount', 'reason', 'date', 'note', 'status', 'createdBy', 'createdByName', 'waivedBy', 'waivedByName', 'waiveReason', 'waivedAtMs', 'comments', 'createdAt', 'updatedAt'])
         && isValidId(data.memberId)
@@ -320,14 +259,12 @@ service cloud.firestore {
         && (data.waivedAtMs == null || data.waivedAtMs is int)
         && data.comments is list && data.comments.size() <= 50;
     }
-
     function messPlanSelfEditAllowed(messId) {
       let m = get(/databases/$(database)/documents/messes/$(messId)).data;
       return !('mealSettings' in m)
         || !('planSelfEdit' in m.mealSettings)
         || m.mealSettings.planSelfEdit != false;
     }
-
     function isValidMealSettings(ms) {
       return ms is map
         && ms.keys().hasAll(['breakfastEnabled', 'weights', 'cutoffs'])
@@ -366,7 +303,6 @@ service cloud.firestore {
         && (!('planSelfEdit' in ms) || ms.planSelfEdit is bool)
         && (!('leaveFixedCost' in ms) || ms.leaveFixedCost in ['count', 'prorata']);
     }
-
     function isValidBazarReminderTimes(rt) {
       return rt is map
         && rt.keys().hasAll(['eveBeforeHHMM', 'morningOfHHMM'])
@@ -374,7 +310,6 @@ service cloud.firestore {
         && isValidHHMM(rt.eveBeforeHHMM)
         && isValidHHMM(rt.morningOfHHMM);
     }
-
     function isValidBazarSettings(bs) {
       return bs is map
         && bs.keys().hasAll(['approvalRequired'])
@@ -384,7 +319,6 @@ service cloud.firestore {
         && (!('reminderEnabled' in bs) || bs.reminderEnabled is bool)
         && (!('reminderTimes' in bs) || isValidBazarReminderTimes(bs.reminderTimes));
     }
-
     function isValidDutyTypeConfig(dc) {
       return dc is map
         && dc.keys().hasAll(['enabled', 'participantIds', 'startDate', 'startIndex'])
@@ -398,7 +332,6 @@ service cloud.firestore {
         && dc.startIndex >= 0
         && dc.startIndex <= 100;
     }
-
     function isValidDutySettings(ds) {
       return ds is map
         && ds.keys().hasAll(['bazar', 'cleaning'])
@@ -406,39 +339,32 @@ service cloud.firestore {
         && isValidDutyTypeConfig(ds.bazar)
         && isValidDutyTypeConfig(ds.cleaning);
     }
-
     function messBazarApprovalRequired(messData) {
       return ('bazarSettings' in messData && messData.bazarSettings is map && 'approvalRequired' in messData.bazarSettings)
         ? messData.bazarSettings.approvalRequired
         : false;
     }
-
     function messBookingMultiPerDay(messData) {
       return ('bazarSettings' in messData && messData.bazarSettings is map && 'bookingMultiPerDay' in messData.bazarSettings)
         ? messData.bazarSettings.bookingMultiPerDay == true
         : false;
     }
-
     function messChatEnabled(messData) {
       return !('chatEnabled' in messData) || messData.chatEnabled != false;
     }
-
     function messChatManagerOnly(messData) {
       return ('chatManagerOnly' in messData) && messData.chatManagerOnly == true;
     }
-
     function messBreakfastEnabled(messData) {
       return ('mealSettings' in messData && messData.mealSettings is map && 'breakfastEnabled' in messData.mealSettings)
         ? messData.mealSettings.breakfastEnabled
         : true;
     }
-
     function messRequireApprovalForRequests(messData) {
       return ('mealSettings' in messData && messData.mealSettings is map && 'requireApprovalForRequests' in messData.mealSettings)
         ? messData.mealSettings.requireApprovalForRequests == true
         : true;
     }
-
     function messAutoApproveGuestMax(messData) {
       return ('mealSettings' in messData
           && messData.mealSettings is map
@@ -447,25 +373,21 @@ service cloud.firestore {
         ? messData.mealSettings.autoApproveGuestMax
         : 0;
     }
-
     function messAllowPastDateRequests(messData) {
       return ('mealSettings' in messData && messData.mealSettings is map && 'allowPastDateRequests' in messData.mealSettings)
         ? messData.mealSettings.allowPastDateRequests == true
         : false;
     }
-
     function messAutoExpireRequests(messData) {
       return ('mealSettings' in messData && messData.mealSettings is map && 'autoExpireRequests' in messData.mealSettings)
         ? messData.mealSettings.autoExpireRequests == true
         : true;
     }
-
     function messSurveyAutoEnabled(messData) {
       return ('mealSettings' in messData && messData.mealSettings is map && 'surveyAutoEnabled' in messData.mealSettings)
         ? messData.mealSettings.surveyAutoEnabled == true
         : false;
     }
-
     function messSurveyAutoTimeHHMM(messData) {
       return ('mealSettings' in messData
           && messData.mealSettings is map
@@ -474,64 +396,53 @@ service cloud.firestore {
         ? messData.mealSettings.surveyAutoTimeHHMM
         : '21:00';
     }
-
     function messWeightBreakfast(messData) {
       return ('mealSettings' in messData && messData.mealSettings is map && 'weights' in messData.mealSettings)
         ? messData.mealSettings.weights.breakfast
         : 0.5;
     }
-
     function messWeightLunch(messData) {
       return ('mealSettings' in messData && messData.mealSettings is map && 'weights' in messData.mealSettings)
         ? messData.mealSettings.weights.lunch
         : 1;
     }
-
     function messWeightDinner(messData) {
       return ('mealSettings' in messData && messData.mealSettings is map && 'weights' in messData.mealSettings)
         ? messData.mealSettings.weights.dinner
         : 1;
     }
-
     function messBreakfastCutoff(messData) {
       return ('mealSettings' in messData && messData.mealSettings is map && 'cutoffs' in messData.mealSettings)
         ? messData.mealSettings.cutoffs.breakfast
         : '22:00';
     }
-
     function messLunchCutoff(messData) {
       return ('mealSettings' in messData && messData.mealSettings is map && 'cutoffs' in messData.mealSettings)
         ? messData.mealSettings.cutoffs.lunch
         : '09:00';
     }
-
     function messDinnerCutoff(messData) {
       return ('mealSettings' in messData && messData.mealSettings is map && 'cutoffs' in messData.mealSettings)
         ? messData.mealSettings.cutoffs.dinner
         : '16:00';
     }
-
     function isBreakfastLockedForMember(dateYMD, messData) {
       return dateYMD <= dhakaTodayYMD()
         || (dateYMD == dhakaTomorrowYMD() && dhakaNowHHMM() >= messBreakfastCutoff(messData));
     }
-
     function isLunchLockedForMember(dateYMD, messData) {
       return dateYMD < dhakaTodayYMD()
         || (dateYMD == dhakaTodayYMD() && dhakaNowHHMM() >= messLunchCutoff(messData));
     }
-
     function isDinnerLockedForMember(dateYMD, messData) {
       return dateYMD < dhakaTodayYMD()
         || (dateYMD == dhakaTodayYMD() && dhakaNowHHMM() >= messDinnerCutoff(messData));
     }
-
     function isDateWithinMembership(messId, memberId, dateYMD) {
       let m = get(/databases/$(database)/documents/messes/$(messId)/members/$(memberId)).data;
       return (!('joinDate' in m) || dateYMD >= m.joinDate)
         && (!('leaveDate' in m) || m.leaveDate == null || dateYMD <= m.leaveDate);
     }
-
     function computedMealTotalWeight(data) {
       return (data.breakfast ? data.weightsUsed.breakfast : 0)
         + (data.lunch ? data.weightsUsed.lunch : 0)
@@ -540,7 +451,6 @@ service cloud.firestore {
         + (data.guests.lunch * data.weightsUsed.lunch)
         + (data.guests.dinner * data.weightsUsed.dinner);
     }
-
     function isValidMealEntry(data, entryId) {
       return data.keys().hasAll([
           'date',
@@ -589,14 +499,12 @@ service cloud.firestore {
         && data.updatedBy == request.auth.uid
         && data.updatedAt == request.time;
     }
-
     function memberMatchesMessWeights(messData, data) {
       return data.weightsUsed.breakfast == messWeightBreakfast(messData)
         && data.weightsUsed.lunch == messWeightLunch(messData)
         && data.weightsUsed.dinner == messWeightDinner(messData)
         && (messBreakfastEnabled(messData) || (data.breakfast == false && data.guests.breakfast == 0));
     }
-
     function memberRespectsCutoffsOnCreate(messData, data) {
       let defaultBreakfast = messBreakfastEnabled(messData);
       return memberMatchesMessWeights(messData, data)
@@ -607,7 +515,6 @@ service cloud.firestore {
         && (!isDinnerLockedForMember(data.date, messData)
           || (data.dinner == true && data.guests.dinner == 0));
     }
-
     function memberRespectsCutoffsOnUpdate(messData, prev, next) {
       return memberMatchesMessWeights(messData, next)
         && (!isBreakfastLockedForMember(next.date, messData)
@@ -617,7 +524,6 @@ service cloud.firestore {
         && (!isDinnerLockedForMember(next.date, messData)
           || (next.dinner == prev.dinner && next.guests.dinner == prev.guests.dinner));
     }
-
     function memberRespectsCutoffsOnDelete(messData, prev) {
       let defaultBreakfast = messBreakfastEnabled(messData);
       return (!isBreakfastLockedForMember(prev.date, messData)
@@ -627,7 +533,6 @@ service cloud.firestore {
         && (!isDinnerLockedForMember(prev.date, messData)
           || (prev.dinner == true && prev.guests.dinner == 0));
     }
-
     function memberAutoApproveGuestsCreateAllowed(messData, next) {
       let maxG = messAutoApproveGuestMax(messData);
       let defaultB = messBreakfastEnabled(messData);
@@ -642,7 +547,6 @@ service cloud.firestore {
         && next.guests.lunch <= maxG
         && next.guests.dinner <= maxG;
     }
-
     function memberAutoApproveGuestsUpdateAllowed(messData, prev, next) {
       let maxG = messAutoApproveGuestMax(messData);
       return maxG > 0
@@ -656,15 +560,12 @@ service cloud.firestore {
         && next.guests.lunch <= prev.guests.lunch + maxG
         && next.guests.dinner <= prev.guests.dinner + maxG;
     }
-
     function memberAutoApproveAllCreateAllowed(messData, next) {
       return !messRequireApprovalForRequests(messData)
         && next.date <= dhakaMaxFutureYMD()
         && (next.date >= dhakaTodayYMD() || messAllowPastDateRequests(messData))
         && memberMatchesMessWeights(messData, next);
     }
-
-    // Validation Blueprint: BazarEntry
     function isValidBazarEntry(data) {
       return data.keys().hasAll([
           'date',
@@ -714,8 +615,6 @@ service cloud.firestore {
         && (!('approvedBy' in data) || data.approvedBy == null || isValidId(data.approvedBy))
         && (!('voidReason' in data) || data.voidReason == null || (data.voidReason is string && data.voidReason.size() <= 200));
     }
-
-    // Validation Blueprint: ShoppingListItem
     function isValidShoppingListItem(data) {
       return data.keys().hasAll([
           'text',
@@ -749,8 +648,6 @@ service cloud.firestore {
         && (!('doneByName' in data) || data.doneByName == null || (data.doneByName is string && data.doneByName.size() <= 100))
         && (!('doneAt' in data) || data.doneAt == null || data.doneAt is timestamp);
     }
-
-    // Validation Blueprint: Deposit
     function isValidDeposit(data) {
       return data.keys().hasAll([
           'memberId',
@@ -796,8 +693,6 @@ service cloud.firestore {
         && (!('updatedAt' in data) || data.updatedAt == null || data.updatedAt is timestamp)
         && (!('voidReason' in data) || data.voidReason == null || (data.voidReason is string && data.voidReason.size() <= 200));
     }
-
-    // Validation Blueprint: DepositRequest
     function isValidDepositRequest(data) {
       return data.keys().hasAll([
           'memberId',
@@ -841,8 +736,6 @@ service cloud.firestore {
         && (!('decidedAt' in data) || data.decidedAt == null || data.decidedAt is timestamp)
         && (!('depositId' in data) || data.depositId == null || isValidId(data.depositId));
     }
-
-    // Validation Blueprint: FixedCost
     function isValidFixedCost(data) {
       return data.keys().hasAll([
           'category',
@@ -948,7 +841,6 @@ service cloud.firestore {
         && (!('updatedAt' in data) || data.updatedAt == null || data.updatedAt is timestamp)
         && (!('voidReason' in data) || data.voidReason == null || (data.voidReason is string && data.voidReason.size() <= 200));
     }
-
     function canJoinMessWithActiveInvite(messId) {
       let mess = get(/databases/$(database)/documents/messes/$(messId)).data;
       let invite = get(/databases/$(database)/documents/invites/$(mess.inviteCode)).data;
@@ -958,7 +850,6 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/messes/$(messId)).data.memberCount == mess.memberCount + 1
         && getAfter(/databases/$(database)/documents/invites/$(mess.inviteCode)).data.memberCount == invite.memberCount + 1;
     }
-
     function canClaimOfflineMember(messId, memberUid, data) {
       let claim = get(/databases/$(database)/documents/claimCodes/$(data.claimedFromCode)).data;
       let claimAfter = getAfter(/databases/$(database)/documents/claimCodes/$(data.claimedFromCode)).data;
@@ -983,8 +874,6 @@ service cloud.firestore {
         && (!('leaveDate' in offline) || data.leaveDate == offline.leaveDate)
         && (!('previousMemberId' in data) || data.previousMemberId == claim.memberId);
     }
-
-    // Validation Blueprint: UserSettings (Prompt 12)
     function isValidUserSettings(s) {
       return s is map
         && s.keys().hasAll(['language', 'theme', 'notifications'])
@@ -1006,7 +895,6 @@ service cloud.firestore {
           || (s.notificationDisabledAt is map
             && s.notificationDisabledAt.keys().hasOnly(['notice', 'bazar', 'deposit', 'duty', 'month'])));
     }
-
     function isValidFcmTokens(tokens) {
       return tokens is list
         && tokens.size() <= 10
@@ -1022,8 +910,6 @@ service cloud.firestore {
             && tokens[0].device.size() <= 120
             && (tokens[0].updatedAt is int || tokens[0].updatedAt is timestamp)));
     }
-
-    // Validation Blueprint: UserProfile (extended in Prompt 11 & Prompt 12)
     function isValidUserProfile(data) {
       return data.keys().hasAll(['name', 'email', 'createdAt', 'language'])
         && data.keys().hasOnly([
@@ -1061,8 +947,6 @@ service cloud.firestore {
         && (!('deactivatedBy' in data) || data.deactivatedBy == null || (data.deactivatedBy is string && data.deactivatedBy.size() <= 254))
         && (!('lastActiveAt' in data) || data.lastActiveAt == null || data.lastActiveAt is timestamp);
     }
-
-    // Validation Blueprint: UserMembership
     function isValidUserMembership(data, messId) {
       return data.keys().hasAll(['messId', 'role', 'joinedAt'])
         && data.keys().hasOnly(['messId', 'role', 'joinedAt'])
@@ -1072,8 +956,6 @@ service cloud.firestore {
         && (data.role == 'manager' || data.role == 'member')
         && data.joinedAt is timestamp;
     }
-
-    // Validation Blueprint: Mess (backwards-compatible with Prompts 2–10 + Prompt 11 deactivation/activity)
     function isValidMess(data) {
       return data.keys().hasAll([
           'name',
@@ -1141,8 +1023,6 @@ service cloud.firestore {
         && (!('financeAlertSettings' in data) || isValidFinanceAlertSettings(data.financeAlertSettings))
         && (!('financeAlertState' in data) || isValidFinanceAlertState(data.financeAlertState));
     }
-
-    // Validation Blueprint: DueReminderSettings (Prompt 21)
     function isValidDueReminderSettings(cfg) {
       return cfg is map
         && cfg.keys().hasAll(['autoEnabled', 'daysAfterMonthEnd', 'capDays', 'paymentNumber', 'templateBn'])
@@ -1160,8 +1040,6 @@ service cloud.firestore {
         && cfg.templateBn.size() >= 1
         && cfg.templateBn.size() <= 500;
     }
-
-    // Validation Blueprint: FinanceAlertSettings (Prompt 24)
     function isValidFinanceAlertSettings(cfg) {
       return cfg is map
         && cfg.keys().hasAll(['lowFundEnabled', 'lowFundThreshold', 'budgetCapEnabled', 'budgetCap'])
@@ -1173,8 +1051,6 @@ service cloud.firestore {
         && cfg.budgetCapEnabled is bool
         && (cfg.budgetCap == null || ((cfg.budgetCap is int || cfg.budgetCap is float) && cfg.budgetCap > 0 && cfg.budgetCap <= 10000000));
     }
-
-    // Validation Blueprint: FinanceAlertState (Prompt 24, once-per-crossing)
     function isValidFinanceAlertState(cfg) {
       return cfg is map
         && cfg.keys().hasAll(['lowFundActive', 'cap80MonthKey', 'cap100MonthKey'])
@@ -1183,8 +1059,6 @@ service cloud.firestore {
         && (cfg.cap80MonthKey == null || (cfg.cap80MonthKey is string && cfg.cap80MonthKey.size() == 7))
         && (cfg.cap100MonthKey == null || (cfg.cap100MonthKey is string && cfg.cap100MonthKey.size() == 7));
     }
-
-    // Validation Blueprint: MessMember
     function isValidMessMember(data, memberId) {
       return data.keys().hasAll(['uid', 'name', 'role'])
         && data.keys().hasOnly([
@@ -1238,8 +1112,6 @@ service cloud.firestore {
         && (!('dueReminderOptOut' in data) || data.dueReminderOptOut is bool)
         && (!(data.role == 'manager' && 'status' in data && data.status == 'left'));
     }
-
-    // Validation Blueprint: MessRoom
     function isValidMessRoom(data) {
       return data.keys().hasAll(['name', 'bedCount', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['name', 'bedCount', 'createdAt', 'updatedAt'])
@@ -1252,8 +1124,6 @@ service cloud.firestore {
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
-
-    // Validation Blueprint: MessInvite
     function isValidMessInvite(data) {
       return data.keys().hasAll(['messId', 'messName', 'area', 'memberCount', 'active', 'createdAt'])
         && data.keys().hasOnly(['messId', 'messName', 'area', 'memberCount', 'active', 'createdAt'])
@@ -1269,8 +1139,6 @@ service cloud.firestore {
         && data.active is bool
         && data.createdAt is timestamp;
     }
-
-    // Validation Blueprint: ClaimCode
     function isValidClaimCode(data) {
       return data.keys().hasAll([
           'messId',
@@ -1320,8 +1188,6 @@ service cloud.firestore {
         && isValidId(data.createdBy)
         && data.createdAt is timestamp;
     }
-
-    // Validation Blueprint: MonthSnapshot (Prompt 8)
     function isValidMonthSnapshot(snap) {
       return snap is map
         && snap.keys().hasAll([
@@ -1375,8 +1241,6 @@ service cloud.firestore {
         && 'memberId' in snap.members[0]
         && isValidId(snap.members[0].memberId);
     }
-
-    // Validation Blueprint: MonthRecord (Prompt 8)
     function isValidMonthRecord(data, monthKey) {
       return data.keys().hasAll([
           'monthKey',
@@ -1419,8 +1283,6 @@ service cloud.firestore {
         && data.history[0] is map
         && data.updatedAt is timestamp;
     }
-
-    // Validation Blueprint: AuditLogEntry (Prompt 8)
     function isValidAuditLogEntry(data) {
       return data.keys().hasAll([
           'at',
@@ -1459,8 +1321,6 @@ service cloud.firestore {
         && (!('before' in data) || data.before == null || (data.before is string && data.before.size() <= 300))
         && (!('after' in data) || data.after == null || (data.after is string && data.after.size() <= 300));
     }
-
-    // Validation Blueprint: Notice (Prompt 10 + Prompt 11 platform broadcast fields)
     function isValidNotice(data) {
       return data.keys().hasAll([
           'title',
@@ -1509,8 +1369,6 @@ service cloud.firestore {
         && data.seenBy.size() <= 200
         && (data.seenBy.size() == 0 || isValidId(data.seenBy[0]));
     }
-
-    // Validation Blueprint: DutyOverride (Prompt 10)
     function isValidDutyOverride(data, overrideId) {
       return data.keys().hasAll([
           'date',
@@ -1547,8 +1405,6 @@ service cloud.firestore {
         && data.updatedBy == request.auth.uid
         && data.updatedAt == request.time;
     }
-
-    // Validation Blueprint: PlatformAdmin (Prompt 11)
     function isValidPlatformAdmin(data, adminEmail) {
       return data.keys().hasAll(['email', 'role', 'active', 'addedBy', 'addedAt'])
         && data.keys().hasOnly(['email', 'role', 'active', 'addedBy', 'addedAt', 'lastLoginAt'])
@@ -1564,8 +1420,6 @@ service cloud.firestore {
         && data.addedAt is timestamp
         && (!('lastLoginAt' in data) || data.lastLoginAt == null || data.lastLoginAt is timestamp);
     }
-
-    // Validation Blueprint: PlatformAuditEntry (Prompt 11)
     function isValidPlatformAudit(data) {
       return data.keys().hasAll(['at', 'actorEmail', 'action', 'targetType'])
         && data.keys().hasOnly(['at', 'actorEmail', 'action', 'targetType', 'targetId', 'reason', 'details'])
@@ -1596,8 +1450,6 @@ service cloud.firestore {
         && (!('reason' in data) || data.reason == null || (data.reason is string && data.reason.size() <= 300))
         && (!('details' in data) || data.details == null || (data.details is string && data.details.size() <= 500));
     }
-
-    // Validation Blueprint: AppUpdateSettings (Prompt 11)
     function isValidAppUpdateSettings(data) {
       return data.keys().hasAll(['latestVersion', 'message', 'forceUpdate', 'updatedByEmail', 'updatedAt'])
         && data.keys().hasOnly(['latestVersion', 'message', 'forceUpdate', 'link', 'updatedByEmail', 'updatedAt'])
@@ -1614,8 +1466,6 @@ service cloud.firestore {
         && data.updatedByEmail.size() <= 254
         && data.updatedAt is timestamp;
     }
-
-    // Validation Blueprint: PlatformBroadcast (Prompt 11)
     function isValidPlatformBroadcast(data) {
       return data.keys().hasAll(['title', 'body', 'targetMode', 'targetMessIds', 'createdByEmail', 'createdAt', 'active'])
         && data.keys().hasOnly([
@@ -1654,8 +1504,6 @@ service cloud.firestore {
         && (!('cancelledAt' in data) || data.cancelledAt == null || data.cancelledAt is timestamp)
         && (!('cancelledByEmail' in data) || data.cancelledByEmail == null || (data.cancelledByEmail is string && data.cancelledByEmail.size() <= 254));
     }
-
-    // Validation Blueprint: UserNotification (Prompt 12)
     function isValidNotification(data) {
       return data.keys().hasAll([
           'userId',
@@ -1710,8 +1558,6 @@ service cloud.firestore {
         && data.createdAt is timestamp
         && isValidId(data.actorId);
     }
-
-    // Validation Blueprint: ClosedMonthFlag (Prompt 12 offline closed-month conflict guard)
     function isValidClosedMonthFlag(data, flagId) {
       return data.keys().hasAll([
           'entryType',
@@ -1775,8 +1621,6 @@ service cloud.firestore {
         && isValidId(data.createdBy)
         && data.createdAt is timestamp;
     }
-
-    // Validation Blueprint: BazarBooking (Prompt 16)
     function isValidBazarBooking(data) {
       return data.keys().hasAll([
           'date',
@@ -1817,8 +1661,6 @@ service cloud.firestore {
         && (!('cancelledBy' in data) || data.cancelledBy == null || isValidId(data.cancelledBy))
         && (!('cancelledAt' in data) || data.cancelledAt == null || data.cancelledAt is timestamp);
     }
-
-    // Validation Blueprint: BazarBookingSwap (Prompt 16)
     function isValidBookingSwap(data) {
       return data.keys().hasAll([
           'fromBookingId',
@@ -1859,7 +1701,6 @@ service cloud.firestore {
         && (!('decidedBy' in data) || data.decidedBy == null || isValidId(data.decidedBy))
         && (!('decidedAt' in data) || data.decidedAt == null || data.decidedAt is timestamp);
     }
-
     function isValidBookingSwapAcceptance(messId, bookingId, swapId) {
       let swapBefore = get(/databases/$(database)/documents/messes/$(messId)/bookingSwaps/$(swapId)).data;
       let swapAfter = getAfter(/databases/$(database)/documents/messes/$(messId)/bookingSwaps/$(swapId)).data;
@@ -1872,8 +1713,6 @@ service cloud.firestore {
           || (bookingId == swapBefore.toBookingId && incoming().memberId == swapBefore.fromMemberId)
         );
     }
-
-    // Validation Blueprint: BookingNudge (Prompt 16)
     function isValidBookingNudge(data, dateYMD) {
       return data.keys().hasAll(['date', 'nudgedByUid', 'nudgedByName', 'createdAt'])
         && data.keys().hasOnly(['date', 'nudgedByUid', 'nudgedByName', 'createdAt'])
@@ -1885,8 +1724,6 @@ service cloud.firestore {
         && data.nudgedByName.size() <= 100
         && data.createdAt is timestamp;
     }
-
-    // Validation Blueprint: ReminderCooldown (Prompt 16)
     function isValidReminderCooldown(data, memberId) {
       return data.keys().hasAll(['memberId', 'lastSentBy', 'lastSentAt'])
         && data.keys().hasOnly(['memberId', 'lastSentBy', 'lastSentAt'])
@@ -1895,8 +1732,6 @@ service cloud.firestore {
         && isValidId(data.lastSentBy)
         && data.lastSentAt is timestamp;
     }
-
-    // Validation Blueprint: MealRequest (Prompt 17)
     function isValidMealRequest(data) {
       return data.keys().hasAll([
           'memberId',
@@ -1963,7 +1798,6 @@ service cloud.firestore {
         && (!('rejectReason' in data) || data.rejectReason == null || (data.rejectReason is string && data.rejectReason.size() <= 200))
         && data.createdAt is timestamp;
     }
-
     function isValidMealSurveyReply(reply) {
       return reply is map
         && reply.keys().hasAll(['memberId', 'breakfast', 'lunch', 'dinner', 'guests', 'repliedAt'])
@@ -1981,8 +1815,6 @@ service cloud.firestore {
         && reply.repliedAt == request.time
         && (!('viaRequestId' in reply) || reply.viaRequestId == null || isValidId(reply.viaRequestId));
     }
-
-    // Validation Blueprint: MealSurvey (Prompt 17)
     function isValidMealSurvey(data, surveyId) {
       return data.keys().hasAll(['date', 'createdBy', 'createdByName', 'autoTriggered', 'createdAt', 'replies'])
         && data.keys().hasOnly([
@@ -2009,7 +1841,6 @@ service cloud.firestore {
         && data.replies is map
         && data.replies.size() <= 200;
     }
-
     function isValidChatReplyPreview(rp) {
       return rp is map
         && rp.keys().hasAll(['senderName', 'textSnippet'])
@@ -2020,8 +1851,6 @@ service cloud.firestore {
         && rp.textSnippet is string
         && rp.textSnippet.size() <= 120;
     }
-
-    // Validation Blueprint: ChatMessage (Prompt 18)
     function isValidChatMessage(data, messId) {
       return data.keys().hasAll([
           'messId',
@@ -2076,8 +1905,6 @@ service cloud.firestore {
           ? (data.text == '' && (!('imageUrl' in data) || data.imageUrl == null) && data.pinned == false)
           : (data.text.size() >= 1 || ('imageUrl' in data && data.imageUrl != null)));
     }
-
-    // Validation Blueprint: ChatRead (Prompt 18)
     function isValidChatRead(data, messId, memberId) {
       return data.keys().hasAll(['messId', 'memberId', 'uid', 'lastReadAt'])
         && data.keys().hasOnly(['messId', 'memberId', 'uid', 'lastReadAt', 'lastReadMessageId'])
@@ -2087,10 +1914,6 @@ service cloud.firestore {
         && data.lastReadAt is timestamp
         && (!('lastReadMessageId' in data) || data.lastReadMessageId == null || isValidId(data.lastReadMessageId));
     }
-
-    // Poll vote-count integrity: one ballot may move each option count by
-    // at most 1 (new vote 0/+1, vote change -1/0/+1 per option). Without
-    // this a member could write arbitrary optionCounts directly.
     function pollOptionCount(counts, options, idx) {
       return idx < options.size() && options[idx].id in counts
         ? counts[options[idx].id]
@@ -2112,8 +1935,6 @@ service cloud.firestore {
         && pollCountDeltaOk(oldCounts, newCounts, options, 4)
         && pollCountDeltaOk(oldCounts, newCounts, options, 5);
     }
-
-    // Validation Blueprint: Poll (Prompt 19)
     function isValidPoll(data, messId) {
       return data.keys().hasAll([
           'messId',
@@ -2212,8 +2033,6 @@ service cloud.firestore {
         && (!('closedBy' in data) || data.closedBy == null || isValidId(data.closedBy))
         && data.updatedAt is timestamp;
     }
-
-    // Validation Blueprint: OpenVote (Prompt 19)
     function isValidOpenVote(data, uid) {
       return data.keys().hasAll(['uid', 'voterName', 'optionIds', 'votedAt', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'voterName', 'optionIds', 'votedAt', 'updatedAt'])
@@ -2228,8 +2047,6 @@ service cloud.firestore {
         && data.votedAt is timestamp
         && data.updatedAt == request.time;
     }
-
-    // Validation Blueprint: SecretBallot (Prompt 19)
     function isValidSecretBallot(data, uid) {
       return data.keys().hasAll(['uid', 'optionIds', 'votedAt', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'optionIds', 'votedAt', 'updatedAt'])
@@ -2241,8 +2058,6 @@ service cloud.firestore {
         && data.votedAt is timestamp
         && data.updatedAt == request.time;
     }
-
-    // Validation Blueprint: HandoverRecord (Prompt 19)
     function isValidHandoverRecord(data, messId) {
       return data.keys().hasAll(['messId', 'type', 'fromUid', 'fromName', 'toUid', 'toName', 'status', 'createdBy', 'createdAt'])
         && data.keys().hasOnly([
@@ -2281,8 +2096,6 @@ service cloud.firestore {
         && (!('completedAt' in data) || data.completedAt == null || data.completedAt is timestamp)
         && (!('declinedReason' in data) || data.declinedReason == null || (data.declinedReason is string && data.declinedReason.size() <= 200));
     }
-
-    // Validation Blueprint: RoleHistoryEntry (Prompt 19)
     function isValidRoleHistoryEntry(data, messId) {
       return data.keys().hasAll(['messId', 'fromUid', 'fromName', 'toUid', 'toName', 'reasonType', 'changedBy', 'changedAt'])
         && data.keys().hasOnly(['messId', 'fromUid', 'fromName', 'toUid', 'toName', 'reasonType', 'pollId', 'effectiveFrom', 'changedBy', 'changedAt'])
@@ -2302,8 +2115,6 @@ service cloud.firestore {
         && isValidId(data.changedBy)
         && data.changedAt == request.time;
     }
-
-    // Validation Blueprint: InactiveElectionRequest (Prompt 19)
     function isValidInactiveRequest(data, uid) {
       return data.keys().hasAll(['uid', 'memberName', 'managerUid', 'createdAt'])
         && data.keys().hasOnly(['uid', 'memberName', 'managerUid', 'createdAt'])
@@ -2314,8 +2125,6 @@ service cloud.firestore {
         && isValidId(data.managerUid)
         && data.createdAt == request.time;
     }
-
-    // Validation Blueprint: MeetingMinutes (Prompt 20)
     function isValidMeetingMinutes(m) {
       return m is map
         && m.keys().hasAll(['decisions', 'actions'])
@@ -2360,8 +2169,6 @@ service cloud.firestore {
         && (!('updatedAt' in m) || m.updatedAt == null || m.updatedAt is timestamp)
         && (!('updatedBy' in m) || m.updatedBy == null || isValidId(m.updatedBy));
     }
-
-    // Validation Blueprint: Meeting (Prompt 20)
     function isValidMeeting(data, messId) {
       return data.keys().hasAll([
           'messId',
@@ -2501,8 +2308,6 @@ service cloud.firestore {
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
-
-    // Validation Blueprint: MeetingSuggestion (Prompt 20)
     function isValidMeetingSuggestion(data, messId, meetingId) {
       return data.keys().hasAll(['messId', 'meetingId', 'authorUid', 'authorName', 'text', 'status', 'createdAt'])
         && data.keys().hasOnly([
@@ -2534,8 +2339,6 @@ service cloud.firestore {
         && data.createdAt is timestamp
         && (!('decidedAt' in data) || data.decidedAt == null || data.decidedAt is timestamp);
     }
-
-    // Atomic manager handover swap validation shared between members/{id} and handovers/active
     function isValidHandoverMemberSwap(messId, memberId, prev, next) {
       let hAfter = getAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active).data;
       return isActiveMessMember(messId)
@@ -2562,7 +2365,6 @@ service cloud.firestore {
             && getAfter(/databases/$(database)/documents/messes/$(messId)/members/$(hAfter.toUid)).data.role == 'manager')
         );
     }
-
     function isValidHandoverCompletionWrite(messId, data) {
       return data.status == 'completed'
         && data.completedAt == request.time
@@ -2579,7 +2381,6 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/messes/$(messId)/members/$(data.fromUid)).data.role == 'member'
         && getAfter(/databases/$(database)/documents/messes/$(messId)/members/$(data.toUid)).data.role == 'manager';
     }
-
     function isValidElectionWinnerAuthorization(messId, data) {
       let poll = get(/databases/$(database)/documents/messes/$(messId)/polls/$(data.pollId)).data;
       return data.type == 'election'
@@ -2594,8 +2395,6 @@ service cloud.firestore {
         && data.toUid == request.auth.uid
         && (!('effectiveFrom' in poll) ? (!('effectiveFrom' in data) || data.effectiveFrom == null) : data.effectiveFrom == poll.effectiveFrom);
     }
-
-    // Validation Blueprint: Settlement (Prompt 21)
     function isValidSettlement(data, messId) {
       return data.keys().hasAll([
           'messId',
@@ -2674,8 +2473,6 @@ service cloud.firestore {
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
-
-    // Validation Blueprint: DueReminder (Prompt 21)
     function isValidDueReminderLog(data, messId) {
       return data.keys().hasAll([
           'messId',
@@ -2723,12 +2520,9 @@ service cloud.firestore {
         && data.sentByName.size() <= 100
         && data.sentAt is timestamp;
     }
-
-    // Collection: /users/{userId}
     match /users/{userId} {
       allow get: if (isOwner(userId) || isPlatformAdmin()) && isValidId(userId);
       allow list: if isPlatformAdmin();
-
       allow create: if isOwner(userId)
         && isValidId(userId)
         && isValidUserProfile(incoming())
@@ -2739,18 +2533,15 @@ service cloud.firestore {
         && (!('deactivatedReason' in incoming()) || incoming().deactivatedReason == null)
         && (!('deactivatedAt' in incoming()) || incoming().deactivatedAt == null)
         && (!('deactivatedBy' in incoming()) || incoming().deactivatedBy == null);
-
       allow update: if isSignedIn()
         && isValidId(userId)
         && isValidUserProfile(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().email == existing().email
         && (
-          // Tier 1: Active user updates own profile, settings, fcmTokens, or lastActiveAt heartbeat
           (isOwner(userId)
             && isUserActive(userId)
             && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'photoURL', 'language', 'lastMessId', 'settings', 'fcmTokens', 'lastActiveAt']))
-          // Tier 2: Platform Manager / Super Admin deactivates or reactivates a non-self, non-Super-Admin user
           || (isPlatformManagerOrSuper()
             && userId != request.auth.uid
             && !(existing().email.lower() in superAdminEmails())
@@ -2767,13 +2558,10 @@ service cloud.firestore {
                 && incoming().deactivatedReason == null)
             ))
         );
-
       allow delete: if isOwner(userId) && isUserActive(userId) && isValidId(userId);
-
       match /memberships/{messId} {
         allow get: if (isOwner(userId) || isPlatformAdmin()) && isValidId(userId) && isValidId(messId);
         allow list: if (isOwner(userId) || isPlatformAdmin()) && isValidId(userId);
-
         allow create: if isOwner(userId)
           && isUserActive(userId)
           && isValidId(userId)
@@ -2783,8 +2571,6 @@ service cloud.firestore {
           && incoming().joinedAt == request.time
           && existsAfter(/databases/$(database)/documents/messes/$(messId)/members/$(userId))
           && getAfter(/databases/$(database)/documents/messes/$(messId)/members/$(userId)).data.role == incoming().role;
-
-        // Atomic role sync during platform transfer OR mess handover/election swap
         allow update: if isSignedIn()
           && isValidId(userId)
           && isValidId(messId)
@@ -2808,16 +2594,12 @@ service cloud.firestore {
                 || userId == getAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active).data.fromUid
               ))
           );
-
         allow delete: if isOwner(userId) && isUserActive(userId) && isValidId(userId) && isValidId(messId);
       }
     }
-
-    // Collection: /messes/{messId}
     match /messes/{messId} {
       allow get: if isSignedIn() && isValidId(messId) && (isMessMember(messId) || isPlatformAdmin());
       allow list: if isPlatformAdmin();
-
       allow create: if isSignedIn()
         && isUserActive(request.auth.uid)
         && isValidId(messId)
@@ -2834,7 +2616,6 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)).data.role == 'manager'
         && existsAfter(/databases/$(database)/documents/invites/$(incoming().inviteCode))
         && getAfter(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.messId == messId;
-
       allow update: if isSignedIn()
         && isValidId(messId)
         && isValidMess(incoming())
@@ -2842,15 +2623,12 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().monthStartDay == existing().monthStartDay
         && (
-          // Action 1: Manager edits mess name and/or area
           (isMessManager(messId)
             && isMessActive(messId)
             && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'area']))
-          // Action 2: Manager toggles inviteEnabled
           || (isMessManager(messId)
             && isMessActive(messId)
             && incoming().diff(existing()).affectedKeys().hasOnly(['inviteEnabled']))
-          // Action 3: Manager regenerates inviteCode atomically
           || (isMessManager(messId)
             && isMessActive(messId)
             && incoming().diff(existing()).affectedKeys().hasOnly(['inviteCode'])
@@ -2858,13 +2636,11 @@ service cloud.firestore {
             && !existsAfter(/databases/$(database)/documents/invites/$(existing().inviteCode))
             && existsAfter(/databases/$(database)/documents/invites/$(incoming().inviteCode))
             && getAfter(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.messId == messId)
-          // Action 4: Manager adjusts active memberCount by +1 or -1
           || (isMessManager(messId)
             && isMessActive(messId)
             && incoming().diff(existing()).affectedKeys().hasOnly(['memberCount'])
             && (incoming().memberCount == existing().memberCount + 1
                 || incoming().memberCount == existing().memberCount - 1))
-          // Action 5: New member joining via active invite atomically increments memberCount by 1
           || (!isMessMember(messId)
             && isUserActive(request.auth.uid)
             && isMessActive(messId)
@@ -2873,19 +2649,15 @@ service cloud.firestore {
             && incoming().memberCount == existing().memberCount + 1
             && existsAfter(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid))
             && getAfter(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)).data.role == 'member')
-          // Action 6: Manager updates mealSettings
           || (isMessManager(messId)
             && isMessActive(messId)
             && incoming().diff(existing()).affectedKeys().hasOnly(['mealSettings']))
-          // Action 7: Manager updates bazarSettings
           || (isMessManager(messId)
             && isMessActive(messId)
             && incoming().diff(existing()).affectedKeys().hasOnly(['bazarSettings']))
-          // Action 8: Manager updates dutySettings (Prompt 10)
           || (isMessManager(messId)
             && isMessActive(messId)
             && incoming().diff(existing()).affectedKeys().hasOnly(['dutySettings']))
-          // Action 9: Active member updates lastActivityAt (manager also updates managerLastActiveAt) (Prompt 11 + 19)
           || (isActiveMessMember(messId)
             && isMessActive(messId)
             && (
@@ -2896,7 +2668,6 @@ service cloud.firestore {
                 && incoming().lastActivityAt == request.time
                 && incoming().managerLastActiveAt == request.time)
             ))
-          // Action 10: Platform Manager / Super Admin deactivates or reactivates mess (Prompt 11)
           || (isPlatformManagerOrSuper()
             && incoming().diff(existing()).affectedKeys().hasOnly(['deactivated', 'deactivatedReason', 'deactivatedAt', 'deactivatedBy'])
             && incoming().deactivated is bool
@@ -2910,38 +2681,29 @@ service cloud.firestore {
                 && incoming().deactivatedAt == null
                 && incoming().deactivatedReason == null)
             ))
-          // Action 11: Manager updates mess chat settings (Prompt 18)
           || (isMessManager(messId)
             && isMessActive(messId)
             && incoming().diff(existing()).affectedKeys().hasOnly(['chatEnabled', 'chatManagerOnly']))
-          // Action 12: Manager updates poll member-create setting (Prompt 19)
           || (isMessManager(messId)
             && isMessActive(messId)
             && incoming().diff(existing()).affectedKeys().hasOnly(['pollMemberCreate']))
-          // Action 13: Manager updates due reminder settings (Prompt 21)
           || (isMessManager(messId)
             && isMessActive(messId)
             && incoming().diff(existing()).affectedKeys().hasOnly(['dueReminderSettings']))
-          // Action 14: Manager updates finance alert settings (Prompt 24)
           || (isMessManager(messId)
             && isMessActive(messId)
             && incoming().diff(existing()).affectedKeys().hasOnly(['financeAlertSettings']))
-          // Action 15: Manager updates finance alert state (Prompt 24)
           || (isMessManager(messId)
             && isMessActive(messId)
             && incoming().diff(existing()).affectedKeys().hasOnly(['financeAlertState']))
         );
-
       allow delete: if false;
-
-      // Subcollection: /messes/{messId}/members/{memberId}
       match /members/{memberId} {
         allow get: if isSignedIn()
           && isValidId(messId)
           && isValidId(memberId)
           && (memberId == request.auth.uid || isMessMember(messId) || isPlatformAdmin());
         allow list: if isSignedIn() && isValidId(messId) && (isMessMember(messId) || isPlatformAdmin());
-
         allow create: if isSignedIn()
           && isUserActive(request.auth.uid)
           && isValidId(messId)
@@ -2984,7 +2746,6 @@ service cloud.firestore {
               && exists(/databases/$(database)/documents/claimCodes/$(incoming().claimedFromCode))
               && canClaimOfflineMember(messId, memberId, incoming()))
           );
-
         allow update: if isSignedIn()
           && isValidId(messId)
           && isValidId(memberId)
@@ -3022,9 +2783,7 @@ service cloud.firestore {
                 incoming().diff(existing()).affectedKeys().hasOnly(['mobile', 'updatedAt'])
                 || incoming().diff(existing()).affectedKeys().hasOnly(['dueReminderOptOut', 'updatedAt'])
               ))
-            // Atomic manager handover/election swap synced with handovers/active (Prompt 19)
             || isValidHandoverMemberSwap(messId, memberId, existing(), incoming())
-            // Platform Manager / Super Admin support manager transfer (active non-offline members only)
             || (isPlatformManagerOrSuper()
               && existing().uid != null
               && (!('isOffline' in existing()) || existing().isOffline == false)
@@ -3032,7 +2791,6 @@ service cloud.firestore {
               && incoming().role != existing().role
               && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt']))
           );
-
         allow delete: if isSignedIn()
           && isUserActive(request.auth.uid)
           && isMessActive(messId)
@@ -3050,12 +2808,9 @@ service cloud.firestore {
           && getAfter(/databases/$(database)/documents/claimCodes/$(existing().activeClaimCode)).data.used == true
           && existsAfter(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid));
       }
-
-      // Subcollection: /messes/{messId}/rooms/{roomId}
       match /rooms/{roomId} {
         allow get: if isSignedIn() && isValidId(messId) && isValidId(roomId) && (isMessMember(messId) || isPlatformAdmin());
         allow list: if isSignedIn() && isValidId(messId) && (isMessMember(messId) || isPlatformAdmin());
-
         allow create: if isSignedIn()
           && isValidId(messId)
           && isValidId(roomId)
@@ -3064,7 +2819,6 @@ service cloud.firestore {
           && isValidMessRoom(incoming())
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
-
         allow update: if isSignedIn()
           && isValidId(messId)
           && isValidId(roomId)
@@ -3074,19 +2828,15 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'bedCount', 'updatedAt']);
-
         allow delete: if isSignedIn()
           && isValidId(messId)
           && isValidId(roomId)
           && isMessManager(messId)
           && isMessActive(messId);
       }
-
-      // Subcollection: /messes/{messId}/meals/{entryId}
       match /meals/{entryId} {
         allow get: if isSignedIn() && isValidId(messId) && isValidId(entryId) && (isMessMember(messId) || isPlatformAdmin());
         allow list: if isSignedIn() && isValidId(messId) && (isMessMember(messId) || isPlatformAdmin());
-
         allow create: if isSignedIn()
           && isValidId(messId)
           && isValidId(entryId)
@@ -3116,7 +2866,6 @@ service cloud.firestore {
                 )
               ))
           );
-
         allow update: if isSignedIn()
           && isValidId(messId)
           && isValidId(entryId)
@@ -3150,7 +2899,6 @@ service cloud.firestore {
                 )
               ))
           );
-
         allow delete: if isSignedIn()
           && isValidId(messId)
           && isValidId(entryId)
@@ -3168,11 +2916,6 @@ service cloud.firestore {
               ))
           );
       }
-
-
-      // Prompt 23: standing meal plans. Read is mess-wide (shared board/হিসাব
-      // resolution needs every member's plan, like meals); writes are
-      // own-plan or manager only, and a member can never self-approve.
       match /mealPlans/{planId} {
         allow get, list: if isSignedIn() && isValidId(messId) && (isMessMember(messId) || isPlatformAdmin());
         allow create: if isSignedIn() && isValidId(messId) && isValidId(planId)
@@ -3210,9 +2953,6 @@ service cloud.firestore {
           );
         allow delete: if false;
       }
-
-      // Prompt 23: leave/away. Member requests stay pending until the
-      // manager decides — self-approval is impossible in rules.
       match /leaves/{leaveId} {
         allow get, list: if isSignedIn() && isValidId(messId) && (isMessMember(messId) || isPlatformAdmin());
         allow create: if isSignedIn() && isValidId(messId) && isValidId(leaveId)
@@ -3249,9 +2989,6 @@ service cloud.firestore {
           );
         allow delete: if false;
       }
-
-      // Prompt 23: fines. Manager creates/edits/waives; the fined member may
-      // only append a dispute/comment — amount/status can never change.
       match /fines/{fineId} {
         allow get, list: if isSignedIn() && isValidId(messId) && (isMessMember(messId) || isPlatformAdmin());
         allow create: if isSignedIn() && isValidId(messId) && isValidId(fineId)
@@ -3283,12 +3020,9 @@ service cloud.firestore {
           );
         allow delete: if false;
       }
-
-      // Subcollection: /messes/{messId}/bazar/{entryId}
       match /bazar/{entryId} {
         allow get: if isSignedIn() && isValidId(messId) && isValidId(entryId) && (isMessMember(messId) || isPlatformAdmin());
         allow list: if isSignedIn() && isValidId(messId) && (isMessMember(messId) || isPlatformAdmin());
-
         allow create: if isSignedIn()
           && isValidId(messId)
           && isValidId(entryId)
@@ -3302,11 +3036,9 @@ service cloud.firestore {
           && isDateMonthOpen(messId, incoming().date)
           && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId))
           && (
-            // Branch A: Manager or Co-Manager creates approved entry for any member (incl. offline) on any non-future date
             (isMessManagerOrHelper(messId)
               && incoming().status == 'approved'
               && (!('approvedBy' in incoming()) || incoming().approvedBy == null || incoming().approvedBy == request.auth.uid))
-            // Branch B: Active member creates own entry for today/yesterday; status forced by approvalRequired
             || (isActiveMessMember(messId)
               && !isMessManagerOrHelper(messId)
               && incoming().memberId == request.auth.uid
@@ -3318,7 +3050,6 @@ service cloud.firestore {
                   : 'approved'
               ))
           );
-
         allow update: if isSignedIn()
           && isValidId(messId)
           && isValidId(entryId)
@@ -3332,7 +3063,6 @@ service cloud.firestore {
           && isDateMonthOpen(messId, incoming().date)
           && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId))
           && (
-            // Manager / Helper Action 1: Edit details of an approved or pending entry
             (isMessManagerOrHelper(messId)
               && (existing().status == 'approved' || existing().status == 'pending')
               && incoming().status == existing().status
@@ -3347,7 +3077,6 @@ service cloud.firestore {
                 'updatedBy',
                 'updatedAt'
               ]))
-            // Manager / Helper Action 2: Approve a pending entry
             || (isMessManagerOrHelper(messId)
               && existing().status == 'pending'
               && incoming().status == 'approved'
@@ -3358,7 +3087,6 @@ service cloud.firestore {
                 'updatedBy',
                 'updatedAt'
               ]))
-            // Manager / Helper Action 3: Reject a pending entry
             || (isMessManagerOrHelper(messId)
               && existing().status == 'pending'
               && incoming().status == 'rejected'
@@ -3368,7 +3096,6 @@ service cloud.firestore {
                 'updatedBy',
                 'updatedAt'
               ]))
-            // Manager / Helper Action 4: Void an approved or pending entry
             || (isMessManagerOrHelper(messId)
               && (existing().status == 'approved' || existing().status == 'pending')
               && incoming().status == 'void'
@@ -3378,7 +3105,6 @@ service cloud.firestore {
                 'updatedBy',
                 'updatedAt'
               ]))
-            // Member Action: Edit own entry ONLY on same Dhaka creation day (and only while pending if approval is ON)
             || (isActiveMessMember(messId)
               && !isMessManagerOrHelper(messId)
               && existing().createdBy == request.auth.uid
@@ -3401,16 +3127,11 @@ service cloud.firestore {
                 'updatedAt'
               ]))
           );
-
-        // No hard delete of bazar entries for anyone (void/reject only)
         allow delete: if false;
       }
-
-      // Subcollection: /messes/{messId}/shoppingList/{itemId}
       match /shoppingList/{itemId} {
         allow get: if isSignedIn() && isValidId(messId) && isValidId(itemId) && isMessMember(messId);
         allow list: if isSignedIn() && isValidId(messId) && isMessMember(messId);
-
         allow create: if isSignedIn()
           && isValidId(messId)
           && isValidId(itemId)
@@ -3423,7 +3144,6 @@ service cloud.firestore {
           && (!('doneBy' in incoming()) || incoming().doneBy == null)
           && (!('doneByName' in incoming()) || incoming().doneByName == null)
           && (!('doneAt' in incoming()) || incoming().doneAt == null);
-
         allow update: if isSignedIn()
           && isValidId(messId)
           && isValidId(itemId)
@@ -3439,7 +3159,6 @@ service cloud.firestore {
             (incoming().done == true && incoming().doneBy == request.auth.uid && incoming().doneAt == request.time)
             || (incoming().done == false && incoming().doneBy == null && incoming().doneAt == null)
           );
-
         allow delete: if isSignedIn()
           && isValidId(messId)
           && isValidId(itemId)
@@ -3449,12 +3168,9 @@ service cloud.firestore {
             || (isActiveMessMember(messId) && existing().addedBy == request.auth.uid)
           );
       }
-
-      // Subcollection: /messes/{messId}/deposits/{depositId}
       match /deposits/{depositId} {
         allow get: if isSignedIn() && isValidId(messId) && isValidId(depositId) && (isMessMember(messId) || isPlatformAdmin());
         allow list: if isSignedIn() && isValidId(messId) && (isMessMember(messId) || isPlatformAdmin());
-
         allow create: if isSignedIn()
           && isValidId(messId)
           && isValidId(depositId)
@@ -3469,7 +3185,6 @@ service cloud.firestore {
           && (!('voidReason' in incoming()) || incoming().voidReason == null)
           && isDateMonthOpen(messId, incoming().date)
           && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId));
-
         allow update: if isSignedIn()
           && isValidId(messId)
           && isValidId(depositId)
@@ -3485,7 +3200,6 @@ service cloud.firestore {
           && isDateMonthOpen(messId, incoming().date)
           && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId))
           && (
-            // Manager Action 1: Edit confirmed deposit details
             (incoming().status == 'confirmed'
               && incoming().diff(existing()).affectedKeys().hasOnly([
                 'memberId',
@@ -3498,7 +3212,6 @@ service cloud.firestore {
                 'updatedBy',
                 'updatedAt'
               ]))
-            // Manager Action 2: Void confirmed deposit (terminal)
             || (incoming().status == 'void'
               && incoming().diff(existing()).affectedKeys().hasOnly([
                 'status',
@@ -3507,15 +3220,11 @@ service cloud.firestore {
                 'updatedAt'
               ]))
           );
-
         allow delete: if false;
       }
-
-      // Subcollection: /messes/{messId}/depositRequests/{requestId}
       match /depositRequests/{requestId} {
         allow get: if isSignedIn() && isValidId(messId) && isValidId(requestId) && (isMessMember(messId) || isPlatformAdmin());
         allow list: if isSignedIn() && isValidId(messId) && (isMessMember(messId) || isPlatformAdmin());
-
         allow create: if isSignedIn()
           && isValidId(messId)
           && isValidId(requestId)
@@ -3532,7 +3241,6 @@ service cloud.firestore {
           && (!('decidedBy' in incoming()) || incoming().decidedBy == null)
           && (!('decidedAt' in incoming()) || incoming().decidedAt == null)
           && (!('depositId' in incoming()) || incoming().depositId == null);
-
         allow update: if isSignedIn()
           && isValidId(messId)
           && isValidId(requestId)
@@ -3551,7 +3259,6 @@ service cloud.firestore {
           && incoming().decidedBy == request.auth.uid
           && incoming().decidedAt == request.time
           && (
-            // Manager Action 1: Confirm request atomically with real deposit creation
             (incoming().status == 'confirmed'
               && 'depositId' in incoming()
               && isValidId(incoming().depositId)
@@ -3562,7 +3269,6 @@ service cloud.firestore {
                 'decidedAt',
                 'depositId'
               ]))
-            // Manager Action 2: Reject request
             || (incoming().status == 'rejected'
               && (!('depositId' in incoming()) || incoming().depositId == null)
               && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -3571,15 +3277,11 @@ service cloud.firestore {
                 'decidedAt'
               ]))
           );
-
         allow delete: if false;
       }
-
-      // Subcollection: /messes/{messId}/fixedCosts/{costId}
       match /fixedCosts/{costId} {
         allow get: if isSignedIn() && isValidId(messId) && isValidId(costId) && (isMessMember(messId) || isPlatformAdmin());
         allow list: if isSignedIn() && isValidId(messId) && (isMessMember(messId) || isPlatformAdmin());
-
         allow create: if isSignedIn()
           && isValidId(messId)
           && isValidId(costId)
@@ -3597,7 +3299,6 @@ service cloud.firestore {
             incoming().paidFrom != 'member'
             || exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().paidByMemberId))
           );
-
         allow update: if isSignedIn()
           && isValidId(messId)
           && isValidId(costId)
@@ -3616,7 +3317,6 @@ service cloud.firestore {
             || exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().paidByMemberId))
           )
           && (
-            // Manager Action 1: Edit confirmed/draft cost OR confirm a draft
             ((incoming().status == existing().status
                 || (existing().status == 'draft' && incoming().status == 'confirmed'))
               && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -3636,7 +3336,6 @@ service cloud.firestore {
                 'updatedBy',
                 'updatedAt'
               ]))
-            // Manager Action 2: Void confirmed or draft fixed cost (terminal)
             || (incoming().status == 'void'
               && incoming().diff(existing()).affectedKeys().hasOnly([
                 'status',
@@ -3645,16 +3344,11 @@ service cloud.firestore {
                 'updatedAt'
               ]))
           );
-
         allow delete: if false;
       }
-
-      // Subcollection: /messes/{messId}/months/{monthKey} (Prompt 8: Month close / lock / reopen / history)
       match /months/{monthKey} {
         allow get: if isSignedIn() && isValidId(messId) && isValidMonthKey(monthKey) && (isMessMember(messId) || isPlatformAdmin());
         allow list: if isSignedIn() && isValidId(messId) && (isMessMember(messId) || isPlatformAdmin());
-
-        // First-time close of a month (v1): manager only
         allow create: if isSignedIn()
           && isValidId(messId)
           && isValidMonthKey(monthKey)
@@ -3671,7 +3365,6 @@ service cloud.firestore {
           && (!('reopenReason' in incoming()) || incoming().reopenReason == null)
           && (!('reopenedAt' in incoming()) || incoming().reopenedAt == null)
           && (!('reopenedBy' in incoming()) || incoming().reopenedBy == null);
-
         allow update: if isSignedIn()
           && isValidId(messId)
           && isValidMonthKey(monthKey)
@@ -3681,7 +3374,6 @@ service cloud.firestore {
           && incoming().monthKey == existing().monthKey
           && incoming().updatedAt == request.time
           && (
-            // Action 1: Reopen closed month (requires reason >= 3 chars AND next month must be open)
             (existing().status == 'closed'
               && incoming().status == 'open'
               && isMonthOpen(messId, nextMonthKey(monthKey))
@@ -3699,7 +3391,6 @@ service cloud.firestore {
                 'history',
                 'updatedAt'
               ]))
-            // Action 2: Re-close a previously reopened month (increments version & appends snapshot to history)
             || (existing().status == 'open'
               && incoming().status == 'closed'
               && incoming().version == existing().version + 1
@@ -3722,11 +3413,8 @@ service cloud.firestore {
                 'updatedAt'
               ]))
           );
-
         allow delete: if false;
       }
-
-      // Subcollection: /messes/{messId}/auditLog/{logId} (Prompt 8 + Prompt 10 + Prompt 11 manager transfer)
       match /auditLog/{logId} {
         allow get: if isSignedIn()
           && isValidId(messId)
@@ -3737,7 +3425,6 @@ service cloud.firestore {
             || resource.data.type in ['month', 'settings', 'notice', 'duty', 'chat', 'poll', 'meeting']
             || ('memberId' in resource.data && resource.data.memberId == request.auth.uid)
           );
-
         allow list: if isSignedIn()
           && isValidId(messId)
           && isMessMember(messId)
@@ -3746,7 +3433,6 @@ service cloud.firestore {
             || resource.data.type in ['month', 'settings', 'notice', 'duty', 'chat', 'poll', 'meeting']
             || ('memberId' in resource.data && resource.data.memberId == request.auth.uid)
           );
-
         allow create: if isSignedIn()
           && isValidId(messId)
           && isValidId(logId)
@@ -3760,22 +3446,16 @@ service cloud.firestore {
                 (isMessManager(messId) && incoming().actorRole == 'manager')
                 || (!isMessManager(messId) && incoming().actorRole == 'member')
               ))
-            // Platform Manager / Super Admin logs support manager transfer
             || (isPlatformManagerOrSuper()
               && incoming().actorRole == 'admin'
               && incoming().type == 'member')
           );
-
         allow update: if false;
         allow delete: if false;
       }
-
-      // Subcollection: /messes/{messId}/notices/{noticeId} (Prompt 10 + Prompt 11 platform broadcasts)
       match /notices/{noticeId} {
-        // Active and left members (plus platform admins for broadcast tracking) can read notices
         allow get: if isSignedIn() && isValidId(messId) && isValidId(noticeId) && (isMessMember(messId) || isPlatformAdmin());
         allow list: if isSignedIn() && isValidId(messId) && (isMessMember(messId) || isPlatformAdmin());
-
         allow create: if isSignedIn()
           && isValidId(messId)
           && isValidId(noticeId)
@@ -3785,19 +3465,16 @@ service cloud.firestore {
           && incoming().deleted == false
           && incoming().seenBy.size() == 0
           && (
-            // Tier 1: Active mess manager or helper creates normal mess notice
             (isMessManagerOrHelper(messId)
               && isMessActive(messId)
               && (!('source' in incoming()) || incoming().source == 'mess')
               && (!('broadcastId' in incoming()) || incoming().broadcastId == null))
-            // Tier 2: Platform Manager / Super Admin creates platform broadcast notice
             || (isPlatformManagerOrSuper()
               && incoming().source == 'platform'
               && incoming().senderName == 'Mess Manager টিম'
               && 'broadcastId' in incoming()
               && isValidId(incoming().broadcastId)
               && noticeId == 'pb_' + incoming().broadcastId)
-            // Tier 3: Mess manager seeds an active global ('all') platform broadcast into a newly created mess
             || (isMessManager(messId)
               && isMessActive(messId)
               && incoming().source == 'platform'
@@ -3811,7 +3488,6 @@ service cloud.firestore {
               && incoming().title == get(/databases/$(database)/documents/platformBroadcasts/$(incoming().broadcastId)).data.title
               && incoming().body == get(/databases/$(database)/documents/platformBroadcasts/$(incoming().broadcastId)).data.body)
           );
-
         allow update: if isSignedIn()
           && isValidId(messId)
           && isValidId(noticeId)
@@ -3820,7 +3496,6 @@ service cloud.firestore {
           && incoming().createdByName == existing().createdByName
           && incoming().createdAt == existing().createdAt
           && (
-            // Tier 1: Mess manager or helper edits, pins/unpins, or soft-deletes non-platform notices ONLY
             (isMessManagerOrHelper(messId)
               && isMessActive(messId)
               && (!('source' in existing()) || existing().source != 'platform')
@@ -3833,7 +3508,6 @@ service cloud.firestore {
                 'deleted',
                 'updatedAt'
               ]))
-            // Tier 2: Any active member (incl. manager) acknowledges once ("দেখেছি ✓") — works for mess & platform notices
             || (isActiveMessMember(messId)
               && isMessActive(messId)
               && existing().deleted == false
@@ -3842,7 +3516,6 @@ service cloud.firestore {
               && request.auth.uid in incoming().seenBy
               && incoming().seenBy.size() == existing().seenBy.size() + 1
               && incoming().seenBy.hasAll(existing().seenBy))
-            // Tier 3: Platform Manager / Super Admin cancels a platform broadcast notice
             || (isPlatformManagerOrSuper()
               && 'source' in existing()
               && existing().source == 'platform'
@@ -3851,25 +3524,18 @@ service cloud.firestore {
               && incoming().updatedAt == request.time
               && incoming().diff(existing()).affectedKeys().hasOnly(['deleted', 'updatedAt']))
           );
-
         allow delete: if false;
       }
-
-      // Subcollection: /messes/{messId}/dutyOverrides/{overrideId} (Prompt 10: Duty roster overrides)
       match /dutyOverrides/{overrideId} {
-        // Active mess members only (hidden from left members)
         allow get: if isSignedIn() && isValidId(messId) && isValidId(overrideId) && isActiveMessMember(messId);
         allow list: if isSignedIn() && isValidId(messId) && isActiveMessMember(messId);
-
         allow create: if isSignedIn()
           && isValidId(messId)
           && isValidId(overrideId)
           && isMessActive(messId)
           && isValidDutyOverride(incoming(), overrideId)
           && (
-            // Tier 1: Manager can record any skip, swap, or done status (incl. offline members)
             isMessManager(messId)
-            // Tier 2: Active member can mark own duty done OR skip own duty day
             || (isActiveMessMember(messId)
               && (
                 (incoming().done == true
@@ -3881,7 +3547,6 @@ service cloud.firestore {
                   && request.auth.uid in incoming().skippedMemberIds)
               ))
           );
-
         allow update: if isSignedIn()
           && isValidId(messId)
           && isValidId(overrideId)
@@ -3890,9 +3555,7 @@ service cloud.firestore {
           && incoming().date == existing().date
           && incoming().type == existing().type
           && (
-            // Tier 1: Manager can update any override (skip/swap/done)
             isMessManager(messId)
-            // Tier 2: Active member can mark own assigned override done OR skip own assigned override
             || (isActiveMessMember(messId)
               && existing().memberId == request.auth.uid
               && (
@@ -3909,15 +3572,11 @@ service cloud.firestore {
                   && incoming().diff(existing()).affectedKeys().hasOnly(['memberId', 'skippedMemberIds', 'done', 'doneBy', 'note', 'updatedBy', 'updatedAt']))
               ))
           );
-
         allow delete: if false;
       }
-
-      // Subcollection: /messes/{messId}/closedMonthFlags/{flagId} (Prompt 12 offline closed-month conflict guard)
       match /closedMonthFlags/{flagId} {
         allow get: if isSignedIn() && isValidId(messId) && isValidId(flagId) && isMessMember(messId);
         allow list: if isSignedIn() && isValidId(messId) && isMessMember(messId);
-
         allow create: if isSignedIn()
           && isValidId(messId)
           && isValidId(flagId)
@@ -3931,7 +3590,6 @@ service cloud.firestore {
           && (!('resolvedAt' in incoming()) || incoming().resolvedAt == null)
           && (!('resolutionReason' in incoming()) || incoming().resolutionReason == null)
           && !isMonthOpen(messId, incoming().targetMonthKey);
-
         allow update: if isSignedIn()
           && isValidId(messId)
           && isValidId(flagId)
@@ -3953,15 +3611,11 @@ service cloud.firestore {
             'resolvedByName',
             'resolvedAt'
           ]);
-
         allow delete: if false;
       }
-
-      // Subcollection: /messes/{messId}/bookings/{bookingId} (Prompt 16)
       match /bookings/{bookingId} {
         allow get: if isSignedIn() && isValidId(messId) && isValidId(bookingId) && isMessMember(messId);
         allow list: if isSignedIn() && isValidId(messId) && isMessMember(messId);
-
         allow create: if isSignedIn()
           && isValidId(messId)
           && isValidId(bookingId)
@@ -3987,7 +3641,6 @@ service cloud.firestore {
               : bookingId.matches('^bk_' + incoming().date + '_[a-zA-Z0-9]+$')
           )
           && (isMessManager(messId) || incoming().memberId == request.auth.uid);
-
         allow update: if isSignedIn()
           && isValidId(messId)
           && isValidId(bookingId)
@@ -4000,7 +3653,6 @@ service cloud.firestore {
           && incoming().updatedBy == request.auth.uid
           && incoming().updatedAt == request.time
           && (
-            // Branch 1: Rebook a cancelled single-day booking slot
             (existing().status == 'cancelled'
               && incoming().status == 'booked'
               && incoming().date >= dhakaTodayYMD()
@@ -4011,7 +3663,6 @@ service cloud.firestore {
               && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId))
               && get(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId)).data.status == 'active'
               && (isMessManager(messId) || incoming().memberId == request.auth.uid))
-            // Branch 2: Manager edits, reassigns, cancels, or links bazar entry as done
             || (isMessManager(messId)
               && existing().status in ['booked', 'done']
               && exists(/databases/$(database)/documents/messes/$(messId)/members/$(incoming().memberId))
@@ -4023,7 +3674,6 @@ service cloud.firestore {
                           && existsAfter(/databases/$(database)/documents/messes/$(messId)/bazar/$(incoming().bazarEntryId)))
                       : true)
               ))
-            // Branch 3: Member cancels own active today/future booking
             || (existing().status == 'booked'
               && incoming().status == 'cancelled'
               && existing().memberId == request.auth.uid
@@ -4038,7 +3688,6 @@ service cloud.firestore {
                 'updatedBy',
                 'updatedAt'
               ]))
-            // Branch 4: Member marks own active booking done with an actual bazar entry
             || (existing().status == 'booked'
               && incoming().status == 'done'
               && existing().memberId == request.auth.uid
@@ -4051,7 +3700,6 @@ service cloud.firestore {
                 'updatedBy',
                 'updatedAt'
               ]))
-            // Branch 5: Peer-to-peer booking swap acceptance (atomic batch)
             || (existing().status == 'booked'
               && incoming().status == 'booked'
               && existing().date >= dhakaTodayYMD()
@@ -4064,15 +3712,11 @@ service cloud.firestore {
               ])
               && isValidBookingSwapAcceptance(messId, bookingId, incoming().lastSwapId))
           );
-
         allow delete: if false;
       }
-
-      // Subcollection: /messes/{messId}/bookingSwaps/{swapId} (Prompt 16)
       match /bookingSwaps/{swapId} {
         allow get: if isSignedIn() && isValidId(messId) && isValidId(swapId) && isMessMember(messId);
         allow list: if isSignedIn() && isValidId(messId) && isMessMember(messId);
-
         allow create: if isSignedIn()
           && isValidId(messId)
           && isValidId(swapId)
@@ -4095,7 +3739,6 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/messes/$(messId)/bookings/$(incoming().toBookingId)).data.status == 'booked'
           && get(/databases/$(database)/documents/messes/$(messId)/bookings/$(incoming().toBookingId)).data.memberId == incoming().toMemberId
           && get(/databases/$(database)/documents/messes/$(messId)/bookings/$(incoming().toBookingId)).data.date == incoming().toDate;
-
         allow update: if isSignedIn()
           && isValidId(messId)
           && isValidId(swapId)
@@ -4128,15 +3771,11 @@ service cloud.firestore {
                 )
               ))
           );
-
         allow delete: if false;
       }
-
-      // Subcollection: /messes/{messId}/bookingNudges/{dateYMD} (Prompt 16)
       match /bookingNudges/{dateYMD} {
         allow get: if isSignedIn() && isValidId(messId) && isValidYMD(dateYMD) && isMessMember(messId);
         allow list: if isSignedIn() && isValidId(messId) && isMessMember(messId);
-
         allow create: if isSignedIn()
           && isValidId(messId)
           && isValidYMD(dateYMD)
@@ -4146,15 +3785,11 @@ service cloud.firestore {
           && dateYMD == dhakaTomorrowYMD()
           && incoming().nudgedByUid == request.auth.uid
           && incoming().createdAt == request.time;
-
         allow update, delete: if false;
       }
-
-      // Subcollection: /messes/{messId}/reminderCooldowns/{memberId} (Prompt 16)
       match /reminderCooldowns/{memberId} {
         allow get: if isSignedIn() && isValidId(messId) && isValidId(memberId) && isMessManager(messId);
         allow list: if false;
-
         allow create: if isSignedIn()
           && isValidId(messId)
           && isValidId(memberId)
@@ -4163,7 +3798,6 @@ service cloud.firestore {
           && isValidReminderCooldown(incoming(), memberId)
           && incoming().lastSentBy == request.auth.uid
           && incoming().lastSentAt == request.time;
-
         allow update: if isSignedIn()
           && isValidId(messId)
           && isValidId(memberId)
@@ -4174,15 +3808,11 @@ service cloud.firestore {
           && incoming().lastSentBy == request.auth.uid
           && incoming().lastSentAt == request.time
           && request.time >= existing().lastSentAt + duration.value(59, 'm');
-
         allow delete: if false;
       }
-
-      // Subcollection: /messes/{messId}/mealRequests/{requestId} (Prompt 17)
       match /mealRequests/{requestId} {
         allow get: if isSignedIn() && isValidId(messId) && isValidId(requestId) && (isMessMember(messId) || isPlatformAdmin());
         allow list: if isSignedIn() && isValidId(messId) && (isMessMember(messId) || isPlatformAdmin());
-
         allow create: if isSignedIn()
           && isValidId(messId)
           && isValidId(requestId)
@@ -4202,14 +3832,12 @@ service cloud.firestore {
             || messAllowPastDateRequests(get(/databases/$(database)/documents/messes/$(messId)).data)
           )
           && (
-            // Branch 1: Pending request waiting in manager inbox
             (incoming().status == 'pending'
               && incoming().autoApproved == false
               && (!('decidedBy' in incoming()) || incoming().decidedBy == null)
               && (!('decidedByName' in incoming()) || incoming().decidedByName == null)
               && (!('decidedAt' in incoming()) || incoming().decidedAt == null)
               && (!('rejectReason' in incoming()) || incoming().rejectReason == null))
-            // Branch 2: Auto-approved request (manager/helper OR eligible self policy) committed atomically with meals
             || (incoming().status == 'approved'
               && incoming().autoApproved == true
               && incoming().decidedBy == request.auth.uid
@@ -4228,7 +3856,6 @@ service cloud.firestore {
                   ))
               ))
           );
-
         allow update: if isSignedIn()
           && isValidId(messId)
           && isValidId(requestId)
@@ -4248,7 +3875,6 @@ service cloud.firestore {
           && incoming().autoApproved == existing().autoApproved
           && incoming().createdAt == existing().createdAt
           && (
-            // Action 1: Manager or helper approves pending request (commits atomically with meal entry on single-date types)
             (isMessManagerOrHelper(messId)
               && incoming().status == 'approved'
               && isDateMonthOpen(messId, existing().startDate)
@@ -4264,7 +3890,6 @@ service cloud.firestore {
               ])
               && (existing().type in ['range_on', 'range_off']
                 || existsAfter(/databases/$(database)/documents/messes/$(messId)/meals/$(existing().startDate + '_' + existing().memberId))))
-            // Action 2: Manager or helper rejects pending request
             || (isMessManagerOrHelper(messId)
               && incoming().status == 'rejected'
               && incoming().decidedBy == request.auth.uid
@@ -4276,7 +3901,6 @@ service cloud.firestore {
                 'decidedAt',
                 'rejectReason'
               ]))
-            // Action 3: Requester cancels own pending request
             || (existing().requesterUid == request.auth.uid
               && incoming().status == 'cancelled'
               && incoming().decidedBy == request.auth.uid
@@ -4287,7 +3911,6 @@ service cloud.firestore {
                 'decidedByName',
                 'decidedAt'
               ]))
-            // Action 4: Auto-expire stale pending request (>= 2 days past endDate)
             || (incoming().status == 'expired'
               && messAutoExpireRequests(get(/databases/$(database)/documents/messes/$(messId)).data) == true
               && existing().endDate <= dhakaTwoDaysAgoYMD()
@@ -4297,15 +3920,11 @@ service cloud.firestore {
                 'decidedAt'
               ]))
           );
-
         allow delete: if false;
       }
-
-      // Subcollection: /messes/{messId}/surveys/{surveyId} (Prompt 17)
       match /surveys/{surveyId} {
         allow get: if isSignedIn() && isValidId(messId) && isValidYMD(surveyId) && (isMessMember(messId) || isPlatformAdmin());
         allow list: if isSignedIn() && isValidId(messId) && (isMessMember(messId) || isPlatformAdmin());
-
         allow create: if isSignedIn()
           && isValidId(messId)
           && isValidYMD(surveyId)
@@ -4325,7 +3944,6 @@ service cloud.firestore {
               && surveyId == dhakaTomorrowYMD()
               && dhakaNowHHMM() >= messSurveyAutoTimeHHMM(get(/databases/$(database)/documents/messes/$(messId)).data))
           );
-
         allow update: if isSignedIn()
           && isValidId(messId)
           && isValidYMD(surveyId)
@@ -4338,13 +3956,11 @@ service cloud.firestore {
           && incoming().autoTriggered == existing().autoTriggered
           && incoming().createdAt == existing().createdAt
           && (
-            // Action 1: Active member replies for themselves in replies[uid]
             (incoming().diff(existing()).affectedKeys().hasOnly(['replies'])
               && incoming().replies.diff(existing().replies).affectedKeys().hasOnly([request.auth.uid])
               && request.auth.uid in incoming().replies
               && incoming().replies.size() >= existing().replies.size()
               && isValidMealSurveyReply(incoming().replies[request.auth.uid]))
-            // Action 2: Manager or helper triggers reminder to non-replied active members (2-hour server-enforced cooldown)
             || (isMessManagerOrHelper(messId)
               && incoming().diff(existing()).affectedKeys().hasOnly(['lastReminderAt', 'lastReminderBy'])
               && incoming().lastReminderBy == request.auth.uid
@@ -4352,12 +3968,8 @@ service cloud.firestore {
               && (existing().lastReminderAt == null
                 || request.time >= existing().lastReminderAt + duration.value(119, 'm')))
           );
-
         allow delete: if false;
       }
-
-      // Subcollection: /messes/{messId}/chatMessages/{messageId} (Prompt 18: Mess chat)
-      // Strictly active members of THIS mess ONLY (left members, non-members, and Super Admin denied).
       match /chatMessages/{messageId} {
         allow get: if isSignedIn()
           && isValidId(messId)
@@ -4368,7 +3980,6 @@ service cloud.firestore {
           && isValidId(messId)
           && isActiveMessMember(messId)
           && isMessActive(messId);
-
         allow create: if isSignedIn()
           && isValidId(messId)
           && isValidId(messageId)
@@ -4389,7 +4000,6 @@ service cloud.firestore {
             !messChatManagerOnly(get(/databases/$(database)/documents/messes/$(messId)).data)
             || isMessManager(messId)
           );
-
         allow update: if isSignedIn()
           && isValidId(messId)
           && isValidId(messageId)
@@ -4403,7 +4013,6 @@ service cloud.firestore {
           && ((!('replyToId' in existing()) && !('replyToId' in incoming()))
               || (('replyToId' in existing()) && ('replyToId' in incoming()) && incoming().replyToId == existing().replyToId))
           && (
-            // Action 1: Sender edits own non-deleted text within 15 minutes
             (existing().deleted == false
               && incoming().deleted == false
               && existing().senderId == request.auth.uid
@@ -4411,7 +4020,6 @@ service cloud.firestore {
               && request.time <= existing().createdAt + duration.value(15, 'm')
               && incoming().editedAt == request.time
               && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'mentions', 'editedAt']))
-            // Action 2: Sender or Manager soft-deletes message and scrubs content
             || (existing().deleted == false
               && (existing().senderId == request.auth.uid || isMessManager(messId))
               && incoming().deleted == true
@@ -4436,7 +4044,6 @@ service cloud.firestore {
                 'pinnedBy',
                 'pinnedAt'
               ]))
-            // Action 3: Manager pins or unpins a non-deleted message
             || (isMessManager(messId)
               && existing().deleted == false
               && incoming().pinned is bool
@@ -4450,12 +4057,8 @@ service cloud.firestore {
               )
               && incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'pinnedBy', 'pinnedAt']))
           );
-
         allow delete: if false;
       }
-
-      // Subcollection: /messes/{messId}/chatReads/{memberId} (Prompt 18: Per-member read cursor)
-      // Strictly active members of THIS mess ONLY (left members and Super Admin denied).
       match /chatReads/{memberId} {
         allow get: if isSignedIn()
           && isValidId(messId)
@@ -4466,7 +4069,6 @@ service cloud.firestore {
           && isValidId(messId)
           && isActiveMessMember(messId)
           && isMessActive(messId);
-
         allow create, update: if isSignedIn()
           && isValidId(messId)
           && isValidId(memberId)
@@ -4475,15 +4077,11 @@ service cloud.firestore {
           && isMessActive(messId)
           && isValidChatRead(incoming(), messId, memberId)
           && incoming().lastReadAt == request.time;
-
         allow delete: if false;
       }
-
-      // Subcollection: /messes/{messId}/polls/{pollId} (Prompt 19: Poll/Vote + Manager Election)
       match /polls/{pollId} {
         allow get: if isSignedIn() && isValidId(messId) && isValidId(pollId) && isActiveMessMember(messId);
         allow list: if isSignedIn() && isValidId(messId) && isActiveMessMember(messId);
-
         allow create: if isSignedIn()
           && isValidId(messId)
           && isValidId(pollId)
@@ -4515,7 +4113,6 @@ service cloud.firestore {
               && exists(/databases/$(database)/documents/messes/$(messId)/inactiveRequests/$(request.auth.uid))
               && messManagerInactive30d(messId))
           );
-
         allow update: if isSignedIn()
           && isValidId(messId)
           && isValidId(pollId)
@@ -4536,28 +4133,23 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && (
-            // Action 1: Active non-offline app member casts or updates vote atomically with voteReceipts/{uid}
             (existing().status == 'open'
               && request.time < existing().deadlineAt
               && !isOfflineMessMember(messId, request.auth.uid)
               && pollCountsDeltaOk(existing().optionCounts, incoming().optionCounts, existing().options)
               && (
-                // First ballot: no receipt before, totalVotes +1 exactly
                 (!exists(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)/voteReceipts/$(request.auth.uid))
                   && incoming().totalVotes == existing().totalVotes + 1)
-                // Vote change: receipt already existed, totalVotes unchanged
                 || (exists(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)/voteReceipts/$(request.auth.uid))
                   && existing().allowVoteChange == true
                   && incoming().totalVotes == existing().totalVotes)
               )
               && existsAfter(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)/voteReceipts/$(request.auth.uid))
               && incoming().diff(existing()).affectedKeys().hasOnly(['optionCounts', 'totalVotes', 'updatedAt']))
-            // Action 2: Manager publishes draft poll
             || (isMessManager(messId)
               && existing().status == 'draft'
               && incoming().status == 'open'
               && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
-            // Action 3: Close poll (manager anytime, OR any active non-offline member after deadline lazy auto-close)
             || (existing().status == 'open'
               && incoming().status == 'closed'
               && incoming().closedAt == request.time
@@ -4574,7 +4166,6 @@ service cloud.firestore {
                 'closedBy',
                 'updatedAt'
               ]))
-            // Action 4: Manager extends poll deadline
             || (isMessManager(messId)
               && existing().status in ['open', 'closed']
               && incoming().status == 'open'
@@ -4598,7 +4189,6 @@ service cloud.firestore {
                 'closedBy',
                 'updatedAt'
               ]))
-            // Action 5: Manager cancels poll with reason
             || (isMessManager(messId)
               && existing().status in ['draft', 'open']
               && incoming().status == 'cancelled'
@@ -4613,7 +4203,6 @@ service cloud.firestore {
                 'closedBy',
                 'updatedAt'
               ]))
-            // Action 6: Manual (2h cooldown) or 3h-before-deadline poll reminder
             || (existing().status == 'open'
               && incoming().lastReminderBy == request.auth.uid
               && incoming().lastReminderAt == request.time
@@ -4627,19 +4216,15 @@ service cloud.firestore {
                 || request.time >= existing().lastReminderAt + duration.value(119, 'm'))
               && incoming().diff(existing()).affectedKeys().hasOnly(['lastReminderAt', 'lastReminderBy', 'updatedAt']))
           );
-
         allow delete: if isSignedIn()
           && isValidId(messId)
           && isValidId(pollId)
           && isMessActive(messId)
           && existing().totalVotes == 0
           && (isMessManager(messId) || (isActiveMessMember(messId) && existing().createdBy == request.auth.uid));
-
-        // Participation receipt: reveals WHO voted, NEVER chosen options
         match /voteReceipts/{uid} {
           allow get: if isSignedIn() && isValidId(messId) && isValidId(pollId) && isValidId(uid) && isActiveMessMember(messId);
           allow list: if isSignedIn() && isValidId(messId) && isValidId(pollId) && isActiveMessMember(messId);
-
           allow create: if isSignedIn()
             && isValidId(messId)
             && isValidId(pollId)
@@ -4653,7 +4238,6 @@ service cloud.firestore {
             && incoming().uid == uid
             && incoming().votedAt == request.time
             && incoming().updatedAt == request.time;
-
           allow update: if isSignedIn()
             && isValidId(messId)
             && isValidId(pollId)
@@ -4668,11 +4252,8 @@ service cloud.firestore {
             && incoming().uid == existing().uid
             && incoming().votedAt == existing().votedAt
             && incoming().updatedAt == request.time;
-
           allow delete: if false;
         }
-
-        // Open ballots: readable and writable ONLY when poll.secret == false
         match /openVotes/{uid} {
           allow get: if isSignedIn()
             && isValidId(messId)
@@ -4685,7 +4266,6 @@ service cloud.firestore {
             && isValidId(pollId)
             && isActiveMessMember(messId)
             && get(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)).data.secret == false;
-
           allow create: if isSignedIn()
             && isValidId(messId)
             && isValidId(pollId)
@@ -4697,7 +4277,6 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)).data.secret == false
             && isValidOpenVote(incoming(), uid)
             && incoming().votedAt == request.time;
-
           allow update: if isSignedIn()
             && isValidId(messId)
             && isValidId(pollId)
@@ -4710,11 +4289,8 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)).data.allowVoteChange == true
             && isValidOpenVote(incoming(), uid)
             && incoming().votedAt == existing().votedAt;
-
           allow delete: if false;
         }
-
-        // Secret ballots: strictly private to owner uid (NEVER readable by manager or Super Admin)
         match /secretBallots/{uid} {
           allow get: if isSignedIn()
             && isValidId(messId)
@@ -4723,7 +4299,6 @@ service cloud.firestore {
             && uid == request.auth.uid
             && isActiveMessMember(messId);
           allow list: if false;
-
           allow create: if isSignedIn()
             && isValidId(messId)
             && isValidId(pollId)
@@ -4735,7 +4310,6 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)).data.secret == true
             && isValidSecretBallot(incoming(), uid)
             && incoming().votedAt == request.time;
-
           allow update: if isSignedIn()
             && isValidId(messId)
             && isValidId(pollId)
@@ -4748,16 +4322,12 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/messes/$(messId)/polls/$(pollId)).data.allowVoteChange == true
             && isValidSecretBallot(incoming(), uid)
             && incoming().votedAt == existing().votedAt;
-
           allow delete: if false;
         }
       }
-
-      // Subcollection: /messes/{messId}/handovers/{handoverId} (Prompt 19: Manager Handover & Election Acceptance)
       match /handovers/{handoverId} {
         allow get: if isSignedIn() && isValidId(messId) && handoverId == 'active' && isActiveMessMember(messId);
         allow list: if isSignedIn() && isValidId(messId) && isActiveMessMember(messId);
-
         allow create: if isSignedIn()
           && isValidId(messId)
           && handoverId == 'active'
@@ -4767,13 +4337,11 @@ service cloud.firestore {
           && incoming().createdBy == request.auth.uid
           && incoming().createdAt == request.time
           && (
-            // Tier 1: Manager creates a direct or runner-up pending handover offer
             (isMessManager(messId)
               && incoming().type in ['direct', 'election_runnerup']
               && incoming().status == 'pending'
               && incoming().fromUid == request.auth.uid
               && !isOfflineMessMember(messId, incoming().toUid))
-            // Tier 2: Election winner declines, schedules future effective date, or completes atomic swap
             || (isValidElectionWinnerAuthorization(messId, incoming())
               && (
                 (incoming().status == 'declined' && incoming().respondedAt == request.time)
@@ -4781,7 +4349,6 @@ service cloud.firestore {
                 || (incoming().status == 'completed' && incoming().respondedAt == request.time && isValidHandoverCompletionWrite(messId, incoming()))
               ))
           );
-
         allow update: if isSignedIn()
           && isValidId(messId)
           && handoverId == 'active'
@@ -4789,7 +4356,6 @@ service cloud.firestore {
           && isMessActive(messId)
           && isValidHandoverRecord(incoming(), messId)
           && (
-            // Branch A: Starting/recording a new handover cycle after previous completed/declined/cancelled cycle
             (existing().status in ['completed', 'declined', 'cancelled']
               && incoming().createdBy == request.auth.uid
               && incoming().createdAt == request.time
@@ -4806,7 +4372,6 @@ service cloud.firestore {
                     || (incoming().status == 'completed' && incoming().respondedAt == request.time && isValidHandoverCompletionWrite(messId, incoming()))
                   ))
               ))
-            // Branch B: Responding to an active pending offer (accept -> scheduled/completed, decline, or manager cancel)
             || (existing().status == 'pending'
               && incoming().fromUid == existing().fromUid
               && incoming().toUid == existing().toUid
@@ -4824,7 +4389,6 @@ service cloud.firestore {
                   && incoming().status == 'cancelled'
                   && incoming().respondedAt == request.time)
               ))
-            // Branch C: Finalizing or cancelling a scheduled handover
             || (existing().status == 'scheduled'
               && incoming().fromUid == existing().fromUid
               && incoming().toUid == existing().toUid
@@ -4840,15 +4404,11 @@ service cloud.firestore {
                   && incoming().respondedAt == request.time)
               ))
           );
-
         allow delete: if false;
       }
-
-      // Subcollection: /messes/{messId}/roleHistory/{entryId} (Prompt 19: Immutable Role Transition Log)
       match /roleHistory/{entryId} {
         allow get: if isSignedIn() && isValidId(messId) && isValidId(entryId) && isActiveMessMember(messId);
         allow list: if isSignedIn() && isValidId(messId) && isActiveMessMember(messId);
-
         allow create: if isSignedIn()
           && isValidId(messId)
           && isValidId(entryId)
@@ -4860,15 +4420,11 @@ service cloud.firestore {
           && getAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active).data.status == 'completed'
           && getAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active).data.fromUid == incoming().fromUid
           && getAfter(/databases/$(database)/documents/messes/$(messId)/handovers/active).data.toUid == incoming().toUid;
-
         allow update, delete: if false;
       }
-
-      // Subcollection: /messes/{messId}/inactiveRequests/{uid} (Prompt 19: 30-day Manager Inactivity Requests)
       match /inactiveRequests/{uid} {
         allow get: if isSignedIn() && isValidId(messId) && isValidId(uid) && isActiveMessMember(messId);
         allow list: if isSignedIn() && isValidId(messId) && isActiveMessMember(messId);
-
         allow create: if isSignedIn()
           && isValidId(messId)
           && isValidId(uid)
@@ -4879,7 +4435,6 @@ service cloud.firestore {
           && !isOfflineMessMember(messId, uid)
           && isValidInactiveRequest(incoming(), uid)
           && messManagerInactive30d(messId);
-
         allow update: if isSignedIn()
           && isValidId(messId)
           && isValidId(uid)
@@ -4891,24 +4446,18 @@ service cloud.firestore {
           && existing().managerUid != incoming().managerUid
           && isValidInactiveRequest(incoming(), uid)
           && messManagerInactive30d(messId);
-
         allow delete: if false;
       }
-
-      // Subcollection: /messes/{messId}/meetings/{meetingId} (Prompt 20: Schedule, Join Link, RSVP & Minutes)
-      // Strictly invitees + active manager ONLY; non-invitees, left members, and non-members see nothing.
       match /meetings/{meetingId} {
         allow get: if isSignedIn()
           && isValidId(messId)
           && isValidId(meetingId)
           && isActiveMessMember(messId)
           && (isMessManager(messId) || request.auth.uid in resource.data.inviteeIds);
-
         allow list: if isSignedIn()
           && isValidId(messId)
           && isActiveMessMember(messId)
           && (isMessManager(messId) || request.auth.uid in resource.data.inviteeIds);
-
         allow create: if isSignedIn()
           && isValidId(messId)
           && isValidId(meetingId)
@@ -4927,7 +4476,6 @@ service cloud.firestore {
           && (!('lastReminderBy' in incoming()) || incoming().lastReminderBy == null)
           && incoming().rsvps.size() == 0
           && incoming().joinClicks.size() == 0;
-
         allow update: if isSignedIn()
           && isValidId(messId)
           && isValidId(meetingId)
@@ -4941,7 +4489,6 @@ service cloud.firestore {
           && incoming().recurrence == existing().recurrence
           && incoming().updatedAt == request.time
           && (
-            // Action 1: Active manager edits meeting details, agenda, invitees, marks done, or updates offline verbal RSVP
             (isMessManager(messId)
               && existing().status != 'cancelled'
               && incoming().status in ['scheduled', 'done']
@@ -4966,7 +4513,6 @@ service cloud.firestore {
                 'offlineStatuses',
                 'updatedAt'
               ]))
-            // Action 2: Active manager cancels meeting with reason
             || (isMessManager(messId)
               && existing().status == 'scheduled'
               && incoming().status == 'cancelled'
@@ -4981,26 +4527,22 @@ service cloud.firestore {
                 'cancelledAt',
                 'updatedAt'
               ]))
-            // Action 3: Active manager publishes or updates meeting minutes (allowed even after done)
             || (isMessManager(messId)
               && existing().status != 'cancelled'
               && incoming().minutes != null
               && incoming().status in ['scheduled', 'done']
               && incoming().diff(existing()).affectedKeys().hasOnly(['minutes', 'status', 'updatedAt']))
-            // Action 4: Active manager sends manual reminder (cooldown tracked via lastReminderAt)
             || (isMessManager(messId)
               && existing().status == 'scheduled'
               && incoming().lastReminderAt == request.time
               && incoming().lastReminderBy == request.auth.uid
               && incoming().diff(existing()).affectedKeys().hasOnly(['lastReminderAt', 'lastReminderBy', 'updatedAt']))
-            // Action 5: Invited active non-offline member sets or changes own RSVP
             || (existing().status == 'scheduled'
               && request.auth.uid in existing().inviteeIds
               && !isOfflineMessMember(messId, request.auth.uid)
               && incoming().diff(existing()).affectedKeys().hasOnly(['rsvps', 'updatedAt'])
               && incoming().rsvps.diff(existing().rsvps).affectedKeys().hasOnly([request.auth.uid])
               && incoming().rsvps[request.auth.uid] in ['going', 'not_going', 'maybe'])
-            // Action 6: Invited active non-offline member logs Join click within [startsAt - 15m, endsAt]
             || (existing().status == 'scheduled'
               && request.auth.uid in existing().inviteeIds
               && !isOfflineMessMember(messId, request.auth.uid)
@@ -5011,10 +4553,7 @@ service cloud.firestore {
               && incoming().joinClicks[request.auth.uid] is int
               && incoming().joinClicks[request.auth.uid] > 0)
           );
-
         allow delete: if false;
-
-        // Agenda suggestions by invited members for manager review
         match /suggestions/{suggestionId} {
           allow get: if isSignedIn()
             && isValidId(messId)
@@ -5025,7 +4564,6 @@ service cloud.firestore {
               isMessManager(messId)
               || request.auth.uid in get(/databases/$(database)/documents/messes/$(messId)/meetings/$(meetingId)).data.inviteeIds
             );
-
           allow list: if isSignedIn()
             && isValidId(messId)
             && isValidId(meetingId)
@@ -5034,7 +4572,6 @@ service cloud.firestore {
               isMessManager(messId)
               || request.auth.uid in get(/databases/$(database)/documents/messes/$(messId)/meetings/$(meetingId)).data.inviteeIds
             );
-
           allow create: if isSignedIn()
             && isValidId(messId)
             && isValidId(meetingId)
@@ -5054,7 +4591,6 @@ service cloud.firestore {
               isMessManager(messId)
               || request.auth.uid in get(/databases/$(database)/documents/messes/$(messId)/meetings/$(meetingId)).data.inviteeIds
             );
-
           allow update: if isSignedIn()
             && isValidId(messId)
             && isValidId(meetingId)
@@ -5079,12 +4615,9 @@ service cloud.firestore {
               'decidedByName',
               'decidedAt'
             ]);
-
           allow delete: if false;
         }
       }
-
-      // Subcollection: /messes/{messId}/settlements/{settlementId} (Prompt 21: Settle-up payments)
       match /settlements/{settlementId} {
         allow get: if isSignedIn()
           && isValidId(messId)
@@ -5097,7 +4630,6 @@ service cloud.firestore {
             || ('fromMemberUid' in resource.data && resource.data.fromMemberUid == request.auth.uid)
             || ('toMemberUid' in resource.data && resource.data.toMemberUid == request.auth.uid)
           );
-
         allow list: if isSignedIn()
           && isValidId(messId)
           && isMessMember(messId)
@@ -5108,7 +4640,6 @@ service cloud.firestore {
             || ('fromMemberUid' in resource.data && resource.data.fromMemberUid == request.auth.uid)
             || ('toMemberUid' in resource.data && resource.data.toMemberUid == request.auth.uid)
           );
-
         allow create: if isSignedIn()
           && isValidId(messId)
           && isValidId(settlementId)
@@ -5120,7 +4651,6 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && incoming().fromMemberId != incoming().toMemberId
           && (
-            // Payer or manager records a pending payment
             (incoming().status == 'pending'
               && (!('confirmedBy' in incoming()) || incoming().confirmedBy == null)
               && (!('confirmedAt' in incoming()) || incoming().confirmedAt == null)
@@ -5129,7 +4659,6 @@ service cloud.firestore {
                 || incoming().fromMemberId == request.auth.uid
                 || ('fromMemberUid' in incoming() && incoming().fromMemberUid == request.auth.uid)
               ))
-            // Active manager confirms immediately ONLY for Mess Fund or offline receiver
             || (isMessManager(messId)
               && incoming().status == 'confirmed'
               && incoming().confirmedBy == request.auth.uid
@@ -5138,7 +4667,6 @@ service cloud.firestore {
                 incoming().toMemberId == 'fund'
                 || (incoming().toIsOffline == true && isOfflineMessMember(messId, incoming().toMemberId))
               ))
-            // Online receiver directly confirms receiving payment
             || (incoming().status == 'confirmed'
               && incoming().confirmedBy == request.auth.uid
               && incoming().confirmedAt == request.time
@@ -5147,7 +4675,6 @@ service cloud.firestore {
                 || ('toMemberUid' in incoming() && incoming().toMemberUid == request.auth.uid)
               ))
           );
-
         allow update: if isSignedIn()
           && isValidId(messId)
           && isValidId(settlementId)
@@ -5180,28 +4707,21 @@ service cloud.firestore {
             'updatedAt'
           ])
           && (
-            // Receiver confirms/declines own incoming payment
             (existing().toMemberId == request.auth.uid
               || ('toMemberUid' in existing() && existing().toMemberUid == request.auth.uid))
-            // Manager confirms/declines ONLY for Mess Fund or offline receiver
             || (isMessManager(messId)
               && (
                 existing().toMemberId == 'fund'
                 || existing().toIsOffline == true
                 || isOfflineMessMember(messId, existing().toMemberId)
               ))
-            // Creator can cancel own pending typo submission
             || (existing().createdBy == request.auth.uid && incoming().status == 'rejected')
           );
-
         allow delete: if false;
       }
-
-      // Subcollection: /messes/{messId}/dueReminders/{reminderId} (Prompt 21: Manager due reminder log)
       match /dueReminders/{reminderId} {
         allow get: if isSignedIn() && isValidId(messId) && isValidId(reminderId) && isMessManager(messId);
         allow list: if isSignedIn() && isValidId(messId) && isMessManager(messId);
-
         allow create: if isSignedIn()
           && isValidId(messId)
           && isValidId(reminderId)
@@ -5210,17 +4730,13 @@ service cloud.firestore {
           && isValidDueReminderLog(incoming(), messId)
           && incoming().sentBy == request.auth.uid
           && incoming().sentAt == request.time;
-
         allow update: if false;
         allow delete: if false;
       }
     }
-
-    // Collection: /invites/{code}
     match /invites/{code} {
       allow get: if isValidInviteCode(code);
       allow list: if false;
-
       allow create: if isSignedIn()
         && isUserActive(request.auth.uid)
         && isValidInviteCode(code)
@@ -5237,7 +4753,6 @@ service cloud.firestore {
             && isMessActive(incoming().messId)
             && incoming().memberCount == get(/databases/$(database)/documents/messes/$(incoming().messId)).data.memberCount)
         );
-
       allow update: if isSignedIn()
         && isUserActive(request.auth.uid)
         && isValidInviteCode(code)
@@ -5261,19 +4776,15 @@ service cloud.firestore {
             && existsAfter(/databases/$(database)/documents/messes/$(existing().messId)/members/$(request.auth.uid))
             && getAfter(/databases/$(database)/documents/messes/$(existing().messId)/members/$(request.auth.uid)).data.role == 'member')
         );
-
       allow delete: if isSignedIn()
         && isUserActive(request.auth.uid)
         && isValidInviteCode(code)
         && isMessManager(existing().messId)
         && isMessActive(existing().messId);
     }
-
-    // Collection: /claimCodes/{code}
     match /claimCodes/{code} {
       allow get: if isSignedIn() && isValidInviteCode(code);
       allow list: if false;
-
       allow create: if isSignedIn()
         && isUserActive(request.auth.uid)
         && isValidInviteCode(code)
@@ -5288,7 +4799,6 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/messes/$(incoming().messId)/members/$(incoming().memberId))
         && get(/databases/$(database)/documents/messes/$(incoming().messId)/members/$(incoming().memberId)).data.isOffline == true
         && get(/databases/$(database)/documents/messes/$(incoming().messId)/members/$(incoming().memberId)).data.uid == null;
-
       allow update: if isSignedIn()
         && isUserActive(request.auth.uid)
         && isValidInviteCode(code)
@@ -5319,25 +4829,16 @@ service cloud.firestore {
             && existsAfter(/databases/$(database)/documents/messes/$(existing().messId)/members/$(request.auth.uid))
             && !existsAfter(/databases/$(database)/documents/messes/$(existing().messId)/members/$(existing().memberId)))
         );
-
       allow delete: if isSignedIn()
         && isUserActive(request.auth.uid)
         && isValidInviteCode(code)
         && isMessManager(existing().messId)
         && isMessActive(existing().messId);
     }
-
-    // =========================================================================
-    // Prompt 11: Platform Super Admin Collections
-    // =========================================================================
-
-    // Collection: /platformAdmins/{adminEmail}
     match /platformAdmins/{adminEmail} {
-      // Super Admin reads all; signed-in verified user may check ONLY their own email doc
       allow get: if isSuperAdmin()
         || (isVerifiedAuthEmail() && isValidEmailDocId(adminEmail) && adminEmail == authEmailLower());
       allow list: if isSuperAdmin();
-
       allow create: if isSuperAdmin()
         && isValidEmailDocId(adminEmail)
         && !(adminEmail in superAdminEmails())
@@ -5345,31 +4846,24 @@ service cloud.firestore {
         && incoming().addedBy == authEmailLower()
         && incoming().addedAt == request.time
         && (!('lastLoginAt' in incoming()) || incoming().lastLoginAt == null);
-
       allow update: if isValidEmailDocId(adminEmail)
         && isValidPlatformAdmin(incoming(), adminEmail)
         && incoming().email == existing().email
         && incoming().addedBy == existing().addedBy
         && incoming().addedAt == existing().addedAt
         && (
-          // Super Admin toggles active or updates staff role
           (isSuperAdmin()
             && incoming().diff(existing()).affectedKeys().hasOnly(['active', 'role']))
-          // Active staff updates own lastLoginAt upon admin login
           || (isActiveAdminStaff()
             && adminEmail == authEmailLower()
             && incoming().diff(existing()).affectedKeys().hasOnly(['lastLoginAt'])
             && incoming().lastLoginAt == request.time)
         );
-
       allow delete: if isSuperAdmin() && isValidEmailDocId(adminEmail);
     }
-
-    // Collection: /platformAudit/{logId} (append-only; Super Admin read-only)
     match /platformAudit/{logId} {
       allow get: if isSuperAdmin() && isValidId(logId);
       allow list: if isSuperAdmin();
-
       allow create: if isSignedIn()
         && isValidId(logId)
         && isValidPlatformAudit(incoming())
@@ -5380,32 +4874,24 @@ service cloud.firestore {
           isPlatformAdmin()
           || (incoming().action == 'login_denied' && incoming().targetType == 'auth')
         );
-
       allow update: if false;
       allow delete: if false;
     }
-
-    // Collection: /platformSettings/{settingId}
     match /platformSettings/{settingId} {
       allow get: if isSignedIn() && settingId == 'appUpdate';
       allow list: if false;
-
       allow create: if isPlatformManagerOrSuper()
         && settingId == 'appUpdate'
         && isValidAppUpdateSettings(incoming())
         && incoming().updatedByEmail == authEmailLower()
         && incoming().updatedAt == request.time;
-
       allow update: if isPlatformManagerOrSuper()
         && settingId == 'appUpdate'
         && isValidAppUpdateSettings(incoming())
         && incoming().updatedByEmail == authEmailLower()
         && incoming().updatedAt == request.time;
-
       allow delete: if false;
     }
-
-    // Collection: /platformBroadcasts/{broadcastId}
     match /platformBroadcasts/{broadcastId} {
       allow get: if isValidId(broadcastId)
         && (
@@ -5414,7 +4900,6 @@ service cloud.firestore {
         );
       allow list: if isPlatformAdmin()
         || (isSignedIn() && isUserActive(request.auth.uid) && resource.data.active == true && resource.data.targetMode == 'all');
-
       allow create: if isPlatformManagerOrSuper()
         && isValidId(broadcastId)
         && isValidPlatformBroadcast(incoming())
@@ -5423,7 +4908,6 @@ service cloud.firestore {
         && incoming().active == true
         && (!('cancelledAt' in incoming()) || incoming().cancelledAt == null)
         && (!('cancelledByEmail' in incoming()) || incoming().cancelledByEmail == null);
-
       allow update: if isPlatformManagerOrSuper()
         && isValidId(broadcastId)
         && isValidPlatformBroadcast(incoming())
@@ -5432,17 +4916,11 @@ service cloud.firestore {
         && incoming().cancelledByEmail == authEmailLower()
         && incoming().cancelledAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['active', 'cancelledAt', 'cancelledByEmail']);
-
       allow delete: if false;
     }
-
-    // =========================================================================
-    // Prompt 12: Private Per-User Notifications Collection
-    // =========================================================================
     match /notifications/{notificationId} {
       allow get: if isSignedIn() && isValidId(notificationId) && resource.data.userId == request.auth.uid;
       allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
-
       allow create: if isSignedIn()
         && isUserActive(request.auth.uid)
         && isValidId(notificationId)
@@ -5451,7 +4929,6 @@ service cloud.firestore {
         && incoming().read == false
         && incoming().createdAt == request.time
         && (
-          // Tier 1: Same-mess active member notifies another member of the SAME mess (or self daily duty / bazar booking scheduled check)
           (incoming().messId != null
             && isMessActive(incoming().messId)
             && isActiveMessMember(incoming().messId)
@@ -5491,12 +4968,10 @@ service cloud.firestore {
                 'due_reminder_auto'
               ])
             ))
-          // Tier 2: Platform Manager / Super Admin creates platform broadcast notification
           || (isPlatformManagerOrSuper()
             && incoming().type == 'notice'
             && incoming().userId != request.auth.uid)
         );
-
       allow update: if isSignedIn()
         && isValidId(notificationId)
         && resource.data.userId == request.auth.uid
@@ -5505,7 +4980,6 @@ service cloud.firestore {
         && incoming().actorId == existing().actorId
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
-
       allow delete: if isSignedIn()
         && isValidId(notificationId)
         && resource.data.userId == request.auth.uid;

@@ -323,6 +323,11 @@ export async function saveMealPlan(params: {
     throw new Error('অন্য সদস্যের প্ল্যান বদলানো যাবে না।');
   }
   const needsApproval = isSelf && !params.actor.isManager && !params.selfEditAllowed;
+  // Own plan always starts tomorrow or later, manager or not — today's
+  // meals are cutoff-locked and must never be rewritten by a plan change.
+  if (isSelf && params.effectiveFrom <= today) {
+    throw new Error('নিজের প্ল্যান আগামীকাল থেকে কার্যকর হবে — আজকের মিল বদলাতে মিল ট্যাব ব্যবহার করুন।');
+  }
   const status = needsApproval ? 'pending' : 'active';
   // Regression guard (Prompt 4 cutoff × Prompt 23 plan): a member's own
   // immediately-active plan must start tomorrow or later — effective today

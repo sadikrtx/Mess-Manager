@@ -867,7 +867,7 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
             {/* Desktop Clean Table with Sticky Header */}
             <div className="hidden lg:block">
               <table className="w-full text-left border-collapse">
-                <thead className="sticky top-[calc(var(--env-bar-height)+64px)] z-10 bg-[#F7F8F5] border-b border-[#E3E9E4] text-xs font-bold text-[#5B6B62]">
+                <thead className="bg-[#F7F8F5] border-b border-[#E3E9E4] text-xs font-bold text-[#5B6B62]">
                   <tr>
                     <th className="py-3 pl-5 pr-3">{bi('সদস্য', 'Member')}</th>
                     <th className="py-3 px-3 text-right">{bi('মিল', 'Meals')}</th>

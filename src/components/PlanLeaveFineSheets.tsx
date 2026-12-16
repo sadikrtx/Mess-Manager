@@ -146,7 +146,9 @@ export const MealPlanSheet: React.FC<SheetBaseProps> = ({
   const [weekly, setWeekly] = useState<WeeklyPlan>(() =>
     makeWeeklyPlan({ breakfast: true, lunch: true, dinner: true })
   );
-  const [effectiveFrom, setEffectiveFrom] = useState(addDaysYMD(today, 1));
+  const isSelfPlan = member.uid === actor.uid;
+  const minEffectiveFrom = isSelfPlan ? addDaysYMD(today, 1) : today;
+  const [effectiveFrom, setEffectiveFrom] = useState(minEffectiveFrom);
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -157,9 +159,10 @@ export const MealPlanSheet: React.FC<SheetBaseProps> = ({
         ? (JSON.parse(JSON.stringify(current.weekly)) as WeeklyPlan)
         : makeWeeklyPlan({ breakfast: true, lunch: true, dinner: true })
     );
-    // Self-edit plans start tomorrow (today's meals are cutoff-locked);
-    // manager may still set a plan effective today.
-    setEffectiveFrom(actor.isManager ? today : addDaysYMD(today, 1));
+    // Own plan starts tomorrow (today's meals are cutoff-locked) — even
+    // when the owner is the manager. Manager editing ANOTHER member may
+    // still set a plan effective today.
+    setEffectiveFrom(member.uid === actor.uid ? addDaysYMD(today, 1) : today);
     setConfirming(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, member.id]);
@@ -331,7 +334,7 @@ export const MealPlanSheet: React.FC<SheetBaseProps> = ({
         <input
           id="plan-effective"
           type="date"
-          min={actor.isManager ? today : addDaysYMD(today, 1)}
+          min={minEffectiveFrom}
           value={effectiveFrom}
           onChange={(e) => {
             setEffectiveFrom(e.target.value);

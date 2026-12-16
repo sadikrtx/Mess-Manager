@@ -228,7 +228,8 @@ export const MessChatPage: React.FC = () => {
   const [olderMessages, setOlderMessages] = useState<ChatMessage[]>([]);
   const [latestReady, setLatestReady] = useState(false);
   const [readsReady, setReadsReady] = useState(false);
-  const [loadError, setLoadError] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [chatRetryTick, setChatRetryTick] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [pinnedServerMessages, setPinnedServerMessages] = useState<ChatMessage[]>([]);
@@ -291,7 +292,7 @@ export const MessChatPage: React.FC = () => {
     setOlderMessages([]);
     setLatestReady(false);
     setReadsReady(false);
-    setLoadError(false);
+    setLoadError(null);
     setHasMore(false);
     setLoadingOlder(false);
     setPinnedServerMessages([]);
@@ -333,10 +334,14 @@ export const MessChatPage: React.FC = () => {
           setHasMore(more);
         }
         setLatestReady(true);
-        setLoadError(false);
+        setLoadError(null);
       },
-      onError: () => {
-        setLoadError(true);
+      onError: (err) => {
+        const code =
+          err && typeof err === 'object' && 'code' in err
+            ? String((err as { code?: unknown }).code ?? '')
+            : '';
+        setLoadError(code || 'unknown');
         setLatestReady(true);
       },
     });
@@ -374,7 +379,7 @@ export const MessChatPage: React.FC = () => {
       unsubReads();
       unsubSettings();
     };
-  }, [user?.uid, messId, isActiveMember]);
+  }, [user?.uid, messId, isActiveMember, chatRetryTick]);
 
   const allMessages = useMemo(
     () => mergeChatMessagesAsc(olderMessages, latestMessages),
@@ -1374,12 +1379,36 @@ export const MessChatPage: React.FC = () => {
             {loadError && (
               <div
                 role="alert"
-                className="rounded-2xl bg-[#FEF2F2] border border-[#DC2626]/25 p-4 flex items-center gap-2.5 text-sm font-semibold text-[#DC2626]"
+                className="rounded-2xl bg-[#FFFBEB] border border-[#D97706]/30 p-4 space-y-3"
               >
-                <AlertCircle className="w-5 h-5 shrink-0" />
-                <span>
-                  {bi('চ্যাট লোড করা যায়নি। নেটওয়ার্ক চেক করে রিফ্রেশ করুন।', 'Could not load chat. Please check your connection.')}
-                </span>
+                <div className="flex items-center gap-2.5 text-sm font-semibold text-[#92400E]">
+                  <AlertCircle className="w-5 h-5 shrink-0" />
+                  <span>
+                    {!chatSettings.chatEnabled
+                      ? bi('চ্যাট বন্ধ আছে — ম্যানেজার চালু করতে পারবেন।', 'Chat is turned off — the manager can turn it on.')
+                      : loadError.includes('permission-denied')
+                        ? bi('চ্যাট পড়ার অনুমতি পাওয়া যায়নি। ম্যানেজার চ্যাট সেটিংস দেখুন, তারপর আবার চেষ্টা করুন।', 'No permission to read chat. Check chat settings, then try again.')
+                        : bi('চ্যাট লোড করা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।', 'Could not load chat. Check your connection and try again.')}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => { setLoadError(null); setLatestReady(false); setChatRetryTick((n) => n + 1); }}
+                    className="min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] text-white text-sm font-bold cursor-pointer"
+                  >
+                    {bi('আবার চেষ্টা করুন', 'Try again')}
+                  </button>
+                  {isActiveManager && (
+                    <button
+                      type="button"
+                      onClick={handleOpenSettingsModal}
+                      className="min-h-[44px] px-4 rounded-xl border border-[#D97706]/40 bg-white text-sm font-bold text-[#92400E] cursor-pointer"
+                    >
+                      {bi('চ্যাট সেটিংস', 'Chat settings')}
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 
