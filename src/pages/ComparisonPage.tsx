@@ -572,6 +572,13 @@ export const ComparisonPage: React.FC = () => {
                   : bi('চলমান সময়কাল', 'Ongoing span')}
               </span>
             )}
+            {specB.isPartial && !specA.isPartial && (
+              <span className="rounded-full bg-[#FFFBEB] text-[#92400E] border border-[#D97706]/30 px-2.5 py-0.5 text-[11px] font-bold">
+                {specB.kind === 'month'
+                  ? bi('চলতি মাস অসম্পূর্ণ', 'Current month incomplete')
+                  : bi('চলমান সময়কাল', 'Ongoing span')}
+              </span>
+            )}
           </div>
         </section>
 
