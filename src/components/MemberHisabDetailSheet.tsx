@@ -313,7 +313,7 @@ export const MemberHisabDetailSheet: React.FC<MemberHisabDetailSheetProps> = ({
 
               <div className="pt-2.5 border-t border-[#E3E9E4] flex items-baseline justify-between gap-3 text-base">
                 <span className="font-bold text-[#14201A]">
-                  {bi('মোট জমা', 'Total credit')}
+                  {bi('জমা ও নিজ খরচ', 'Total credit')}
                 </span>
                 <span className="font-extrabold text-[#0B5D3B] tabular-nums shrink-0">
                   {formatTaka(row.totalCredit)}
@@ -342,7 +342,7 @@ export const MemberHisabDetailSheet: React.FC<MemberHisabDetailSheetProps> = ({
           <section
             className={`rounded-2xl border px-4 py-3.5 text-sm sm:text-base font-bold tabular-nums ${resultBgClass}`}
           >
-            {bi('মোট জমা', 'Total credit')} {formatTaka(row.totalCredit)} − {bi('মোট খরচ', 'Total cost')}{' '}
+            {bi('জমা ও নিজ খরচ', 'Total credit')} {formatTaka(row.totalCredit)} − {bi('মোট খরচ', 'Total cost')}{' '}
             {formatTaka(row.totalCost)}
             {row.carry > 0
               ? ` + ${bi('আগের বাকি', 'Prev carry')} ${formatTaka(row.carry)}`

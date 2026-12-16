@@ -117,7 +117,11 @@ export function subscribeHisabMonthData(params: {
     if (ready) {
       hisabCache.set(cacheKey, snap);
     }
-    onData(snap);
+    // Never emit partial first-load data: views would render false ৳0 rows.
+    // Cached snapshots may emit immediately; live updates emit when ready.
+    if (ready || cached) {
+      onData(snap);
+    }
   };
 
   // Emit cached data immediately so switching tabs renders in <10ms

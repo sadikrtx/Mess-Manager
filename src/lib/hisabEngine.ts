@@ -1,4 +1,4 @@
-import type { MessMonthRange } from './dateUtils';
+import { getTodayDhakaYMD, type MessMonthRange } from './dateUtils';
 import { formatTaka, type BazarEntry } from './bazarEngine';
 import {
   computeFundBalance,
@@ -263,10 +263,14 @@ export function computeHisab(params: {
   const managerMemberId = findManagerMemberId(members);
 
   // 1. Prompt 4 shared month meal calculation (default-ON, join/leave bounds, guests included once)
+  // Open current month: count meals only up to today — future default-ON
+  // days must not dilute the meal rate or project balances (Prompt 22).
+  const todayYMD = getTodayDhakaYMD();
+  const mealEndDate = endDate > todayYMD && startDate <= todayYMD ? todayYMD : endDate;
   const mealSummary = computeMonthSummary(
     members,
     startDate,
-    endDate,
+    mealEndDate,
     mealEntriesByKey,
     mealSettings
   );

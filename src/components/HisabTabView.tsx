@@ -639,7 +639,7 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
                   </div>
                 </div>
                 <div>
-                  <div className="text-[#5B6B62] text-xs">{bi('মোট জমা', 'Total deposit')}</div>
+                  <div className="text-[#5B6B62] text-xs">{bi('জমা ও নিজ খরচ', 'Total credit')}</div>
                   <div className="font-bold text-[#0B5D3B]">
                     {formatTaka(myRow.totalCredit)}
                   </div>
@@ -764,7 +764,7 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
                     <th className="py-3 px-3 text-right">{bi('মিল', 'Meals')}</th>
                     <th className="py-3 px-3 text-right">{bi('মিল খরচ', 'Meal cost')}</th>
                     <th className="py-3 px-3 text-right">{bi('ফিক্সড ভাগ', 'Fixed share')}</th>
-                    <th className="py-3 px-3 text-right">{bi('মোট জমা', 'Total deposit')}</th>
+                    <th className="py-3 px-3 text-right">{bi('জমা ও নিজ খরচ', 'Total credit')}</th>
                     <th className="py-3 pl-3 pr-5 text-right">{bi('পাবে / দিবে', 'Will get / Will pay')}</th>
                   </tr>
                 </thead>
