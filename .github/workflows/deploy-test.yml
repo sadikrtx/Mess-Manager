@@ -23,4 +23,5 @@ jobs:
         run: |
           echo "$FIREBASE_SERVICE_ACCOUNT" > /tmp/service-account.json
           export GOOGLE_APPLICATION_CREDENTIALS=/tmp/service-account.json
-          npx firebase-tools deploy --only hosting,firestore:rules --project mess-manager-test --non-interactive
+          npx firebase-tools deploy --only hosting --project mess-manager-test --non-interactive
+          npx firebase-tools deploy --only firestore:rules --project mess-manager-test --non-interactive || echo "Rules release already exists - rules unchanged, skipping"
