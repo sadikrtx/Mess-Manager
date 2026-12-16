@@ -290,6 +290,17 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
       setLivePlanLeaveContext(ctx);
       setPlanLeave(ctx);
+    }, () => {
+      // Never block হিসাব forever if plan/leave/fine cannot load
+      // (e.g. rules not deployed yet): fall back to empty, ready.
+      const ctx: PlanLeaveContext = {
+        ...EMPTY_PLAN_LEAVE_CONTEXT,
+        messId: selectedMessId,
+        leaveFixedCost: selectedLeaveFixedCost ?? 'count',
+        ready: true,
+      };
+      setLivePlanLeaveContext(ctx);
+      setPlanLeave(ctx);
     });
     return () => {
       unsub();
