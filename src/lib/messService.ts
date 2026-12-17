@@ -1447,13 +1447,15 @@ export async function reconcileClaimedMemberOpenRecords(params: {
   const ops: PendingOp[] = [];
 
   try {
-    const [bazarSnap, depositsSnap, fixedSnap, mealsSnap, dutyOverridesSnap] =
+    const [bazarSnap, depositsSnap, fixedSnap, mealsSnap, dutyOverridesSnap, advancesSnap, exitSnap] =
       await Promise.all([
         getDocs(query(collection(db, 'messes', params.messId, 'bazar'), limit(1000))),
         getDocs(query(collection(db, 'messes', params.messId, 'deposits'), limit(1000))),
         getDocs(query(collection(db, 'messes', params.messId, 'fixedCosts'), limit(500))),
         getDocs(query(collection(db, 'messes', params.messId, 'meals'), limit(5000))),
         getDocs(query(collection(db, 'messes', params.messId, 'dutyOverrides'), limit(300))),
+        getDocs(query(collection(db, 'messes', params.messId, 'advances'), limit(300))),
+        getDocs(query(collection(db, 'messes', params.messId, 'exitSettlements'), limit(300))),
       ]);
 
     // 1. Open-month approved/pending bazar entries
@@ -1669,6 +1671,42 @@ export async function reconcileClaimedMemberOpenRecords(params: {
           },
         });
       }
+    }
+
+    // 7. Advances & Exit Settlements (bind memberUid for claimed offline member access)
+    for (const d of advancesSnap.docs) {
+      const data = d.data();
+      const oldMemberId = typeof data.memberId === 'string' ? data.memberId : '';
+      const targetId = aliasMap.get(oldMemberId);
+      if (!targetId) continue;
+      const targetMember = memberById.get(targetId);
+      if (!targetMember?.uid || data.memberUid === targetMember.uid) continue;
+      ops.push({
+        kind: 'update',
+        ref: d.ref,
+        data: {
+          memberUid: targetMember.uid,
+          updatedBy: params.managerUid,
+          updatedAt: serverTimestamp(),
+        },
+      });
+    }
+
+    for (const d of exitSnap.docs) {
+      const data = d.data();
+      const oldMemberId = typeof data.memberId === 'string' ? data.memberId : '';
+      const targetId = aliasMap.get(oldMemberId);
+      if (!targetId) continue;
+      const targetMember = memberById.get(targetId);
+      if (!targetMember?.uid || data.memberUid === targetMember.uid) continue;
+      ops.push({
+        kind: 'update',
+        ref: d.ref,
+        data: {
+          memberUid: targetMember.uid,
+          updatedAt: serverTimestamp(),
+        },
+      });
     }
 
     if (ops.length === 0) return false;

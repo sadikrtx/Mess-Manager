@@ -28,6 +28,7 @@ import {
   Send,
   Settings,
   ShieldCheck,
+  Sparkles,
   Trash2,
   UserCheck,
   Users,
@@ -110,6 +111,12 @@ import {
   subscribePollVoteReceipts,
   subscribeRoleHistory,
 } from '../lib/pollService';
+import {
+  MEAL_SLOT_LABELS,
+  MENU_CONSTRAINTS,
+  type MealSlot,
+} from '../lib/menuEngine';
+import { saveMenuOverride } from '../lib/menuService';
 
 type PollsTab = 'polls' | 'election';
 
@@ -129,6 +136,7 @@ interface PollCardProps {
   onCancelClick: (poll: Poll) => void;
   onDeleteClick: (poll: Poll) => void;
   onShareToChat: (poll: Poll) => Promise<void>;
+  onApplySpecialMealClick?: (poll: Poll, winningDish: string) => void;
 }
 
 const PollCard: React.FC<PollCardProps> = ({
@@ -147,6 +155,7 @@ const PollCard: React.FC<PollCardProps> = ({
   onCancelClick,
   onDeleteClick,
   onShareToChat,
+  onApplySpecialMealClick,
 }) => {
   const { lang, bi, t } = usePreferences();
   const { showToast } = useToast();
@@ -816,19 +825,39 @@ const PollCard: React.FC<PollCardProps> = ({
                   )}
                 </div>
               ) : winnerOption ? (
-                <div className="rounded-xl bg-[#EAF4EE] border border-[#0B5D3B]/20 px-3.5 py-2.5 flex items-center gap-2 text-xs sm:text-sm font-bold text-[#063D27]">
-                  <CheckCircle2 className="w-4 h-4 text-[#0B5D3B] shrink-0" />
-                  <span>
-                    {poll.type === 'election'
-                      ? bi(
-                          `নির্বাচিত জয়ী: ${winnerOption.label}`,
-                          `Election winner: ${winnerOption.label}`
-                        )
-                      : bi(
-                          `চূড়ান্ত ফলাফল: ${winnerOption.label}`,
-                          `Winning option: ${winnerOption.label}`
-                        )}
+                <div className="rounded-xl bg-[#EAF4EE] border border-[#0B5D3B]/20 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm font-bold text-[#063D27]">
+                  <span className="inline-flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-[#0B5D3B] shrink-0" />
+                    <span>
+                      {poll.type === 'election'
+                        ? bi(
+                            `নির্বাচিত জয়ী: ${winnerOption.label}`,
+                            `Election winner: ${winnerOption.label}`
+                          )
+                        : bi(
+                            `চূড়ান্ত ফলাফল: ${winnerOption.label}`,
+                            `Winning option: ${winnerOption.label}`
+                          )}
+                    </span>
                   </span>
+                  {poll.templateKey === 'special_meal' &&
+                    onApplySpecialMealClick &&
+                    myMember &&
+                    myMember.status === 'active' &&
+                    !myMember.isOffline &&
+                    (isActiveManager || myMember.isHelper) && (
+                      <button
+                        type="button"
+                        disabled={!isOnline}
+                        onClick={() =>
+                          onApplySpecialMealClick(poll, winnerOption.label)
+                        }
+                        className="min-h-[38px] px-3 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>{bi('মেনুতে যোগ করুন', 'Add to menu')}</span>
+                      </button>
+                    )}
                 </div>
               ) : null}
             </>
@@ -979,6 +1008,7 @@ export const PollsPage: React.FC = () => {
   const urlMessId = searchParams.get('mess');
   const urlPollId = searchParams.get('poll');
   const urlTab = searchParams.get('tab');
+  const urlTemplate = searchParams.get('template');
 
   useEffect(() => {
     if (!urlMessId || messesLoading) return;
@@ -1314,6 +1344,16 @@ export const PollsPage: React.FC = () => {
   const [handoverBusy, setHandoverBusy] = useState(false);
   const [requestingInactiveElection, setRequestingInactiveElection] = useState(false);
 
+  // Apply winning special_meal poll to menu modal
+  const [specialMealTarget, setSpecialMealTarget] = useState<{
+    poll: Poll;
+    dish: string;
+  } | null>(null);
+  const [specialMealDate, setSpecialMealDate] = useState(() => getTodayDhakaYMD());
+  const [specialMealSlot, setSpecialMealSlot] = useState<MealSlot>('lunch');
+  const [specialMealNotify, setSpecialMealNotify] = useState(true);
+  const [savingSpecialMeal, setSavingSpecialMeal] = useState(false);
+
   const todayYMD = getTodayDhakaYMD();
   const nextMessMonthStartYMD = selectedMess
     ? findNextMessMonthStartYMD(selectedMess.monthStartDay, todayYMD)
@@ -1368,6 +1408,90 @@ export const PollsPage: React.FC = () => {
     }
 
     setCreateOpen(true);
+  };
+
+  const urlTemplateHandledRef = useRef(false);
+  useEffect(() => {
+    if (urlTemplateHandledRef.current) return;
+    if (urlTemplate !== 'special_meal') return;
+    if (!selectedMess || messesLoading || !user || isLeft || isDeactivated) return;
+    if (!canCreatePoll({ member: myMember, mess: selectedMess })) return;
+    const tpl = POLL_TEMPLATES.find((item) => item.key === 'special_meal');
+    if (!tpl) return;
+    urlTemplateHandledRef.current = true;
+    openCreateModal(tpl);
+    const next = new URLSearchParams(searchParams);
+    next.delete('template');
+    setSearchParams(next, { replace: true });
+  }, [
+    urlTemplate,
+    selectedMess,
+    messesLoading,
+    user,
+    isLeft,
+    isDeactivated,
+    myMember,
+    searchParams,
+    setSearchParams,
+  ]);
+
+  const handleOpenSpecialMealApply = (poll: Poll, dish: string) => {
+    setSpecialMealTarget({ poll, dish: dish.slice(0, MENU_CONSTRAINTS.DISH_MAX) });
+    setSpecialMealDate(getTodayDhakaYMD());
+    setSpecialMealSlot('lunch');
+    setSpecialMealNotify(true);
+  };
+
+  const handleSaveSpecialMealToMenu = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedMess || !user || !specialMealTarget || savingSpecialMeal) return;
+    if (!isOnline) {
+      showToast(t('common.offlineDisabled'), 'error');
+      return;
+    }
+    if (!isValidYMD(specialMealDate)) {
+      showToast(bi('সঠিক তারিখ দিন।', 'Enter a valid date.'), 'error');
+      return;
+    }
+    setSavingSpecialMeal(true);
+    try {
+      await saveMenuOverride({
+        messId: selectedMess.id,
+        messName: selectedMess.name,
+        date: specialMealDate,
+        breakfast:
+          specialMealSlot === 'breakfast' ? specialMealTarget.dish : undefined,
+        lunch: specialMealSlot === 'lunch' ? specialMealTarget.dish : undefined,
+        dinner: specialMealSlot === 'dinner' ? specialMealTarget.dish : undefined,
+        specialFlags: {
+          breakfast: specialMealSlot === 'breakfast',
+          lunch: specialMealSlot === 'lunch',
+          dinner: specialMealSlot === 'dinner',
+        },
+        linkedPollId: specialMealTarget.poll.id,
+        actorUid: user.uid,
+        actorName: myName,
+        isManager: isActiveManager,
+        members,
+        notifySpecial: specialMealNotify,
+        preserveOtherSlots: true,
+      });
+      setSpecialMealTarget(null);
+      showToast(
+        bi(
+          'বিশেষ খাবার মেনুতে যোগ হয়েছে ✓',
+          'Special meal added to menu ✓'
+        )
+      );
+    } catch (err) {
+      console.error('Apply special meal poll failed:', err);
+      showToast(
+        bi('মেনুতে যোগ করা যায়নি।', 'Could not add to menu.'),
+        'error'
+      );
+    } finally {
+      setSavingSpecialMeal(false);
+    }
   };
 
   const handleApplyTemplateChip = (tpl: PollTemplateDefinition | null) => {
@@ -2486,6 +2610,7 @@ export const PollsPage: React.FC = () => {
                         }}
                         onDeleteClick={setDeleteTarget}
                         onShareToChat={handleSharePollToChat}
+                        onApplySpecialMealClick={handleOpenSpecialMealApply}
                       />
                     ))}
                   </section>
@@ -3379,6 +3504,115 @@ export const PollsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setTransferOpen(false)}
+                className="flex-1 min-h-[48px] rounded-xl border border-[#E3E9E4] text-[#14201A] font-semibold text-sm cursor-pointer"
+              >
+                {t('common.cancel')}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Apply Winning Special Meal Poll to Menu Modal */}
+      {specialMealTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <form
+            onSubmit={handleSaveSpecialMealToMenu}
+            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white border border-[#E3E9E4] shadow-xl p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-base sm:text-lg font-bold text-[#14201A]">
+                {bi('বিশেষ খাবার মেনুতে যোগ করুন', 'Add special meal to menu')}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSpecialMealTarget(null)}
+                aria-label={t('common.close')}
+                className="w-10 h-10 rounded-xl hover:bg-[#F7F8F5] flex items-center justify-center text-[#5B6B62] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="rounded-xl bg-[#FFF7ED] border border-[#F97316]/30 px-3.5 py-2.5 text-sm font-bold text-[#14201A]">
+              {specialMealTarget.dish}
+            </div>
+
+            <div>
+              <label
+                htmlFor="special-meal-date"
+                className="block text-sm font-semibold text-[#14201A] mb-1.5"
+              >
+                {bi('তারিখ', 'Date')}
+              </label>
+              <input
+                id="special-meal-date"
+                type="date"
+                required
+                value={specialMealDate}
+                onChange={(e) => setSpecialMealDate(e.target.value)}
+                className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-sm text-[#14201A]"
+              />
+            </div>
+
+            <div>
+              <span className="block text-sm font-semibold text-[#14201A] mb-1.5">
+                {bi('কোন বেলার খাবার', 'Meal slot')}
+              </span>
+              <div className="grid grid-cols-3 gap-2">
+                {(selectedMess.mealSettings.breakfastEnabled
+                  ? (['breakfast', 'lunch', 'dinner'] as MealSlot[])
+                  : (['lunch', 'dinner'] as MealSlot[])
+                ).map((slot) => (
+                  <button
+                    key={slot}
+                    type="button"
+                    onClick={() => setSpecialMealSlot(slot)}
+                    className={`min-h-[44px] rounded-xl border text-xs sm:text-sm font-bold cursor-pointer ${
+                      specialMealSlot === slot
+                        ? 'bg-[#0B5D3B] border-[#0B5D3B] text-white'
+                        : 'bg-[#F7F8F5] border-[#E3E9E4] text-[#14201A]'
+                    }`}
+                  >
+                    {lang === 'en'
+                      ? MEAL_SLOT_LABELS[slot].en
+                      : MEAL_SLOT_LABELS[slot].bn}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2.5 text-sm text-[#14201A] cursor-pointer min-h-[40px]">
+              <input
+                type="checkbox"
+                checked={specialMealNotify}
+                onChange={(e) => setSpecialMealNotify(e.target.checked)}
+                className="w-4 h-4 accent-[#F97316] rounded"
+              />
+              <span>
+                {bi(
+                  'সব সদস্যকে নোটিফিকেশন পাঠান',
+                  'Notify all mess members'
+                )}
+              </span>
+            </label>
+
+            <div className="flex gap-2.5 pt-1">
+              <button
+                type="submit"
+                disabled={savingSpecialMeal || !isOnline}
+                className="flex-1 min-h-[48px] rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+              >
+                {savingSpecialMeal && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>{bi('মেনুতে যোগ করুন', 'Add to menu')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSpecialMealTarget(null)}
                 className="flex-1 min-h-[48px] rounded-xl border border-[#E3E9E4] text-[#14201A] font-semibold text-sm cursor-pointer"
               >
                 {t('common.cancel')}

@@ -17,6 +17,7 @@ import {
   ClipboardList,
   CloudUpload,
   Eye,
+  FileText,
   Home,
   Inbox,
   LayoutGrid,
@@ -37,6 +38,7 @@ import { AppUpdateBanner } from '../components/AppUpdateBanner';
 import { DeactivatedMessBanner } from '../components/DeactivatedMessBanner';
 import { DepositRequestSheet } from '../components/DepositRequestSheet';
 import { MealRequestSheet } from '../components/MealRequestSheet';
+import { MemberAdvanceSection } from '../components/MemberAdvanceSection';
 import { NotificationBell } from '../components/NotificationCentre';
 import { OfflineBanner } from '../components/OfflineBanner';
 import {
@@ -44,6 +46,7 @@ import {
   LeaveSheet,
   MealPlanSheet,
 } from '../components/PlanLeaveFineSheets';
+import { SettlementSlipModal } from '../components/SettlementSlipModal';
 import {
   currentPlanForMember,
   isOnApprovedLeave,
@@ -111,6 +114,8 @@ import {
   type MemberTimelineKind,
 } from '../lib/memberDashboardEngine';
 import type { MessMember } from '../lib/messService';
+import { type ExitSettlementRecord } from '../lib/exitSettlementEngine';
+import { subscribeMemberExitSettlements } from '../lib/exitSettlementService';
 import { getLockedMonthToast } from '../lib/monthCloseEngine';
 import { partitionAndSortNotices, type Notice } from '../lib/noticeEngine';
 import { subscribeMessNotices } from '../lib/noticeService';
@@ -236,6 +241,8 @@ export const MyDashboardPage: React.FC = () => {
     defaultMeals?: MealType[];
   }>({ open: false, defaultType: 'off' });
   const [showAllTimeline, setShowAllTimeline] = useState(false);
+  const [exitSettlements, setExitSettlements] = useState<ExitSettlementRecord[]>([]);
+  const [slipModalOpen, setSlipModalOpen] = useState(false);
 
   const messId = selectedMess?.id ?? null;
   const mealSettings = selectedMess?.mealSettings ?? null;
@@ -323,6 +330,26 @@ export const MyDashboardPage: React.FC = () => {
 
   const targetMember = access.targetMember;
   const isManagerView = access.isManagerView;
+
+  useEffect(() => {
+    if (!messId || !targetMember || !user?.uid) {
+      setExitSettlements([]);
+      return;
+    }
+    const unsub = subscribeMemberExitSettlements({
+      messId,
+      member: targetMember,
+      isManager: isActiveManager,
+      viewerUid: user.uid,
+      onData: (rows) => setExitSettlements(rows),
+    });
+    return () => unsub();
+  }, [messId, targetMember?.id, targetMember?.uid, targetMember?.previousMemberId, isActiveManager, user?.uid]);
+
+  const latestExitSettlement = useMemo(
+    () => exitSettlements.find((s) => s.status === 'confirmed') ?? null,
+    [exitSettlements]
+  );
 
   // Scroll to deep-link #hash anchor when ready (e.g. from notification tap)
   useEffect(() => {
@@ -1130,6 +1157,57 @@ export const MyDashboardPage: React.FC = () => {
               </section>
             )}
 
+            {latestExitSettlement && (
+              <section className="rounded-2xl bg-white dark:bg-[#141A16] border border-[#0B5D3B]/30 shadow-soft p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <span className="w-10 h-10 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+                    <FileText className="w-5 h-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-[#14201A] dark:text-white">
+                      {bi('মেস ছাড়ার চূড়ান্ত নিষ্পত্তি স্লিপ', 'Final Exit Settlement Slip')}
+                    </h3>
+                    <p className="text-xs text-[#5B6B62] dark:text-slate-300 mt-0.5 tabular-nums">
+                      {bi('ছাড়ার তারিখ:', 'Leave date:')}{' '}
+                      {formatDisplayDate(latestExitSettlement.leaveDate, lang)} ·{' '}
+                      <strong
+                        className={
+                          latestExitSettlement.finalNetAmount < 0
+                            ? 'text-[#DC2626]'
+                            : 'text-[#0B5D3B]'
+                        }
+                      >
+                        {latestExitSettlement.finalNetAmount > 0
+                          ? bi(
+                              `ফেরত পাবেন ${formatTaka(latestExitSettlement.finalNetAmount)}`,
+                              `Receivable ${formatTaka(latestExitSettlement.finalNetAmount)}`
+                            )
+                          : latestExitSettlement.finalNetAmount < 0
+                            ? bi(
+                                `দিতে হবে ${formatTaka(Math.abs(latestExitSettlement.finalNetAmount))}`,
+                                `Payable ${formatTaka(Math.abs(latestExitSettlement.finalNetAmount))}`
+                              )
+                            : bi('সমান (৳০)', 'Settled (৳0)')}
+                      </strong>
+                    </p>
+                    {latestExitSettlement.memberConfirmed && (
+                      <span className="inline-block mt-1 text-[11px] font-semibold text-[#0B5D3B]">
+                        ✓ {bi('সদস্য নিশ্চিত করেছেন', 'Member confirmed')}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSlipModalOpen(true)}
+                  className="min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+                >
+                  <FileText className="w-4 h-4" />
+                  <span>{bi('স্লিপ দেখুন ও নিশ্চিত করুন', 'View slip & sign off')}</span>
+                </button>
+              </section>
+            )}
+
             {/* Responsive 2-column Desktop / Single-column Mobile */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               {/* Left Primary Column */}
@@ -1827,6 +1905,21 @@ export const MyDashboardPage: React.FC = () => {
                     <div className="h-20 rounded-xl bg-[#F7F8F5] animate-pulse" />
                   )}
                 </section>
+
+                {/* 5b. অগ্রিম জামানত (হিসাবের বাইরে) */}
+                <MemberAdvanceSection
+                  messId={selectedMess.id}
+                  member={targetMember}
+                  isManager={isActiveManager}
+                  readOnly={isManagerView || !isActiveManager}
+                  viewerUid={user.uid}
+                  viewerName={
+                    profile?.name ||
+                    user.displayName ||
+                    targetMember.name ||
+                    bi('সদস্য', 'Member')
+                  }
+                />
               </div>
 
               {/* Right Secondary Column: Requests/Notices Preview + Month Timeline */}
@@ -2228,7 +2321,7 @@ export const MyDashboardPage: React.FC = () => {
           }
         />
       )}
-      {planSheetOpen && (
+      {planSheetOpen && targetMember && (
         <MealPlanSheet
           open
           onClose={() => setPlanSheetOpen(false)}
@@ -2237,7 +2330,7 @@ export const MyDashboardPage: React.FC = () => {
           member={targetMember}
         />
       )}
-      {leaveSheetOpen && (
+      {leaveSheetOpen && targetMember && (
         <LeaveSheet
           open
           onClose={() => setLeaveSheetOpen(false)}
@@ -2246,7 +2339,7 @@ export const MyDashboardPage: React.FC = () => {
           member={targetMember}
         />
       )}
-      {fineSheetOpen && (
+      {fineSheetOpen && targetMember && (
         <FineSheet
           open
           onClose={() => setFineSheetOpen(false)}
@@ -2254,6 +2347,16 @@ export const MyDashboardPage: React.FC = () => {
           members={members}
           member={targetMember}
           monthLabel={currentMonthRange.label}
+        />
+      )}
+      {slipModalOpen && latestExitSettlement && selectedMess && targetMember && (
+        <SettlementSlipModal
+          settlement={latestExitSettlement}
+          messName={selectedMess.name}
+          isManager={isActiveManager}
+          isSelf={Boolean(targetMember.uid && targetMember.uid === user.uid)}
+          viewerUid={user.uid}
+          onClose={() => setSlipModalOpen(false)}
         />
       )}
     </div>

@@ -415,6 +415,18 @@ export function getMonthLabelShort(
   return `${monthName(month1Based, lang)} ${year}`;
 }
 
+export function formatMonthYearLabel(
+  monthKey?: string | null,
+  lang?: 'bn' | 'en'
+): string {
+  if (!monthKey || typeof monthKey !== 'string') return '';
+  const match = MONTH_KEY_PATTERN.exec(monthKey.trim());
+  if (!match) return monthKey;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  return getMonthLabelShort(year, month, lang);
+}
+
 export function getDaysInCalendarMonth(year: number, month1Based: number): number {
   return new Date(Date.UTC(year, month1Based, 0)).getUTCDate();
 }

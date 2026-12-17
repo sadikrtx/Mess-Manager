@@ -14,6 +14,7 @@ import {
   Video,
   Vote,
   Wallet,
+  Wrench,
   X,
 } from 'lucide-react';
 import { useMess } from '../contexts/MessContext';
@@ -50,6 +51,8 @@ function getNotificationIcon(type: NotificationType) {
       return { Icon: Video, tint: 'bg-[#EAF4EE] text-[#0B5D3B]' };
     case 'settlement':
       return { Icon: HandCoins, tint: 'bg-[#FFF7ED] text-[#F97316]' };
+    case 'complaint':
+      return { Icon: Wrench, tint: 'bg-[#FFF7ED] text-[#F97316]' };
     default:
       return { Icon: Bell, tint: 'bg-[#EAF4EE] text-[#0B5D3B]' };
   }

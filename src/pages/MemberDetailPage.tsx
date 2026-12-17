@@ -9,12 +9,14 @@ import {
   Calendar,
   Check,
   Copy,
+  FileText,
   KeyRound,
   LayoutDashboard,
   Loader2,
   Pencil,
   Phone,
   RefreshCw,
+  RotateCcw,
   Share2,
   ShieldCheck,
   Smartphone,
@@ -43,7 +45,6 @@ import {
   createOrRegenerateClaimCode,
   isClaimCodeUsable,
   lookupClaimCode,
-  markMemberLeft,
   MEMBER_CONSTRAINTS,
   reactivateMember,
   removeMessHelper,
@@ -60,6 +61,18 @@ import {
   LeaveSheet,
   MealPlanSheet,
 } from '../components/PlanLeaveFineSheets';
+import { MemberAdvanceSection } from '../components/MemberAdvanceSection';
+import { ExitSettlementSheet } from '../components/ExitSettlementSheet';
+import { SettlementSlipModal } from '../components/SettlementSlipModal';
+import { formatTaka } from '../lib/bazarEngine';
+import {
+  canUndoExitSettlement,
+  type ExitSettlementRecord,
+} from '../lib/exitSettlementEngine';
+import {
+  subscribeMemberExitSettlements,
+  undoMemberExitSettlement,
+} from '../lib/exitSettlementService';
 
 export const MemberDetailPage: React.FC = () => {
   const { memberId } = useParams<{ memberId: string }>();
@@ -108,10 +121,7 @@ export const MemberDetailPage: React.FC = () => {
   const [savingSelfMobile, setSavingSelfMobile] = useState(false);
   const [selfMobileError, setSelfMobileError] = useState<string | null>(null);
 
-  // Status actions (leave / reactivate)
-  const [leaveModalOpen, setLeaveModalOpen] = useState(false);
-  const [leaveDateInput, setLeaveDateInput] = useState(todayYMD);
-  const [leaveError, setLeaveError] = useState<string | null>(null);
+  // Status actions (reactivate)
   const [reactivateModalOpen, setReactivateModalOpen] = useState(false);
   const [statusSubmitting, setStatusSubmitting] = useState(false);
 
@@ -130,6 +140,16 @@ export const MemberDetailPage: React.FC = () => {
   const [transferSubmitting, setTransferSubmitting] = useState(false);
   const [transferError, setTransferError] = useState<string | null>(null);
 
+  // Prompt 28: Exit settlement & 7-day undo
+  const [exitSheetOpen, setExitSheetOpen] = useState(false);
+  const [exitSettlements, setExitSettlements] = useState<ExitSettlementRecord[]>([]);
+  const [activeSlipSettlement, setActiveSlipSettlement] =
+    useState<ExitSettlementRecord | null>(null);
+  const [undoModalOpen, setUndoModalOpen] = useState(false);
+  const [undoReason, setUndoReason] = useState('');
+  const [undoSubmitting, setUndoSubmitting] = useState(false);
+  const [undoError, setUndoError] = useState<string | null>(null);
+
   // Reset form states when navigating to a different member
   useEffect(() => {
     setImgErr(false);
@@ -137,12 +157,14 @@ export const MemberDetailPage: React.FC = () => {
     setEditError(null);
     setEditingSelfMobile(false);
     setSelfMobileError(null);
-    setLeaveModalOpen(false);
-    setLeaveError(null);
     setReactivateModalOpen(false);
     setClaimError(null);
     setTransferModalOpen(false);
     setTransferError(null);
+    setExitSheetOpen(false);
+    setActiveSlipSettlement(null);
+    setUndoModalOpen(false);
+    setUndoError(null);
   }, [memberId]);
 
   const isActiveManager = Boolean(
@@ -150,6 +172,32 @@ export const MemberDetailPage: React.FC = () => {
       selectedMess.myRole === 'manager' &&
       selectedMess.myStatus === 'active'
   );
+
+  // Live subscription to member's exit settlements (only Manager or Self)
+  useEffect(() => {
+    if (!selectedMess?.id || !member?.id || !user?.uid) {
+      setExitSettlements([]);
+      return;
+    }
+    const isSelfViewer = Boolean(member.uid && member.uid === user.uid);
+    if (!isActiveManager && !isSelfViewer) {
+      setExitSettlements([]);
+      return;
+    }
+    const unsub = subscribeMemberExitSettlements({
+      messId: selectedMess.id,
+      member,
+      isManager: isActiveManager,
+      viewerUid: user.uid,
+      onData: (items) => {
+        setExitSettlements(items);
+        setActiveSlipSettlement((prev) =>
+          prev ? items.find((x) => x.id === prev.id) ?? prev : null
+        );
+      },
+    });
+    return () => unsub();
+  }, [selectedMess?.id, member?.id, member?.uid, member?.previousMemberId, isActiveManager, user?.uid]);
 
   // Load active claim code for offline member when manager opens detail
   useEffect(() => {
@@ -401,74 +449,13 @@ export const MemberDetailPage: React.FC = () => {
     }
   };
 
-  /* --- Leave / Reactivate Handlers --- */
+  /* --- Leave / Exit Settlement / Reactivate Handlers --- */
   const handleOpenLeaveModal = () => {
     if (!isOnline) {
       showToast(t('common.offlineDisabled'), 'error');
       return;
     }
-    const defaultDate = isBeforeYMD(todayYMD, member.joinDate)
-      ? member.joinDate
-      : todayYMD;
-    setLeaveDateInput(defaultDate);
-    setLeaveError(null);
-    setLeaveModalOpen(true);
-  };
-
-  const handleConfirmLeave = async () => {
-    if (statusSubmitting) return;
-    if (!isOnline) {
-      setLeaveError(t('common.offlineDisabled'));
-      return;
-    }
-    if (!isValidYMD(leaveDateInput)) {
-      setLeaveError(bi('সঠিক ছেড়ে যাওয়ার তারিখ দিন।', 'Enter a valid leave date.'));
-      return;
-    }
-    if (isBeforeYMD(leaveDateInput, member.joinDate)) {
-      setLeaveError(
-        bi(
-          'ছেড়ে যাওয়ার তারিখ যোগ দেওয়ার তারিখের আগে হতে পারে না।',
-          'Leave date cannot be before join date.'
-        )
-      );
-      return;
-    }
-
-    setStatusSubmitting(true);
-    setLeaveError(null);
-    try {
-      await markMemberLeft({
-        messId: selectedMess.id,
-        inviteCode: selectedMess.inviteCode,
-        member,
-        leaveDate: leaveDateInput,
-      });
-      void appendAuditLog(selectedMess.id, {
-        actorUid: user.uid,
-        actorName: profile?.name || user.displayName || 'ম্যানেজার',
-        actorRole: 'manager',
-        type: 'member',
-        monthKey: null,
-        memberId: member.id,
-        text: `${member.name}-কে মেস ছেড়েছেন হিসেবে চিহ্নিত করেছেন (${formatDisplayDate(leaveDateInput, 'bn')})`,
-        before: 'সক্রিয়',
-        after: `ছেড়ে গেছেন (${formatDisplayDate(leaveDateInput, 'bn')})`,
-      });
-      patchLocalMess(selectedMess.id, {
-        memberCount: Math.max(1, selectedMess.memberCount - 1),
-      });
-      await refreshMembers(selectedMess.id);
-      setLeaveModalOpen(false);
-      showToast(bi('মেস ছেড়েছেন হিসেবে চিহ্নিত হয়েছে ✓', 'Marked as left ✓'));
-    } catch (err) {
-      console.error('Mark member left failed:', err);
-      setLeaveError(
-        bi('সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।', 'Could not save. Please try again.')
-      );
-    } finally {
-      setStatusSubmitting(false);
-    }
+    setExitSheetOpen(true);
   };
 
   const handleConfirmReactivate = async () => {
@@ -512,6 +499,61 @@ export const MemberDetailPage: React.FC = () => {
       );
     } finally {
       setStatusSubmitting(false);
+    }
+  };
+
+  const latestConfirmedExit =
+    exitSettlements.find((s) => s.status === 'confirmed') ?? null;
+  const undoExitCheck = latestConfirmedExit
+    ? canUndoExitSettlement(latestConfirmedExit)
+    : { allowed: false, daysLeft: 0 };
+
+  const handleConfirmUndoExit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!latestConfirmedExit || undoSubmitting) return;
+    if (!isOnline) {
+      setUndoError(t('common.offlineDisabled'));
+      return;
+    }
+    const cleanReason = undoReason.trim();
+    if (cleanReason.length < 2) {
+      setUndoError(bi('প্রস্থান বাতিলের কারণ লিখুন।', 'Enter a reason to undo exit.'));
+      return;
+    }
+    setUndoSubmitting(true);
+    setUndoError(null);
+    try {
+      await undoMemberExitSettlement({
+        messId: selectedMess.id,
+        inviteCode: selectedMess.inviteCode,
+        member,
+        settlement: latestConfirmedExit,
+        rooms,
+        reason: cleanReason,
+        managerUid: user.uid,
+        managerName: profile?.name || user.displayName || 'ম্যানেজার',
+      });
+      patchLocalMess(selectedMess.id, {
+        memberCount: selectedMess.memberCount + 1,
+      });
+      await Promise.all([
+        refreshMembers(selectedMess.id),
+        refreshMesses(selectedMess.id),
+      ]);
+      setUndoModalOpen(false);
+      setActiveSlipSettlement(null);
+      setUndoReason('');
+      showToast(
+        bi('প্রস্থান বাতিল করে সদস্য পুনরায় সক্রিয় করা হয়েছে ✓', 'Exit undone & member restored ✓')
+      );
+    } catch (err) {
+      setUndoError(
+        err instanceof Error
+          ? err.message
+          : bi('বাতিল করা যায়নি।', 'Could not undo exit.')
+      );
+    } finally {
+      setUndoSubmitting(false);
     }
   };
 
@@ -899,6 +941,15 @@ export const MemberDetailPage: React.FC = () => {
             {bi('জরিমানা', 'Fines')}
           </button>
         </section>
+
+        {/* Prompt 28: Advance / Security Deposit (Manager or Self only, strictly outside Hisab) */}
+        <MemberAdvanceSection
+          messId={selectedMess.id}
+          member={member}
+          isManager={isActiveManager}
+          viewerUid={user.uid}
+          viewerName={profile?.name || user.displayName || 'ম্যানেজার'}
+        />
 
         {/* Info Rows OR Manager Edit Form */}
         {!editing ? (
@@ -1344,12 +1395,83 @@ export const MemberDetailPage: React.FC = () => {
           </section>
         )}
 
+        {/* Prompt 28: Confirmed Exit Settlement Slip Card (Manager or Self only) */}
+        {(isActiveManager || member.uid === user.uid) && latestConfirmedExit && (
+          <section className="rounded-2xl bg-white dark:bg-[#141A16] border border-[#E3E9E4] dark:border-[#243028] shadow-soft p-4 space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-1.5 text-sm font-bold text-[#14201A] dark:text-white">
+                  <FileText className="w-4 h-4 text-[#0B5D3B]" />
+                  {bi('মেস ছাড়ার চূড়ান্ত হিসাব স্লিপ', 'Exit Settlement Slip')}
+                </div>
+                <p className="text-xs text-[#5B6B62] dark:text-slate-400 mt-0.5">
+                  {formatDisplayDate(latestConfirmedExit.joinDate, lang)} →{' '}
+                  {formatDisplayDate(latestConfirmedExit.leaveDate, lang)}
+                </p>
+              </div>
+              <span
+                className={`text-sm font-bold tabular-nums px-2.5 py-1 rounded-xl ${
+                  latestConfirmedExit.finalNetAmount >= 0
+                    ? 'bg-[#EAF4EE] text-[#0B5D3B]'
+                    : 'bg-[#FFF7ED] text-[#C2410C]'
+                }`}
+              >
+                {latestConfirmedExit.finalNetAmount >= 0
+                  ? `${bi('ফেরত পাবে', 'Receives')} ${formatTaka(latestConfirmedExit.finalNetAmount)}`
+                  : `${bi('দিতে হবে', 'Owes')} ${formatTaka(Math.abs(latestConfirmedExit.finalNetAmount))}`}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setActiveSlipSettlement(latestConfirmedExit)}
+                className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <FileText className="w-4 h-4" />
+                {bi('স্লিপ দেখুন / ডাউনলোড', 'View / Download Slip')}
+              </button>
+
+              {isActiveManager && undoExitCheck.allowed && (
+                <button
+                  type="button"
+                  disabled={!isOnline}
+                  onClick={() => {
+                    setUndoReason('');
+                    setUndoError(null);
+                    setUndoModalOpen(true);
+                  }}
+                  className="min-h-[44px] px-3.5 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  {bi(
+                    `বাতিল (${undoExitCheck.daysLeft} দিন)`,
+                    `Undo (${undoExitCheck.daysLeft}d)`
+                  )}
+                </button>
+              )}
+            </div>
+          </section>
+        )}
+
         {/* Separate Status Action Zone (Manager Only) */}
         {isActiveManager && (
           <section className="pt-2">
             {isManagerMember ? (
-              <div className="rounded-2xl bg-white border border-[#E3E9E4] px-5 py-4 text-sm font-medium text-[#5B6B62]">
-                {bi('মেস ম্যানেজার এখান থেকে মেস ছাড়তে পারবেন না।', 'Mess manager cannot leave the mess from here.')}
+              <div className="rounded-2xl bg-white border border-[#E3E9E4] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="text-sm font-medium text-[#5B6B62]">
+                  {bi(
+                    'ম্যানেজার নিজে দায়িত্ব হস্তান্তর ছাড়া মেস ছাড়তে পারবেন না।',
+                    'Mess manager cannot exit without transferring the role first.'
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setExitSheetOpen(true)}
+                  className="min-h-[44px] shrink-0 px-4 rounded-xl border border-[#F97316]/40 text-[#C2410C] hover:bg-[#FFF7ED] text-xs font-semibold cursor-pointer"
+                >
+                  {bi('মেস ছাড়ার হিসাব', 'Exit settlement')}
+                </button>
               </div>
             ) : member.status === 'active' ? (
               <div className="rounded-2xl bg-white border border-[#DC2626]/25 p-5">
@@ -1361,11 +1483,22 @@ export const MemberDetailPage: React.FC = () => {
                   className="w-full min-h-[48px] px-5 rounded-xl border border-[#DC2626]/40 text-[#DC2626] hover:bg-[#FEF2F2] font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   <UserMinus className="w-5 h-5" />
-                  <span>{bi('মেস ছেড়েছেন বলে চিহ্নিত করুন', 'Mark as left')}</span>
+                  <span>{bi('মেস ছাড়ার হিসাব', 'Exit Settlement & Mark Left')}</span>
                 </button>
               </div>
             ) : (
-              <div className="rounded-2xl bg-white border border-[#0B5D3B]/25 p-5">
+              <div className="rounded-2xl bg-white border border-[#0B5D3B]/25 p-5 space-y-2.5">
+                <p className="text-xs text-[#5B6B62]">
+                  {undoExitCheck.allowed
+                    ? bi(
+                        'ভুল করে প্রস্থান হয়ে থাকলে ৭ দিনের মধ্যে স্লিপ থেকে "বাতিল" করুন, অথবা নতুন পিরিয়ড হিসেবে পুনরায় যোগ করুন।',
+                        'Within 7 days you can undo the exit from the slip above, or rejoin as a new active period.'
+                      )
+                    : bi(
+                        '৭ দিন পার হয়ে গেছে; পুনরায় যোগ করলে নতুন মেয়াদ হিসেবে সক্রিয় হবে।',
+                        'Past 7-day undo window; reactivating starts a new period.'
+                      )}
+                </p>
                 <button
                   type="button"
                   disabled={!isOnline}
@@ -1374,76 +1507,13 @@ export const MemberDetailPage: React.FC = () => {
                   className="w-full min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   <UserCheck className="w-5 h-5" />
-                  <span>{bi('আবার সক্রিয় করুন', 'Reactivate member')}</span>
+                  <span>{bi('নতুন পিরিয়ডে পুনরায় সক্রিয় করুন', 'Reactivate (new period)')}</span>
                 </button>
               </div>
             )}
           </section>
         )}
       </main>
-
-      {/* Mark Left Modal */}
-      {leaveModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 bg-black/45 px-4 flex items-center justify-center"
-        >
-          <div className="w-full max-w-sm rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-6 space-y-4">
-            <h2 className="text-lg font-bold text-[#14201A]">
-              {bi('মেস ছেড়েছেন বলে চিহ্নিত করুন', 'Mark as left')}
-            </h2>
-
-            {leaveError && (
-              <div
-                role="alert"
-                className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3 text-sm text-[#DC2626] font-medium"
-              >
-                {leaveError}
-              </div>
-            )}
-
-            <div>
-              <label
-                htmlFor="member-leave-date"
-                className="block text-sm font-semibold text-[#14201A] mb-1.5"
-              >
-                {bi('ছেড়ে যাওয়ার তারিখ', 'Leave date')}
-              </label>
-              <input
-                id="member-leave-date"
-                type="date"
-                required
-                min={member.joinDate}
-                value={leaveDateInput}
-                onChange={(e) => setLeaveDateInput(e.target.value)}
-                disabled={statusSubmitting}
-                className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-[#14201A] text-base tabular-nums focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
-              />
-            </div>
-
-            <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
-              <button
-                type="button"
-                disabled={statusSubmitting}
-                onClick={() => void handleConfirmLeave()}
-                className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
-              >
-                {statusSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>{bi('নিশ্চিত করুন', 'Confirm')}</span>
-              </button>
-              <button
-                type="button"
-                disabled={statusSubmitting}
-                onClick={() => setLeaveModalOpen(false)}
-                className="flex-1 min-h-[48px] px-4 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
-              >
-                {t('common.cancel')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Reactivate Modal */}
       {reactivateModalOpen && (
@@ -1615,6 +1685,110 @@ export const MemberDetailPage: React.FC = () => {
           members={members}
           member={member}
         />
+      )}
+
+      {exitSheetOpen && member && (
+        <ExitSettlementSheet
+          messId={selectedMess.id}
+          messName={selectedMess.name}
+          inviteCode={selectedMess.inviteCode}
+          member={member}
+          members={members}
+          rooms={rooms}
+          monthStartDay={selectedMess.monthStartDay}
+          mealSettings={selectedMess.mealSettings}
+          managerUid={user.uid}
+          managerName={profile?.name || user.displayName || 'ম্যানেজার'}
+          onClose={() => setExitSheetOpen(false)}
+          onConfirmed={(newId) => {
+            setExitSheetOpen(false);
+            void refreshMembers(selectedMess.id);
+            void refreshMesses(selectedMess.id);
+            const found = exitSettlements.find((s) => s.id === newId);
+            if (found) setActiveSlipSettlement(found);
+          }}
+        />
+      )}
+
+      {activeSlipSettlement && (
+        <SettlementSlipModal
+          settlement={activeSlipSettlement}
+          messName={selectedMess.name}
+          isManager={isActiveManager}
+          isSelf={Boolean(member.uid && member.uid === user.uid)}
+          viewerUid={user.uid}
+          onClose={() => setActiveSlipSettlement(null)}
+          onRequestUndo={() => {
+            setActiveSlipSettlement(null);
+            setUndoReason('');
+            setUndoError(null);
+            setUndoModalOpen(true);
+          }}
+        />
+      )}
+
+      {undoModalOpen && latestConfirmedExit && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/50 px-4 flex items-center justify-center"
+        >
+          <form
+            onSubmit={handleConfirmUndoExit}
+            className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#141A16] border border-[#E3E9E4] dark:border-[#243028] shadow-soft p-5 space-y-3"
+          >
+            <h2 className="text-base font-bold text-[#14201A] dark:text-white">
+              {bi('মেস ছাড়া বাতিল (Undo) করবেন?', 'Undo Member Exit?')}
+            </h2>
+            <p className="text-xs text-[#5B6B62] dark:text-slate-300">
+              {bi(
+                'সদস্য আবার সক্রিয় হবেন, আগের রুম/বেড (থাকলে) এবং অগ্রিম জামানত ফিরে পাবেন, আর To-let খসড়া বাতিল হবে।',
+                'Member becomes active again, previous room/bed (if available) and held advance are restored, and the To-let draft is cancelled.'
+              )}
+            </p>
+
+            {undoError && (
+              <div className="rounded-xl bg-red-50 border border-red-200 p-2.5 text-xs text-red-700 font-medium">
+                {undoError}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold text-[#14201A] dark:text-slate-200 mb-1">
+                {bi('কারণ লিখুন (আবশ্যক)', 'Reason (required)')}
+              </label>
+              <textarea
+                rows={3}
+                required
+                minLength={2}
+                maxLength={300}
+                value={undoReason}
+                onChange={(e) => setUndoReason(e.target.value)}
+                placeholder={bi('যেমন: সিদ্ধান্ত বদলে থেকে যাচ্ছেন', 'e.g. Member decided to stay')}
+                className="w-full rounded-xl border border-[#E3E9E4] dark:border-[#29362E] bg-[#F7F8F5] dark:bg-[#1B241E] p-3 text-sm text-[#14201A] dark:text-white"
+              />
+            </div>
+
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                disabled={undoSubmitting}
+                onClick={() => setUndoModalOpen(false)}
+                className="min-h-[44px] flex-1 rounded-xl border border-[#E3E9E4] text-sm font-semibold text-[#5B6B62]"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="submit"
+                disabled={undoSubmitting}
+                className="min-h-[44px] flex-1 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-sm font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
+              >
+                {undoSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                {bi('বাতিল নিশ্চিত করুন', 'Confirm Undo')}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
     </div>
   );

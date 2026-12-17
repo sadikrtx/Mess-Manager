@@ -2,14 +2,20 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowLeft,
   Check,
   ClipboardList,
+  Copy,
   Loader2,
+  Package,
   Plus,
+  Send,
+  ShoppingBag,
   Trash2,
 } from 'lucide-react';
 import { OfflineBanner } from '../components/OfflineBanner';
+import { ShoppingCompleteSheet } from '../components/ShoppingCompleteSheet';
 import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
 import { useOfflineSync } from '../contexts/OfflineSyncContext';
@@ -25,9 +31,18 @@ import {
   addShoppingItem,
   clearCompletedShoppingItems,
   deleteShoppingItem,
-  fetchShoppingList,
+  subscribeShoppingList,
   toggleShoppingItem,
 } from '../lib/bazarService';
+import {
+  buildLowStockSuggestions,
+  formatQty,
+  formatShoppingListWhatsAppText,
+  getUnitLabel,
+  roundQty,
+  type InventoryItem,
+} from '../lib/inventoryEngine';
+import { subscribeInventoryItems } from '../lib/inventoryService';
 import { generateClientEntryId } from '../lib/offlineSyncEngine';
 
 export const ShoppingListPage: React.FC = () => {
@@ -40,6 +55,7 @@ export const ShoppingListPage: React.FC = () => {
   const location = useLocation();
 
   const [items, setItems] = useState<ShoppingListItem[]>([]);
+  const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
 
@@ -49,27 +65,40 @@ export const ShoppingListPage: React.FC = () => {
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
   const [clearModalOpen, setClearModalOpen] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [suggestionQtyDrafts, setSuggestionQtyDrafts] = useState<Record<string, string>>({});
+  const [addingSuggestionId, setAddingSuggestionId] = useState<string | null>(null);
+  const [completeSheetOpen, setCompleteSheetOpen] = useState(false);
 
-  const loadList = useCallback(async () => {
-    if (!selectedMess) return;
+  const subscribeLive = useCallback(() => {
+    if (!selectedMess) return () => {};
     setLoading(true);
     setLoadError(false);
-    try {
-      const list = await fetchShoppingList(selectedMess.id);
-      setItems(list);
-    } catch (err) {
-      console.error('Failed to fetch shopping list:', err);
-      setLoadError(true);
-    } finally {
-      setLoading(false);
-    }
+    const unsubShop = subscribeShoppingList(
+      selectedMess.id,
+      (list) => {
+        setItems(list);
+        setLoading(false);
+      },
+      () => {
+        setLoadError(true);
+        setLoading(false);
+      }
+    );
+    const unsubInv = subscribeInventoryItems(
+      selectedMess.id,
+      (list) => setInventoryItems(list),
+      () => {}
+    );
+    return () => {
+      unsubShop();
+      unsubInv();
+    };
   }, [selectedMess]);
 
   useEffect(() => {
-    if (selectedMess) {
-      void loadList();
-    }
-  }, [selectedMess, loadList]);
+    const unsub = subscribeLive();
+    return () => unsub();
+  }, [subscribeLive]);
 
   const myDisplayName = useMemo(() => {
     if (user) {
@@ -123,6 +152,10 @@ export const ShoppingListPage: React.FC = () => {
     () => sortedItems.filter((i) => i.done),
     [sortedItems]
   );
+  const suggestions = useMemo(
+    () => buildLowStockSuggestions(inventoryItems, sortedItems),
+    [inventoryItems, sortedItems]
+  );
 
   if (!authReady || messesLoading) {
     return (
@@ -144,6 +177,7 @@ export const ShoppingListPage: React.FC = () => {
 
   const isActiveMember = selectedMess.myStatus === 'active';
   const isActiveManager = selectedMess.myRole === 'manager' && isActiveMember;
+  const canManageStock = isActiveManager || (isActiveMember && selectedMess.myIsHelper);
   const messQuery = `?mess=${selectedMess.id}`;
 
   const handleAdd = async (e: React.FormEvent) => {
@@ -219,12 +253,59 @@ export const ShoppingListPage: React.FC = () => {
         uid: user.uid,
         userName: myDisplayName,
       });
-      await loadList();
     } catch (err) {
       console.error('Toggle shopping item failed:', err);
       showToast(bi('বদল সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।', 'Could not save change. Try again.'));
     } finally {
       setBusyItemId(null);
+    }
+  };
+
+  const handleAddSuggestion = async (item: InventoryItem, defaultQty: number) => {
+    if (!isActiveMember || addingSuggestionId) return;
+    if (!isOnline) {
+      showToast(t('common.offlineDisabled'), 'error');
+      return;
+    }
+    const raw = suggestionQtyDrafts[item.id] ?? String(defaultQty);
+    const parsed = Number(raw);
+    const qty = Number.isFinite(parsed) && parsed > 0 ? roundQty(parsed) : defaultQty;
+    const unitLabel = getUnitLabel(item.unit, lang);
+
+    setAddingSuggestionId(item.id);
+    try {
+      await addShoppingItem({
+        messId: selectedMess.id,
+        uid: user.uid,
+        userName: myDisplayName,
+        text: item.name,
+        quantityNote: `${formatQty(qty)} ${unitLabel}`,
+        sourceItemId: item.id,
+        suggestedQty: qty,
+      });
+      showToast(
+        bi(`${item.name} তালিকায় যোগ হয়েছে।`, `${item.name} added to list.`),
+        'success'
+      );
+    } catch (err) {
+      console.error('Add suggestion failed:', err);
+      showToast(bi('আইটেম যোগ করা যায়নি।', 'Could not add item.'), 'error');
+    } finally {
+      setAddingSuggestionId(null);
+    }
+  };
+
+  const handleCopyList = async () => {
+    const text = formatShoppingListWhatsAppText({
+      messName: selectedMess.name,
+      items: sortedItems,
+      lang,
+    });
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(bi('বাজার তালিকা কপি হয়েছে।', 'Shopping list copied.'), 'success');
+    } catch {
+      showToast(bi('কপি করা যায়নি।', 'Could not copy.'), 'error');
     }
   };
 
@@ -296,15 +377,29 @@ export const ShoppingListPage: React.FC = () => {
             </div>
           </div>
 
-          {isActiveManager && doneItems.length > 0 && (
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setClearModalOpen(true)}
-              className="min-h-[40px] px-3 rounded-xl bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#DC2626] text-xs font-bold shrink-0 transition-colors cursor-pointer"
+              onClick={() =>
+                navigate(`/app/inventory${messQuery}`, {
+                  state: { backTo: `/app/shopping-list${messQuery}` },
+                })
+              }
+              className="min-h-[40px] px-3 rounded-xl bg-[#EAF4EE] hover:bg-[#0B5D3B] text-[#0B5D3B] hover:text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              {bi('কেনা জিনিস মুছুন', 'Clear bought')}
+              <Package className="w-4 h-4" />
+              <span>{bi('মজুদ', 'Stock')}</span>
             </button>
-          )}
+            {isActiveManager && doneItems.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setClearModalOpen(true)}
+                className="min-h-[40px] px-3 rounded-xl bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#DC2626] text-xs font-bold shrink-0 transition-colors cursor-pointer"
+              >
+                {bi('কেনা মুছুন', 'Clear bought')}
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
@@ -312,6 +407,123 @@ export const ShoppingListPage: React.FC = () => {
 
       {/* Main Content */}
       <main className="flex-1 max-w-2xl w-full mx-auto px-4 py-6 pb-36 space-y-5">
+        {/* Auto-suggested Low-Stock Items */}
+        {suggestions.length > 0 && isActiveMember && (
+          <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
+            <div className="px-4 py-3 bg-[#FFF7ED] border-b border-[#F97316]/20 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertTriangle className="w-4 h-4 text-[#F97316] shrink-0" />
+                <span className="text-xs sm:text-sm font-extrabold text-[#9A3412] truncate">
+                  {bi('কম মজুদ — কেনার প্রস্তাব', 'Low Stock — Suggested to Buy')}
+                </span>
+              </div>
+              <span className="text-xs font-bold text-[#C2410C] tabular-nums shrink-0">
+                {suggestions.length}
+              </span>
+            </div>
+            <div className="divide-y divide-[#E3E9E4]">
+              {suggestions.map(({ item, suggestedQty, alreadyInList }) => {
+                const unitLabel = getUnitLabel(item.unit, lang);
+                const draft = suggestionQtyDrafts[item.id] ?? String(suggestedQty);
+                const isBusy = addingSuggestionId === item.id;
+                return (
+                  <div
+                    key={item.id}
+                    className="px-4 py-3 flex flex-wrap items-center justify-between gap-2.5"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-bold text-[#14201A] truncate">
+                        {item.name}
+                      </div>
+                      <div className="text-xs text-[#5B6B62] tabular-nums">
+                        {bi('বাকি', 'Left')}: {formatQty(item.quantity)} {unitLabel}
+                      </div>
+                    </div>
+                    {alreadyInList ? (
+                      <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-3 py-1 text-xs font-bold inline-flex items-center gap-1">
+                        <Check className="w-3.5 h-3.5" />
+                        <span>{bi('তালিকায় আছে', 'In list')}</span>
+                      </span>
+                    ) : (
+                      <div className="flex items-center gap-2 shrink-0">
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={draft}
+                          onChange={(e) => {
+                            const cleaned = e.target.value.replace(/[^\d.]/g, '');
+                            setSuggestionQtyDrafts((prev) => ({
+                              ...prev,
+                              [item.id]: cleaned,
+                            }));
+                          }}
+                          className="w-16 min-h-[40px] px-2 rounded-xl border border-[#E3E9E4] text-right text-sm font-bold tabular-nums text-[#14201A]"
+                        />
+                        <span className="text-xs font-semibold text-[#5B6B62]">
+                          {unitLabel}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={isBusy || !isOnline}
+                          onClick={() => void handleAddSuggestion(item, suggestedQty)}
+                          className="min-h-[40px] px-3 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold inline-flex items-center gap-1 disabled:opacity-60 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>{bi('যোগ করুন', 'Add')}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Share + Finish Shopping Actions */}
+        {sortedItems.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleCopyList()}
+              className="min-h-[44px] px-4 rounded-xl bg-white border border-[#E3E9E4] hover:bg-[#EAF4EE] text-[#14201A] text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Copy className="w-4 h-4 text-[#0B5D3B]" />
+              <span>{bi('কপি করুন', 'Copy list')}</span>
+            </button>
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(
+                formatShoppingListWhatsAppText({
+                  messName: selectedMess.name,
+                  items: sortedItems,
+                  lang,
+                })
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[44px] px-4 rounded-xl bg-white border border-[#E3E9E4] hover:bg-[#EAF4EE] text-[#0B5D3B] text-xs sm:text-sm font-bold inline-flex items-center gap-1.5"
+            >
+              <Send className="w-4 h-4" />
+              <span>{bi('WhatsApp-এ পাঠান', 'WhatsApp')}</span>
+            </a>
+            {isActiveMember && (
+              <button
+                type="button"
+                disabled={!isOnline}
+                onClick={() => setCompleteSheetOpen(true)}
+                className="ml-auto min-h-[44px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+              >
+                <ShoppingBag className="w-4 h-4" />
+                <span>
+                  {doneItems.length > 0
+                    ? bi(`কেনা শেষ (${doneItems.length})`, `Finish shopping (${doneItems.length})`)
+                    : bi('কেনা শেষ', 'Finish shopping')}
+                </span>
+              </button>
+            )}
+          </div>
+        )}
+
         {loadError ? (
           <section className="rounded-2xl bg-white border border-[#E3E9E4] p-6 text-center space-y-3">
             <div className="inline-flex items-center gap-2 text-sm font-semibold text-[#DC2626]">
@@ -323,7 +535,7 @@ export const ShoppingListPage: React.FC = () => {
             <div>
               <button
                 type="button"
-                onClick={() => void loadList()}
+                onClick={() => subscribeLive()}
                 className="min-h-[44px] px-5 rounded-xl bg-[#0B5D3B] text-white text-sm font-bold cursor-pointer"
               >
                 {t('common.retry')}
@@ -555,6 +767,22 @@ export const ShoppingListPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Draft Bazar Confirmation Modal from Shopping List */}
+      <ShoppingCompleteSheet
+        open={completeSheetOpen}
+        messId={selectedMess.id}
+        messName={selectedMess.name}
+        actorUid={user.uid}
+        actorName={myDisplayName}
+        canManageStock={canManageStock}
+        approvalRequired={selectedMess.bazarSettings.approvalRequired}
+        members={members}
+        selectedShoppingItems={doneItems.length > 0 ? doneItems : uncheckedItems}
+        inventoryItems={inventoryItems}
+        onClose={() => setCompleteSheetOpen(false)}
+        onSaved={() => {}}
+      />
     </div>
   );
 };

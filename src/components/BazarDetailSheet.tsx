@@ -6,6 +6,7 @@ import {
   Check,
   Loader2,
   Lock,
+  PackageCheck,
   Pencil,
   Wallet,
   X,
@@ -31,6 +32,7 @@ import {
   rejectBazarEntry,
   voidBazarEntry,
 } from '../lib/bazarService';
+import { formatQty, getUnitLabel } from '../lib/inventoryEngine';
 import { appendAuditLog } from '../lib/auditService';
 import { getLockedMonthToast } from '../lib/monthCloseEngine';
 import { notifyBazarDecision } from '../lib/notificationService';
@@ -151,6 +153,7 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
         messId: mess.id,
         entryId: entry.id,
         managerUid: actorUid,
+        actorName,
       });
       void appendAuditLog(mess.id, {
         actorUid,
@@ -202,6 +205,9 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
           messId: mess.id,
           entryId: entry.id,
           managerUid: actorUid,
+          actorName,
+          messName: mess.name,
+          members,
           reason,
         });
       } else {
@@ -209,6 +215,9 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
           messId: mess.id,
           entryId: entry.id,
           managerUid: actorUid,
+          actorName,
+          messName: mess.name,
+          members,
           reason,
         });
       }
@@ -390,6 +399,35 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
                 <p className="text-sm font-medium text-[#14201A] break-words">
                   {entry.note}
                 </p>
+              </div>
+            )}
+
+            {/* Linked Kitchen Stock */}
+            {entry.stockLinks && entry.stockLinks.length > 0 && (
+              <div className="rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#0B5D3B]">
+                    <PackageCheck className="w-4 h-4 shrink-0" />
+                    <span>{bi('রান্নাঘরের মজুদে যুক্ত', 'Linked kitchen stock')}</span>
+                  </div>
+                  <span className="text-[11px] font-bold text-[#5B6B62]">
+                    {entry.stockApplied
+                      ? bi('মজুদে যোগ হয়েছে', 'Added to stock')
+                      : isCancelled
+                        ? bi('বাতিলে ফেরত হয়েছে', 'Reversed on cancel')
+                        : bi('অনুমোদনের অপেক্ষায়', 'Pending approval')}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {entry.stockLinks.map((link) => (
+                    <span
+                      key={link.itemId}
+                      className="rounded-lg bg-white border border-[#E3E9E4] px-2.5 py-1 text-xs font-bold text-[#14201A] tabular-nums"
+                    >
+                      {link.itemName}: +{formatQty(link.qty)} {getUnitLabel(link.unit, lang)}
+                    </span>
+                  ))}
+                </div>
               </div>
             )}
 

@@ -21,6 +21,7 @@ import {
   MapPin,
   Megaphone,
   MessageCircle,
+  Package,
   Pin,
   Plus,
   ReceiptText,
@@ -32,6 +33,7 @@ import {
   Video,
   Vote,
   Wallet,
+  Wrench,
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -50,7 +52,16 @@ import {
   computeBazarSummary,
   formatTaka,
   type BazarEntry,
+  type ShoppingListItem,
 } from '../lib/bazarEngine';
+import { subscribeShoppingList } from '../lib/bazarService';
+import {
+  dismissLowStockBannerToday,
+  isLowStock,
+  isLowStockBannerDismissedToday,
+  type InventoryItem,
+} from '../lib/inventoryEngine';
+import { subscribeInventoryItems } from '../lib/inventoryService';
 import {
   resolveBookingItem,
   type BazarBooking,
@@ -139,6 +150,22 @@ import {
   computeBudgetForecast,
   expectedRemainingMeals,
 } from '../lib/depositProEngine';
+import {
+  MEAL_SLOT_LABELS,
+  resolveDayMenu,
+  type MealSlot,
+  type MenuOverride,
+  type WeeklyMenu,
+} from '../lib/menuEngine';
+import {
+  subscribeMenuOverrides,
+  subscribeWeeklyMenu,
+} from '../lib/menuService';
+import {
+  getUrgentOpenComplaints,
+  type ComplaintTicket,
+} from '../lib/complaintsEngine';
+import { subscribeMessComplaints } from '../lib/complaintsService';
 
 interface MessHomeViewProps {
   mess: MessWithRole;
@@ -258,6 +285,13 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
   const [topPollReceipts, setTopPollReceipts] = useState<VoteReceipt[]>([]);
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [meetingsReady, setMeetingsReady] = useState(false);
+  const [weeklyMenu, setWeeklyMenu] = useState<WeeklyMenu | null>(null);
+  const [menuOverrides, setMenuOverrides] = useState<MenuOverride[]>([]);
+  const [menuReady, setMenuReady] = useState(false);
+  const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
+  const [shoppingItems, setShoppingItems] = useState<ShoppingListItem[]>([]);
+  const [lowStockDismissed, setLowStockDismissed] = useState(false);
+  const [complaints, setComplaints] = useState<ComplaintTicket[]>([]);
   const finalizedScheduledKeyRef = React.useRef<string | null>(null);
 
   const currentMonthRange = useMemo(
@@ -388,6 +422,7 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
       setBookings([]);
       setMealRequests([]);
       setSurveys([]);
+      setComplaints([]);
       return;
     }
     const unsubDuty = subscribeDutyOverrides(
@@ -412,13 +447,37 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
       (list) => setSurveys(list),
       () => {}
     );
+    const unsubInv = subscribeInventoryItems(
+      mess.id,
+      (list) => setInventoryItems(list),
+      () => {}
+    );
+    const unsubShop = subscribeShoppingList(
+      mess.id,
+      (list) => setShoppingItems(list),
+      () => {}
+    );
+    const unsubComplaints = subscribeMessComplaints(
+      mess.id,
+      (list) => setComplaints(list),
+      () => {}
+    );
     return () => {
       unsubDuty();
       unsubBookings();
       unsubRequests();
       unsubSurveys();
+      unsubInv();
+      unsubShop();
+      unsubComplaints();
     };
   }, [mess.id, isLeft]);
+
+  useEffect(() => {
+    setLowStockDismissed(
+      isLowStockBannerDismissedToday(user?.uid, mess.id, todayYMD)
+    );
+  }, [user?.uid, mess.id, todayYMD]);
 
   useEffect(() => {
     if (isLeft || mess.deactivated || !user) {
@@ -502,6 +561,49 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
     );
     return unsub;
   }, [mess.id, mess.deactivated, isLeft, user?.uid, isActiveManager]);
+
+  // Live weekly menu + daily overrides for Today's Menu preview card
+  useEffect(() => {
+    if (isLeft) {
+      setWeeklyMenu(null);
+      setMenuOverrides([]);
+      setMenuReady(true);
+      return;
+    }
+    let gotWeekly = false;
+    let gotOverrides = false;
+    const syncReady = () => {
+      if (gotWeekly && gotOverrides) setMenuReady(true);
+    };
+    const unsubWeekly = subscribeWeeklyMenu(
+      mess.id,
+      (m) => {
+        setWeeklyMenu(m);
+        gotWeekly = true;
+        syncReady();
+      },
+      () => {
+        gotWeekly = true;
+        syncReady();
+      }
+    );
+    const unsubOverrides = subscribeMenuOverrides(
+      mess.id,
+      (list) => {
+        setMenuOverrides(list);
+        gotOverrides = true;
+        syncReady();
+      },
+      () => {
+        gotOverrides = true;
+        syncReady();
+      }
+    );
+    return () => {
+      unsubWeekly();
+      unsubOverrides();
+    };
+  }, [mess.id, isLeft]);
 
   useEffect(() => {
     if (isLeft || mess.deactivated || !user || !meetingsReady || meetings.length === 0) {
@@ -1261,6 +1363,20 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
   const showDutyCard =
     !isLeft && (hasAnyDutyConfigured || isActiveManager);
 
+  const lowStockItems = useMemo(
+    () => (isLeft ? [] : inventoryItems.filter((item) => isLowStock(item))),
+    [isLeft, inventoryItems]
+  );
+  const uncheckedShopping = useMemo(
+    () => (isLeft ? [] : shoppingItems.filter((item) => !item.done)),
+    [isLeft, shoppingItems]
+  );
+  const urgentComplaints = useMemo(
+    () =>
+      isLeft || mess.deactivated ? [] : getUrgentOpenComplaints(complaints),
+    [isLeft, mess.deactivated, complaints]
+  );
+
   // Latest active notice preview (pinned first, then newest)
   const latestNotice = useMemo(
     () => getLatestHomeNotice(notices, todayYMD),
@@ -1494,6 +1610,77 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
       </section>
     ) : null;
 
+  const handleDismissLowStock = () => {
+    dismissLowStockBannerToday(user?.uid, mess.id, todayYMD);
+    setLowStockDismissed(true);
+  };
+
+  const renderLowStockChip =
+    !isLeft && lowStockItems.length > 0 && !lowStockDismissed ? (
+      <div className="rounded-2xl bg-[#FFF7ED] border border-[#F97316]/30 px-4 py-2.5 flex items-center justify-between gap-2 shadow-soft">
+        <button
+          type="button"
+          onClick={() =>
+            navigate(`/app/inventory${messQuery}`, {
+              state: { backTo: `/app${messQuery}` },
+            })
+          }
+          className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer group"
+        >
+          <Package className="w-4 h-4 text-[#F97316] shrink-0" />
+          <span className="text-xs sm:text-sm font-bold text-[#9A3412] group-hover:underline truncate">
+            {bi(
+              `মজুদ কম: ${lowStockItems.length}টি (${lowStockItems
+                .slice(0, 2)
+                .map((i) => i.name)
+                .join(', ')})`,
+              `Low stock: ${lowStockItems.length} (${lowStockItems
+                .slice(0, 2)
+                .map((i) => i.name)
+                .join(', ')})`
+            )}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={handleDismissLowStock}
+          aria-label={bi('আজকের জন্য বন্ধ করুন', 'Dismiss for today')}
+          className="w-8 h-8 rounded-lg hover:bg-[#F97316]/15 text-[#9A3412] flex items-center justify-center shrink-0 cursor-pointer"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+    ) : null;
+
+  const renderUrgentComplaintsChip =
+    !isLeft && !mess.deactivated && urgentComplaints.length > 0 ? (
+      <button
+        type="button"
+        onClick={() =>
+          navigate(`/app/complaints?mess=${encodeURIComponent(mess.id)}&filter=urgent`)
+        }
+        className="w-full rounded-2xl bg-[#FEF2F2] border border-[#DC2626]/30 hover:border-[#DC2626]/60 px-4 py-3 flex items-center justify-between gap-2.5 text-left shadow-soft transition-colors cursor-pointer"
+      >
+        <span className="flex items-center gap-2.5 min-w-0">
+          <span className="w-8 h-8 rounded-xl bg-[#FEE2E2] text-[#DC2626] flex items-center justify-center shrink-0">
+            <Wrench className="w-4 h-4" />
+          </span>
+          <span className="min-w-0">
+            <span className="block text-xs sm:text-sm font-extrabold text-[#991B1B] truncate">
+              {bi(
+                `জরুরি অভিযোগ ${urgentComplaints.length}টি`,
+                `${urgentComplaints.length} urgent complaint${urgentComplaints.length > 1 ? 's' : ''}`
+              )}
+            </span>
+            <span className="block text-[11px] sm:text-xs font-medium text-[#B91C1C] truncate">
+              {urgentComplaints[0].title}
+            </span>
+          </span>
+        </span>
+        <ChevronRight className="w-4 h-4 text-[#DC2626] shrink-0" />
+      </button>
+    ) : null;
+
   // 3. আজকের মিল Card (with direct quick toggle for my next meal)
   const renderTodayMealCard = (
     <section className="rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/40 shadow-soft p-5 transition-colors">
@@ -1615,6 +1802,95 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
       )}
     </section>
   );
+
+  // 3b. আজকের মেনু Card (links to /app/menu)
+  const todayOverride = useMemo(
+    () => menuOverrides.find((o) => o.date === todayYMD) ?? null,
+    [menuOverrides, todayYMD]
+  );
+  const todayMenu = useMemo(
+    () => resolveDayMenu(todayYMD, weeklyMenu, todayOverride),
+    [todayYMD, weeklyMenu, todayOverride]
+  );
+  const todayMenuSlots: MealSlot[] = mess.mealSettings.breakfastEnabled
+    ? ['breakfast', 'lunch', 'dinner']
+    : ['lunch', 'dinner'];
+  const hasTodayMenuDishes = todayMenuSlots.some(
+    (s) => todayMenu[s].trim().length > 0
+  );
+  const canManageMenu = isActiveManager || (mess.myStatus === 'active' && mess.myIsHelper);
+  const hasAnyTodaySpecial = todayMenuSlots.some((s) => todayMenu.specialFlags[s]);
+
+  const renderTodayMenuCard =
+    !isLeft && menuReady && (hasTodayMenuDishes || canManageMenu) ? (
+      <button
+        type="button"
+        onClick={() =>
+          navigate(`/app/menu${messQuery}`, {
+            state: { backTo: `/app${messQuery}` },
+          })
+        }
+        className="w-full rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/45 shadow-soft p-5 text-left transition-colors cursor-pointer block"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
+              <UtensilsCrossed className="w-4 h-4" />
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <h2 className="text-base font-bold text-[#14201A]">
+                {bi('আজকের মেনু', 'Today’s menu')}
+              </h2>
+              {hasAnyTodaySpecial && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#F97316] text-white px-2 py-0.5 text-[10px] font-bold">
+                  <Sparkles className="w-3 h-3" />
+                  {bi('বিশেষ খাবার', 'Special')}
+                </span>
+              )}
+            </div>
+          </div>
+          <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+        </div>
+
+        {hasTodayMenuDishes ? (
+          <div className="mt-3 pt-3 border-t border-[#E3E9E4] space-y-1.5">
+            {todayMenuSlots.map((slot) => {
+              const dish = todayMenu[slot].trim();
+              if (!dish) return null;
+              const slotLabel =
+                lang === 'en'
+                  ? MEAL_SLOT_LABELS[slot].en
+                  : MEAL_SLOT_LABELS[slot].bn;
+              return (
+                <div
+                  key={slot}
+                  className="flex items-baseline justify-between gap-2 text-xs sm:text-sm"
+                >
+                  <span className="font-bold text-[#0B5D3B] shrink-0">
+                    {slotLabel}:
+                  </span>
+                  <span className="font-medium text-[#14201A] truncate flex-1 text-right">
+                    {dish}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="mt-3 pt-3 border-t border-[#E3E9E4] flex items-center justify-between gap-2 text-xs sm:text-sm text-[#5B6B62]">
+            <span>
+              {bi(
+                'সাপ্তাহিক মেনু এখনো সেট করা হয়নি',
+                'Weekly menu not set yet'
+              )}
+            </span>
+            <span className="font-bold text-[#0B5D3B] shrink-0">
+              {bi('সেট করুন', 'Set up')}
+            </span>
+          </div>
+        )}
+      </button>
+    ) : null;
 
   // 4. আমার হিসাব Card (personal, distinct white card with green border)
   const mealRateHeadline = useMemo(() => {
@@ -1792,10 +2068,27 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
   );
 
   // 6. আজকের ডিউটি Card (hidden for left members; hidden for members when unset)
+  const isMyTodayBazarDuty = Boolean(
+    todayBazarDuty &&
+      todayBazarDuty.configured &&
+      ((myMember &&
+        (todayBazarDuty.memberId === myMember.id ||
+          (myMember.previousMemberId &&
+            todayBazarDuty.memberId === myMember.previousMemberId))) ||
+        (user && todayBazarDuty.memberId === user.uid))
+  );
+
   const renderDutyCard = showDutyCard ? (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onClick={() => navigate(`/app/duty${messQuery}`)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          navigate(`/app/duty${messQuery}`);
+        }
+      }}
       className="w-full rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/45 shadow-soft p-5 text-left transition-colors cursor-pointer block"
     >
       <div className="flex items-center justify-between gap-2">
@@ -1894,9 +2187,48 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
                 </div>
               );
             })}
+
+          {isMyTodayBazarDuty && uncheckedShopping.length > 0 && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="rounded-xl bg-[#EAF4EE]/60 border border-[#0B5D3B]/20 px-3 py-2.5 space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#0B5D3B]">
+                  {bi('আজকের বাজার তালিকা', "Today's shopping list")}
+                </span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    navigate(`/app/shopping-list${messQuery}`);
+                  }}
+                  className="text-xs font-extrabold text-[#0B5D3B] hover:underline cursor-pointer"
+                >
+                  {bi('সব দেখুন →', 'Open list →')}
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {uncheckedShopping.slice(0, 4).map((sItem) => (
+                  <span
+                    key={sItem.id}
+                    className="rounded-full bg-white border border-[#E3E9E4] px-2.5 py-0.5 text-xs font-semibold text-[#14201A]"
+                  >
+                    {sItem.text}
+                    {sItem.quantityNote ? ` (${sItem.quantityNote})` : ''}
+                  </span>
+                ))}
+                {uncheckedShopping.length > 4 && (
+                  <span className="text-xs font-bold text-[#0B5D3B] self-center tabular-nums">
+                    +{uncheckedShopping.length - 4}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
-    </button>
+    </div>
   ) : null;
 
   // 7. নোটিশ Preview Card (latest pinned/active notice; manager sees small "নোটিশ দিন" if none; member sees nothing)
@@ -2236,7 +2568,10 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
         {renderLeftBanner}
         {renderMessHeader}
         {renderActionStrip}
+        {renderUrgentComplaintsChip}
+        {renderLowStockChip}
         {renderTodayMealCard}
+        {renderTodayMenuCard}
         {renderMyHisabCard}
         {renderFundAndBazarRow}
         {renderFinanceAlerts}
@@ -2253,10 +2588,11 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
       <div className="hidden lg:block space-y-5">
         {renderLeftBanner}
         <div className="grid grid-cols-12 gap-6 items-start">
-          {/* Left Column: Header, আজকের মিল, আমার হিসাব, Quick links */}
+          {/* Left Column: Header, আজকের মিল, আজকের মেনু, আমার হিসাব, Quick links */}
           <div className="col-span-7 space-y-5 min-w-0">
             {renderMessHeader}
             {renderTodayMealCard}
+            {renderTodayMenuCard}
             {renderMyHisabCard}
             {renderQuickLinks}
           </div>
@@ -2264,6 +2600,8 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
           {/* Right Column: Action strip, ফান্ড ও বাজার, আজকের ডিউটি, নোটিশ preview, চ্যাট, ভোট, মিটিং, Invite card */}
           <div className="col-span-5 space-y-5 min-w-0">
             {renderActionStrip}
+            {renderUrgentComplaintsChip}
+            {renderLowStockChip}
             {renderFundAndBazarRow}
             {renderFinanceAlerts}
             {renderDutyCard}

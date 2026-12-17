@@ -27,7 +27,11 @@ export type AuditLogType =
   | 'chat'
   | 'poll'
   | 'meeting'
-  | 'settlement';
+  | 'settlement'
+  | 'menu'
+  | 'inventory'
+  | 'complaint'
+  | 'visitor';
 
 export type AuditActorRole = 'manager' | 'member';
 
@@ -77,6 +81,10 @@ export const AUDIT_TYPE_LABELS: Record<AuditLogType, string> = {
   poll: 'ভোট',
   meeting: 'মিটিং',
   settlement: 'হিসাব মেটানো',
+  menu: 'মেনু',
+  inventory: 'মজুদ',
+  complaint: 'অভিযোগ',
+  visitor: 'অতিথি লগ',
 };
 
 const AUDIT_TYPE_LABELS_EN: Record<AuditLogType, string> = {
@@ -93,6 +101,10 @@ const AUDIT_TYPE_LABELS_EN: Record<AuditLogType, string> = {
   poll: 'Poll',
   meeting: 'Meeting',
   settlement: 'Settle-up',
+  menu: 'Menu',
+  inventory: 'Inventory',
+  complaint: 'Complaints',
+  visitor: 'Visitor log',
 };
 
 export function getAuditTypeLabel(
@@ -152,6 +164,10 @@ export function normalizeAuditLogDoc(
     'poll',
     'meeting',
     'settlement',
+    'menu',
+    'inventory',
+    'complaint',
+    'visitor',
   ];
   const rawType = String(data.type ?? 'month');
   const type: AuditLogType = validTypes.includes(rawType as AuditLogType)
@@ -244,7 +260,7 @@ export async function fetchAuditLogs(params: {
     );
     const sharedQ = query(
       collection(db, 'messes', messId, 'auditLog'),
-      where('type', 'in', ['month', 'settings', 'notice', 'duty', 'chat', 'poll', 'meeting']),
+      where('type', 'in', ['month', 'settings', 'notice', 'duty', 'chat', 'poll', 'meeting', 'menu', 'inventory', 'complaint', 'visitor']),
       limit(limitCount)
     );
 

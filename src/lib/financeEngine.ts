@@ -101,6 +101,8 @@ export interface FixedCostEntry {
   updatedBy: string | null;
   updatedAt?: Timestamp | null;
   voidReason: string | null;
+  linkedComplaintId?: string | null;
+  linkedComplaintTitle?: string | null;
 }
 
 export interface FundBalanceSummary {

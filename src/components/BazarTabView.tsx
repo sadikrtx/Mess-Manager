@@ -9,6 +9,7 @@ import {
   ClipboardList,
   Loader2,
   Lock,
+  Package,
   Plus,
   Settings,
   ShoppingBasket,
@@ -43,8 +44,8 @@ import {
 import {
   approveBazarEntry,
   fetchBazarForRange,
-  fetchShoppingList,
   rejectBazarEntry,
+  subscribeShoppingList,
 } from '../lib/bazarService';
 import { type BazarBooking } from '../lib/bazarBookingEngine';
 import { subscribeMessBookings } from '../lib/bazarBookingService';
@@ -168,16 +169,6 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
     }
   }, [mess.id, monthRange.startDate, monthRange.endDate, bi]);
 
-  const loadShoppingCounts = useCallback(async () => {
-    try {
-      const items = await fetchShoppingList(mess.id);
-      setShoppingTotal(items.length);
-      setShoppingUnchecked(items.filter((i) => !i.done).length);
-    } catch {
-      // Non-blocking secondary card
-    }
-  }, [mess.id]);
-
   useEffect(() => {
     void loadMonthData();
   }, [loadMonthData]);
@@ -204,8 +195,16 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
   }, [queuedBazarForMonth.length, isOnline, loadMonthData]);
 
   useEffect(() => {
-    void loadShoppingCounts();
-  }, [loadShoppingCounts]);
+    const unsub = subscribeShoppingList(
+      mess.id,
+      (items) => {
+        setShoppingTotal(items.length);
+        setShoppingUnchecked(items.filter((i) => !i.done).length);
+      },
+      () => {}
+    );
+    return () => unsub();
+  }, [mess.id]);
 
   useEffect(() => {
     const unsub = subscribeMessBookings(
@@ -374,6 +373,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
         messId: mess.id,
         entryId: entry.id,
         managerUid: user.uid,
+        actorName: profile?.name || user.displayName || 'ম্যানেজার',
       });
       const shopper = memberById.get(entry.memberId);
       const shopperName = shopper?.name ?? 'সদস্য';
@@ -425,6 +425,9 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
         messId: mess.id,
         entryId: entry.id,
         managerUid: user.uid,
+        actorName: profile?.name || user.displayName || 'ম্যানেজার',
+        messName: mess.name,
+        members,
       });
       const shopper = memberById.get(entry.memberId);
       const shopperName = shopper?.name ?? 'সদস্য';
@@ -993,27 +996,54 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
         </div>
       )}
 
-      {/* 7. Bottom Shopping List Entry Card */}
-      <button
-        type="button"
-        onClick={() => navigate(`/app/shopping-list${messQuery}`)}
-        className="w-full rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/40 shadow-soft px-5 py-4 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
-      >
-        <span className="flex items-center gap-3 min-w-0">
-          <span className="w-10 h-10 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
-            <ClipboardList className="w-5 h-5" />
-          </span>
-          <span className="min-w-0">
-            <span className="block text-[15px] font-bold text-[#14201A]">
-              {bi('বাজারের লিস্ট', 'Shopping list')}
+      {/* 7. Bottom Shopping List & Kitchen Stock Entry Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <button
+          type="button"
+          onClick={() => navigate(`/app/shopping-list${messQuery}`)}
+          className="w-full rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/40 shadow-soft px-5 py-4 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+        >
+          <span className="flex items-center gap-3 min-w-0">
+            <span className="w-10 h-10 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+              <ClipboardList className="w-5 h-5" />
             </span>
-            <span className="block text-xs font-semibold text-[#5B6B62] tabular-nums">
-              {shoppingBadgeLabel}
+            <span className="min-w-0">
+              <span className="block text-[15px] font-bold text-[#14201A]">
+                {bi('বাজারের লিস্ট', 'Shopping list')}
+              </span>
+              <span className="block text-xs font-semibold text-[#5B6B62] tabular-nums">
+                {shoppingBadgeLabel}
+              </span>
             </span>
           </span>
-        </span>
-        <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-      </button>
+          <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            navigate(`/app/inventory${messQuery}`, {
+              state: { backTo: `/app/bazar${messQuery}` },
+            })
+          }
+          className="w-full rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/40 shadow-soft px-5 py-4 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+        >
+          <span className="flex items-center gap-3 min-w-0">
+            <span className="w-10 h-10 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
+              <Package className="w-5 h-5" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-[15px] font-bold text-[#14201A]">
+                {bi('রান্নাঘরের মজুদ', 'Kitchen stock')}
+              </span>
+              <span className="block text-xs font-semibold text-[#5B6B62]">
+                {bi('মজুদ ও কম পণ্যের তালিকা', 'Pantry stock & low alerts')}
+              </span>
+            </span>
+          </span>
+          <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+        </button>
+      </div>
 
       {/* Add / Edit Bazar Sheet */}
       {user && (

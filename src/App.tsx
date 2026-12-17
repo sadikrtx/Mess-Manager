@@ -18,11 +18,13 @@ import { AppShellPage } from './pages/AppShellPage';
 import { BazarBookingPage } from './pages/BazarBookingPage';
 import { BazarSettingsPage } from './pages/BazarSettingsPage';
 import { ComparisonPage } from './pages/ComparisonPage';
+import { ComplaintsPage } from './pages/ComplaintsPage';
 import { CreateMessPage } from './pages/CreateMessPage';
 import { DepositsPage } from './pages/DepositsPage';
 import { DutyRosterPage } from './pages/DutyRosterPage';
 import { FixedCostsPage } from './pages/FixedCostsPage';
 import { HistoryPage } from './pages/HistoryPage';
+import { InventoryPage } from './pages/InventoryPage';
 import { JoinMessPage } from './pages/JoinMessPage';
 import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
@@ -31,6 +33,7 @@ import { MealSettingsPage } from './pages/MealSettingsPage';
 import { MeetingsPage } from './pages/MeetingsPage';
 import { MemberDetailPage } from './pages/MemberDetailPage';
 import { MembersPage } from './pages/MembersPage';
+import { MenuPlannerPage } from './pages/MenuPlannerPage';
 import { MessChatPage } from './pages/MessChatPage';
 import { MyDashboardPage } from './pages/MyDashboardPage';
 import { NoticesPage } from './pages/NoticesPage';
@@ -40,6 +43,7 @@ import { RoomsPage } from './pages/RoomsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { SettleUpPage } from './pages/SettleUpPage';
 import { ShoppingListPage } from './pages/ShoppingListPage';
+import { VisitorLogPage } from './pages/VisitorLogPage';
 
 export default function App() {
   if (!IS_FIREBASE_CONFIGURED) {
@@ -256,6 +260,38 @@ export default function App() {
                   element={
                     <UserAccountGuard>
                       <SettleUpPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/menu"
+                  element={
+                    <UserAccountGuard>
+                      <MenuPlannerPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/inventory"
+                  element={
+                    <UserAccountGuard>
+                      <InventoryPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/complaints"
+                  element={
+                    <UserAccountGuard>
+                      <ComplaintsPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/visitor-log"
+                  element={
+                    <UserAccountGuard>
+                      <VisitorLogPage />
                     </UserAccountGuard>
                   }
                 />

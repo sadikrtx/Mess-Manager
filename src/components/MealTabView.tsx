@@ -72,6 +72,20 @@ import { MealRequestSheet } from './MealRequestSheet';
 import { MealRequestsInbox } from './MealRequestsInbox';
 import { MealSurveyCard } from './MealSurveyCard';
 import { LeaveSheet, MealPlanSheet } from './PlanLeaveFineSheets';
+import { FoodRatingSection } from './FoodRatingSection';
+import {
+  MEAL_SLOT_LABELS,
+  resolveDayMenu,
+  type FoodRatingAggregate,
+  type MealSlot,
+  type MenuOverride,
+  type WeeklyMenu,
+} from '../lib/menuEngine';
+import {
+  subscribeFoodRatings,
+  subscribeMenuOverrides,
+  subscribeWeeklyMenu,
+} from '../lib/menuService';
 
 interface MealTabViewProps {
   mess: MessWithRole;
@@ -195,6 +209,9 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
   const [requestsLoading, setRequestsLoading] = useState<boolean>(true);
   const [surveys, setSurveys] = useState<MealSurvey[]>([]);
   const [surveysLoading, setSurveysLoading] = useState<boolean>(true);
+  const [weeklyMenu, setWeeklyMenu] = useState<WeeklyMenu | null>(null);
+  const [menuOverrides, setMenuOverrides] = useState<MenuOverride[]>([]);
+  const [foodRatings, setFoodRatings] = useState<FoodRatingAggregate[]>([]);
 
   const savedTimerRef = useRef<number | null>(null);
   const saveCounterRef = useRef<number>(0);
@@ -278,6 +295,43 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
       unsubSurveys();
     };
   }, [mess.id, mess.myStatus]);
+
+  useEffect(() => {
+    const unsubWeekly = subscribeWeeklyMenu(
+      mess.id,
+      (m) => setWeeklyMenu(m),
+      () => {}
+    );
+    const unsubOverrides = subscribeMenuOverrides(
+      mess.id,
+      (list) => setMenuOverrides(list),
+      () => {}
+    );
+    const unsubRatings = subscribeFoodRatings(
+      mess.id,
+      (list) => setFoodRatings(list),
+      () => {}
+    );
+    return () => {
+      unsubWeekly();
+      unsubOverrides();
+      unsubRatings();
+    };
+  }, [mess.id]);
+
+  const selectedDateOverride = useMemo(
+    () => menuOverrides.find((o) => o.date === selectedDate) ?? null,
+    [menuOverrides, selectedDate]
+  );
+  const selectedDayMenu = useMemo(
+    () => resolveDayMenu(selectedDate, weeklyMenu, selectedDateOverride),
+    [selectedDate, weeklyMenu, selectedDateOverride]
+  );
+  const foodRatingsById = useMemo(() => {
+    const map = new Map<string, FoodRatingAggregate>();
+    for (const r of foodRatings) map.set(r.id, r);
+    return map;
+  }, [foodRatings]);
 
   // 7-day strip covering the week (Sun..Sat) of selectedDate — fits mobile without horizontal scroll
   const weekDays = useMemo(() => {
@@ -1254,6 +1308,108 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
           )}
         </section>
       )}
+
+      {/* 3b. Selected Date Menu Preview + Anonymous Food Rating */}
+      {(() => {
+        const menuSlots: MealSlot[] = settings.breakfastEnabled
+          ? ['breakfast', 'lunch', 'dinner']
+          : ['lunch', 'dinner'];
+        const hasDishes = menuSlots.some(
+          (s) => selectedDayMenu[s].trim().length > 0
+        );
+        if (!hasDishes && !canManageMeals) return null;
+        return (
+          <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-4 sm:p-5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <UtensilsCrossed className="w-4 h-4 text-[#F97316] shrink-0" />
+                <h3 className="text-sm sm:text-base font-bold text-[#14201A] truncate">
+                  {isToday
+                    ? bi('আজকের মেনু', 'Today’s menu')
+                    : bi('এই দিনের মেনু', 'Menu for this date')}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  navigate(`/app/menu${messQuery}`, {
+                    state: { backTo: `/app/meal${messQuery}` },
+                  })
+                }
+                className="text-xs font-bold text-[#0B5D3B] hover:underline shrink-0 cursor-pointer min-h-[36px] px-1"
+              >
+                {hasDishes
+                  ? bi('সম্পূর্ণ মেনু', 'Full menu')
+                  : bi('মেনু সেট করুন', 'Set menu')}
+              </button>
+            </div>
+
+            {hasDishes ? (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {menuSlots.map((slot) => {
+                  const dish = selectedDayMenu[slot].trim();
+                  const isSpecial = selectedDayMenu.specialFlags[slot];
+                  return (
+                    <div
+                      key={slot}
+                      className={`rounded-xl px-3 py-2 border ${
+                        isSpecial
+                          ? 'bg-[#FFF7ED] border-[#F97316]/35'
+                          : 'bg-[#F7F8F5] border-[#E3E9E4]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[11px] font-bold text-[#0B5D3B]">
+                          {lang === 'en'
+                            ? MEAL_SLOT_LABELS[slot].en
+                            : MEAL_SLOT_LABELS[slot].bn}
+                        </span>
+                        {isSpecial && (
+                          <span className="rounded-full bg-[#F97316] text-white px-1.5 py-0.5 text-[9px] font-bold">
+                            {bi('বিশেষ', 'Special')}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-xs sm:text-sm font-semibold text-[#14201A] truncate">
+                        {dish || '—'}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-xs text-[#5B6B62]">
+                {bi(
+                  'সাপ্তাহিক মেনু সাজালে প্রতিদিনের খাবার এখানে দেখাবে।',
+                  'Set up the weekly menu to show daily dishes here.'
+                )}
+              </p>
+            )}
+          </section>
+        );
+      })()}
+
+      {user &&
+        myMember &&
+        myMember.status === 'active' &&
+        !myMember.isOffline &&
+        !mess.deactivated && (
+          <FoodRatingSection
+            messId={mess.id}
+            dateYMD={selectedDate}
+            todayYMD={clock.todayYMD}
+            actorUid={user.uid}
+            breakfastEnabled={settings.breakfastEnabled}
+            isOnline={isOnline}
+            resolvedMenu={selectedDayMenu}
+            ratingsById={foodRatingsById}
+            onOpenAllRatings={() =>
+              navigate(`/app/menu${messQuery}&tab=ratings`, {
+                state: { backTo: `/app/meal${messQuery}` },
+              })
+            }
+          />
+        )}
 
       {/* 4. Range Off/On + Meal Request Triggers */}
       {(canManageMeals || mess.myStatus === 'active') && (

@@ -15,6 +15,7 @@ import {
   Loader2,
   Megaphone,
   MessageCircle,
+  Package,
   Pencil,
   Plus,
   QrCode,
@@ -23,10 +24,13 @@ import {
   ShoppingBasket,
   SlidersHorizontal,
   User,
+  UserCheck,
   Users,
+  UtensilsCrossed,
   Video,
   Vote,
   Wallet,
+  Wrench,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
@@ -36,6 +40,11 @@ import { useToast } from '../contexts/ToastContext';
 import { appendAuditLog } from '../lib/auditService';
 import type { ChatUnreadSummary } from '../lib/chatEngine';
 import { subscribeChatUnreadSummary } from '../lib/chatService';
+import {
+  countOpenOrInProgressComplaints,
+  type ComplaintTicket,
+} from '../lib/complaintsEngine';
+import { subscribeMessComplaints } from '../lib/complaintsService';
 import { MESS_CONSTRAINTS, updateMessInfo } from '../lib/messService';
 
 export const MoreTabView: React.FC = () => {
@@ -66,6 +75,8 @@ export const MoreTabView: React.FC = () => {
     firstUnreadMessageId: null,
     lastReadAtMs: 0,
   });
+  const [complaintTickets, setComplaintTickets] = useState<ComplaintTicket[]>([]);
+  const [complaintsReady, setComplaintsReady] = useState(false);
 
   const activeMemberCount = useMemo(() => {
     if (!selectedMess) return 0;
@@ -107,6 +118,26 @@ export const MoreTabView: React.FC = () => {
       isLeft: false,
       onData: (summary) => setChatUnread(summary),
     });
+    return () => unsub();
+  }, [selectedMess?.id, selectedMess?.myStatus, selectedMess?.deactivated, user?.uid]);
+
+  useEffect(() => {
+    if (!selectedMess || !user || selectedMess.myStatus !== 'active' || selectedMess.deactivated) {
+      setComplaintTickets([]);
+      setComplaintsReady(true);
+      return;
+    }
+    setComplaintsReady(false);
+    const unsub = subscribeMessComplaints(
+      selectedMess.id,
+      (list) => {
+        setComplaintTickets(list);
+        setComplaintsReady(true);
+      },
+      () => {
+        setComplaintsReady(true);
+      }
+    );
     return () => unsub();
   }, [selectedMess?.id, selectedMess?.myStatus, selectedMess?.deactivated, user?.uid]);
 
@@ -199,6 +230,15 @@ export const MoreTabView: React.FC = () => {
     selectedMess &&
       selectedMess.myRole === 'manager' &&
       selectedMess.myStatus === 'active'
+  );
+  const isManagerOrHelper = Boolean(
+    selectedMess &&
+      selectedMess.myStatus === 'active' &&
+      (selectedMess.myRole === 'manager' || Boolean(selectedMess.myIsHelper))
+  );
+  const openComplaintCount = useMemo(
+    () => countOpenOrInProgressComplaints(complaintTickets),
+    [complaintTickets]
   );
 
   return (
@@ -418,6 +458,36 @@ export const MoreTabView: React.FC = () => {
             </button>
           )}
 
+          {selectedMess.myStatus === 'active' && (
+            <button
+              type="button"
+              onClick={() =>
+                navigate(`/app/menu${messQuery}`, {
+                  state: { backTo: `/app/more${messQuery}` },
+                })
+              }
+              className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
+                  <UtensilsCrossed className="w-5 h-5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[15px] font-bold text-[#14201A]">
+                    {bi('খাবারের মেনু ও রেটিং', 'Menu & Food Ratings')}
+                  </span>
+                  <span className="block text-xs font-medium text-[#5B6B62]">
+                    {bi(
+                      'সাপ্তাহিক মেনু, বিশেষ খাবার ও গোপন রেটিং',
+                      'Weekly menu, special meals & anonymous ratings'
+                    )}
+                  </span>
+                </span>
+              </span>
+              <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => navigate(`/app/bazar-booking${messQuery}`)}
@@ -438,6 +508,96 @@ export const MoreTabView: React.FC = () => {
             </span>
             <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
           </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              navigate(`/app/inventory${messQuery}`, {
+                state: { backTo: `/app/more${messQuery}` },
+              })
+            }
+            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+                <Package className="w-5 h-5" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[15px] font-bold text-[#14201A]">
+                  {bi('মজুদ ও বাজার তালিকা', 'Kitchen Stock & Shopping List')}
+                </span>
+                <span className="block text-xs font-medium text-[#5B6B62]">
+                  {bi(
+                    'রান্নাঘরের মজুদ, কম হলে সতর্কতা ও বাজারের লিস্ট',
+                    'Pantry stock, low-stock alerts & smart shopping list'
+                  )}
+                </span>
+              </span>
+            </span>
+            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+          </button>
+
+          {selectedMess.myStatus === 'active' && !selectedMess.deactivated && (
+            <button
+              type="button"
+              onClick={() => navigate(`/app/complaints${messQuery}`)}
+              className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
+                  <Wrench className="w-5 h-5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[15px] font-bold text-[#14201A]">
+                    {bi('অভিযোগ ও মেরামত', 'Complaints & Maintenance')}
+                  </span>
+                  <span className="block text-xs font-medium text-[#5B6B62]">
+                    {bi(
+                      'পানি, বিদ্যুৎ, ওয়াইফাই সমস্যা ও মেরামত খরচ',
+                      'Water, power, WiFi tickets & repair costs'
+                    )}
+                  </span>
+                </span>
+              </span>
+              <span className="flex items-center gap-2 shrink-0">
+                {isManagerOrHelper &&
+                  (!complaintsReady ? (
+                    <span className="w-8 h-5 rounded-full bg-[#FFF7ED] animate-pulse" />
+                  ) : openComplaintCount > 0 ? (
+                    <span className="rounded-full bg-[#F97316] text-white px-2.5 py-0.5 text-xs font-bold tabular-nums">
+                      {openComplaintCount}
+                    </span>
+                  ) : null)}
+                <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+              </span>
+            </button>
+          )}
+
+          {selectedMess.myStatus === 'active' && !selectedMess.deactivated && (
+            <button
+              type="button"
+              onClick={() => navigate(`/app/visitor-log${messQuery}`)}
+              className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+                  <UserCheck className="w-5 h-5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[15px] font-bold text-[#14201A]">
+                    {bi('অতিথি লগ', 'Visitor Log')}
+                  </span>
+                  <span className="block text-xs font-medium text-[#5B6B62]">
+                    {bi(
+                      'অতিথির প্রবেশ-বিদায় ও অতিথি মিল যোগ',
+                      'Guest check-in/out & quick guest meal link'
+                    )}
+                  </span>
+                </span>
+              </span>
+              <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+            </button>
+          )}
 
           <button
             type="button"

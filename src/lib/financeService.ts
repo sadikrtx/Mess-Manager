@@ -194,6 +194,14 @@ export function normalizeFixedCostDoc(
       typeof data.voidReason === 'string' && data.voidReason.trim()
         ? data.voidReason
         : null,
+    linkedComplaintId:
+      typeof data.linkedComplaintId === 'string' && data.linkedComplaintId.trim()
+        ? data.linkedComplaintId.trim()
+        : null,
+    linkedComplaintTitle:
+      typeof data.linkedComplaintTitle === 'string' && data.linkedComplaintTitle.trim()
+        ? data.linkedComplaintTitle.trim()
+        : null,
   };
 }
 
@@ -641,6 +649,8 @@ export async function createFixedCost(params: {
   status?: 'confirmed' | 'draft';
   paidDate?: string | null;
   note?: string | null;
+  linkedComplaintId?: string | null;
+  linkedComplaintTitle?: string | null;
 }): Promise<FixedCostEntry> {
   const ref = doc(collection(db, 'messes', params.messId, 'fixedCosts'));
   const cleanCustomName =
@@ -685,6 +695,10 @@ export async function createFixedCost(params: {
     updatedBy: null,
     updatedAt: null,
     voidReason: null,
+    linkedComplaintId: params.linkedComplaintId ?? null,
+    linkedComplaintTitle: params.linkedComplaintTitle?.trim()
+      ? params.linkedComplaintTitle.trim().slice(0, 120)
+      : null,
   };
 
   try {

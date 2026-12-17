@@ -12,6 +12,7 @@ import {
   Lock,
   Megaphone,
   MessageCircle,
+  Package,
   ReceiptText,
   RefreshCw,
   Settings,
@@ -21,6 +22,8 @@ import {
   Video,
   Vote,
   Wallet,
+  Wrench,
+  UserCheck,
 } from 'lucide-react';
 import { ClosedMonthFlagsCard } from '../components/ClosedMonthFlagsCard';
 import { OfflineBanner } from '../components/OfflineBanner';
@@ -57,6 +60,10 @@ const FILTER_KEYS: HistoryFilter[] = [
   'poll',
   'meeting',
   'settlement',
+  'menu',
+  'inventory',
+  'complaint',
+  'visitor',
   'settings',
 ];
 
@@ -145,6 +152,30 @@ function getTypeStyle(type: AuditLogType): {
         icon: <HandCoins className="w-4 h-4" />,
         iconBg: 'bg-[#FFF7ED] text-[#F97316]',
         badgeClass: 'bg-[#FFF7ED] text-[#C2410C]',
+      };
+    case 'menu':
+      return {
+        icon: <UtensilsCrossed className="w-4 h-4" />,
+        iconBg: 'bg-[#EAF4EE] text-[#0B5D3B]',
+        badgeClass: 'bg-[#EAF4EE] text-[#0B5D3B]',
+      };
+    case 'inventory':
+      return {
+        icon: <Package className="w-4 h-4" />,
+        iconBg: 'bg-[#FFF7ED] text-[#F97316]',
+        badgeClass: 'bg-[#FFF7ED] text-[#C2410C]',
+      };
+    case 'complaint':
+      return {
+        icon: <Wrench className="w-4 h-4" />,
+        iconBg: 'bg-[#FFF7ED] text-[#F97316]',
+        badgeClass: 'bg-[#FFF7ED] text-[#C2410C]',
+      };
+    case 'visitor':
+      return {
+        icon: <UserCheck className="w-4 h-4" />,
+        iconBg: 'bg-[#EAF4EE] text-[#0B5D3B]',
+        badgeClass: 'bg-[#EAF4EE] text-[#0B5D3B]',
       };
   }
 }

@@ -70,7 +70,7 @@ import {
 } from '../lib/bazarEngine';
 import {
   fetchBazarForRange,
-  fetchShoppingList,
+  subscribeShoppingList,
 } from '../lib/bazarService';
 import {
   addDaysYMD,
@@ -297,13 +297,11 @@ export const BazarBookingPage: React.FC = () => {
         : addDaysYMD(todayYMD, -35);
     const rangeEnd = nextMonthRange.endDate;
     try {
-      const [entriesRes, shoppingRes, nudgeRes] = await Promise.all([
+      const [entriesRes, nudgeRes] = await Promise.all([
         fetchBazarForRange(messId, rangeStart, rangeEnd),
-        fetchShoppingList(messId).catch(() => [] as ShoppingListItem[]),
         getTomorrowNudgeStatus(messId, tomorrowYMD).catch(() => null),
       ]);
       setBazarEntries(entriesRes);
-      setShoppingItems(shoppingRes);
       setTomorrowNudge(nudgeRes);
     } catch {
       // Non-blocking secondary load
@@ -313,6 +311,19 @@ export const BazarBookingPage: React.FC = () => {
   useEffect(() => {
     void loadSecondaryData();
   }, [loadSecondaryData]);
+
+  useEffect(() => {
+    if (!messId || myStatus === 'left') {
+      setShoppingItems([]);
+      return;
+    }
+    const unsub = subscribeShoppingList(
+      messId,
+      (list) => setShoppingItems(list),
+      () => {}
+    );
+    return () => unsub();
+  }, [messId, myStatus]);
 
   // Pre-open ?date= deep link cleanly
   useEffect(() => {
@@ -1394,6 +1405,56 @@ export const BazarBookingPage: React.FC = () => {
                         })}
                       </div>
                     )}
+
+                    {day.isToday &&
+                      day.bookings.some(
+                        (b) =>
+                          myMember &&
+                          doesIdentityMatchMember(b.booking.memberId, myMember)
+                      ) && (
+                        <div className="rounded-xl bg-[#EAF4EE]/60 border border-[#0B5D3B]/20 px-3 py-2.5 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0B5D3B]">
+                              <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {bi('আজকের বাজার তালিকা', "Today's shopping list")}
+                              </span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => navigate(`/app/shopping-list${messQuery}`)}
+                              className="text-xs font-extrabold text-[#0B5D3B] hover:underline cursor-pointer"
+                            >
+                              {bi('সব দেখুন →', 'Open list →')}
+                            </button>
+                          </div>
+                          {uncheckedShopping.length === 0 ? (
+                            <p className="text-xs text-[#5B6B62]">
+                              {bi(
+                                'তালিকায় কোনো বাকি আইটেম নেই।',
+                                'No pending items on shopping list.'
+                              )}
+                            </p>
+                          ) : (
+                            <div className="flex flex-wrap gap-1.5">
+                              {uncheckedShopping.slice(0, 5).map((sItem) => (
+                                <span
+                                  key={sItem.id}
+                                  className="rounded-full bg-white border border-[#E3E9E4] px-2.5 py-0.5 text-xs font-semibold text-[#14201A]"
+                                >
+                                  {sItem.text}
+                                  {sItem.quantityNote ? ` (${sItem.quantityNote})` : ''}
+                                </span>
+                              ))}
+                              {uncheckedShopping.length > 5 && (
+                                <span className="text-xs font-bold text-[#0B5D3B] self-center tabular-nums">
+                                  +{uncheckedShopping.length - 5}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">

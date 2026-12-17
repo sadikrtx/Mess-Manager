@@ -3,7 +3,9 @@ import {
   AlertCircle,
   Check,
   Loader2,
+  Package,
   Plus,
+  Trash2,
   UserCheck,
   Wallet,
   X,
@@ -24,11 +26,18 @@ import {
   validateBazarForm,
   type BazarEntry,
   type BazarSource,
+  type BazarStockLink,
 } from '../lib/bazarEngine';
 import {
   createBazarEntry,
   updateBazarEntry,
 } from '../lib/bazarService';
+import {
+  getUnitLabel,
+  roundQty,
+  type InventoryItem,
+} from '../lib/inventoryEngine';
+import { subscribeInventoryItems } from '../lib/inventoryService';
 import {
   autoLinkBazarToMatchingBooking,
   markBookingDoneWithBazar,
@@ -127,8 +136,21 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
   const [source, setSource] = useState<BazarSource>('fund');
   const [date, setDate] = useState<string>(todayYMD);
   const [note, setNote] = useState<string>('');
+  const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
+  const [linkToStock, setLinkToStock] = useState<boolean>(false);
+  const [stockRows, setStockRows] = useState<Array<{ itemId: string; qtyRaw: string }>>([]);
   const [saving, setSaving] = useState<boolean>(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open || !canManageBazar) return;
+    const unsub = subscribeInventoryItems(
+      mess.id,
+      (list) => setInventoryItems(list),
+      () => {}
+    );
+    return () => unsub();
+  }, [open, canManageBazar, mess.id]);
 
   useEffect(() => {
     if (!open) return;
@@ -140,6 +162,18 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
       setSource(editingEntry.source);
       setDate(editingEntry.date);
       setNote(editingEntry.note ?? '');
+      if (editingEntry.stockLinks && editingEntry.stockLinks.length > 0) {
+        setLinkToStock(true);
+        setStockRows(
+          editingEntry.stockLinks.map((l) => ({
+            itemId: l.itemId,
+            qtyRaw: String(l.qty),
+          }))
+        );
+      } else {
+        setLinkToStock(false);
+        setStockRows([]);
+      }
       setFormError(null);
     } else {
       const preferredMemberId =
@@ -162,6 +196,8 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
       setSource(canManageBazar ? 'fund' : 'own');
       setDate(preferredDate);
       setNote(prefillNote ?? '');
+      setLinkToStock(false);
+      setStockRows([]);
       setFormError(null);
     }
   }, [
@@ -255,6 +291,37 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
     const targetMemberName =
       memberById.get(targetMemberId)?.name ?? 'সদস্য';
 
+    const invById = new Map(inventoryItems.map((i) => [i.id, i]));
+    const stockLinksMap = new Map<string, BazarStockLink>();
+    if (canManageBazar && isOnline && linkToStock) {
+      for (const row of stockRows) {
+        const inv = invById.get(row.itemId);
+        if (!inv) continue;
+        const parsedQty = Number(row.qtyRaw);
+        if (!Number.isFinite(parsedQty) || parsedQty <= 0) {
+          setFormError(
+            bi(
+              `${inv.name} এর সঠিক পরিমাণ দিন।`,
+              `Enter a valid quantity for ${inv.name}.`
+            )
+          );
+          return;
+        }
+        const existingLink = stockLinksMap.get(inv.id);
+        if (existingLink) {
+          existingLink.qty = roundQty(existingLink.qty + parsedQty);
+        } else {
+          stockLinksMap.set(inv.id, {
+            itemId: inv.id,
+            itemName: inv.name,
+            qty: roundQty(parsedQty),
+            unit: inv.unit,
+          });
+        }
+      }
+    }
+    const resolvedStockLinks = Array.from(stockLinksMap.values());
+
     setSaving(true);
     setFormError(null);
     try {
@@ -268,6 +335,9 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
           messId: mess.id,
           entryId: editingEntry.id,
           actorUid,
+          actorName,
+          messName: mess.name,
+          members,
           isManager: canManageBazar,
           date,
           memberId: targetMemberId,
@@ -275,6 +345,7 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
           items,
           source,
           note,
+          stockLinks: resolvedStockLinks,
         });
         void appendAuditLog(mess.id, {
           actorUid,
@@ -327,6 +398,9 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
           clientId,
           messId: mess.id,
           actorUid,
+          actorName,
+          messName: mess.name,
+          members,
           isManager: canManageBazar,
           approvalRequired: mess.bazarSettings.approvalRequired,
           date,
@@ -335,6 +409,7 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
           items,
           source,
           note,
+          stockLinks: resolvedStockLinks,
         });
         if (linkedBookingId) {
           void markBookingDoneWithBazar({
@@ -402,11 +477,17 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
       }
     } catch (err) {
       console.error('Failed to save bazar entry:', err);
+      const customMsg =
+        err instanceof Error &&
+        (err.message.includes('০-এর নিচে') || err.message.includes('পাওয়া যায়নি'))
+          ? err.message
+          : null;
       setFormError(
-        bi(
-          'বাজার সংরক্ষণ করা যায়নি। আপনার লেখা তথ্য রাখা আছে, আবার চেষ্টা করুন।',
-          'Could not save bazar. Your input is preserved, please try again.'
-        )
+        customMsg ??
+          bi(
+            'বাজার সংরক্ষণ করা যায়নি। আপনার লেখা তথ্য রাখা আছে, আবার চেষ্টা করুন।',
+            'Could not save bazar. Your input is preserved, please try again.'
+          )
       );
     } finally {
       setSaving(false);
@@ -711,6 +792,164 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
               className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-base text-[#14201A] placeholder:text-[#5B6B62]/65 focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
             />
           </div>
+
+          {/* 7. Optional Stock Sync (Manager / Co-Manager only) */}
+          {canManageBazar && (
+            <div className="rounded-xl border border-[#E3E9E4] bg-[#F7F8F5] p-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-8 h-8 rounded-lg bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+                    <Package className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-[#14201A]">
+                      {bi('মজুদে যোগ করুন', 'Add to kitchen stock')}
+                    </div>
+                    <div className="text-xs text-[#5B6B62]">
+                      {bi(
+                        'ঐচ্ছিক — কেনা পণ্য সরাসরি মজুদে যোগ হবে',
+                        'Optional — automatically adds items to stock'
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={linkToStock}
+                  disabled={saving || !isOnline || inventoryItems.length === 0}
+                  onClick={() => {
+                    const next = !linkToStock;
+                    setLinkToStock(next);
+                    if (next && stockRows.length === 0 && inventoryItems.length > 0) {
+                      setStockRows([{ itemId: inventoryItems[0].id, qtyRaw: '1' }]);
+                    }
+                  }}
+                  className={`w-12 h-7 rounded-full transition-colors p-0.5 shrink-0 cursor-pointer disabled:opacity-50 ${
+                    linkToStock ? 'bg-[#0B5D3B]' : 'bg-[#CBD5E1]'
+                  }`}
+                >
+                  <span
+                    className={`block w-6 h-6 rounded-full bg-white shadow-sm transition-transform ${
+                      linkToStock ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {!isOnline && !isEditMode ? (
+                <p className="text-xs font-medium text-[#92400E]">
+                  {bi(
+                    'অফলাইনে মজুদে যোগ করা যায় না — শুধু বাজার এন্ট্রি সেভ হবে।',
+                    'Stock linking is unavailable offline — only the bazar entry will save.'
+                  )}
+                </p>
+              ) : inventoryItems.length === 0 ? (
+                <p className="text-xs text-[#5B6B62]">
+                  {bi(
+                    'এখনো কোনো মজুদ আইটেম তৈরি করা হয়নি।',
+                    'No kitchen stock items set up yet.'
+                  )}
+                </p>
+              ) : linkToStock ? (
+                <div className="space-y-2">
+                  {stockRows.map((row, idx) => {
+                    const matched = inventoryItems.find((i) => i.id === row.itemId);
+                    const unitLabel = matched
+                      ? getUnitLabel(matched.unit, lang)
+                      : '';
+                    return (
+                      <div
+                        key={`${row.itemId}_${idx}`}
+                        className="flex items-center gap-2 bg-white rounded-xl border border-[#E3E9E4] p-2"
+                      >
+                        <select
+                          value={row.itemId}
+                          disabled={saving}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setStockRows((prev) =>
+                              prev.map((r, rIdx) =>
+                                rIdx === idx ? { ...r, itemId: val } : r
+                              )
+                            );
+                          }}
+                          className="flex-1 min-w-0 min-h-[42px] px-2.5 rounded-lg border border-[#E3E9E4] text-sm font-semibold text-[#14201A] bg-white"
+                        >
+                          {inventoryItems.map((inv) => (
+                            <option key={inv.id} value={inv.id}>
+                              {inv.name} ({getUnitLabel(inv.unit, lang)})
+                            </option>
+                          ))}
+                        </select>
+
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={row.qtyRaw}
+                          disabled={saving}
+                          onChange={(e) => {
+                            const cleaned = e.target.value.replace(/[^\d.]/g, '');
+                            const dot = cleaned.indexOf('.');
+                            const safe =
+                              dot === -1
+                                ? cleaned
+                                : `${cleaned.slice(0, dot)}.${cleaned
+                                    .slice(dot + 1)
+                                    .replace(/\./g, '')
+                                    .slice(0, 2)}`;
+                            setStockRows((prev) =>
+                              prev.map((r, rIdx) =>
+                                rIdx === idx ? { ...r, qtyRaw: safe } : r
+                              )
+                            );
+                          }}
+                          aria-label="Stock quantity"
+                          className="w-20 min-h-[42px] px-2 rounded-lg border border-[#E3E9E4] text-right text-sm font-bold tabular-nums text-[#14201A]"
+                        />
+
+                        <span className="text-xs font-semibold text-[#5B6B62] min-w-[30px]">
+                          {unitLabel}
+                        </span>
+
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => {
+                            const remaining = stockRows.filter((_, rIdx) => rIdx !== idx);
+                            setStockRows(remaining);
+                            if (remaining.length === 0) setLinkToStock(false);
+                          }}
+                          aria-label={bi('সরান', 'Remove')}
+                          className="w-10 h-10 rounded-lg hover:bg-[#FEF2F2] text-[#5B6B62] hover:text-[#DC2626] flex items-center justify-center shrink-0 cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    );
+                  })}
+
+                  {stockRows.length < 20 && (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() =>
+                        setStockRows((prev) => [
+                          ...prev,
+                          { itemId: inventoryItems[0].id, qtyRaw: '1' },
+                        ])
+                      }
+                      className="min-h-[40px] px-3 rounded-lg border border-dashed border-[#0B5D3B]/40 text-xs font-bold text-[#0B5D3B] hover:bg-[#EAF4EE] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>{bi('আরেকটি আইটেম যোগ করুন', 'Add another item')}</span>
+                    </button>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          )}
 
           {/* Honest offline note (including receipt photos) */}
           {!isEditMode && !isOnline && (

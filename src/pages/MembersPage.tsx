@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -8,16 +8,24 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  FileEdit,
+  Shield,
   UserPlus,
   Users,
   Vote,
 } from 'lucide-react';
+import { MessAdvanceSummaryModal } from '../components/MessAdvanceSummaryModal';
 import { OfflineBanner } from '../components/OfflineBanner';
 import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import type { AdvanceSummary } from '../lib/advanceEngine';
+import { subscribeMessAdvances } from '../lib/advanceService';
+import { formatTaka } from '../lib/bazarEngine';
 import { formatDisplayDate } from '../lib/dateUtils';
+import type { ToLetDraftRecord } from '../lib/exitSettlementEngine';
+import { subscribeMessToLetDrafts } from '../lib/exitSettlementService';
 import type { MessMember } from '../lib/messService';
 import { isManagerInactive30Days } from '../lib/pollEngine';
 
@@ -66,6 +74,39 @@ export const MembersPage: React.FC = () => {
   const location = useLocation();
 
   const [leftExpanded, setLeftExpanded] = useState(false);
+  const [messAdvances, setMessAdvances] = useState<AdvanceSummary[]>([]);
+  const [toLetDrafts, setToLetDrafts] = useState<ToLetDraftRecord[]>([]);
+  const [summaryModalTab, setSummaryModalTab] = useState<'advances' | 'tolet' | null>(null);
+
+  const isActiveManagerNow = Boolean(
+    selectedMess &&
+      selectedMess.myRole === 'manager' &&
+      selectedMess.myStatus === 'active'
+  );
+  const messIdNow = selectedMess?.id ?? null;
+
+  useEffect(() => {
+    if (!messIdNow || !isActiveManagerNow) {
+      setMessAdvances([]);
+      setToLetDrafts([]);
+      return;
+    }
+    const unsubAdv = subscribeMessAdvances(messIdNow, isActiveManagerNow, (list) => {
+      setMessAdvances(list);
+    });
+    const unsubToLet = subscribeMessToLetDrafts(messIdNow, isActiveManagerNow, (list) => {
+      setToLetDrafts(list);
+    });
+    return () => {
+      unsubAdv();
+      unsubToLet();
+    };
+  }, [messIdNow, isActiveManagerNow]);
+
+  const totalAdvanceHeld = useMemo(
+    () => messAdvances.reduce((sum, a) => sum + a.totalHeld, 0),
+    [messAdvances]
+  );
 
   const roomNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -229,6 +270,55 @@ export const MembersPage: React.FC = () => {
             </button>
           )}
 
+        {/* Manager-Only Advance Deposit & To-let Draft Summary Bar */}
+        {isActiveManager && (
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => setSummaryModalTab('advances')}
+              className="min-h-[52px] rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/45 shadow-soft px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+                  <Shield className="w-4 h-4" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-xs font-bold text-[#14201A] truncate">
+                    {bi('অগ্রিম জামানত', 'Advance Held')}
+                  </span>
+                  <span className="block text-[11px] font-bold text-[#0B5D3B] tabular-nums">
+                    {formatTaka(totalAdvanceHeld)}
+                  </span>
+                </span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-[#5B6B62] shrink-0" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSummaryModalTab('tolet')}
+              className="min-h-[52px] rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/45 shadow-soft px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
+                  <FileEdit className="w-4 h-4" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-xs font-bold text-[#14201A] truncate">
+                    {bi('To-let খসড়া', 'To-let Drafts')}
+                  </span>
+                  <span className="block text-[11px] font-semibold text-[#5B6B62] tabular-nums">
+                    {toLetDrafts.length > 0
+                      ? bi(`${toLetDrafts.length}টি অপ্রকাশিত`, `${toLetDrafts.length} unpublished`)
+                      : bi('কোনো খসড়া নেই', 'No drafts')}
+                  </span>
+                </span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-[#5B6B62] shrink-0" />
+            </button>
+          </div>
+        )}
+
         {/* Active Members Grid/List */}
         {membersLoading && members.length === 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 animate-pulse">
@@ -353,6 +443,17 @@ export const MembersPage: React.FC = () => {
           </section>
         )}
       </main>
+
+      {summaryModalTab && isActiveManager && (
+        <MessAdvanceSummaryModal
+          messId={selectedMess.id}
+          members={members}
+          advances={messAdvances}
+          toLetDrafts={toLetDrafts}
+          initialTab={summaryModalTab}
+          onClose={() => setSummaryModalTab(null)}
+        />
+      )}
     </div>
   );
 };

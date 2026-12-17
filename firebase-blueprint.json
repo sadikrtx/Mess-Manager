@@ -279,7 +279,9 @@
         "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "updatedAt": { "type": "string", "format": "date-time" },
         "approvedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "voidReason": { "type": "string", "maxLength": 200 }
+        "voidReason": { "type": "string", "maxLength": 200 },
+        "stockLinks": { "type": "array" },
+        "stockApplied": { "type": "boolean" }
       },
       "required": [
         "date",
@@ -299,6 +301,8 @@
       "properties": {
         "text": { "type": "string", "minLength": 1, "maxLength": 150 },
         "quantityNote": { "type": "string", "maxLength": 80 },
+        "sourceItemId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "suggestedQty": { "type": "number" },
         "done": { "type": "boolean" },
         "addedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "addedByName": { "type": "string", "minLength": 1, "maxLength": 100 },
@@ -372,7 +376,9 @@
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "updatedAt": { "type": "string", "format": "date-time" },
-        "voidReason": { "type": "string", "maxLength": 200 }
+        "voidReason": { "type": "string", "maxLength": 200 },
+        "linkedComplaintId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "linkedComplaintTitle": { "type": "string", "maxLength": 120 }
       },
       "required": [
         "category",
@@ -430,7 +436,7 @@
         "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "actorName": { "type": "string", "minLength": 1, "maxLength": 100 },
         "actorRole": { "type": "string", "enum": ["manager", "member", "admin"] },
-        "type": { "type": "string", "enum": ["meal", "bazar", "deposit", "fixed", "member", "month", "settings", "notice", "duty", "chat", "poll", "meeting", "settlement"] },
+        "type": { "type": "string", "enum": ["meal", "bazar", "deposit", "fixed", "member", "month", "settings", "notice", "duty", "chat", "poll", "meeting", "settlement", "menu", "inventory", "complaint", "visitor"] },
         "monthKey": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^\\d{4}-(0[1-9]|1[0-2])$" },
         "memberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "text": { "type": "string", "minLength": 1, "maxLength": 500 },
@@ -601,7 +607,7 @@
       "properties": {
         "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "messId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "type": { "type": "string", "enum": ["notice", "bazar", "deposit", "duty", "month", "member", "meal", "chat", "poll", "meeting", "settlement"] },
+        "type": { "type": "string", "enum": ["notice", "bazar", "deposit", "duty", "month", "member", "meal", "chat", "poll", "meeting", "settlement", "complaint"] },
         "category": { "type": "string", "enum": ["notice", "bazar", "deposit", "duty", "month"] },
         "titleKey": { "type": "string", "minLength": 1, "maxLength": 80 },
         "title": { "type": "string", "minLength": 1, "maxLength": 160 },
@@ -1097,6 +1103,414 @@
         "sentByName",
         "sentAt"
       ]
+    },
+    "WeeklyMenu": {
+      "title": "WeeklyMenu",
+      "description": "Default weekly menu plan (sat..fri) stored at messes/{messId}/menu/weekly.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "days": { "type": "object" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messId", "days", "updatedBy", "updatedByName", "updatedAt"]
+    },
+    "MenuOverride": {
+      "title": "MenuOverride",
+      "description": "Per-date menu override, special meal flags, and optional linked poll stored at messes/{messId}/menuOverrides/{dateYMD}.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "breakfast": { "type": "string", "maxLength": 160 },
+        "lunch": { "type": "string", "maxLength": 160 },
+        "dinner": { "type": "string", "maxLength": 160 },
+        "specialFlags": { "type": "object" },
+        "note": { "type": "string", "maxLength": 200 },
+        "linkedPollId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messId", "date", "specialFlags", "updatedBy", "updatedByName", "updatedAt"]
+    },
+    "FoodRatingAggregate": {
+      "title": "FoodRatingAggregate",
+      "description": "Anonymous aggregated food rating counts and comments for {date}_{meal}; never stores voter identities.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "meal": { "type": "string", "enum": ["breakfast", "lunch", "dinner"] },
+        "menuText": { "type": "string", "maxLength": 160 },
+        "starCounts": { "type": "object" },
+        "totalRatings": { "type": "integer", "minimum": 0 },
+        "sumStars": { "type": "integer", "minimum": 0 },
+        "recentComments": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messId", "date", "meal", "menuText", "starCounts", "totalRatings", "sumStars", "recentComments", "updatedAt"]
+    },
+    "FoodRatingBallot": {
+      "title": "FoodRatingBallot",
+      "description": "Strictly private per-user food rating ballot keyed by uid; readable only by the voter uid (never listed).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "stars": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "comment": { "type": "string", "maxLength": 200 },
+        "commentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "stars", "createdAt", "updatedAt"]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Kitchen stock quantity item tracked by unit, category, and low-stock threshold (non-financial).",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": { "type": "string", "enum": ["rice_dal", "oil_spice", "eggs_fresh", "gas_fuel", "other"] },
+        "unit": { "type": "string", "enum": ["kg", "liter", "piece", "packet", "cylinder"] },
+        "quantity": { "type": "number", "minimum": 0, "maximum": 100000 },
+        "threshold": { "type": "number", "minimum": 0, "maximum": 10000 },
+        "approxUnitPrice": { "type": "number" },
+        "lowAlertSent": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messId", "name", "category", "unit", "quantity", "threshold", "lowAlertSent", "createdBy", "createdAt", "updatedBy", "updatedByName", "updatedAt"]
+    },
+    "InventoryLog": {
+      "title": "InventoryLog",
+      "description": "Append-only stock quantity change log under messes/{messId}/inventory/{itemId}/logs/{logId}.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "direction": { "type": "string", "enum": ["in", "out"] },
+        "delta": { "type": "number", "minimum": 0, "maximum": 100000 },
+        "previousQty": { "type": "number", "minimum": 0, "maximum": 100000 },
+        "nextQty": { "type": "number", "minimum": 0, "maximum": 100000 },
+        "unit": { "type": "string", "enum": ["kg", "liter", "piece", "packet", "cylinder"] },
+        "reason": { "type": "string", "maxLength": 200 },
+        "bazarEntryId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messId", "itemId", "itemName", "direction", "delta", "previousQty", "nextQty", "unit", "reason", "actorUid", "actorName", "createdAt"]
+    },
+    "Complaint": {
+      "title": "Complaint",
+      "description": "Mess maintenance or complaint ticket with assignment, progress status, raiser confirmation, and optional repair-cost link.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "category": { "type": "string", "enum": ["water", "electricity", "wifi", "cleaning", "cooking", "room", "other"] },
+        "urgency": { "type": "string", "enum": ["normal", "urgent"] },
+        "status": { "type": "string", "enum": ["open", "in_progress", "resolved"] },
+        "photoUrl": { "type": "string", "maxLength": 2048, "pattern": "^https://.*" },
+        "raisedByMemberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "raisedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "raisedByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "enteredByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "enteredForOffline": { "type": "boolean" },
+        "assignedToType": { "type": "string", "enum": ["member", "external"] },
+        "assignedToMemberId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignedToUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignedToName": { "type": "string", "maxLength": 100 },
+        "expectedDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "resolutionNote": { "type": "string", "maxLength": 500 },
+        "resolvedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "resolvedByName": { "type": "string", "maxLength": 100 },
+        "resolvedAt": { "type": "string", "format": "date-time" },
+        "raiserConfirmed": { "type": "boolean" },
+        "raiserConfirmedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "raiserConfirmedAt": { "type": "string", "format": "date-time" },
+        "repairCost": { "type": "object" },
+        "linkedFixedCostId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "linkedFixedCostMonthKey": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^\\d{4}-(0[1-9]|1[0-2])$" },
+        "linkedFixedCostVoided": { "type": "boolean" },
+        "linkedFixedCostVoidReason": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "messId",
+        "title",
+        "description",
+        "category",
+        "urgency",
+        "status",
+        "raisedByMemberId",
+        "raisedByName",
+        "enteredByUid",
+        "enteredForOffline",
+        "raiserConfirmed",
+        "linkedFixedCostVoided",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ComplaintNote": {
+      "title": "ComplaintNote",
+      "description": "Append-only progress update or raiser comment on a complaint ticket.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "complaintId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "kind": { "type": "string", "enum": ["progress", "comment", "system"] },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "authorRole": { "type": "string", "enum": ["manager", "helper", "member"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messId", "complaintId", "text", "kind", "authorUid", "authorName", "authorRole", "createdAt"]
+    },
+    "VisitorLog": {
+      "title": "VisitorLog",
+      "description": "Privacy-safe mess guest visitor log (no phone stored) with optional overnight flag and idempotent guest-meal link.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "guestName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "hostMemberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hostUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hostName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "inTime": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+        "outTime": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+        "outDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "overnight": { "type": "boolean" },
+        "note": { "type": "string", "maxLength": 200 },
+        "guestMealLinked": { "type": "boolean" },
+        "guestMealDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "guestMealType": { "type": "string", "enum": ["breakfast", "lunch", "dinner"] },
+        "guestMealEntryId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "guestMealRequestId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "messId",
+        "guestName",
+        "hostMemberId",
+        "hostName",
+        "date",
+        "inTime",
+        "overnight",
+        "guestMealLinked",
+        "createdBy",
+        "createdByName",
+        "createdAt",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "AdvanceSummary": {
+      "title": "AdvanceSummary",
+      "description": "Per-member advance/security deposit held balance outside Mess Fund and monthly Hisab.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "totalHeld": { "type": "number", "minimum": 0, "maximum": 10000000 },
+        "originalAmount": { "type": "number", "minimum": 0, "maximum": 10000000 },
+        "refundedTotal": { "type": "number", "minimum": 0, "maximum": 10000000 },
+        "reversedTotal": { "type": "number", "minimum": 0, "maximum": 10000000 },
+        "status": { "type": "string", "enum": ["held", "partial_refund", "refunded"] },
+        "method": { "type": "string", "enum": ["cash", "bkash", "nagad", "rocket", "bank", "other"] },
+        "trxId": { "type": "string", "maxLength": 40 },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "note": { "type": "string", "maxLength": 300 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "messId",
+        "memberId",
+        "memberName",
+        "totalHeld",
+        "originalAmount",
+        "refundedTotal",
+        "reversedTotal",
+        "status",
+        "method",
+        "date",
+        "createdBy",
+        "createdAt",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "AdvanceEntry": {
+      "title": "AdvanceEntry",
+      "description": "Append-only advance/security deposit ledger entry (deposits, partial refunds, reversals with reason, and exit refunds).",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["deposit", "refund", "reversal", "exit_refund"] },
+        "amount": { "type": "number", "minimum": 1, "maximum": 10000000 },
+        "signedDelta": { "type": "number", "minimum": -10000000, "maximum": 10000000 },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "method": { "type": "string", "enum": ["cash", "bkash", "nagad", "rocket", "bank", "other"] },
+        "trxId": { "type": "string", "maxLength": 40 },
+        "note": { "type": "string", "maxLength": 300 },
+        "reason": { "type": "string", "maxLength": 300 },
+        "reversesEntryId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "settlementId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "messId",
+        "memberId",
+        "type",
+        "amount",
+        "signedDelta",
+        "date",
+        "method",
+        "createdBy",
+        "createdByName",
+        "createdAt"
+      ]
+    },
+    "ExitSettlement": {
+      "title": "ExitSettlement",
+      "description": "Member exit settlement slip snapshot reconciling Hisab balances, fines, and advance refund with 7-day undo.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "joinDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "leaveDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "reason": { "type": "string", "maxLength": 300 },
+        "monthKey": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^\\d{4}-(0[1-9]|1[0-2])$" },
+        "daysPresent": { "type": "integer", "minimum": 0, "maximum": 31 },
+        "monthTotalDays": { "type": "integer", "minimum": 1, "maximum": 31 },
+        "mealsUpToLeave": { "type": "number", "minimum": 0, "maximum": 100000 },
+        "mealRateUpToToday": { "type": "number", "minimum": 0, "maximum": 1000000 },
+        "mealCost": { "type": "number", "minimum": 0, "maximum": 10000000 },
+        "fixedShare": { "type": "number", "minimum": -10000000, "maximum": 10000000 },
+        "fixedProRataNote": { "type": "string", "maxLength": 200 },
+        "finesTotal": { "type": "number", "minimum": 0, "maximum": 10000000 },
+        "depositsTotal": { "type": "number", "minimum": 0, "maximum": 10000000 },
+        "ownBazarTotal": { "type": "number", "minimum": 0, "maximum": 10000000 },
+        "ownFixedPaidTotal": { "type": "number", "minimum": 0, "maximum": 10000000 },
+        "carryForward": { "type": "number", "minimum": -10000000, "maximum": 10000000 },
+        "monthlyNetBalance": { "type": "number", "minimum": -10000000, "maximum": 10000000 },
+        "advanceHeldBefore": { "type": "number", "minimum": 0, "maximum": 10000000 },
+        "advanceRefundDue": { "type": "number", "minimum": 0, "maximum": 10000000 },
+        "finalNetAmount": { "type": "number", "minimum": -10000000, "maximum": 10000000 },
+        "previousRoomId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "previousRoomName": { "type": "string", "maxLength": 100 },
+        "previousBed": { "type": "string", "maxLength": 40 },
+        "toLetDraftId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["confirmed", "undone"] },
+        "confirmedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "confirmedByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "confirmedAt": { "type": "string", "format": "date-time" },
+        "memberConfirmed": { "type": "boolean" },
+        "memberConfirmedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberConfirmedAt": { "type": "string", "format": "date-time" },
+        "undoneReason": { "type": "string", "maxLength": 300 },
+        "undoneBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "undoneByName": { "type": "string", "maxLength": 100 },
+        "undoneAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "messId",
+        "memberId",
+        "memberName",
+        "joinDate",
+        "leaveDate",
+        "monthKey",
+        "daysPresent",
+        "monthTotalDays",
+        "mealsUpToLeave",
+        "mealRateUpToToday",
+        "mealCost",
+        "fixedShare",
+        "finesTotal",
+        "depositsTotal",
+        "ownBazarTotal",
+        "ownFixedPaidTotal",
+        "carryForward",
+        "monthlyNetBalance",
+        "advanceHeldBefore",
+        "advanceRefundDue",
+        "finalNetAmount",
+        "previousBed",
+        "status",
+        "confirmedBy",
+        "confirmedByName",
+        "confirmedAt",
+        "memberConfirmed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ToLetDraft": {
+      "title": "ToLetDraft",
+      "description": "Draft-only To-let vacant seat card auto-created when a member exits.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "settlementId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "roomId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomName": { "type": "string", "maxLength": 100 },
+        "bed": { "type": "string", "maxLength": 40 },
+        "monthlyRentEstimate": { "type": "number", "minimum": 0, "maximum": 1000000 },
+        "availableFrom": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "note": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["draft", "cancelled"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "messId",
+        "settlementId",
+        "memberId",
+        "memberName",
+        "bed",
+        "availableFrom",
+        "title",
+        "note",
+        "status",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1267,6 +1681,58 @@
     "/messes/{messId}/dueReminders/{reminderId}": {
       "schema": { "$ref": "#/entities/DueReminder" },
       "description": "Append-only manager log of due reminders sent to members."
+    },
+    "/messes/{messId}/menu/{docId}": {
+      "schema": { "$ref": "#/entities/WeeklyMenu" },
+      "description": "Default weekly menu document (weekly), readable by mess members and writable by manager or helper."
+    },
+    "/messes/{messId}/menuOverrides/{dateYMD}": {
+      "schema": { "$ref": "#/entities/MenuOverride" },
+      "description": "Daily menu overrides and special meal flags keyed by YYYY-MM-DD."
+    },
+    "/messes/{messId}/foodRatings/{ratingId}": {
+      "schema": { "$ref": "#/entities/FoodRatingAggregate" },
+      "description": "Anonymous aggregated food ratings and anonymous comments keyed by {YYYY-MM-DD}_{meal}."
+    },
+    "/messes/{messId}/foodRatings/{ratingId}/ballots/{uid}": {
+      "schema": { "$ref": "#/entities/FoodRatingBallot" },
+      "description": "Strictly owner-only private food rating ballot (get only by owner uid, list forbidden)."
+    },
+    "/messes/{messId}/inventory/{itemId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Kitchen inventory stock items readable by mess members and writable only by manager or helper."
+    },
+    "/messes/{messId}/inventory/{itemId}/logs/{logId}": {
+      "schema": { "$ref": "#/entities/InventoryLog" },
+      "description": "Append-only stock quantity adjustment logs readable by mess members and created only by manager or helper."
+    },
+    "/messes/{messId}/complaints/{complaintId}": {
+      "schema": { "$ref": "#/entities/Complaint" },
+      "description": "Maintenance and complaint tickets readable by mess members; status/assignment restricted to manager/helper."
+    },
+    "/messes/{messId}/complaints/{complaintId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/ComplaintNote" },
+      "description": "Append-only progress updates and raiser comments under a complaint ticket."
+    },
+    "/messes/{messId}/visitorLogs/{logId}": {
+      "schema": { "$ref": "#/entities/VisitorLog" },
+      "description": "Guest visitor log strictly readable by own-mess members only (no phone stored) with idempotent guest-meal link."
+    },
+    "/messes/{messId}/advances/{memberId}": {
+      "schema": { "$ref": "#/entities/AdvanceSummary" },
+      "description": "Per-member advance/security deposit held balance outside Mess Fund and monthly Hisab; readable by manager and that member only."
+    },
+    "/messes/{messId}/advanceEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/AdvanceEntry" },
+      "description": "Append-only advance deposit, refund, reversal, and exit-refund ledger entries."
+    },
+    "/messes/{messId}/exitSettlements/{settlementId}": {
+      "schema": { "$ref": "#/entities/ExitSettlement" },
+      "description": "Member exit settlement slip snapshot with 7-day undo and optional member sign-off."
+    },
+    "/messes/{messId}/toLetDrafts/{draftId}": {
+      "schema": { "$ref": "#/entities/ToLetDraft" },
+      "description": "Draft-only vacant seat To-let cards auto-created on member exit; manager-only access, never auto-published."
     }
   }
 }

@@ -9,8 +9,10 @@ import {
   Pencil,
   Repeat,
   Wallet,
+  Wrench,
   X,
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import {
   formatDisplayDate,
   formatTimestampDhakaDateTime,
@@ -25,6 +27,7 @@ import {
   type FixedCostEntry,
 } from '../lib/financeEngine';
 import { confirmFixedCostDraft, voidFixedCost } from '../lib/financeService';
+import { markComplaintLinkedFixedCostVoided } from '../lib/complaintsService';
 import { appendAuditLog } from '../lib/auditService';
 import { getLockedMonthToast } from '../lib/monthCloseEngine';
 import { notifyFixedCostSharesAssigned } from '../lib/notificationService';
@@ -62,6 +65,7 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
   const { user, profile } = useAuth();
   const { lang, bi, t } = usePreferences();
   const { showToast } = useToast();
+  const navigate = useNavigate();
   const [confirmVoid, setConfirmVoid] = useState(false);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -178,6 +182,15 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
         managerUid: actorUid,
         reason,
       });
+      if (cost.linkedComplaintId) {
+        await markComplaintLinkedFixedCostVoided({
+          messId: mess.id,
+          complaintId: cost.linkedComplaintId,
+          reason,
+          managerUid: actorUid,
+          managerName: actorName,
+        });
+      }
       void appendAuditLog(mess.id, {
         actorUid,
         actorName,
@@ -301,6 +314,28 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
                   <Calendar className="w-3 h-3" />
                   <span>{formatDisplayDate(cost.paidDate, lang)}</span>
                 </span>
+              )}
+              {cost.linkedComplaintId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    navigate(
+                      `/app/complaints?mess=${mess.id}&ticket=${cost.linkedComplaintId}`
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF7ED] text-[#C2410C] border border-[#F97316]/30 px-2.5 py-1 text-xs font-bold hover:bg-[#FFEDD5] cursor-pointer"
+                >
+                  <Wrench className="w-3 h-3" />
+                  <span className="truncate max-w-[180px]">
+                    {cost.linkedComplaintTitle
+                      ? bi(
+                          `অভিযোগ: ${cost.linkedComplaintTitle}`,
+                          `Ticket: ${cost.linkedComplaintTitle}`
+                        )
+                      : bi('অভিযোগ দেখুন', 'View complaint')}
+                  </span>
+                </button>
               )}
             </div>
           </div>

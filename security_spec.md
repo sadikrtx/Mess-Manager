@@ -55,3 +55,51 @@
 10. Manager attempts to update or delete an `auditLog` entry.
 11. Regular member attempts to spoof `actorRole: 'manager'` or `actorUid: 'otherUid'` in an `auditLog` create.
 12. Ghost/shadow field (`isAdmin: true`) injected into `months/{monthKey}` or `auditLog/{logId}`.
+
+## Prompt 25 — Weekly Menu Planner + Anonymous Food Rating Invariants
+1. **Menu Authority (`/messes/{messId}/menu/weekly` & `/menuOverrides/{dateYMD}`)**: Readable only by mess members (`canReadMess`). Writable only by active manager or active helper (`isMessManagerOrHelper`), never regular members, offline members, or left members.
+2. **Strict Food Rating Anonymity (`/messes/{messId}/foodRatings/{ratingId}` & `ballots/{uid}`)**:
+   - Individual ballots under `foodRatings/{ratingId}/ballots/{uid}` are strictly owner-only `get` (`uid == request.auth.uid && isActiveMessMember`); `allow list` is omitted (denied for everyone including manager and Super Admin).
+   - Aggregate documents (`foodRatings/{ratingId}`) never store any UID or voter name in `starCounts` or `recentComments` (`exactKeys(['id', 'stars', 'text', 'createdDate'])`).
+   - Creating or updating a rating MUST execute atomically across `ballots/{uid}` and `foodRatings/{ratingId}` (`existsAfter` + `getAfter`), enforcing `date <= dhakaTodayYMD()` and exact `totalRatings` / `sumStars` invariants.
+
+## Prompt 26 — Kitchen Inventory (মজুদ) & Smart Shopping List Invariants
+1. **Kitchen Stock Authority (`/messes/{messId}/inventory/{itemId}` & `/logs/{logId}`)**:
+   - Readable by mess members (`canReadMess`).
+   - Writable (`create`, `update`, `delete` on `inventory`; append-only `create` on `logs`) ONLY by active manager or active helper (`isMessManagerOrHelper`). Regular members and left members can NEVER mutate stock, thresholds, or logs (`PERMISSION_DENIED`).
+   - `quantity >= 0` and `threshold >= 0` are enforced server-side in Firestore rules; quantity can never go negative.
+   - `logs/{logId}` is strictly append-only (`allow update, delete` omitted).
+2. **Idempotent Bazar-to-Stock Sync & Non-Financial Isolation**:
+   - `bazar/{entryId}` may carry optional bounded `stockLinks` (`<= 20` items) and `stockApplied` boolean.
+   - Applying, editing, or voiding bazar stock adjustments runs inside an atomic Firestore `runTransaction` with deterministic per-bazar log IDs so retries or double-voids never double-add or double-reverse.
+   - Stock quantities and optional manager-only `approxUnitPrice` NEVER alter bazar money totals, meal rates, fund balance, or `হিসাব` settlements.
+3. **Smart Shopping List (`/messes/{messId}/shoppingList/{itemId}`)**:
+   - Active members can add items and toggle `done` (`live` synced). Only active manager/helper or the item's `addedBy` author can delete items.
+
+## Prompt 27 — Complaints / Maintenance & Visitor Log Invariants
+1. **Complaints (`/messes/{messId}/complaints/{complaintId}`) & Notes (`.../notes/{noteId}`)**:
+   - Readable only by own-mess members (`canReadMess`). Hard-delete forbidden (`allow delete: if false`).
+   - Any active member may raise a ticket (`enteredByUid == auth.uid`), or manager/helper may enter on behalf of an offline member (`enteredForOffline == true && raisedByUid == null`).
+   - Only active manager or helper (`isMessManagerOrHelper`) may assign, update progress (`open -> in_progress -> resolved`), attach `repairCost`, or update linked fixed-cost void state. Regular members CANNOT change ticket status or assign/close other members' tickets.
+   - Only the original raiser (`raisedByUid == auth.uid`) (or manager/helper for offline raisers) may confirm `"সমাধান পেয়েছি"` once `status == "resolved"`.
+   - `notes/{noteId}` is strictly append-only (no update/delete); created only by `isMessManagerOrHelper` or the ticket raiser (`kind == 'comment'`).
+2. **Confirm-Gated Repair Cost → Fixed Cost (`fixedCosts`)**:
+   - Optional `linkedComplaintId` & `linkedComplaintTitle` fields on `fixedCosts/{costId}` require `exists(.../complaints/{linkedComplaintId})` on create and an open month (`isMonthOpen`), callable only by active manager (`isMessManager`).
+   - Cancelling the Fixed Cost confirm step or choosing `landlord` (`বাড়িওয়ালা`) creates NO `fixedCosts` document.
+   - Voiding a linked fixed cost in `FixedCostDetailSheet` preserves audit history and updates `linkedFixedCostVoided = true` + append-only note on the complaint.
+3. **Visitor Log (`/messes/{messId}/visitorLogs/{logId}`)**:
+   - Readable STRICTLY by own-mess members (`isMessMember(messId)` — denied to other messes, non-members, and platform admins). Zero phone number fields permitted by schema.
+   - Created only by `isMessManagerOrHelper` or the host (`hostUid == auth.uid && isActiveMessMember`). Edited or marked out only by `isMessManagerOrHelper` or the original host. Hard-delete forbidden.
+   - Guest meal linking (`guestMealLinked: false -> true`) transitions atomically with `meals/{date}_{hostMemberId}` (or `mealRequests/{reqId}` if past member cutoff) via `runTransaction`, guaranteeing retries/reloads never double-add guest meals.
+
+## Prompt 28 — Advance / Security Deposit & Member Exit Settlement Invariants
+1. **Strict Non-Fund Financial Isolation (`/messes/{messId}/advances/{memberId}` & `/advanceEntries/{entryId}`)**:
+   - Advance deposits are NEVER Mess Fund, NEVER deposit credit, NEVER enter meal rate or monthly `পাবে/দিবে`.
+   - Readable ONLY by `isMessManager(messId)` or the target member (`memberUid == auth.uid` or claimed `previousMemberId`). Other regular members CANNOT see another member's advance balance or history.
+   - `advanceEntries/{entryId}` is strictly append-only (`allow update, delete: if false`); corrections require a new `'reversal'` entry with a written `reason` (`2..300` chars) and `reversesEntryId`.
+2. **Exit Settlement (`/messes/{messId}/exitSettlements/{settlementId}`) & Manager Self-Exit Block**:
+   - Only active manager (`isMessManager`) can confirm an exit settlement, and CANNOT settle/exit themselves (`incoming().memberId != auth.uid && memberData(...).role != 'manager'`). Closed months cannot be targeted (`isDateMonthOpen`).
+   - Hard-delete forbidden (`allow delete: if false`). Undo allowed ONLY by active manager within 7 days of `confirmedAt` (`request.time <= existing().confirmedAt + duration.value(7, 'd')`) with a written `undoneReason`.
+   - Leaving member retains read-only access to their own advance and exit settlement records and may optionally toggle `memberConfirmed: false -> true` once.
+3. **Draft-Only To-Let Vacant Seat Card (`/messes/{messId}/toLetDrafts/{draftId}`)**:
+   - Manager-only access (`isMessManager`); schema constrains `status in ['draft', 'cancelled']` so vacant seat cards are NEVER auto-published.

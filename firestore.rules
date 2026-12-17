@@ -678,6 +678,18 @@ service cloud.firestore {
         && (next.date >= dhakaTodayYMD() || messAllowPastDateRequests(messData))
         && memberMatchesMessWeights(messData, next);
     }
+    function isValidBazarStockLink(link) {
+      return link is map
+        && keysAll(link, ['itemId', 'itemName', 'qty', 'unit'])
+        && keysOnly(link, ['itemId', 'itemName', 'qty', 'unit'])
+        && isValidId(link.itemId)
+        && strRange(link.itemName, 1, 80)
+        && (link.qty is int || link.qty is float)
+        && link.qty > 0
+        && link.qty <= 10000
+        && link.unit is string
+        && link.unit in ['kg', 'liter', 'piece', 'packet', 'cylinder'];
+    }
     function isValidBazarEntry(data) {
       return keysAll(data, [
           'date',
@@ -703,7 +715,9 @@ service cloud.firestore {
           'updatedBy',
           'updatedAt',
           'approvedBy',
-          'voidReason'
+          'voidReason',
+          'stockLinks',
+          'stockApplied'
         ])
         && isValidYMD(data.date)
         && data.date <= dhakaTodayYMD()
@@ -723,7 +737,9 @@ service cloud.firestore {
         && optNullId(data, 'updatedBy')
         && optNullTs(data, 'updatedAt')
         && optNullId(data, 'approvedBy')
-        && optNullStr(data, 'voidReason', 200);
+        && optNullStr(data, 'voidReason', 200)
+        && (!('stockLinks' in data) || data.stockLinks == null || (listMax(data.stockLinks, 20) && (data.stockLinks.size() == 0 || isValidBazarStockLink(data.stockLinks[0]))))
+        && (!('stockApplied' in data) || data.stockApplied == null || data.stockApplied is bool);
     }
     function isValidShoppingListItem(data) {
       return keysAll(data, [
@@ -736,6 +752,8 @@ service cloud.firestore {
         && keysOnly(data, [
           'text',
           'quantityNote',
+          'sourceItemId',
+          'suggestedQty',
           'done',
           'addedBy',
           'addedByName',
@@ -746,6 +764,8 @@ service cloud.firestore {
         ])
         && strRange(data.text, 1, 150)
         && optNullStr(data, 'quantityNote', 80)
+        && optNullId(data, 'sourceItemId')
+        && (!('suggestedQty' in data) || data.suggestedQty == null || ((data.suggestedQty is int || data.suggestedQty is float) && data.suggestedQty > 0 && data.suggestedQty <= 10000))
         && data.done is bool
         && idF(data, 'addedBy')
         && name100(data, 'addedByName')
@@ -869,7 +889,9 @@ service cloud.firestore {
           'createdAt',
           'updatedBy',
           'updatedAt',
-          'voidReason'
+          'voidReason',
+          'linkedComplaintId',
+          'linkedComplaintTitle'
         ])
         && data.category is string
         && (
@@ -939,7 +961,9 @@ service cloud.firestore {
         && tsF(data, 'createdAt')
         && optNullId(data, 'updatedBy')
         && optNullTs(data, 'updatedAt')
-        && optNullStr(data, 'voidReason', 200);
+        && optNullStr(data, 'voidReason', 200)
+        && optNullId(data, 'linkedComplaintId')
+        && optNullStr(data, 'linkedComplaintTitle', 120);
     }
     function canJoinMessWithActiveInvite(messId) {
       let mess = messData(messId);
@@ -1368,7 +1392,7 @@ service cloud.firestore {
         && data.actorRole is string
         && (data.actorRole == 'manager' || data.actorRole == 'member' || data.actorRole == 'admin')
         && data.type is string
-        && data.type in ['meal', 'bazar', 'deposit', 'fixed', 'member', 'month', 'settings', 'notice', 'duty', 'chat', 'poll', 'meeting', 'settlement']
+        && data.type in ['meal', 'bazar', 'deposit', 'fixed', 'member', 'month', 'settings', 'notice', 'duty', 'chat', 'poll', 'meeting', 'settlement', 'menu', 'inventory', 'complaint', 'visitor']
         && (!('monthKey' in data) || data.monthKey == null || isValidMonthKey(data.monthKey))
         && optNullId(data, 'memberId')
         && strRange(data.text, 1, 500)
@@ -1564,7 +1588,7 @@ service cloud.firestore {
         && idF(data, 'userId')
         && optNullId(data, 'messId')
         && data.type is string
-        && data.type in ['notice', 'bazar', 'deposit', 'duty', 'month', 'member', 'meal', 'chat', 'poll', 'meeting', 'settlement']
+        && data.type in ['notice', 'bazar', 'deposit', 'duty', 'month', 'member', 'meal', 'chat', 'poll', 'meeting', 'settlement', 'complaint']
         && data.category is string
         && data.category in ['notice', 'bazar', 'deposit', 'duty', 'month']
         && strRange(data.titleKey, 1, 80)
@@ -2466,6 +2490,719 @@ service cloud.firestore {
         && name100(data, 'sentByName')
         && tsF(data, 'sentAt');
     }
+    function isValidMenuDay(day) {
+      return day is map
+        && exactKeys(day, ['breakfast', 'lunch', 'dinner', 'note'])
+        && strMax(day.breakfast, 160)
+        && strMax(day.lunch, 160)
+        && strMax(day.dinner, 160)
+        && optNullStr(day, 'note', 200);
+    }
+    function isValidWeeklyMenu(data, messId) {
+      return exactKeys(data, ['messId', 'days', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && dataMess(data, messId)
+        && data.days is map
+        && exactKeys(data.days, ['sat', 'sun', 'mon', 'tue', 'wed', 'thu', 'fri'])
+        && isValidMenuDay(data.days.sat)
+        && isValidMenuDay(data.days.sun)
+        && isValidMenuDay(data.days.mon)
+        && isValidMenuDay(data.days.tue)
+        && isValidMenuDay(data.days.wed)
+        && isValidMenuDay(data.days.thu)
+        && isValidMenuDay(data.days.fri)
+        && idF(data, 'updatedBy')
+        && name100(data, 'updatedByName')
+        && tsF(data, 'updatedAt');
+    }
+    function isValidMenuOverride(data, messId, dateYMD) {
+      return keysAll(data, ['messId', 'date', 'specialFlags', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && keysOnly(data, [
+          'messId',
+          'date',
+          'breakfast',
+          'lunch',
+          'dinner',
+          'specialFlags',
+          'note',
+          'linkedPollId',
+          'updatedBy',
+          'updatedByName',
+          'updatedAt'
+        ])
+        && dataMess(data, messId)
+        && isValidYMD(data.date)
+        && data.date == dateYMD
+        && optNullStr(data, 'breakfast', 160)
+        && optNullStr(data, 'lunch', 160)
+        && optNullStr(data, 'dinner', 160)
+        && data.specialFlags is map
+        && exactKeys(data.specialFlags, ['breakfast', 'lunch', 'dinner'])
+        && data.specialFlags.breakfast is bool
+        && data.specialFlags.lunch is bool
+        && data.specialFlags.dinner is bool
+        && optNullStr(data, 'note', 200)
+        && optNullId(data, 'linkedPollId')
+        && idF(data, 'updatedBy')
+        && name100(data, 'updatedByName')
+        && tsF(data, 'updatedAt');
+    }
+    function isValidFoodRatingComment(c) {
+      return c is map
+        && exactKeys(c, ['id', 'stars', 'text', 'createdDate'])
+        && isValidId(c.id)
+        && c.stars is int
+        && c.stars >= 1
+        && c.stars <= 5
+        && strRange(c.text, 1, 200)
+        && isValidYMD(c.createdDate);
+    }
+    function isValidFoodRatingAggregate(data, messId, ratingId) {
+      let sc = data.starCounts;
+      return exactKeys(data, [
+          'messId',
+          'date',
+          'meal',
+          'menuText',
+          'starCounts',
+          'totalRatings',
+          'sumStars',
+          'recentComments',
+          'updatedAt'
+        ])
+        && dataMess(data, messId)
+        && isValidYMD(data.date)
+        && data.meal is string
+        && data.meal in ['breakfast', 'lunch', 'dinner']
+        && ratingId == data.date + '_' + data.meal
+        && strMax(data.menuText, 160)
+        && sc is map
+        && exactKeys(sc, ['1', '2', '3', '4', '5'])
+        && sc['1'] is int && sc['1'] >= 0 && sc['1'] <= 1000
+        && sc['2'] is int && sc['2'] >= 0 && sc['2'] <= 1000
+        && sc['3'] is int && sc['3'] >= 0 && sc['3'] <= 1000
+        && sc['4'] is int && sc['4'] >= 0 && sc['4'] <= 1000
+        && sc['5'] is int && sc['5'] >= 0 && sc['5'] <= 1000
+        && data.totalRatings is int
+        && data.totalRatings >= 0
+        && data.totalRatings == sc['1'] + sc['2'] + sc['3'] + sc['4'] + sc['5']
+        && data.sumStars is int
+        && data.sumStars >= 0
+        && data.sumStars == sc['1'] * 1 + sc['2'] * 2 + sc['3'] * 3 + sc['4'] * 4 + sc['5'] * 5
+        && listMax(data.recentComments, 30)
+        && (data.recentComments.size() == 0 || isValidFoodRatingComment(data.recentComments[0]))
+        && tsF(data, 'updatedAt');
+    }
+    function isValidFoodRatingBallot(data, uid) {
+      return keysAll(data, ['uid', 'stars', 'createdAt', 'updatedAt'])
+        && keysOnly(data, ['uid', 'stars', 'comment', 'commentId', 'createdAt', 'updatedAt'])
+        && idF(data, 'uid')
+        && data.uid == uid
+        && data.stars is int
+        && data.stars >= 1
+        && data.stars <= 5
+        && optNullStr(data, 'comment', 200)
+        && optNullId(data, 'commentId')
+        && tsF(data, 'createdAt')
+        && tsF(data, 'updatedAt');
+    }
+    function isValidInventoryItem(data, messId) {
+      return keysAll(data, [
+          'messId',
+          'name',
+          'category',
+          'unit',
+          'quantity',
+          'threshold',
+          'lowAlertSent',
+          'createdBy',
+          'createdAt',
+          'updatedBy',
+          'updatedByName',
+          'updatedAt'
+        ])
+        && keysOnly(data, [
+          'messId',
+          'name',
+          'category',
+          'unit',
+          'quantity',
+          'threshold',
+          'approxUnitPrice',
+          'lowAlertSent',
+          'createdBy',
+          'createdAt',
+          'updatedBy',
+          'updatedByName',
+          'updatedAt'
+        ])
+        && dataMess(data, messId)
+        && strRange(data.name, 1, 80)
+        && data.category is string
+        && data.category in ['rice_dal', 'oil_spice', 'eggs_fresh', 'gas_fuel', 'other']
+        && data.unit is string
+        && data.unit in ['kg', 'liter', 'piece', 'packet', 'cylinder']
+        && (data.quantity is int || data.quantity is float)
+        && data.quantity >= 0
+        && data.quantity <= 100000
+        && (data.threshold is int || data.threshold is float)
+        && data.threshold >= 0
+        && data.threshold <= 10000
+        && (!('approxUnitPrice' in data) || data.approxUnitPrice == null || ((data.approxUnitPrice is int || data.approxUnitPrice is float) && data.approxUnitPrice > 0 && data.approxUnitPrice <= 1000000))
+        && data.lowAlertSent is bool
+        && idF(data, 'createdBy')
+        && tsF(data, 'createdAt')
+        && idF(data, 'updatedBy')
+        && name100(data, 'updatedByName')
+        && tsF(data, 'updatedAt');
+    }
+    function isValidInventoryLog(data, messId, itemId) {
+      return keysAll(data, [
+          'messId',
+          'itemId',
+          'itemName',
+          'direction',
+          'delta',
+          'previousQty',
+          'nextQty',
+          'unit',
+          'reason',
+          'actorUid',
+          'actorName',
+          'createdAt'
+        ])
+        && keysOnly(data, [
+          'messId',
+          'itemId',
+          'itemName',
+          'direction',
+          'delta',
+          'previousQty',
+          'nextQty',
+          'unit',
+          'reason',
+          'bazarEntryId',
+          'actorUid',
+          'actorName',
+          'createdAt'
+        ])
+        && dataMess(data, messId)
+        && idF(data, 'itemId')
+        && data.itemId == itemId
+        && strRange(data.itemName, 1, 80)
+        && data.direction is string
+        && (data.direction == 'in' || data.direction == 'out')
+        && (data.delta is int || data.delta is float)
+        && data.delta >= 0
+        && data.delta <= 100000
+        && (data.previousQty is int || data.previousQty is float)
+        && data.previousQty >= 0
+        && data.previousQty <= 100000
+        && (data.nextQty is int || data.nextQty is float)
+        && data.nextQty >= 0
+        && data.nextQty <= 100000
+        && data.unit is string
+        && data.unit in ['kg', 'liter', 'piece', 'packet', 'cylinder']
+        && optNullStr(data, 'reason', 200)
+        && optNullId(data, 'bazarEntryId')
+        && idF(data, 'actorUid')
+        && name100(data, 'actorName')
+        && tsF(data, 'createdAt');
+    }
+    function isValidFoodRatingCreateTotals(messId, ratingId) {
+      let bAfter = getAfter(/databases/$(database)/documents/messes/$(messId)/foodRatings/$(ratingId)/ballots/$(request.auth.uid)).data;
+      return !exists(/databases/$(database)/documents/messes/$(messId)/foodRatings/$(ratingId)/ballots/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/messes/$(messId)/foodRatings/$(ratingId)/ballots/$(request.auth.uid))
+        && incoming().totalRatings == 1
+        && incoming().sumStars == bAfter.stars;
+    }
+    function isValidFoodRatingUpdateTotals(messId, ratingId) {
+      let ballotExistsBefore = exists(/databases/$(database)/documents/messes/$(messId)/foodRatings/$(ratingId)/ballots/$(request.auth.uid));
+      let bAfter = getAfter(/databases/$(database)/documents/messes/$(messId)/foodRatings/$(ratingId)/ballots/$(request.auth.uid)).data;
+      return existsAfter(/databases/$(database)/documents/messes/$(messId)/foodRatings/$(ratingId)/ballots/$(request.auth.uid))
+        && (
+          (!ballotExistsBefore
+            && incoming().totalRatings == existing().totalRatings + 1
+            && incoming().sumStars == existing().sumStars + bAfter.stars)
+          || (ballotExistsBefore
+            && incoming().totalRatings == existing().totalRatings
+            && incoming().sumStars == existing().sumStars - get(/databases/$(database)/documents/messes/$(messId)/foodRatings/$(ratingId)/ballots/$(request.auth.uid)).data.stars + bAfter.stars)
+        );
+    }
+    function isValidRepairCostMap(rc) {
+      return rc is map
+        && keysAll(rc, ['amount', 'payer', 'fixedCostCreated'])
+        && keysOnly(rc, ['amount', 'payer', 'payerMemberId', 'payerMemberName', 'fixedCostCreated'])
+        && (rc.amount is int || rc.amount is float)
+        && rc.amount >= 1
+        && rc.amount <= 10000000
+        && rc.payer is string
+        && rc.payer in ['fund', 'member', 'landlord']
+        && optNullId(rc, 'payerMemberId')
+        && optNullStr(rc, 'payerMemberName', 100)
+        && rc.fixedCostCreated is bool
+        && (rc.payer != 'member' || (rc.payerMemberId is string && isValidId(rc.payerMemberId)));
+    }
+    function isValidComplaint(data, messId) {
+      return keysAll(data, [
+          'messId',
+          'title',
+          'description',
+          'category',
+          'urgency',
+          'status',
+          'raisedByMemberId',
+          'raisedByName',
+          'enteredByUid',
+          'enteredForOffline',
+          'raiserConfirmed',
+          'linkedFixedCostVoided',
+          'createdAt',
+          'updatedAt'
+        ])
+        && keysOnly(data, [
+          'messId',
+          'title',
+          'description',
+          'category',
+          'urgency',
+          'status',
+          'photoUrl',
+          'raisedByMemberId',
+          'raisedByUid',
+          'raisedByName',
+          'enteredByUid',
+          'enteredForOffline',
+          'assignedToType',
+          'assignedToMemberId',
+          'assignedToUid',
+          'assignedToName',
+          'expectedDate',
+          'resolutionNote',
+          'resolvedByUid',
+          'resolvedByName',
+          'resolvedAt',
+          'raiserConfirmed',
+          'raiserConfirmedBy',
+          'raiserConfirmedAt',
+          'repairCost',
+          'linkedFixedCostId',
+          'linkedFixedCostMonthKey',
+          'linkedFixedCostVoided',
+          'linkedFixedCostVoidReason',
+          'createdAt',
+          'updatedAt'
+        ])
+        && dataMess(data, messId)
+        && strRange(data.title, 1, 120)
+        && data.description is string
+        && data.description.size() <= 1000
+        && data.category is string
+        && data.category in ['water', 'electricity', 'wifi', 'cleaning', 'cooking', 'room', 'other']
+        && data.urgency is string
+        && data.urgency in ['normal', 'urgent']
+        && data.status is string
+        && data.status in ['open', 'in_progress', 'resolved']
+        && (!('photoUrl' in data) || data.photoUrl == null || isValidHttpsUrl(data.photoUrl))
+        && idF(data, 'raisedByMemberId')
+        && optNullId(data, 'raisedByUid')
+        && name100(data, 'raisedByName')
+        && idF(data, 'enteredByUid')
+        && data.enteredForOffline is bool
+        && (!('assignedToType' in data) || data.assignedToType == null || (data.assignedToType is string && data.assignedToType in ['member', 'external']))
+        && optNullId(data, 'assignedToMemberId')
+        && optNullId(data, 'assignedToUid')
+        && optNullStr(data, 'assignedToName', 100)
+        && (!('expectedDate' in data) || data.expectedDate == null || isValidYMD(data.expectedDate))
+        && optNullStr(data, 'resolutionNote', 500)
+        && optNullId(data, 'resolvedByUid')
+        && optNullStr(data, 'resolvedByName', 100)
+        && optNullTs(data, 'resolvedAt')
+        && data.raiserConfirmed is bool
+        && optNullId(data, 'raiserConfirmedBy')
+        && optNullTs(data, 'raiserConfirmedAt')
+        && (!('repairCost' in data) || data.repairCost == null || isValidRepairCostMap(data.repairCost))
+        && optNullId(data, 'linkedFixedCostId')
+        && (!('linkedFixedCostMonthKey' in data) || data.linkedFixedCostMonthKey == null || isValidMonthKey(data.linkedFixedCostMonthKey))
+        && data.linkedFixedCostVoided is bool
+        && optNullStr(data, 'linkedFixedCostVoidReason', 200)
+        && tsF(data, 'createdAt')
+        && tsF(data, 'updatedAt');
+    }
+    function isValidComplaintNote(data, messId, complaintId) {
+      return keysAll(data, [
+          'messId',
+          'complaintId',
+          'text',
+          'kind',
+          'authorUid',
+          'authorName',
+          'authorRole',
+          'createdAt'
+        ])
+        && keysOnly(data, [
+          'messId',
+          'complaintId',
+          'text',
+          'kind',
+          'authorUid',
+          'authorName',
+          'authorRole',
+          'createdAt'
+        ])
+        && dataMess(data, messId)
+        && data.complaintId == complaintId
+        && strRange(data.text, 1, 500)
+        && data.kind is string
+        && data.kind in ['progress', 'comment', 'system']
+        && idF(data, 'authorUid')
+        && name100(data, 'authorName')
+        && data.authorRole is string
+        && data.authorRole in ['manager', 'helper', 'member']
+        && tsF(data, 'createdAt');
+    }
+    function isValidVisitorLog(data, messId) {
+      return keysAll(data, [
+          'messId',
+          'guestName',
+          'hostMemberId',
+          'hostName',
+          'date',
+          'inTime',
+          'overnight',
+          'guestMealLinked',
+          'createdBy',
+          'createdByName',
+          'createdAt',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && keysOnly(data, [
+          'messId',
+          'guestName',
+          'hostMemberId',
+          'hostUid',
+          'hostName',
+          'date',
+          'inTime',
+          'outTime',
+          'outDate',
+          'overnight',
+          'note',
+          'guestMealLinked',
+          'guestMealDate',
+          'guestMealType',
+          'guestMealEntryId',
+          'guestMealRequestId',
+          'createdBy',
+          'createdByName',
+          'createdAt',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && dataMess(data, messId)
+        && name100(data, 'guestName')
+        && idF(data, 'hostMemberId')
+        && optNullId(data, 'hostUid')
+        && name100(data, 'hostName')
+        && isValidYMD(data.date)
+        && isValidHHMM(data.inTime)
+        && (!('outTime' in data) || data.outTime == null || isValidHHMM(data.outTime))
+        && (!('outDate' in data) || data.outDate == null || isValidYMD(data.outDate))
+        && data.overnight is bool
+        && optNullStr(data, 'note', 200)
+        && data.guestMealLinked is bool
+        && (!('guestMealDate' in data) || data.guestMealDate == null || isValidYMD(data.guestMealDate))
+        && (!('guestMealType' in data) || data.guestMealType == null || (data.guestMealType is string && data.guestMealType in ['breakfast', 'lunch', 'dinner']))
+        && optNullId(data, 'guestMealEntryId')
+        && optNullId(data, 'guestMealRequestId')
+        && idF(data, 'createdBy')
+        && name100(data, 'createdByName')
+        && tsF(data, 'createdAt')
+        && idF(data, 'updatedBy')
+        && tsF(data, 'updatedAt');
+    }
+    function isValidAdvanceSummary(data, messId, docMemberId) {
+      return keysAll(data, [
+          'messId',
+          'memberId',
+          'memberName',
+          'totalHeld',
+          'originalAmount',
+          'refundedTotal',
+          'reversedTotal',
+          'status',
+          'method',
+          'date',
+          'createdBy',
+          'createdAt',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && keysOnly(data, [
+          'messId',
+          'memberId',
+          'memberUid',
+          'memberName',
+          'totalHeld',
+          'originalAmount',
+          'refundedTotal',
+          'reversedTotal',
+          'status',
+          'method',
+          'trxId',
+          'date',
+          'note',
+          'createdBy',
+          'createdAt',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && dataMess(data, messId)
+        && idF(data, 'memberId')
+        && data.memberId == docMemberId
+        && optNullId(data, 'memberUid')
+        && name100(data, 'memberName')
+        && (data.totalHeld is int || data.totalHeld is float)
+        && data.totalHeld >= 0 && data.totalHeld <= 10000000
+        && (data.originalAmount is int || data.originalAmount is float)
+        && data.originalAmount >= 0 && data.originalAmount <= 10000000
+        && (data.refundedTotal is int || data.refundedTotal is float)
+        && data.refundedTotal >= 0 && data.refundedTotal <= 10000000
+        && (data.reversedTotal is int || data.reversedTotal is float)
+        && data.reversedTotal >= 0 && data.reversedTotal <= 10000000
+        && data.status is string
+        && data.status in ['held', 'partial_refund', 'refunded']
+        && data.method is string
+        && data.method in ['cash', 'bkash', 'nagad', 'rocket', 'bank', 'other']
+        && optNullStr(data, 'trxId', 40)
+        && isValidYMD(data.date)
+        && optNullStr(data, 'note', 300)
+        && idF(data, 'createdBy')
+        && tsF(data, 'createdAt')
+        && idF(data, 'updatedBy')
+        && tsF(data, 'updatedAt');
+    }
+    function isValidAdvanceEntry(data, messId) {
+      return keysAll(data, [
+          'messId',
+          'memberId',
+          'type',
+          'amount',
+          'signedDelta',
+          'date',
+          'method',
+          'createdBy',
+          'createdByName',
+          'createdAt'
+        ])
+        && keysOnly(data, [
+          'messId',
+          'memberId',
+          'memberUid',
+          'type',
+          'amount',
+          'signedDelta',
+          'date',
+          'method',
+          'trxId',
+          'note',
+          'reason',
+          'reversesEntryId',
+          'settlementId',
+          'createdBy',
+          'createdByName',
+          'createdAt'
+        ])
+        && dataMess(data, messId)
+        && idF(data, 'memberId')
+        && optNullId(data, 'memberUid')
+        && data.type is string
+        && data.type in ['deposit', 'refund', 'reversal', 'exit_refund']
+        && (data.amount is int || data.amount is float)
+        && data.amount > 0 && data.amount <= 10000000
+        && (data.signedDelta is int || data.signedDelta is float)
+        && data.signedDelta != 0 && data.signedDelta >= -10000000 && data.signedDelta <= 10000000
+        && isValidYMD(data.date)
+        && data.method is string
+        && data.method in ['cash', 'bkash', 'nagad', 'rocket', 'bank', 'other']
+        && optNullStr(data, 'trxId', 40)
+        && optNullStr(data, 'note', 300)
+        && optNullStr(data, 'reason', 300)
+        && optNullId(data, 'reversesEntryId')
+        && optNullId(data, 'settlementId')
+        && (data.type != 'reversal' || (strRange(data.reason, 2, 300) && idF(data, 'reversesEntryId')))
+        && idF(data, 'createdBy')
+        && name100(data, 'createdByName')
+        && tsF(data, 'createdAt');
+    }
+    function isValidExitSettlement(data, messId) {
+      return keysAll(data, [
+          'messId',
+          'memberId',
+          'memberName',
+          'joinDate',
+          'leaveDate',
+          'monthKey',
+          'daysPresent',
+          'monthTotalDays',
+          'mealsUpToLeave',
+          'mealRateUpToToday',
+          'mealCost',
+          'fixedShare',
+          'finesTotal',
+          'depositsTotal',
+          'ownBazarTotal',
+          'ownFixedPaidTotal',
+          'carryForward',
+          'monthlyNetBalance',
+          'advanceHeldBefore',
+          'advanceRefundDue',
+          'finalNetAmount',
+          'previousBed',
+          'status',
+          'confirmedBy',
+          'confirmedByName',
+          'confirmedAt',
+          'memberConfirmed',
+          'createdAt',
+          'updatedAt'
+        ])
+        && keysOnly(data, [
+          'messId',
+          'memberId',
+          'memberUid',
+          'memberName',
+          'joinDate',
+          'leaveDate',
+          'reason',
+          'monthKey',
+          'daysPresent',
+          'monthTotalDays',
+          'mealsUpToLeave',
+          'mealRateUpToToday',
+          'mealCost',
+          'fixedShare',
+          'fixedProRataNote',
+          'finesTotal',
+          'depositsTotal',
+          'ownBazarTotal',
+          'ownFixedPaidTotal',
+          'carryForward',
+          'monthlyNetBalance',
+          'advanceHeldBefore',
+          'advanceRefundDue',
+          'finalNetAmount',
+          'previousRoomId',
+          'previousRoomName',
+          'previousBed',
+          'toLetDraftId',
+          'status',
+          'confirmedBy',
+          'confirmedByName',
+          'confirmedAt',
+          'memberConfirmed',
+          'memberConfirmedBy',
+          'memberConfirmedAt',
+          'undoneReason',
+          'undoneBy',
+          'undoneByName',
+          'undoneAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && dataMess(data, messId)
+        && idF(data, 'memberId')
+        && optNullId(data, 'memberUid')
+        && name100(data, 'memberName')
+        && isValidYMD(data.joinDate)
+        && isValidYMD(data.leaveDate)
+        && data.leaveDate >= data.joinDate
+        && optNullStr(data, 'reason', 300)
+        && isValidMonthKey(data.monthKey)
+        && data.daysPresent is int && data.daysPresent >= 0 && data.daysPresent <= 31
+        && data.monthTotalDays is int && data.monthTotalDays >= 1 && data.monthTotalDays <= 31
+        && (data.mealsUpToLeave is int || data.mealsUpToLeave is float) && data.mealsUpToLeave >= 0 && data.mealsUpToLeave <= 100000
+        && (data.mealRateUpToToday is int || data.mealRateUpToToday is float) && data.mealRateUpToToday >= 0 && data.mealRateUpToToday <= 1000000
+        && (data.mealCost is int || data.mealCost is float) && data.mealCost >= 0 && data.mealCost <= 10000000
+        && (data.fixedShare is int || data.fixedShare is float) && data.fixedShare >= -10000000 && data.fixedShare <= 10000000
+        && optNullStr(data, 'fixedProRataNote', 200)
+        && (data.finesTotal is int || data.finesTotal is float) && data.finesTotal >= 0 && data.finesTotal <= 10000000
+        && (data.depositsTotal is int || data.depositsTotal is float) && data.depositsTotal >= 0 && data.depositsTotal <= 10000000
+        && (data.ownBazarTotal is int || data.ownBazarTotal is float) && data.ownBazarTotal >= 0 && data.ownBazarTotal <= 10000000
+        && (data.ownFixedPaidTotal is int || data.ownFixedPaidTotal is float) && data.ownFixedPaidTotal >= 0 && data.ownFixedPaidTotal <= 10000000
+        && (data.carryForward is int || data.carryForward is float) && data.carryForward >= -10000000 && data.carryForward <= 10000000
+        && (data.monthlyNetBalance is int || data.monthlyNetBalance is float) && data.monthlyNetBalance >= -10000000 && data.monthlyNetBalance <= 10000000
+        && (data.advanceHeldBefore is int || data.advanceHeldBefore is float) && data.advanceHeldBefore >= 0 && data.advanceHeldBefore <= 10000000
+        && (data.advanceRefundDue is int || data.advanceRefundDue is float) && data.advanceRefundDue >= 0 && data.advanceRefundDue <= 10000000
+        && (data.finalNetAmount is int || data.finalNetAmount is float) && data.finalNetAmount >= -10000000 && data.finalNetAmount <= 10000000
+        && optNullId(data, 'previousRoomId')
+        && optNullStr(data, 'previousRoomName', 100)
+        && strMax(data.previousBed, 40)
+        && optNullId(data, 'toLetDraftId')
+        && data.status is string
+        && data.status in ['confirmed', 'undone']
+        && idF(data, 'confirmedBy')
+        && name100(data, 'confirmedByName')
+        && tsF(data, 'confirmedAt')
+        && data.memberConfirmed is bool
+        && optNullId(data, 'memberConfirmedBy')
+        && optNullTs(data, 'memberConfirmedAt')
+        && optNullStr(data, 'undoneReason', 300)
+        && optNullId(data, 'undoneBy')
+        && optNullStr(data, 'undoneByName', 100)
+        && optNullTs(data, 'undoneAt')
+        && tsF(data, 'createdAt')
+        && tsF(data, 'updatedAt');
+    }
+    function isValidToLetDraft(data, messId) {
+      return keysAll(data, [
+          'messId',
+          'settlementId',
+          'memberId',
+          'memberName',
+          'bed',
+          'availableFrom',
+          'title',
+          'note',
+          'status',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && keysOnly(data, [
+          'messId',
+          'settlementId',
+          'memberId',
+          'memberName',
+          'roomId',
+          'roomName',
+          'bed',
+          'monthlyRentEstimate',
+          'availableFrom',
+          'title',
+          'note',
+          'status',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && dataMess(data, messId)
+        && idF(data, 'settlementId')
+        && idF(data, 'memberId')
+        && name100(data, 'memberName')
+        && optNullId(data, 'roomId')
+        && optNullStr(data, 'roomName', 100)
+        && strMax(data.bed, 40)
+        && (!('monthlyRentEstimate' in data) || data.monthlyRentEstimate == null || ((data.monthlyRentEstimate is int || data.monthlyRentEstimate is float) && data.monthlyRentEstimate >= 0 && data.monthlyRentEstimate <= 1000000))
+        && isValidYMD(data.availableFrom)
+        && strRange(data.title, 1, 160)
+        && strMax(data.note, 500)
+        && data.status is string
+        && data.status in ['draft', 'cancelled']
+        && idF(data, 'createdBy')
+        && tsF(data, 'createdAt')
+        && tsF(data, 'updatedAt');
+    }
     match /users/{userId} {
       allow get: if (isOwner(userId) || isPlatformAdmin()) && isValidId(userId);
       allow list: if isPlatformAdmin();
@@ -2973,6 +3710,8 @@ service cloud.firestore {
                 'source',
                 'note',
                 'receiptUrl',
+                'stockLinks',
+                'stockApplied',
                 'updatedBy',
                 'updatedAt'
               ]))
@@ -2983,6 +3722,7 @@ service cloud.firestore {
               && onlyChanged([
                 'status',
                 'approvedBy',
+                'stockApplied',
                 'updatedBy',
                 'updatedAt'
               ]))
@@ -2992,6 +3732,7 @@ service cloud.firestore {
               && onlyChanged([
                 'status',
                 'voidReason',
+                'stockApplied',
                 'updatedBy',
                 'updatedAt'
               ]))
@@ -3001,6 +3742,7 @@ service cloud.firestore {
               && onlyChanged([
                 'status',
                 'voidReason',
+                'stockApplied',
                 'updatedBy',
                 'updatedAt'
               ]))
@@ -3051,7 +3793,7 @@ service cloud.firestore {
         allow delete: if isSignedIn()
           && isMessActive(messId)
           && (
-            isMessManager(messId)
+            isMessManagerOrHelper(messId)
             || (isActiveMessMember(messId) && exMine('addedBy'))
           );
       }
@@ -3171,6 +3913,11 @@ service cloud.firestore {
           && optNull(incoming(), 'voidReason')
           && isMonthOpen(messId, incoming().monthKey)
           && (
+            !('linkedComplaintId' in incoming())
+            || incoming().linkedComplaintId == null
+            || exists(/databases/$(database)/documents/messes/$(messId)/complaints/$(incoming().linkedComplaintId))
+          )
+          && (
             incoming().paidFrom != 'member'
             || memberExists(messId, incoming().paidByMemberId)
           );
@@ -3288,7 +4035,7 @@ service cloud.firestore {
         allow get, list: if isMessMember(messId)
           && (
             isMessManager(messId)
-            || resource.data.type in ['month', 'settings', 'notice', 'duty', 'chat', 'poll', 'meeting']
+            || resource.data.type in ['month', 'settings', 'notice', 'duty', 'chat', 'poll', 'meeting', 'menu', 'inventory', 'complaint', 'visitor']
             || ('memberId' in resource.data && resource.data.memberId == request.auth.uid)
           );
         allow create: if isSignedIn()
@@ -4377,6 +5124,415 @@ service cloud.firestore {
           && mine('sentBy')
           && nowTs('sentAt');
       }
+      match /menu/{docId} {
+        allow get, list: if canReadMess(messId);
+        allow create, update: if docId == 'weekly'
+          && canAccessMess(messId)
+          && isMessManagerOrHelper(messId)
+          && isValidWeeklyMenu(incoming(), messId)
+          && mine('updatedBy')
+          && nowTs('updatedAt');
+      }
+      match /menuOverrides/{dateYMD} {
+        allow get, list: if canReadMess(messId);
+        allow create, update: if isValidYMD(dateYMD)
+          && canAccessMess(messId)
+          && isMessManagerOrHelper(messId)
+          && isValidMenuOverride(incoming(), messId, dateYMD)
+          && mine('updatedBy')
+          && nowTs('updatedAt');
+        allow delete: if isValidYMD(dateYMD)
+          && canAccessMess(messId)
+          && isMessManagerOrHelper(messId);
+      }
+      match /foodRatings/{ratingId} {
+        allow get, list: if canReadMess(messId);
+        allow create: if canAccessMess(messId)
+          && !isOfflineMessMember(messId, request.auth.uid)
+          && isValidFoodRatingAggregate(incoming(), messId, ratingId)
+          && incoming().date <= dhakaTodayYMD()
+          && nowTs('updatedAt')
+          && isValidFoodRatingCreateTotals(messId, ratingId);
+        allow update: if canAccessMess(messId)
+          && !isOfflineMessMember(messId, request.auth.uid)
+          && isValidFoodRatingAggregate(incoming(), messId, ratingId)
+          && sameField('messId')
+          && sameField('date')
+          && sameField('meal')
+          && existing().date <= dhakaTodayYMD()
+          && nowTs('updatedAt')
+          && isValidFoodRatingUpdateTotals(messId, ratingId);
+        match /ballots/{uid} {
+          allow get: if isSignedIn()
+            && isValidId(uid)
+            && uid == request.auth.uid
+            && isActiveMessMember(messId);
+          allow create: if canAccessMess(messId)
+            && !isOfflineMessMember(messId, request.auth.uid)
+            && isValidId(uid)
+            && uid == request.auth.uid
+            && isValidFoodRatingBallot(incoming(), uid)
+            && nowTs('createdAt')
+            && nowTs('updatedAt')
+            && existsAfter(/databases/$(database)/documents/messes/$(messId)/foodRatings/$(ratingId));
+          allow update: if canAccessMess(messId)
+            && !isOfflineMessMember(messId, request.auth.uid)
+            && isValidId(uid)
+            && uid == request.auth.uid
+            && isValidFoodRatingBallot(incoming(), uid)
+            && sameField('uid')
+            && sameField('createdAt')
+            && nowTs('updatedAt')
+            && existsAfter(/databases/$(database)/documents/messes/$(messId)/foodRatings/$(ratingId));
+        }
+      }
+      match /inventory/{itemId} {
+        allow get, list: if canReadMess(messId);
+        allow create: if canAccessMess(messId)
+          && isMessManagerOrHelper(messId)
+          && isValidInventoryItem(incoming(), messId)
+          && mine('createdBy')
+          && nowTs('createdAt')
+          && mine('updatedBy')
+          && nowTs('updatedAt');
+        allow update: if canAccessMess(messId)
+          && isMessManagerOrHelper(messId)
+          && isValidInventoryItem(incoming(), messId)
+          && sameField('messId')
+          && sameField('createdBy')
+          && sameField('createdAt')
+          && mine('updatedBy')
+          && nowTs('updatedAt');
+        allow delete: if canAccessMess(messId)
+          && isMessManagerOrHelper(messId);
+        match /logs/{logId} {
+          allow get, list: if canReadMess(messId);
+          allow create: if canAccessMess(messId)
+            && isMessManagerOrHelper(messId)
+            && isValidInventoryLog(incoming(), messId, itemId)
+            && mine('actorUid')
+            && nowTs('createdAt');
+        }
+      }
+      match /complaints/{complaintId} {
+        allow get, list: if canReadMess(messId);
+        allow create: if canAccessMess(messId)
+          && isActiveMessMember(messId)
+          && isValidComplaint(incoming(), messId)
+          && mine('enteredByUid')
+          && nowTs('createdAt')
+          && nowTs('updatedAt')
+          && inSt('open')
+          && optNull(incoming(), 'assignedToType')
+          && optNull(incoming(), 'assignedToMemberId')
+          && optNull(incoming(), 'assignedToUid')
+          && optNull(incoming(), 'assignedToName')
+          && optNull(incoming(), 'expectedDate')
+          && optNull(incoming(), 'resolutionNote')
+          && optNull(incoming(), 'resolvedByUid')
+          && optNull(incoming(), 'resolvedByName')
+          && optNull(incoming(), 'resolvedAt')
+          && incoming().raiserConfirmed == false
+          && optNull(incoming(), 'raiserConfirmedBy')
+          && optNull(incoming(), 'raiserConfirmedAt')
+          && optNull(incoming(), 'repairCost')
+          && optNull(incoming(), 'linkedFixedCostId')
+          && optNull(incoming(), 'linkedFixedCostMonthKey')
+          && incoming().linkedFixedCostVoided == false
+          && optNull(incoming(), 'linkedFixedCostVoidReason')
+          && memberExists(messId, incoming().raisedByMemberId)
+          && (
+            (incoming().enteredForOffline == false
+              && incoming().raisedByUid == request.auth.uid)
+            || (isMessManagerOrHelper(messId)
+              && incoming().enteredForOffline == true
+              && optNull(incoming(), 'raisedByUid')
+              && isOfflineMessMember(messId, incoming().raisedByMemberId))
+          );
+        allow update: if canAccessMess(messId)
+          && isActiveMessMember(messId)
+          && isValidComplaint(incoming(), messId)
+          && sameField('messId')
+          && sameField('raisedByMemberId')
+          && sameField('raisedByUid')
+          && sameField('raisedByName')
+          && sameField('enteredByUid')
+          && sameField('enteredForOffline')
+          && sameField('createdAt')
+          && nowTs('updatedAt')
+          && (
+            (isMessManagerOrHelper(messId)
+              && sameField('raiserConfirmed')
+              && sameField('raiserConfirmedBy')
+              && sameField('raiserConfirmedAt')
+              && onlyChanged([
+                'status',
+                'assignedToType',
+                'assignedToMemberId',
+                'assignedToUid',
+                'assignedToName',
+                'expectedDate',
+                'resolutionNote',
+                'resolvedByUid',
+                'resolvedByName',
+                'resolvedAt',
+                'repairCost',
+                'linkedFixedCostId',
+                'linkedFixedCostMonthKey',
+                'linkedFixedCostVoided',
+                'linkedFixedCostVoidReason',
+                'updatedAt'
+              ])
+              && (
+                sameField('status')
+                || (exSt('open') && (inSt('in_progress') || inSt('resolved')))
+                || (exSt('in_progress') && inSt('resolved'))
+                || (exSt('resolved') && inSt('in_progress'))
+              )
+              && (incoming().status != 'resolved'
+                || (tsF(incoming(), 'resolvedAt') && idF(incoming(), 'resolvedByUid')))
+              && (
+                !('linkedFixedCostId' in incoming())
+                || incoming().linkedFixedCostId == null
+                || isMessManager(messId)
+              )
+              && (
+                !incoming().linkedFixedCostVoided
+                || existing().linkedFixedCostVoided == true
+                || isMessManager(messId)
+              ))
+            || (exSt('resolved')
+              && existing().raiserConfirmed == false
+              && incoming().raiserConfirmed == true
+              && mine('raiserConfirmedBy')
+              && nowTs('raiserConfirmedAt')
+              && onlyChanged(['raiserConfirmed', 'raiserConfirmedBy', 'raiserConfirmedAt', 'updatedAt'])
+              && (
+                exMine('raisedByUid')
+                || (existing().enteredForOffline == true && isMessManagerOrHelper(messId))
+              ))
+          );
+        match /notes/{noteId} {
+          allow get, list: if canReadMess(messId);
+          allow create: if canAccessMess(messId)
+            && isActiveMessMember(messId)
+            && isValidComplaintNote(incoming(), messId, complaintId)
+            && mine('authorUid')
+            && nowTs('createdAt')
+            && (
+              isMessManagerOrHelper(messId)
+              || (
+                get(/databases/$(database)/documents/messes/$(messId)/complaints/$(complaintId)).data.raisedByUid == request.auth.uid
+                && incoming().kind == 'comment'
+                && incoming().authorRole == 'member'
+              )
+            );
+        }
+      }
+      match /visitorLogs/{logId} {
+        allow get, list: if isSignedIn() && isMessMember(messId);
+        allow create: if canAccessMess(messId)
+          && isActiveMessMember(messId)
+          && isValidVisitorLog(incoming(), messId)
+          && mine('createdBy')
+          && mine('updatedBy')
+          && nowTs('createdAt')
+          && nowTs('updatedAt')
+          && incoming().guestMealLinked == false
+          && optNull(incoming(), 'guestMealDate')
+          && optNull(incoming(), 'guestMealType')
+          && optNull(incoming(), 'guestMealEntryId')
+          && optNull(incoming(), 'guestMealRequestId')
+          && memberExists(messId, incoming().hostMemberId)
+          && (
+            isMessManagerOrHelper(messId)
+            || (incoming().hostUid == request.auth.uid
+              && memberData(messId, incoming().hostMemberId).uid == request.auth.uid)
+          );
+        allow update: if canAccessMess(messId)
+          && isActiveMessMember(messId)
+          && isValidVisitorLog(incoming(), messId)
+          && sameField('messId')
+          && sameField('createdBy')
+          && sameField('createdByName')
+          && sameField('createdAt')
+          && mine('updatedBy')
+          && nowTs('updatedAt')
+          && memberExists(messId, incoming().hostMemberId)
+          && (
+            isMessManagerOrHelper(messId)
+            || (exMine('hostUid')
+              && sameField('hostUid')
+              && sameField('hostMemberId'))
+          )
+          && (
+            (sameField('guestMealLinked')
+              && sameField('guestMealDate')
+              && sameField('guestMealType')
+              && sameField('guestMealEntryId')
+              && sameField('guestMealRequestId'))
+            || (existing().guestMealLinked == false
+              && incoming().guestMealLinked == true
+              && incoming().guestMealDate is string
+              && isValidYMD(incoming().guestMealDate)
+              && incoming().guestMealType is string
+              && incoming().guestMealType in ['breakfast', 'lunch', 'dinner']
+              && isDateMonthOpen(messId, incoming().guestMealDate)
+              && isDateWithinMembership(messId, existing().hostMemberId, incoming().guestMealDate)
+              && (
+                (incoming().guestMealEntryId == incoming().guestMealDate + '_' + existing().hostMemberId
+                  && optNull(incoming(), 'guestMealRequestId')
+                  && existsAfter(/databases/$(database)/documents/messes/$(messId)/meals/$(incoming().guestMealEntryId)))
+                || (incoming().guestMealRequestId is string
+                  && isValidId(incoming().guestMealRequestId)
+                  && optNull(incoming(), 'guestMealEntryId')
+                  && existsAfter(/databases/$(database)/documents/messes/$(messId)/mealRequests/$(incoming().guestMealRequestId)))
+              ))
+          );
+      }
+      match /advances/{memberId} {
+        allow get, list: if isSignedIn()
+          && isMessMember(messId)
+          && (
+            isMessManager(messId)
+            || resource.data.memberUid == request.auth.uid
+            || ('previousMemberId' in memberData(messId, request.auth.uid)
+              && resource.data.memberId == memberData(messId, request.auth.uid).previousMemberId)
+          );
+        allow create: if canAccessMess(messId)
+          && isMessManager(messId)
+          && isValidAdvanceSummary(incoming(), messId, memberId)
+          && memberExists(messId, memberId)
+          && mine('createdBy')
+          && mine('updatedBy')
+          && nowTs('createdAt')
+          && nowTs('updatedAt');
+        allow update: if canAccessMess(messId)
+          && isMessManager(messId)
+          && isValidAdvanceSummary(incoming(), messId, memberId)
+          && sameField('messId')
+          && sameField('memberId')
+          && sameField('createdBy')
+          && sameField('createdAt')
+          && mine('updatedBy')
+          && nowTs('updatedAt');
+        allow delete: if false;
+      }
+      match /advanceEntries/{entryId} {
+        allow get, list: if isSignedIn()
+          && isMessMember(messId)
+          && (
+            isMessManager(messId)
+            || resource.data.memberUid == request.auth.uid
+            || ('previousMemberId' in memberData(messId, request.auth.uid)
+              && resource.data.memberId == memberData(messId, request.auth.uid).previousMemberId)
+          );
+        allow create: if canAccessMess(messId)
+          && isMessManager(messId)
+          && isValidAdvanceEntry(incoming(), messId)
+          && memberExists(messId, incoming().memberId)
+          && mine('createdBy')
+          && nowTs('createdAt');
+        allow update, delete: if false;
+      }
+      match /exitSettlements/{settlementId} {
+        allow get, list: if isSignedIn()
+          && isMessMember(messId)
+          && (
+            isMessManager(messId)
+            || resource.data.memberUid == request.auth.uid
+            || ('previousMemberId' in memberData(messId, request.auth.uid)
+              && resource.data.memberId == memberData(messId, request.auth.uid).previousMemberId)
+          );
+        allow create: if canAccessMess(messId)
+          && isMessManager(messId)
+          && isValidExitSettlement(incoming(), messId)
+          && memberExists(messId, incoming().memberId)
+          && incoming().memberId != request.auth.uid
+          && memberData(messId, incoming().memberId).role != 'manager'
+          && inSt('confirmed')
+          && mine('confirmedBy')
+          && nowTs('confirmedAt')
+          && nowTs('createdAt')
+          && nowTs('updatedAt')
+          && incoming().memberConfirmed == false
+          && optNull(incoming(), 'memberConfirmedBy')
+          && optNull(incoming(), 'memberConfirmedAt')
+          && optNull(incoming(), 'undoneReason')
+          && optNull(incoming(), 'undoneBy')
+          && optNull(incoming(), 'undoneByName')
+          && optNull(incoming(), 'undoneAt')
+          && isDateMonthOpen(messId, incoming().leaveDate);
+        allow update: if isSignedIn()
+          && isMessActive(messId)
+          && isValidExitSettlement(incoming(), messId)
+          && sameField('messId')
+          && sameField('memberId')
+          && sameField('confirmedBy')
+          && sameField('confirmedAt')
+          && sameField('createdAt')
+          && nowTs('updatedAt')
+          && (
+            (isMessManager(messId)
+              && exSt('confirmed')
+              && inSt('undone')
+              && strRange(incoming().undoneReason, 2, 300)
+              && mine('undoneBy')
+              && nowTs('undoneAt')
+              && request.time <= existing().confirmedAt + duration.value(7, 'd')
+              && onlyChanged([
+                'status',
+                'undoneReason',
+                'undoneBy',
+                'undoneByName',
+                'undoneAt',
+                'updatedAt'
+              ]))
+            || (isMessMember(messId)
+              && (
+                existing().memberUid == request.auth.uid
+                || ('previousMemberId' in memberData(messId, request.auth.uid)
+                  && existing().memberId == memberData(messId, request.auth.uid).previousMemberId)
+              )
+              && exSt('confirmed')
+              && existing().memberConfirmed == false
+              && incoming().memberConfirmed == true
+              && mine('memberConfirmedBy')
+              && nowTs('memberConfirmedAt')
+              && onlyChanged([
+                'memberConfirmed',
+                'memberConfirmedBy',
+                'memberConfirmedAt',
+                'updatedAt'
+              ]))
+            || (isMessManager(messId)
+              && existing().memberUid == null
+              && incoming().memberUid != null
+              && onlyChanged(['memberUid', 'updatedAt']))
+          );
+        allow delete: if false;
+      }
+      match /toLetDrafts/{draftId} {
+        allow get, list: if isSignedIn() && isMessManager(messId);
+        allow create: if canAccessMess(messId)
+          && isMessManager(messId)
+          && isValidToLetDraft(incoming(), messId)
+          && inSt('draft')
+          && mine('createdBy')
+          && nowTs('createdAt')
+          && nowTs('updatedAt');
+        allow update: if canAccessMess(messId)
+          && isMessManager(messId)
+          && isValidToLetDraft(incoming(), messId)
+          && sameField('messId')
+          && sameField('settlementId')
+          && sameField('memberId')
+          && sameField('createdBy')
+          && sameField('createdAt')
+          && nowTs('updatedAt')
+          && onlyChanged(['title', 'note', 'monthlyRentEstimate', 'availableFrom', 'status', 'updatedAt']);
+        allow delete: if canAccessMess(messId) && isMessManager(messId);
+      }
     }
     match /invites/{code} {
       allow get: if isValidInviteCode(code);
@@ -4572,7 +5728,8 @@ service cloud.firestore {
                 'bazar_reminder_eve',
                 'bazar_reminder_morning',
                 'bazar_reminder_manager_tomorrow',
-                'bazar_unbooked_tomorrow'
+                'bazar_unbooked_tomorrow',
+                'low_stock_alert'
               ])
               || (incoming().type == 'meal' && incoming().titleKey in [
                 'meal_survey_new',

@@ -34,7 +34,8 @@ export type NotificationType =
   | 'chat'
   | 'poll'
   | 'meeting'
-  | 'settlement';
+  | 'settlement'
+  | 'complaint';
 
 export interface NotificationLink {
   tab: 'home' | 'meal' | 'bazar' | 'hisab' | 'more';
@@ -138,6 +139,17 @@ const NOTIFICATION_TITLES: Record<string, { bn: string; en: string }> = {
   low_fund_alert: { bn: 'ফান্ডে টাকা কমে গেছে', en: 'Mess fund is running low' },
   budget_cap_80: { bn: 'বাজেটের 80% খরচ হয়ে গেছে', en: '80% of bazar budget used' },
   budget_cap_100: { bn: 'বাজেট শেষ হয়ে গেছে', en: 'Bazar budget fully used' },
+  menu_updated: { bn: 'সাপ্তাহিক মেনু আপডেট হয়েছে', en: 'Weekly menu updated' },
+  special_meal_scheduled: { bn: 'বিশেষ খাবারের মেনু সেট হয়েছে', en: 'Special meal scheduled' },
+  low_stock_alert: { bn: 'রান্নাঘরের মজুদ কমে গেছে', en: 'Kitchen stock is low' },
+  complaint_raised: { bn: 'নতুন অভিযোগ জমা হয়েছে', en: 'New complaint raised' },
+  complaint_in_progress: { bn: 'অভিযোগের কাজ চলছে', en: 'Complaint in progress' },
+  complaint_resolved: { bn: 'অভিযোগ সমাধান হয়েছে', en: 'Complaint resolved' },
+  complaint_assigned: { bn: 'অভিযোগের দায়িত্ব দেওয়া হয়েছে', en: 'Complaint assigned to you' },
+  advance_recorded: { bn: 'অগ্রিম জামানত যুক্ত হয়েছে', en: 'Advance deposit recorded' },
+  advance_refunded: { bn: 'অগ্রিম জামানত ফেরত দেওয়া হয়েছে', en: 'Advance deposit refunded' },
+  exit_settled: { bn: 'মেস ছাড়ার চূড়ান্ত হিসাব তৈরি হয়েছে', en: 'Exit settlement confirmed' },
+  exit_undone: { bn: 'মেস ছাড়ার হিসাব বাতিল করা হয়েছে', en: 'Exit settlement undone' },
 };
 
 export function getNotificationDisplayTitle(
@@ -209,7 +221,8 @@ function mapNotificationDoc(
     typeRaw === 'chat' ||
     typeRaw === 'poll' ||
     typeRaw === 'meeting' ||
-    typeRaw === 'settlement'
+    typeRaw === 'settlement' ||
+    typeRaw === 'complaint'
       ? typeRaw
       : 'notice';
 
@@ -366,7 +379,10 @@ export async function dispatchNotifications(
   }
 }
 
-function getActiveAppMemberUids(members: MessMember[], excludeUid: string): string[] {
+function getActiveAppMemberUids(
+  members: ReadonlyArray<MessMember>,
+  excludeUid: string
+): string[] {
   return members
     .filter((m) => m.status === 'active' && !m.isOffline && m.uid && m.uid !== excludeUid)
     .map((m) => m.uid as string);
@@ -1971,3 +1987,211 @@ export async function notifyFinanceAlert(params: {
     },
   ]);
 }
+
+export async function notifyMenuUpdated(params: {
+  messId: string;
+  messName: string;
+  actorUid: string;
+  members: ReadonlyArray<MessMember>;
+}): Promise<void> {
+  const recipients = getActiveAppMemberUids(params.members, params.actorUid);
+  if (recipients.length === 0) return;
+
+  const body = `${params.messName} · নতুন সাপ্তাহিক খাবার তালিকা প্রকাশ করা হয়েছে।`.slice(
+    0,
+    380
+  );
+
+  await dispatchNotifications(
+    recipients.map((userId) => ({
+      userId,
+      messId: params.messId,
+      type: 'meal',
+      category: 'notice',
+      titleKey: 'menu_updated',
+      title: NOTIFICATION_TITLES.menu_updated.bn,
+      body,
+      link: {
+        tab: 'meal',
+        route: `/app/menu?mess=${params.messId}`,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    }))
+  );
+}
+
+export async function notifySpecialMealScheduled(params: {
+  messId: string;
+  messName: string;
+  date: string;
+  dishSummary: string;
+  actorUid: string;
+  members: ReadonlyArray<MessMember>;
+}): Promise<void> {
+  const recipients = getActiveAppMemberUids(params.members, params.actorUid);
+  if (recipients.length === 0) return;
+
+  const body = `${params.messName} · ${params.date} — ${params.dishSummary}`.slice(0, 380);
+
+  await dispatchNotifications(
+    recipients.map((userId) => ({
+      userId,
+      messId: params.messId,
+      type: 'meal',
+      category: 'notice',
+      titleKey: 'special_meal_scheduled',
+      title: NOTIFICATION_TITLES.special_meal_scheduled.bn,
+      body,
+      link: {
+        tab: 'meal',
+        route: `/app/menu?mess=${params.messId}`,
+        entryId: params.date,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    }))
+  );
+}
+
+export async function notifyLowStockAlert(params: {
+  messId: string;
+  messName: string;
+  itemId: string;
+  itemName: string;
+  quantityText: string;
+  actorUid: string;
+  members: ReadonlyArray<MessMember>;
+}): Promise<void> {
+  const managerUids = params.members
+    .filter((m) => m.status === 'active' && m.role === 'manager' && !m.isOffline && m.uid)
+    .map((m) => m.uid as string);
+  if (managerUids.length === 0) return;
+
+  const body = `${params.messName} · ${params.itemName} কমে এখন ${params.quantityText} আছে — বাজার তালিকায় দেখুন।`.slice(
+    0,
+    380
+  );
+
+  await dispatchNotifications(
+    managerUids.map((userId) => ({
+      userId,
+      messId: params.messId,
+      type: 'bazar',
+      category: 'bazar',
+      titleKey: 'low_stock_alert',
+      title: NOTIFICATION_TITLES.low_stock_alert.bn,
+      body,
+      link: {
+        tab: 'more',
+        route: `/app/inventory?mess=${params.messId}`,
+        entryId: params.itemId,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+      allowSelf: true,
+    }))
+  );
+}
+
+export async function notifyComplaintRaised(params: {
+  messId: string;
+  messName: string;
+  complaintId: string;
+  title: string;
+  urgency: 'normal' | 'urgent';
+  raiserName: string;
+  actorUid: string;
+  members: ReadonlyArray<MessMember>;
+}): Promise<void> {
+  const managerUid = getMessManagerUid([...params.members]);
+  if (!managerUid || managerUid === params.actorUid) return;
+
+  const urgentPrefix = params.urgency === 'urgent' ? '[জরুরি] ' : '';
+  const body = `${params.messName} · ${urgentPrefix}${params.raiserName}: "${params.title.slice(0, 90)}"`.slice(
+    0,
+    380
+  );
+
+  await dispatchNotifications([
+    {
+      userId: managerUid,
+      messId: params.messId,
+      type: 'complaint',
+      category: 'notice',
+      titleKey: 'complaint_raised',
+      title: NOTIFICATION_TITLES.complaint_raised.bn,
+      body,
+      link: {
+        tab: 'more',
+        route: `/app/complaints?mess=${params.messId}&ticket=${params.complaintId}`,
+        entryId: params.complaintId,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    },
+  ]);
+}
+
+export async function notifyComplaintStatusOrAssignee(params: {
+  messId: string;
+  messName: string;
+  complaintId: string;
+  title: string;
+  status: 'open' | 'in_progress' | 'resolved';
+  statusChanged: boolean;
+  assignedChanged: boolean;
+  raiserUid: string | null | undefined;
+  assigneeUid: string | null | undefined;
+  actorUid: string;
+}): Promise<void> {
+  const recipients = Array.from(
+    new Set(
+      [params.raiserUid, params.assigneeUid].filter(
+        (uid): uid is string => Boolean(uid) && uid !== params.actorUid
+      )
+    )
+  );
+  if (recipients.length === 0) return;
+
+  const titleKey =
+    params.status === 'resolved'
+      ? 'complaint_resolved'
+      : params.status === 'in_progress'
+        ? 'complaint_in_progress'
+        : 'complaint_assigned';
+
+  const shortTitle = params.title.slice(0, 90);
+  const body =
+    params.status === 'resolved'
+      ? `${params.messName} · "${shortTitle}" সমাধান হিসেবে চিহ্নিত হয়েছে — অনুগ্রহ করে যাচাই করুন।`
+      : params.status === 'in_progress'
+        ? `${params.messName} · "${shortTitle}"-এর কাজ চলছে।`
+        : `${params.messName} · "${shortTitle}" আপনাকে দায়িত্ব দেওয়া হয়েছে।`;
+
+  await dispatchNotifications(
+    recipients.map((userId) => ({
+      userId,
+      messId: params.messId,
+      type: 'complaint',
+      category: 'notice',
+      titleKey:
+        !params.statusChanged && params.assignedChanged && userId === params.assigneeUid
+          ? 'complaint_assigned'
+          : titleKey,
+      title:
+        !params.statusChanged && params.assignedChanged && userId === params.assigneeUid
+          ? NOTIFICATION_TITLES.complaint_assigned.bn
+          : NOTIFICATION_TITLES[titleKey].bn,
+      body: body.slice(0, 380),
+      link: {
+        tab: 'more',
+        route: `/app/complaints?mess=${params.messId}&ticket=${params.complaintId}`,
+        entryId: params.complaintId,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    }))
+  );
+}
+

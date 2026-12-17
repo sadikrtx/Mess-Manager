@@ -42,12 +42,18 @@ function withWriteTimeout<T>(promise: Promise<T>): Promise<T> {
     if (timer) clearTimeout(timer);
   });
 }
-const updateDoc: typeof firestoreUpdateDoc = (ref, data) =>
-  withWriteTimeout(firestoreUpdateDoc(ref, data));
-const setDoc: typeof firestoreSetDoc = (ref, data, options) =>
-  withWriteTimeout(
-    options ? firestoreSetDoc(ref, data, options) : firestoreSetDoc(ref, data)
-  );
+function updateDoc(
+  ref: Parameters<typeof firestoreUpdateDoc>[0],
+  data: Record<string, unknown>
+): Promise<void> {
+  return withWriteTimeout(firestoreUpdateDoc(ref, data));
+}
+function setDoc(
+  ref: Parameters<typeof firestoreSetDoc>[0],
+  data: Record<string, unknown>
+): Promise<void> {
+  return withWriteTimeout(firestoreSetDoc(ref, data));
+}
 
 export function subscribeDutyOverrides(
   messId: string,

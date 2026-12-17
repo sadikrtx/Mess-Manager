@@ -8,9 +8,18 @@ import {
   timestampToDhakaYMD,
 } from './dateUtils';
 
+import type { InventoryUnit } from './inventoryEngine';
+
 export type BazarSource = 'fund' | 'own';
 export type BazarStatus = 'approved' | 'pending' | 'void' | 'rejected';
 export type BazarFilter = 'all' | 'fund' | 'own' | 'mine';
+
+export interface BazarStockLink {
+  itemId: string;
+  itemName: string;
+  qty: number;
+  unit: InventoryUnit;
+}
 
 export interface BazarReminderTimes {
   eveBeforeHHMM: string;
@@ -40,12 +49,16 @@ export interface BazarEntry {
   updatedAt?: Timestamp | null;
   approvedBy: string | null;
   voidReason: string | null;
+  stockLinks?: BazarStockLink[];
+  stockApplied?: boolean;
 }
 
 export interface ShoppingListItem {
   id: string;
   text: string;
   quantityNote: string | null;
+  sourceItemId?: string | null;
+  suggestedQty?: number | null;
   done: boolean;
   addedBy: string;
   addedByName: string;
