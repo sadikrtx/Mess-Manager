@@ -560,10 +560,28 @@ export async function applyPrimaryMessSelection(params: {
     existingActiveByMess.set(p.messId, arr);
   }
 
-  const batch = writeBatch(db);
   let archivedCount = 0;
   let emptyDuplicateCount = 0;
   let preservedDataCount = 0;
+
+  // P0 fix: this used to be ONE giant atomic batch spanning every duplicate
+  // mess (member + mess close + invite + pointer + periods + user lock).
+  // Firestore rules cap get()/exists() access calls per request (20 for
+  // multi-document writes); with 2+ duplicate messes the batch evaluations
+  // exceeded that cap, so the whole commit was denied with a generic
+  // permission error and no step could be identified. Now each mess is
+  // archived in its own small core batch, and pointer/period/invite writes
+  // are separate best-effort steps that log the real Firestore error.
+  const logStepError = (step: string, err: unknown) => {
+    console.error(`[primary-mess] step failed: ${step}`, err);
+  };
+  const bestEffort = async (step: string, run: () => Promise<void>) => {
+    try {
+      await run();
+    } catch (err) {
+      logStepError(step, err);
+    }
+  };
 
   // 1. Archive every non-primary active mess (data preserved read-only; never delete)
   for (const snap of otherSnapshots) {
@@ -594,11 +612,30 @@ export async function applyPrimaryMessSelection(params: {
       emptyDuplicateCount += 1;
     }
 
-    // Track whether after this batch `memberAfter(other.id, uid).status == 'left'` holds
     let memberWillBeLeft = memberAlreadyLeft;
 
     if (messExists && memberExists && !memberAlreadyLeft && !alreadyClosed) {
-      batch.update(doc(db, 'messes', other.id, 'members', uid), {
+      // Deactivate the invite FIRST, while the user is still the active
+      // manager (rules require isManager for invite updates; after leaving
+      // that check would fail). Best-effort: a stale invite must not block
+      // archiving.
+      if (
+        freshRole === 'manager' &&
+        freshMemberCount <= 1 &&
+        inviteCode &&
+        inviteExists &&
+        inviteActive
+      ) {
+        await bestEffort(`invite-deactivate:${other.id}`, async () => {
+          await updateDoc(doc(db, 'invites', inviteCode), { active: false });
+        });
+      }
+
+      // Core step (must stay together): rules require
+      // messAfter(mid).closed == true when a manager leaves a
+      // single-member mess, and mess close requires memberLeftAfter.
+      const coreBatch = writeBatch(db);
+      coreBatch.update(doc(db, 'messes', other.id, 'members', uid), {
         status: 'left',
         leaveDate: todayYMD,
         isHelper: false,
@@ -606,71 +643,80 @@ export async function applyPrimaryMessSelection(params: {
         helperAssignedAt: null,
         updatedAt: serverTimestamp(),
       });
-      memberWillBeLeft = true;
-      archivedCount += 1;
-
-      // CRITICAL (P0 v3 fix): Firestore rules require messAfter(mid).closed == true
-      // when a manager leaves a single-member mess (memberCount <= 1).
       if (freshRole === 'manager' && freshMemberCount <= 1) {
-        batch.update(doc(db, 'messes', other.id), {
+        coreBatch.update(doc(db, 'messes', other.id), {
           memberCount: 0,
           inviteEnabled: false,
           closed: true,
           closedAt: serverTimestamp(),
           closedReason: 'last_member_left',
         });
-        if (inviteCode && inviteExists && inviteActive) {
-          batch.update(doc(db, 'invites', inviteCode), {
-            active: false,
-          });
-        }
       }
+      try {
+        await coreBatch.commit();
+      } catch (err) {
+        logStepError(`archive-member:${other.id}`, err);
+        throw err;
+      }
+      memberWillBeLeft = true;
+      archivedCount += 1;
     }
 
+    // Pointer doc: best-effort, never blocks the archive.
     if (memberWillBeLeft) {
-      if (ptrExists) {
-        if (ptrData?.status !== 'left') {
-          batch.update(doc(db, 'users', uid, 'memberships', other.id), {
+      await bestEffort(`membership-pointer:${other.id}`, async () => {
+        if (ptrExists) {
+          if (ptrData?.status !== 'left') {
+            await updateDoc(doc(db, 'users', uid, 'memberships', other.id), {
+              status: 'left',
+              leaveDate: todayYMD,
+            });
+          }
+        } else if (messExists && !alreadyClosed) {
+          const ptrBatch = writeBatch(db);
+          ptrBatch.set(doc(db, 'users', uid, 'memberships', other.id), {
+            messId: other.id,
+            role: freshRole,
+            joinedAt: serverTimestamp(),
             status: 'left',
+            joinDate:
+              typeof memberData?.joinDate === 'string' && isValidYMD(memberData.joinDate)
+                ? memberData.joinDate
+                : other.myJoinDate || todayYMD,
             leaveDate: todayYMD,
           });
+          await ptrBatch.commit();
         }
-      } else if (messExists && !alreadyClosed) {
-        batch.set(doc(db, 'users', uid, 'memberships', other.id), {
-          messId: other.id,
-          role: freshRole,
-          joinedAt: serverTimestamp(),
-          status: 'left',
-          joinDate:
-            typeof memberData?.joinDate === 'string' && isValidYMD(memberData.joinDate)
-              ? memberData.joinDate
-              : other.myJoinDate || todayYMD,
-          leaveDate: todayYMD,
-        });
-      }
-    }
-
-    const openPeriods = existingActiveByMess.get(other.id) ?? [];
-    if (openPeriods.length > 0) {
-      for (const p of openPeriods) {
-        batch.update(doc(db, 'users', uid, 'membershipPeriods', p.id), {
-          status: 'left',
-          leaveDate: todayYMD,
-          updatedAt: serverTimestamp(),
-        });
-      }
-    } else if (memberWillBeLeft) {
-      queueNewPeriodInBatch(batch, {
-        userId: uid,
-        messId: other.id,
-        messName: other.name,
-        area: other.area,
-        role: resolveEffectivePeriodRole(freshRole, other.myIsHelper),
-        joinDate: other.myJoinDate || todayYMD,
-        leaveDate: todayYMD,
-        status: 'left',
       });
     }
+
+    // Period records: best-effort history, never blocks the archive.
+    await bestEffort(`membership-period:${other.id}`, async () => {
+      const openPeriods = existingActiveByMess.get(other.id) ?? [];
+      const periodBatch = writeBatch(db);
+      if (openPeriods.length > 0) {
+        for (const period of openPeriods) {
+          periodBatch.update(doc(db, 'users', uid, 'membershipPeriods', period.id), {
+            status: 'left',
+            leaveDate: todayYMD,
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await periodBatch.commit();
+      } else if (memberWillBeLeft) {
+        queueNewPeriodInBatch(periodBatch, {
+          userId: uid,
+          messId: other.id,
+          messName: other.name,
+          area: other.area,
+          role: resolveEffectivePeriodRole(freshRole, other.myIsHelper),
+          joinDate: other.myJoinDate || todayYMD,
+          leaveDate: todayYMD,
+          status: 'left',
+        });
+        await periodBatch.commit();
+      }
+    });
   }
 
   const userData = userSnap.exists() ? (userSnap.data() as Record<string, unknown>) : {};
@@ -683,59 +729,66 @@ export async function applyPrimaryMessSelection(params: {
       ? userData.lastMessId
       : null;
 
-  const needsTwoStepSwitch = Boolean(
-    currentActiveId && currentActiveId !== primaryMess.id
-  );
-
-  // 2. Lock users/{uid}.activeMessId to the chosen primary mess
-  if (needsTwoStepSwitch) {
-    // Rules strictly forbid jumping activeMessId directly from oldMid -> newMid.
-    // Release oldMid -> null in the archive batch, then lock null -> primaryMess.id.
-    batch.update(doc(db, 'users', uid), {
-      activeMessId: null,
-      lastMessId: primaryMess.id,
-    });
-  } else if (currentActiveId === primaryMess.id) {
-    if (currentLastId !== primaryMess.id) {
-      batch.update(doc(db, 'users', uid), {
-        lastMessId: primaryMess.id,
-      });
-    }
-  } else {
-    batch.update(doc(db, 'users', uid), {
+  // 2. Lock users/{uid}.activeMessId to the chosen primary mess.
+  // Rules forbid jumping oldMid -> newMid directly, so release to null
+  // first (the old mess member doc is already 'left' from step 1), then
+  // lock null -> primary. Best-effort with one retry: archiving already
+  // succeeded, and syncLegacyMembershipsOnLogin re-locks on next load if
+  // this write is denied, so a lock failure must not trap the user in
+  // the picker dialog again.
+  const lockPrimary = async () => {
+    await updateDoc(doc(db, 'users', uid), {
       activeMessId: primaryMess.id,
       lastMessId: primaryMess.id,
     });
-  }
-
-  // 3. Ensure primary mess has an active period record
-  if (!existingActiveByMess.has(primaryMess.id)) {
-    queueNewPeriodInBatch(batch, {
-      userId: uid,
-      messId: primaryMess.id,
-      messName: primaryMess.name,
-      area: primaryMess.area,
-      role: resolveEffectivePeriodRole(primaryMess.myRole, primaryMess.myIsHelper),
-      joinDate: primaryMess.myJoinDate || todayYMD,
-      status: 'active',
+  };
+  if (currentActiveId && currentActiveId !== primaryMess.id) {
+    await bestEffort('active-mess-release', async () => {
+      await updateDoc(doc(db, 'users', uid), {
+        activeMessId: null,
+        lastMessId: primaryMess.id,
+      });
+    });
+    await bestEffort('active-mess-lock', async () => {
+      try {
+        await lockPrimary();
+      } catch {
+        await lockPrimary();
+      }
+    });
+  } else if (currentActiveId === primaryMess.id) {
+    if (currentLastId !== primaryMess.id) {
+      await bestEffort('last-mess-update', async () => {
+        await updateDoc(doc(db, 'users', uid), {
+          lastMessId: primaryMess.id,
+        });
+      });
+    }
+  } else {
+    await bestEffort('active-mess-lock', async () => {
+      try {
+        await lockPrimary();
+      } catch {
+        await lockPrimary();
+      }
     });
   }
 
-  await batch.commit();
-
-  if (needsTwoStepSwitch) {
-    try {
-      await updateDoc(doc(db, 'users', uid), {
-        activeMessId: primaryMess.id,
-        lastMessId: primaryMess.id,
+  // 3. Ensure primary mess has an active period record (best-effort).
+  if (!existingActiveByMess.has(primaryMess.id)) {
+    await bestEffort(`primary-period:${primaryMess.id}`, async () => {
+      const periodBatch = writeBatch(db);
+      queueNewPeriodInBatch(periodBatch, {
+        userId: uid,
+        messId: primaryMess.id,
+        messName: primaryMess.name,
+        area: primaryMess.area,
+        role: resolveEffectivePeriodRole(primaryMess.myRole, primaryMess.myIsHelper),
+        joinDate: primaryMess.myJoinDate || todayYMD,
+        status: 'active',
       });
-    } catch {
-      // Single retry for transient network hiccup after releasing activeMessId -> null
-      await updateDoc(doc(db, 'users', uid), {
-        activeMessId: primaryMess.id,
-        lastMessId: primaryMess.id,
-      });
-    }
+      await periodBatch.commit();
+    });
   }
 
   return {
@@ -744,4 +797,3 @@ export async function applyPrimaryMessSelection(params: {
     preservedDataCount,
   };
 }
-

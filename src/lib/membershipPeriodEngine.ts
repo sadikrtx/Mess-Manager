@@ -181,9 +181,10 @@ export function groupPrimaryPickerMesses(
     const isSingleMember = (m.memberCount ?? 0) <= 1;
     const normName = (m.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
     const normArea = (m.area || '').trim().toLowerCase().replace(/\s+/g, ' ');
-    const joinKey = m.myJoinDate || '';
+    // Duplicate empty messes from repeated create attempts can have
+    // different join dates; joinDate must NOT split the group.
     const key = isSingleMember
-      ? `dup:${normName}|${normArea}|${m.myRole}|${joinKey}`
+      ? `dup:${normName}|${normArea}|${m.myRole}`
       : `id:${m.id}`;
 
     const existing = groupsByKey.get(key);
