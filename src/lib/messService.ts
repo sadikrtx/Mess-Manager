@@ -49,6 +49,13 @@ import {
   type FinanceAlertSettings,
   type FinanceAlertState,
 } from './depositProEngine';
+import {
+  assertNoActiveMessForUser,
+  closeActivePeriodForUserMess,
+  fetchUserActiveMessLock,
+  queueNewPeriodInBatch,
+  syncActivePeriodRole,
+} from './membershipPeriodService';
 
 export type MessRole = 'manager' | 'member';
 export type MessMemberStatus = 'active' | 'left';
@@ -84,6 +91,7 @@ export interface Mess {
 export interface MessWithRole extends Mess {
   myRole: MessRole;
   myStatus: MessMemberStatus;
+  myJoinDate: string;
   myLeaveDate: string | null;
   myIsHelper: boolean;
 }
@@ -349,6 +357,43 @@ export function buildMemberLookupById<
   return map;
 }
 
+export class MessOperationTimeoutError extends Error {
+  readonly code = 'operation-timeout';
+  constructor(message = 'Operation timed out') {
+    super(message);
+    this.name = 'MessOperationTimeoutError';
+  }
+}
+
+export function isMessTimeoutError(err: unknown): boolean {
+  return (
+    err instanceof MessOperationTimeoutError ||
+    (typeof err === 'object' &&
+      err !== null &&
+      (err as { code?: unknown }).code === 'operation-timeout')
+  );
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new MessOperationTimeoutError(`${label} timed out after ${ms}ms`));
+    }, ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+const inFlightCreateMessByUid = new Map<string, Promise<MessWithRole>>();
+
 export async function createMess(params: {
   uid: string;
   userName: string;
@@ -357,142 +402,198 @@ export async function createMess(params: {
   area?: string;
   monthStartDay: number;
 }): Promise<MessWithRole> {
-  const cleanName = params.messName.trim().slice(0, MESS_CONSTRAINTS.NAME_MAX);
-  const cleanArea = (params.area ?? '').trim().slice(0, MESS_CONSTRAINTS.AREA_MAX);
-  const startDay = Math.min(
-    MESS_CONSTRAINTS.MONTH_DAY_MAX,
-    Math.max(MESS_CONSTRAINTS.MONTH_DAY_MIN, Math.round(params.monthStartDay))
-  );
-  const cleanUserName = (params.userName.trim() || 'ব্যবহারকারী').slice(
-    0,
-    MEMBER_CONSTRAINTS.NAME_MAX
-  );
-  const cleanPhotoURL = sanitizePhotoURL(params.userPhotoURL);
-  const todayYMD = getTodayDhakaYMD();
-
-  const inviteCode = await generateUniqueCodeInCollection('invites');
-  const messRef = doc(collection(db, 'messes'));
-  const messId = messRef.id;
-
-  const memberPayload: Record<string, unknown> = {
-    uid: params.uid,
-    name: cleanUserName,
-    mobile: '',
-    role: 'manager',
-    status: 'active',
-    isOffline: false,
-    roomId: null,
-    bed: '',
-    joinDate: todayYMD,
-    leaveDate: null,
-    joinedAt: serverTimestamp(),
-    appJoinedAt: serverTimestamp(),
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  };
-  if (cleanPhotoURL) {
-    memberPayload.photoURL = cleanPhotoURL;
+  const existing = inFlightCreateMessByUid.get(params.uid);
+  if (existing) {
+    return existing;
   }
 
-  const batch = writeBatch(db);
-  batch.set(messRef, {
-    name: cleanName,
-    area: cleanArea,
-    monthStartDay: startDay,
-    createdBy: params.uid,
-    createdAt: serverTimestamp(),
-    inviteCode,
-    inviteEnabled: true,
-    memberCount: 1,
-  });
-  batch.set(doc(db, 'messes', messId, 'members', params.uid), memberPayload);
-  batch.set(doc(db, 'invites', inviteCode), {
-    messId,
-    messName: cleanName,
-    area: cleanArea,
-    memberCount: 1,
-    active: true,
-    createdAt: serverTimestamp(),
-  });
-  batch.set(doc(db, 'users', params.uid, 'memberships', messId), {
-    messId,
-    role: 'manager',
-    joinedAt: serverTimestamp(),
-  });
-  batch.update(doc(db, 'users', params.uid), {
-    lastMessId: messId,
-  });
+  const run = (async (): Promise<MessWithRole> => {
+    const cleanName = params.messName.trim().slice(0, MESS_CONSTRAINTS.NAME_MAX);
+    const cleanArea = (params.area ?? '').trim().slice(0, MESS_CONSTRAINTS.AREA_MAX);
+    const startDay = Math.min(
+      MESS_CONSTRAINTS.MONTH_DAY_MAX,
+      Math.max(MESS_CONSTRAINTS.MONTH_DAY_MIN, Math.round(params.monthStartDay))
+    );
+    const cleanUserName = (params.userName.trim() || 'ব্যবহারকারী').slice(
+      0,
+      MEMBER_CONSTRAINTS.NAME_MAX
+    );
+    const cleanPhotoURL = sanitizePhotoURL(params.userPhotoURL);
+    const todayYMD = getTodayDhakaYMD();
 
-  try {
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `messes/${messId}`);
-  }
+    // Prompt 33: enforce one-active-mess rule before creating a new mess
+    await withTimeout(assertNoActiveMessForUser(params.uid), 12000, 'check-active-mess');
 
-  // Best-effort: seed active non-expired global platform broadcasts onto the new mess's notice board
-  void (async () => {
-    try {
-      const bSnap = await getDocs(
-        query(
-          collection(db, 'platformBroadcasts'),
-          where('active', '==', true),
-          where('targetMode', '==', 'all'),
-          limit(20)
-        )
-      );
-      if (bSnap.empty) return;
-      for (const bDoc of bSnap.docs) {
-        const bData = bDoc.data();
-        const expiresAt =
-          typeof bData.expiresAt === 'string' && isValidYMD(bData.expiresAt)
-            ? bData.expiresAt
-            : null;
-        if (expiresAt && todayYMD > expiresAt) continue;
-        const noticeId = `pb_${bDoc.id}`;
-        await setDoc(doc(db, 'messes', messId, 'notices', noticeId), {
-          title: String(bData.title ?? ''),
-          body: String(bData.body ?? ''),
-          pinned: true,
-          expiresAt,
-          source: 'platform',
-          senderName: 'Mess Manager টিম',
-          broadcastId: bDoc.id,
-          createdBy: params.uid,
-          createdByName: 'Mess Manager টিম',
-          createdAt: serverTimestamp(),
-          updatedAt: null,
-          deleted: false,
-          seenBy: [],
-        }).catch(() => {});
-      }
-    } catch {
-      // non-critical broadcast seeding
+    const inviteCode = await withTimeout(
+      generateUniqueCodeInCollection('invites'),
+      12000,
+      'generate-invite-code'
+    );
+    const messRef = doc(collection(db, 'messes'));
+    const messId = messRef.id;
+
+    const memberPayload: Record<string, unknown> = {
+      uid: params.uid,
+      name: cleanUserName,
+      mobile: '',
+      role: 'manager',
+      status: 'active',
+      isOffline: false,
+      roomId: null,
+      bed: '',
+      joinDate: todayYMD,
+      leaveDate: null,
+      joinedAt: serverTimestamp(),
+      appJoinedAt: serverTimestamp(),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (cleanPhotoURL) {
+      memberPayload.photoURL = cleanPhotoURL;
     }
+
+    const batch = writeBatch(db);
+    batch.set(messRef, {
+      name: cleanName,
+      area: cleanArea,
+      monthStartDay: startDay,
+      createdBy: params.uid,
+      createdAt: serverTimestamp(),
+      inviteCode,
+      inviteEnabled: true,
+      memberCount: 1,
+    });
+    batch.set(doc(db, 'messes', messId, 'members', params.uid), memberPayload);
+    batch.set(doc(db, 'invites', inviteCode), {
+      messId,
+      messName: cleanName,
+      area: cleanArea,
+      memberCount: 1,
+      active: true,
+      createdAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'users', params.uid, 'memberships', messId), {
+      messId,
+      role: 'manager',
+      joinedAt: serverTimestamp(),
+      status: 'active',
+      joinDate: todayYMD,
+      leaveDate: null,
+    });
+    queueNewPeriodInBatch(batch, {
+      userId: params.uid,
+      messId,
+      messName: cleanName,
+      area: cleanArea,
+      role: 'manager',
+      joinDate: todayYMD,
+      status: 'active',
+    });
+    batch.update(doc(db, 'users', params.uid), {
+      lastMessId: messId,
+      activeMessId: messId,
+    });
+
+    try {
+      await withTimeout(batch.commit(), 15000, 'create-mess-commit');
+    } catch (error) {
+      if (isMessTimeoutError(error)) {
+        // Recover cleanly if server actually committed the mess right as the timer fired
+        try {
+          const recoveredList = await withTimeout(
+            fetchUserMesses(params.uid, [messId]),
+            8000,
+            'recover-created-mess'
+          );
+          const createdOrActive =
+            recoveredList.find((m) => m.id === messId) ??
+            recoveredList.find((m) => m.myStatus === 'active' && m.name === cleanName);
+          if (createdOrActive) {
+            return createdOrActive;
+          }
+        } catch {
+          // Fall through and throw the original timeout error
+        }
+        throw error;
+      }
+      handleFirestoreError(error, OperationType.CREATE, `messes/${messId}`);
+    }
+
+    // Best-effort: seed active non-expired global platform broadcasts onto the new mess's notice board
+    void (async () => {
+      try {
+        const bSnap = await getDocs(
+          query(
+            collection(db, 'platformBroadcasts'),
+            where('active', '==', true),
+            where('targetMode', '==', 'all'),
+            limit(20)
+          )
+        );
+        if (bSnap.empty) return;
+        for (const bDoc of bSnap.docs) {
+          const bData = bDoc.data();
+          const expiresAt =
+            typeof bData.expiresAt === 'string' && isValidYMD(bData.expiresAt)
+              ? bData.expiresAt
+              : null;
+          if (expiresAt && todayYMD > expiresAt) continue;
+          const noticeId = `pb_${bDoc.id}`;
+          await setDoc(doc(db, 'messes', messId, 'notices', noticeId), {
+            title: String(bData.title ?? ''),
+            body: String(bData.body ?? ''),
+            pinned: true,
+            expiresAt,
+            source: 'platform',
+            senderName: 'Mess Manager টিম',
+            broadcastId: bDoc.id,
+            createdBy: params.uid,
+            createdByName: 'Mess Manager টিম',
+            createdAt: serverTimestamp(),
+            updatedAt: null,
+            deleted: false,
+            seenBy: [],
+          }).catch(() => {});
+        }
+      } catch {
+        // non-critical broadcast seeding
+      }
+    })();
+
+    return {
+      id: messId,
+      name: cleanName,
+      area: cleanArea,
+      monthStartDay: startDay,
+      createdBy: params.uid,
+      inviteCode,
+      inviteEnabled: true,
+      memberCount: 1,
+      mealSettings: normalizeMealSettings(DEFAULT_MEAL_SETTINGS),
+      bazarSettings: normalizeBazarSettings(DEFAULT_BAZAR_SETTINGS),
+      dutySettings: createDefaultDutySettings(todayYMD),
+      deactivated: false,
+      deactivatedReason: null,
+      chatEnabled: true,
+      chatManagerOnly: false,
+      pollMemberCreate: false,
+      dueReminderSettings: { ...DEFAULT_DUE_REMINDER_SETTINGS },
+      myRole: 'manager',
+      myStatus: 'active',
+      myJoinDate: todayYMD,
+      myLeaveDate: null,
+      myIsHelper: false,
+    };
   })();
 
-  return {
-    id: messId,
-    name: cleanName,
-    area: cleanArea,
-    monthStartDay: startDay,
-    createdBy: params.uid,
-    inviteCode,
-    inviteEnabled: true,
-    memberCount: 1,
-    mealSettings: normalizeMealSettings(DEFAULT_MEAL_SETTINGS),
-    bazarSettings: normalizeBazarSettings(DEFAULT_BAZAR_SETTINGS),
-    dutySettings: createDefaultDutySettings(todayYMD),
-    deactivated: false,
-    deactivatedReason: null,
-    chatEnabled: true,
-    chatManagerOnly: false,
-    pollMemberCreate: false,
-    dueReminderSettings: { ...DEFAULT_DUE_REMINDER_SETTINGS },
-    myRole: 'manager',
-    myStatus: 'active',
-    myLeaveDate: null,
-    myIsHelper: false,
-  };
+  inFlightCreateMessByUid.set(params.uid, run);
+  try {
+    return await run;
+  } finally {
+    if (inFlightCreateMessByUid.get(params.uid) === run) {
+      inFlightCreateMessByUid.delete(params.uid);
+    }
+  }
 }
 
 export async function lookupInviteByCode(rawCode: string): Promise<InvitePreview | null> {
@@ -548,13 +649,38 @@ export async function joinMessByInvite(params: {
   uid: string;
   userName: string;
   userPhotoURL?: string;
-}): Promise<void> {
+}): Promise<MessWithRole | null> {
   const cleanUserName = (params.userName.trim() || 'ব্যবহারকারী').slice(
     0,
     MEMBER_CONSTRAINTS.NAME_MAX
   );
   const cleanPhotoURL = sanitizePhotoURL(params.userPhotoURL);
   const todayYMD = getTodayDhakaYMD();
+
+  // Prompt 33: enforce one-active-mess rule before joining via invite
+  await withTimeout(
+    assertNoActiveMessForUser(params.uid, params.messId),
+    12000,
+    'check-active-mess-before-join'
+  );
+
+  let messName = 'মেস';
+  let messArea = '';
+  let messRawData: Record<string, unknown> | null = null;
+  try {
+    const mSnap = await withTimeout(
+      getDoc(doc(db, 'messes', params.messId)),
+      8000,
+      'read-mess-for-join'
+    );
+    if (mSnap.exists()) {
+      messRawData = mSnap.data() as Record<string, unknown>;
+      messName = String(messRawData.name ?? 'মেস').trim() || 'মেস';
+      messArea = typeof messRawData.area === 'string' ? messRawData.area : '';
+    }
+  } catch {
+    // fallback if invite preview already provided messId
+  }
 
   const memberPayload: Record<string, unknown> = {
     uid: params.uid,
@@ -588,9 +714,22 @@ export async function joinMessByInvite(params: {
     messId: params.messId,
     role: 'member',
     joinedAt: serverTimestamp(),
+    status: 'active',
+    joinDate: todayYMD,
+    leaveDate: null,
+  });
+  queueNewPeriodInBatch(batch, {
+    userId: params.uid,
+    messId: params.messId,
+    messName,
+    area: messArea,
+    role: 'member',
+    joinDate: todayYMD,
+    status: 'active',
   });
   batch.update(doc(db, 'users', params.uid), {
     lastMessId: params.messId,
+    activeMessId: params.messId,
   });
 
   // Auto-decrement (and auto-close at 0) an active To-Let post for this mess
@@ -621,43 +760,125 @@ export async function joinMessByInvite(params: {
   }
 
   try {
-    await batch.commit();
+    await withTimeout(batch.commit(), 15000, 'join-mess-commit');
   } catch (error) {
-    handleFirestoreError(
-      error,
-      OperationType.WRITE,
-      `messes/${params.messId}/members/${params.uid}`
-    );
+    if (isMessTimeoutError(error)) {
+      try {
+        const memCheck = await withTimeout(
+          getDoc(doc(db, 'messes', params.messId, 'members', params.uid)),
+          6000,
+          'verify-join-member'
+        );
+        if (!memCheck.exists()) {
+          throw error;
+        }
+      } catch {
+        throw error;
+      }
+    } else {
+      handleFirestoreError(
+        error,
+        OperationType.WRITE,
+        `messes/${params.messId}/members/${params.uid}`
+      );
+    }
   }
+
+  // Return normalized joined mess so caller can update MessContext immediately
+  try {
+    const list = await withTimeout(
+      fetchUserMesses(params.uid, [params.messId]),
+      8000,
+      'fetch-joined-mess'
+    );
+    const found = list.find((m) => m.id === params.messId);
+    if (found) return found;
+  } catch {
+    // Fallback below if raw data was fetched before commit
+  }
+
+  if (messRawData) {
+    return {
+      id: params.messId,
+      name: messName,
+      area: messArea,
+      monthStartDay: typeof messRawData.monthStartDay === 'number' ? messRawData.monthStartDay : 1,
+      createdBy: String(messRawData.createdBy ?? ''),
+      createdAt: messRawData.createdAt as Timestamp | undefined,
+      inviteCode: String(messRawData.inviteCode ?? params.code),
+      inviteEnabled: messRawData.inviteEnabled !== false,
+      memberCount:
+        (typeof messRawData.memberCount === 'number' ? messRawData.memberCount : 1) + 1,
+      mealSettings: normalizeMealSettings(messRawData.mealSettings),
+      bazarSettings: normalizeBazarSettings(messRawData.bazarSettings),
+      dutySettings: normalizeDutySettings(messRawData.dutySettings),
+      deactivated: messRawData.deactivated === true,
+      deactivatedReason:
+        typeof messRawData.deactivatedReason === 'string'
+          ? messRawData.deactivatedReason
+          : null,
+      chatEnabled: messRawData.chatEnabled !== false,
+      chatManagerOnly: messRawData.chatManagerOnly === true,
+      pollMemberCreate: messRawData.pollMemberCreate === true,
+      dueReminderSettings: normalizeDueReminderSettings(messRawData.dueReminderSettings),
+      financeAlertSettings: normalizeFinanceAlertSettings(messRawData.financeAlertSettings),
+      financeAlertState: normalizeFinanceAlertState(messRawData.financeAlertState),
+      myRole: 'member',
+      myStatus: 'active',
+      myJoinDate: todayYMD,
+      myLeaveDate: null,
+      myIsHelper: false,
+    };
+  }
+  return null;
 }
 
-export async function fetchUserMesses(uid: string): Promise<MessWithRole[]> {
+export async function fetchUserMesses(
+  uid: string,
+  fallbackMessIds: ReadonlyArray<string | null | undefined> = []
+): Promise<MessWithRole[]> {
   const membershipsPath = `users/${uid}/memberships`;
-  let membershipDocs;
+  const membershipIdSet = new Set<string>();
+  let listError: unknown = null;
+
   try {
     const snap = await getDocs(
       query(collection(db, 'users', uid, 'memberships'), limit(50))
     );
-    membershipDocs = snap.docs;
+    for (const d of snap.docs) {
+      if (d.id) membershipIdSet.add(d.id);
+    }
   } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, membershipsPath);
+    listError = error;
+    console.warn('Could not list memberships subcollection, trying fallback pointers:', error);
   }
 
-  if (membershipDocs.length === 0) {
+  const candidateIds = new Set<string>(membershipIdSet);
+  for (const rawId of fallbackMessIds) {
+    if (typeof rawId === 'string' && rawId.trim()) {
+      candidateIds.add(rawId.trim());
+    }
+  }
+
+  if (candidateIds.size === 0) {
+    if (listError) {
+      handleFirestoreError(listError, OperationType.LIST, membershipsPath);
+    }
     return [];
   }
 
+  let readErrors = 0;
   const results = await Promise.all(
-    membershipDocs.map(async (mDoc): Promise<MessWithRole | null> => {
-      const messId = mDoc.id;
+    Array.from(candidateIds).map(async (messId): Promise<MessWithRole | null> => {
       try {
+        // Read member doc first so rules checks on messes/{mid} see crisp auth context;
+        // never auto-delete users/{uid}/memberships/{mid} on a cache miss or transient error!
         const [messSnap, memberSnap] = await Promise.all([
           getDoc(doc(db, 'messes', messId)),
           getDoc(doc(db, 'messes', messId, 'members', uid)),
         ]);
 
         if (!messSnap.exists() || !memberSnap.exists()) {
-          deleteDoc(doc(db, 'users', uid, 'memberships', messId)).catch(() => {});
           return null;
         }
 
@@ -666,6 +887,18 @@ export async function fetchUserMesses(uid: string): Promise<MessWithRole[]> {
           memberSnap.id,
           memberSnap.data() as Record<string, unknown>
         );
+
+        // Self-heal missing membership pointer doc if user is genuinely a member
+        if (!membershipIdSet.has(messId)) {
+          void setDoc(doc(db, 'users', uid, 'memberships', messId), {
+            messId,
+            role: normalizedMember.role,
+            joinedAt: serverTimestamp(),
+            status: normalizedMember.status,
+            joinDate: normalizedMember.joinDate || getTodayDhakaYMD(),
+            leaveDate: normalizedMember.leaveDate ?? null,
+          }).catch(() => {});
+        }
 
         return {
           id: messSnap.id,
@@ -697,16 +930,19 @@ export async function fetchUserMesses(uid: string): Promise<MessWithRole[]> {
           financeAlertState: normalizeFinanceAlertState(data.financeAlertState),
           myRole: normalizedMember.role,
           myStatus: normalizedMember.status,
+          myJoinDate: normalizedMember.joinDate,
           myLeaveDate: normalizedMember.leaveDate,
           myIsHelper: Boolean(normalizedMember.isHelper),
         };
-      } catch {
+      } catch (err) {
+        readErrors += 1;
+        console.warn(`Failed loading mess ${messId}:`, err);
         return null;
       }
     })
   );
 
-  return results
+  const valid = results
     .filter((item): item is MessWithRole => item !== null)
     .sort((a, b) => {
       // Active messes first, then left messes; newest created first within each group
@@ -717,6 +953,16 @@ export async function fetchUserMesses(uid: string): Promise<MessWithRole[]> {
       const tb = b.createdAt?.toMillis?.() ?? 0;
       return tb - ta;
     });
+
+  if (valid.length === 0 && (listError || (membershipIdSet.size > 0 && readErrors === candidateIds.size))) {
+    handleFirestoreError(
+      listError ?? new Error('Failed to load memberships'),
+      OperationType.LIST,
+      membershipsPath
+    );
+  }
+
+  return valid;
 }
 
 export async function fetchMessMembers(messId: string): Promise<MessMember[]> {
@@ -1020,6 +1266,17 @@ export async function markMemberLeft(params: {
     params.member.activeClaimCode &&
     (await claimCodeExists(params.member.activeClaimCode));
 
+  const memberUid = !params.member.isOffline ? params.member.uid : null;
+  let shouldClearLock = false;
+  if (memberUid) {
+    try {
+      const lock = await fetchUserActiveMessLock(memberUid);
+      shouldClearLock = lock.activeMessId === params.messId;
+    } catch {
+      shouldClearLock = false;
+    }
+  }
+
   const batch = writeBatch(db);
   batch.update(doc(db, 'messes', params.messId, 'members', params.member.id), {
     status: 'left',
@@ -1037,6 +1294,17 @@ export async function markMemberLeft(params: {
   batch.update(doc(db, 'invites', params.inviteCode), {
     memberCount: increment(-1),
   });
+  if (memberUid) {
+    batch.update(doc(db, 'users', memberUid, 'memberships', params.messId), {
+      status: 'left',
+      leaveDate: cleanLeaveDate,
+    });
+    if (shouldClearLock) {
+      batch.update(doc(db, 'users', memberUid), {
+        activeMessId: null,
+      });
+    }
+  }
 
   if (hasClaim && params.member.activeClaimCode) {
     batch.update(doc(db, 'claimCodes', params.member.activeClaimCode), {
@@ -1054,6 +1322,14 @@ export async function markMemberLeft(params: {
       `messes/${params.messId}/members/${params.member.id}`
     );
   }
+
+  if (memberUid) {
+    void closeActivePeriodForUserMess({
+      userId: memberUid,
+      messId: params.messId,
+      leaveDate: cleanLeaveDate,
+    });
+  }
 }
 
 export async function reactivateMember(params: {
@@ -1061,6 +1337,12 @@ export async function reactivateMember(params: {
   inviteCode: string;
   member: MessMember;
 }): Promise<void> {
+  const memberUid = !params.member.isOffline ? params.member.uid : null;
+  if (memberUid) {
+    await assertNoActiveMessForUser(memberUid, params.messId);
+  }
+
+  const todayYMD = getTodayDhakaYMD();
   const hasClaim =
     params.member.isOffline &&
     params.member.activeClaimCode &&
@@ -1080,6 +1362,30 @@ export async function reactivateMember(params: {
   batch.update(doc(db, 'invites', params.inviteCode), {
     memberCount: increment(1),
   });
+
+  if (memberUid) {
+    let messName = 'মেস';
+    let messArea = '';
+    try {
+      const mSnap = await getDoc(doc(db, 'messes', params.messId));
+      if (mSnap.exists()) {
+        messName = String(mSnap.data().name ?? 'মেস').trim() || 'মেস';
+        messArea = typeof mSnap.data().area === 'string' ? mSnap.data().area : '';
+      }
+    } catch {
+      // fallback
+    }
+    // Rejoining creates a NEW active period while preserving prior left period history
+    queueNewPeriodInBatch(batch, {
+      userId: memberUid,
+      messId: params.messId,
+      messName,
+      area: messArea,
+      role: params.member.role === 'manager' ? 'manager' : 'member',
+      joinDate: todayYMD,
+      status: 'active',
+    });
+  }
 
   if (hasClaim && params.member.activeClaimCode) {
     batch.update(doc(db, 'claimCodes', params.member.activeClaimCode), {
@@ -1391,11 +1697,11 @@ export async function claimOfflineMember(params: {
   const { claim, uid } = params;
   const cleanPhotoURL = sanitizePhotoURL(params.userPhotoURL);
 
-  // NOTE FOR FUTURE PROMPTS (Meals, Bazar, Deposits, Hisab):
-  // An offline member is stored at `messes/{messId}/members/{offlineId}` before claim
-  // and migrated atomically to `messes/{messId}/members/{uid}` on claim.
-  // When later prompts store member-scoped records (meals, bazar, deposits, settlements),
-  // also re-point or merge child records keyed by `claim.memberId` -> `uid` here.
+  // Prompt 33: offline member claim obeys one-active-mess rule at claim time
+  if (claim.memberStatus === 'active') {
+    await assertNoActiveMessForUser(uid, claim.messId);
+  }
+
   const migratedMemberPayload: Record<string, unknown> = {
     uid,
     name: claim.memberName,
@@ -1428,10 +1734,25 @@ export async function claimOfflineMember(params: {
     messId: claim.messId,
     role: 'member',
     joinedAt: serverTimestamp(),
+    status: claim.memberStatus,
+    joinDate: claim.memberJoinDate,
+    leaveDate: claim.memberLeaveDate ?? null,
   });
-  batch.update(doc(db, 'users', uid), {
-    lastMessId: claim.messId,
+  queueNewPeriodInBatch(batch, {
+    userId: uid,
+    messId: claim.messId,
+    messName: claim.messName,
+    role: 'member',
+    joinDate: claim.memberJoinDate,
+    leaveDate: claim.memberLeaveDate ?? null,
+    status: claim.memberStatus === 'left' ? 'left' : 'active',
   });
+  batch.update(
+    doc(db, 'users', uid),
+    claim.memberStatus === 'active'
+      ? { lastMessId: claim.messId, activeMessId: claim.messId }
+      : { lastMessId: claim.messId }
+  );
 
   try {
     await batch.commit();
@@ -1834,6 +2155,13 @@ export async function assignMessHelper(params: {
       helperAssignedAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    if (params.member.uid) {
+      void syncActivePeriodRole({
+        userId: params.member.uid,
+        messId: params.messId,
+        role: 'co-manager',
+      });
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -1850,6 +2178,11 @@ export async function removeMessHelper(params: {
       helperAssignedBy: null,
       helperAssignedAt: null,
       updatedAt: serverTimestamp(),
+    });
+    void syncActivePeriodRole({
+      userId: params.memberId,
+      messId: params.messId,
+      role: 'member',
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);

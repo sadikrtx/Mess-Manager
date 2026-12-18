@@ -22,6 +22,12 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
+        "activeMessId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
         "settings": {
           "type": "object",
           "description": "Per-user UI language, theme, and notification category preferences."
@@ -45,9 +51,30 @@
       "properties": {
         "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "role": { "type": "string", "enum": ["manager", "member"] },
-        "joinedAt": { "type": "string", "format": "date-time" }
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["active", "left"] },
+        "joinDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "leaveDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
       },
       "required": ["messId", "role", "joinedAt"]
+    },
+    "MembershipPeriod": {
+      "title": "MembershipPeriod",
+      "description": "Immutable-history membership period under users/{userId}/membershipPeriods/{periodId}. Rejoining creates a new period.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "messName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "area": { "type": "string", "maxLength": 150 },
+        "role": { "type": "string", "enum": ["member", "manager", "co-manager"] },
+        "joinDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "leaveDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "status": { "type": "string", "enum": ["active", "left"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "messId", "messName", "role", "joinDate", "leaveDate", "status", "createdAt", "updatedAt"]
     },
     "MealSettings": {
       "title": "MealSettings",

@@ -47,6 +47,11 @@ import {
   type ToLetDraftRecord,
 } from './exitSettlementEngine';
 import { normalizePlanLeaveFineSnapshot } from './exitSettlementServiceHelpers';
+import {
+  assertNoActiveMessForUser,
+  closeActivePeriodForUserMess,
+  fetchUserActiveMessLock,
+} from './membershipPeriodService';
 
 function tsToMs(val: unknown): number {
   if (val instanceof Timestamp) return val.toMillis();
@@ -394,6 +399,16 @@ export async function confirmMemberExitSettlement(params: {
     params.member.activeClaimCode &&
     (await claimCodeExists(params.member.activeClaimCode));
 
+  let shouldClearLock = false;
+  if (!params.member.isOffline && memberUid) {
+    try {
+      const lock = await fetchUserActiveMessLock(memberUid);
+      shouldClearLock = lock.activeMessId === params.messId;
+    } catch {
+      shouldClearLock = false;
+    }
+  }
+
   const settlementRef = doc(collection(db, 'messes', params.messId, 'exitSettlements'));
   const toLetRef = doc(collection(db, 'messes', params.messId, 'toLetDrafts'));
 
@@ -418,6 +433,18 @@ export async function confirmMemberExitSettlement(params: {
   realBatch.update(doc(db, 'invites', params.inviteCode), {
     memberCount: increment(-1),
   });
+
+  if (!params.member.isOffline && memberUid) {
+    realBatch.update(doc(db, 'users', memberUid, 'memberships', params.messId), {
+      status: 'left',
+      leaveDate: cleanLeaveDate,
+    });
+    if (shouldClearLock) {
+      realBatch.update(doc(db, 'users', memberUid), {
+        activeMessId: null,
+      });
+    }
+  }
 
   if (hasClaim && params.member.activeClaimCode) {
     realBatch.update(doc(db, 'claimCodes', params.member.activeClaimCode), {
@@ -603,6 +630,14 @@ export async function confirmMemberExitSettlement(params: {
     );
   }
 
+  if (!params.member.isOffline && memberUid) {
+    void closeActivePeriodForUserMess({
+      userId: memberUid,
+      messId: params.messId,
+      leaveDate: cleanLeaveDate,
+    });
+  }
+
   if (memberUid && memberUid !== params.managerUid) {
     void dispatchNotifications([
       {
@@ -647,6 +682,10 @@ export async function undoMemberExitSettlement(params: {
   const undoCheck = canUndoExitSettlement(params.settlement);
   if (!undoCheck.allowed) {
     throw new Error('৭ দিনের সময়সীমা পার হয়ে গেছে, তাই প্রস্থান বাতিল করা যাবে না।');
+  }
+
+  if (!params.member.isOffline && params.member.uid) {
+    await assertNoActiveMessForUser(params.member.uid, params.messId);
   }
 
   const prevRoomExists = Boolean(

@@ -7,6 +7,7 @@ import {
   useSearchParams,
 } from 'react-router-dom';
 import {
+  AlertCircle,
   Calculator,
   CloudUpload,
   Download,
@@ -33,6 +34,7 @@ import { NotificationBell } from '../components/NotificationCentre';
 import { OfflineBanner } from '../components/OfflineBanner';
 import { OnboardingChoice } from '../components/OnboardingChoice';
 import { PasswordModal } from '../components/PasswordModal';
+import { PrimaryMessPickerModal } from '../components/PrimaryMessPickerModal';
 import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
 import { useOfflineSync } from '../contexts/OfflineSyncContext';
@@ -70,7 +72,17 @@ function resolveTab(paramTab?: string, queryTab?: string | null): AppTab {
 
 export const AppShellPage: React.FC = () => {
   const { user, profile, authReady, hasPasswordProvider, logout } = useAuth();
-  const { selectedMess, members, rooms, messesLoading, membersLoading, selectMess } = useMess();
+  const {
+    selectedMess,
+    members,
+    rooms,
+    messesLoading,
+    messesError,
+    membersLoading,
+    needsPrimarySelection,
+    selectMess,
+    refreshMesses,
+  } = useMess();
   const { isOnline, pendingCount, syncing } = useOfflineSync();
   const { t, bi } = usePreferences();
   const { isInstallable, isInstalled, install } = usePWAInstall();
@@ -509,6 +521,28 @@ export const AppShellPage: React.FC = () => {
                 <div className="h-40 rounded-2xl bg-white border border-[#E3E9E4]" />
                 <div className="h-32 rounded-2xl bg-white border border-[#E3E9E4]" />
               </div>
+            ) : messesError && !selectedMess ? (
+              <section
+                role="alert"
+                className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-7 sm:p-10 text-center flex flex-col items-center"
+              >
+                <div className="w-14 h-14 rounded-2xl bg-[#FEF2F2] text-[#DC2626] flex items-center justify-center mb-4">
+                  <AlertCircle className="w-7 h-7" />
+                </div>
+                <h1 className="text-lg sm:text-xl font-bold text-[#14201A]">
+                  {bi('মেস লোড করা যায়নি', 'Could not load your mess')}
+                </h1>
+                <p className="mt-2 text-sm sm:text-base text-[#5B6B62] max-w-md">
+                  {messesError}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void refreshMesses()}
+                  className="mt-6 min-h-[46px] px-6 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-sm sm:text-base transition-colors cursor-pointer"
+                >
+                  {bi('আবার চেষ্টা করুন', 'Try again')}
+                </button>
+              </section>
             ) : (
               <>
                 {/* হোম Tab */}
@@ -651,6 +685,11 @@ export const AppShellPage: React.FC = () => {
         onStay={() => setLogoutWarnOpen(false)}
         onConfirmLogout={() => void executeLogout()}
       />
+
+      {/* Legacy Multi-Mess Primary Picker (One-Active-Mess Rule) */}
+      {authReady && user && !messesLoading && needsPrimarySelection && (
+        <PrimaryMessPickerModal />
+      )}
     </div>
   );
 };

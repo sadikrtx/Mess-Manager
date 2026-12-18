@@ -18,6 +18,7 @@ import {
 import { db, handleFirestoreError, OperationType } from './firebase';
 import { appendAuditLog, buildAuditLogDocData } from './auditService';
 import { sendPollSystemMessageToChat } from './chatService';
+import { syncActivePeriodRole } from './membershipPeriodService';
 import { getTodayDhakaYMD, isValidYMD } from './dateUtils';
 import type { MessMember, MessWithRole } from './messService';
 import {
@@ -1275,6 +1276,17 @@ async function commitAtomicManagerSwap(params: {
       `messes/${params.messId}/handovers/active`
     );
   }
+
+  void syncActivePeriodRole({
+    userId: params.toUid,
+    messId: params.messId,
+    role: 'manager',
+  });
+  void syncActivePeriodRole({
+    userId: params.fromUid,
+    messId: params.messId,
+    role: 'member',
+  });
 
   void notifyManagerChanged({
     messId: params.messId,

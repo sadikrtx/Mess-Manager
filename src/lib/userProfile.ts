@@ -27,6 +27,7 @@ export interface UserProfile {
   createdAt?: Timestamp;
   language: AppLanguage;
   lastMessId?: string;
+  activeMessId?: string | null;
   settings?: UserSettings;
   fcmTokens?: FcmTokenRecord[];
   deactivated?: boolean;
@@ -184,6 +185,12 @@ export async function ensureUserProfile(
         typeof data.lastMessId === 'string' && PROFILE_CONSTRAINTS.ID_REGEX.test(data.lastMessId)
           ? data.lastMessId
           : undefined,
+      activeMessId:
+        typeof data.activeMessId === 'string' && PROFILE_CONSTRAINTS.ID_REGEX.test(data.activeMessId)
+          ? data.activeMessId
+          : data.activeMessId === null
+            ? null
+            : undefined,
       settings,
       fcmTokens: normalizeFcmTokens(data.fcmTokens),
       deactivated: data.deactivated === true,

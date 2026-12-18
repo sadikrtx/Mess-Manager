@@ -9,6 +9,7 @@ import {
   MapPin,
   Users,
 } from 'lucide-react';
+import { ActiveMessBlockCard } from '../components/ActiveMessBlockCard';
 import { BrandLogo } from '../components/BrandLogo';
 import { OfflineScreen } from '../components/OfflineScreen';
 import { useAuth } from '../contexts/AuthContext';
@@ -18,10 +19,15 @@ import { useToast } from '../contexts/ToastContext';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { formatDisplayDate } from '../lib/dateUtils';
 import {
+  getOneActiveMessBlockMessage,
+  isOneActiveMessError,
+} from '../lib/membershipPeriodEngine';
+import {
   claimOfflineMember,
   fetchMessMembers,
   getMyMembershipStatus,
   isClaimCodeUsable,
+  isMessTimeoutError,
   isValidInviteCodeFormat,
   joinMessByInvite,
   lookupClaimCode,
@@ -54,7 +60,7 @@ const LEFT_REJOIN_MESSAGE_EN =
 export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
   const { code: routeCode } = useParams<{ code?: string }>();
   const { user, profile, authReady } = useAuth();
-  const { selectedMess, selectMess, refreshMesses } = useMess();
+  const { selectedMess, activeMess, members, selectMess, refreshMesses, upsertLocalMess } = useMess();
   const { lang, t, bi } = usePreferences();
   const { showToast } = useToast();
   const isOnline = useOnlineStatus();
@@ -315,7 +321,7 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
 
       const displayName =
         profile?.name || user.displayName || user.email?.split('@')[0] || bi('ব্যবহারকারী', 'User');
-      await joinMessByInvite({
+      const joinedMess = await joinMessByInvite({
         code: freshInvite.code,
         messId: freshInvite.messId,
         uid: user.uid,
@@ -342,10 +348,28 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
         })
         .catch(() => {});
 
-      await refreshMesses(freshInvite.messId);
+      if (joinedMess) {
+        upsertLocalMess(joinedMess);
+        void refreshMesses(freshInvite.messId);
+      } else {
+        await refreshMesses(freshInvite.messId);
+      }
       showToast(bi('মেসে যোগ দিয়েছেন ✓', 'Joined mess ✓'));
       navigate(`/app?mess=${freshInvite.messId}`, { replace: true });
     } catch (err) {
+      if (isOneActiveMessError(err)) {
+        setActionError(getOneActiveMessBlockMessage(err.activeMessName, lang));
+        return;
+      }
+      if (isMessTimeoutError(err)) {
+        setActionError(
+          bi(
+            'সার্ভার সাড়া দিতে দেরি করছে। মেসে যোগ হয়েছে কি না দেখতে হোমে ফিরে যান বা কিছুক্ষণ পর আবার চেষ্টা করুন।',
+            'The server is taking too long to respond. Return home to check if you joined, or try again shortly.'
+          )
+        );
+        return;
+      }
       console.error('Join mess failed:', err);
       setActionError(
         bi(
@@ -423,6 +447,19 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
       showToast(bi('আপনার হিসাব যুক্ত হয়েছে ✓', 'Your account is linked ✓'));
       navigate(`/app?mess=${freshClaim.messId}`, { replace: true });
     } catch (err) {
+      if (isOneActiveMessError(err)) {
+        setActionError(getOneActiveMessBlockMessage(err.activeMessName, lang));
+        return;
+      }
+      if (isMessTimeoutError(err)) {
+        setActionError(
+          bi(
+            'সার্ভার সাড়া দিতে দেরি করছে। হিসাব যুক্ত হয়েছে কি না দেখতে হোমে ফিরে যান বা কিছুক্ষণ পর আবার চেষ্টা করুন।',
+            'The server is taking too long to respond. Return home to check if your record was linked, or try again shortly.'
+          )
+        );
+        return;
+      }
       console.error('Claim offline record failed:', err);
       setActionError(
         bi(
@@ -668,6 +705,18 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
                         {bi('হোমে ফিরে যান', 'Back to home')}
                       </button>
                     </div>
+                  ) : activeMess && activeMess.id !== invite.messId ? (
+                    <ActiveMessBlockCard
+                      activeMess={activeMess}
+                      previewBadge={bi('মেস আমন্ত্রণ', 'Mess invite')}
+                      previewName={invite.messName}
+                      previewArea={invite.area || undefined}
+                      previewMemberCount={invite.memberCount}
+                      myMemberId={
+                        members.find((m) => m.uid === user.uid && m.status === 'active')?.id ??
+                        user.uid
+                      }
+                    />
                   ) : (
                     <div>
                       <span className="inline-flex rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-3 py-1 text-xs font-semibold">
@@ -759,6 +808,19 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
                       : bi('হোমে ফিরে যান', 'Back to home')}
                   </button>
                 </div>
+              ) : claimPreview.memberStatus === 'active' &&
+                activeMess &&
+                activeMess.id !== claimPreview.messId ? (
+                <ActiveMessBlockCard
+                  activeMess={activeMess}
+                  previewBadge={bi('অফলাইন হিসাব', 'Offline record')}
+                  previewName={`${claimPreview.memberName} — ${claimPreview.messName}`}
+                  previewSubline={`${bi('যোগ:', 'Joined:')} ${formatDisplayDate(claimPreview.memberJoinDate, lang)}`}
+                  myMemberId={
+                    members.find((m) => m.uid === user.uid && m.status === 'active')?.id ??
+                    user.uid
+                  }
+                />
               ) : (
                 <div>
                   <div className="w-12 h-12 rounded-2xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center mb-4">

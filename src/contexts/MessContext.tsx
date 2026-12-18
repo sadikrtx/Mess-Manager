@@ -30,9 +30,23 @@ import {
   type PlanLeaveContext,
 } from '../lib/planLeaveFineEngine';
 import { subscribePlanLeaveFine } from '../lib/planLeaveFineService';
+import type { MembershipPeriodRecord } from '../lib/membershipPeriodEngine';
+import {
+  applyPrimaryMessSelection,
+  fetchUserMembershipPeriods,
+  syncLegacyMembershipsOnLogin,
+} from '../lib/membershipPeriodService';
 
 interface MessContextValue {
   messes: MessWithRole[];
+  /** Exactly one active mess when compliant; null if none or pending primary pick */
+  activeMess: MessWithRole | null;
+  /** Legacy/past messes where membership is left/read-only */
+  archivedMesses: MessWithRole[];
+  /** Legacy accounts with >1 active membership must pick one primary mess */
+  needsPrimarySelection: boolean;
+  multiActiveMesses: MessWithRole[];
+  membershipPeriods: MembershipPeriodRecord[];
   selectedMess: MessWithRole | null;
   members: MessMember[];
   rooms: MessRoom[];
@@ -40,13 +54,17 @@ interface MessContextValue {
   /** Prompt 23 standing plans / leaves / fines of the selected mess */
   planLeave: PlanLeaveContext;
   messesLoading: boolean;
+  messesError: string | null;
   membersLoading: boolean;
   roomsLoading: boolean;
   selectMess: (messId: string) => Promise<void>;
   refreshMesses: (preferMessId?: string) => Promise<MessWithRole[]>;
   refreshMembers: (messId?: string) => Promise<void>;
   refreshRooms: (messId?: string) => Promise<void>;
+  refreshPeriods: () => Promise<void>;
+  resolvePrimaryMess: (primaryMess: MessWithRole) => Promise<void>;
   patchLocalMess: (messId: string, patch: Partial<MessWithRole>) => void;
+  upsertLocalMess: (mess: MessWithRole) => void;
 }
 
 const MessContext = createContext<MessContextValue | null>(null);
@@ -94,6 +112,9 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
     EMPTY_PLAN_LEAVE_CONTEXT
   );
   const [messesLoading, setMessesLoading] = useState<boolean>(true);
+  const [messesError, setMessesError] = useState<string | null>(null);
+  const [membershipPeriods, setMembershipPeriods] = useState<MembershipPeriodRecord[]>([]);
+  const [needsPrimarySelection, setNeedsPrimarySelection] = useState<boolean>(false);
   // UID whose mess list has resolved at least once (prevents the no-mess
   // onboarding flash between sign-in and the first mess fetch).
   const [messesResolvedForUid, setMessesResolvedForUid] = useState<string | null>(
@@ -103,7 +124,14 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [roomsLoading, setRoomsLoading] = useState<boolean>(false);
 
   const uid = user?.uid ?? null;
-  const profileLastMessId = profile?.lastMessId;
+  const profileLastMessIdRef = useRef<string | undefined>(profile?.lastMessId);
+  const profileActiveMessIdRef = useRef<string | undefined>(profile?.activeMessId);
+  const profileLangRef = useRef<'bn' | 'en'>(profile?.language === 'en' ? 'en' : 'bn');
+  useEffect(() => {
+    profileLastMessIdRef.current = profile?.lastMessId;
+    profileActiveMessIdRef.current = profile?.activeMessId;
+    profileLangRef.current = profile?.language === 'en' ? 'en' : 'bn';
+  }, [profile?.lastMessId, profile?.activeMessId, profile?.language]);
 
   const chooseMessId = useCallback(
     (list: MessWithRole[], explicitPrefer?: string): string | null => {
@@ -119,8 +147,14 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return urlMess;
       }
 
-      if (profileLastMessId && validIds.has(profileLastMessId)) {
-        return profileLastMessId;
+      const lastFromProfile = profileLastMessIdRef.current;
+      if (lastFromProfile && validIds.has(lastFromProfile)) {
+        return lastFromProfile;
+      }
+
+      const activeFromProfile = profileActiveMessIdRef.current;
+      if (activeFromProfile && validIds.has(activeFromProfile)) {
+        return activeFromProfile;
       }
 
       if (uid) {
@@ -132,7 +166,7 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return list[0].id;
     },
-    [profileLastMessId, uid]
+    [uid]
   );
 
   const persistSelectedMess = useCallback(
@@ -155,38 +189,64 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setSelectedMessId(null);
         setMembers([]);
         setRooms([]);
+        setMessesError(null);
         setMessesLoading(false);
         return [];
       }
 
       setMessesLoading(true);
+      setMessesError(null);
       try {
-        const list = await fetchUserMesses(uid);
+        const fallbackIds = [
+          preferMessId,
+          getUrlMessParam(),
+          profileActiveMessIdRef.current,
+          profileLastMessIdRef.current,
+          readLocalLastMessId(uid),
+        ];
+        const list = await fetchUserMesses(uid, fallbackIds);
         setMesses(list);
+        setMessesError(null);
         const chosen = chooseMessId(list, preferMessId);
         setSelectedMessId(chosen);
 
         if (chosen) {
           writeLocalLastMessId(uid, chosen);
-          if (chosen !== profileLastMessId) {
+          if (chosen !== profileLastMessIdRef.current) {
+            profileLastMessIdRef.current = chosen;
             void persistSelectedMess(uid, chosen);
           }
         }
-        // Empty list may be a partial/failed read — never clear saved
-        // lastMessId here; it is only replaced when a mess is chosen.
+
+        // Sync membershipPeriods & one-active-mess lock (Prompt 33)
+        void syncLegacyMembershipsOnLogin({
+          uid,
+          messes: list,
+          currentProfileActiveMessId: profileActiveMessIdRef.current,
+        })
+          .then((res) => {
+            setNeedsPrimarySelection(res.needsPrimarySelection);
+            setMembershipPeriods(res.periods);
+          })
+          .catch(() => {});
 
         return list;
       } catch (err) {
         // Transient fetch error must not flash onboarding or clear the
-        // saved selected mess — keep previous state (Prompt 22).
+        // saved selected mess — keep previous state and surface retry UI.
         console.error('Failed to load user messes:', err);
+        setMessesError(
+          profileLangRef.current === 'en'
+            ? 'Could not load your mess right now. Please check your connection and try again.'
+            : 'এই মুহূর্তে আপনার মেসের তথ্য লোড করা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।'
+        );
         return [];
       } finally {
         setMessesLoading(false);
         setMessesResolvedForUid(uid);
       }
     },
-    [uid, chooseMessId, profileLastMessId, persistSelectedMess]
+    [uid, chooseMessId, persistSelectedMess]
   );
 
   useEffect(() => {
@@ -196,6 +256,7 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSelectedMessId(null);
       setMembers([]);
       setRooms([]);
+      setMessesError(null);
       setMessesLoading(false);
       return;
     }
@@ -325,6 +386,27 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
   }, []);
 
+  const upsertLocalMess = useCallback(
+    (mess: MessWithRole) => {
+      setMesses((prev) => {
+        const exists = prev.some((item) => item.id === mess.id);
+        return exists
+          ? prev.map((item) => (item.id === mess.id ? { ...item, ...mess } : item))
+          : [mess, ...prev];
+      });
+      setSelectedMessId(mess.id);
+      setMessesError(null);
+      if (uid) {
+        writeLocalLastMessId(uid, mess.id);
+        profileLastMessIdRef.current = mess.id;
+        profileActiveMessIdRef.current = mess.id;
+        setMessesResolvedForUid(uid);
+        updateLocalLastMessId(mess.id);
+      }
+    },
+    [uid, updateLocalLastMessId]
+  );
+
   const selectedMess = useMemo(
     () => messes.find((m) => m.id === selectedMessId) ?? null,
     [messes, selectedMessId]
@@ -363,31 +445,84 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   }, [uid, selectedMess, members, monthsByKey]);
 
+  const multiActiveMesses = useMemo(
+    () => messes.filter((m) => m.myStatus === 'active'),
+    [messes]
+  );
+
+  const activeMess = useMemo(
+    () => (multiActiveMesses.length === 1 ? multiActiveMesses[0] : multiActiveMesses[0] ?? null),
+    [multiActiveMesses]
+  );
+
+  const archivedMesses = useMemo(
+    () => messes.filter((m) => m.myStatus === 'left'),
+    [messes]
+  );
+
+  const refreshPeriods = useCallback(async () => {
+    if (!uid) {
+      setMembershipPeriods([]);
+      return;
+    }
+    const items = await fetchUserMembershipPeriods(uid);
+    setMembershipPeriods(items);
+  }, [uid]);
+
+  const resolvePrimaryMess = useCallback(
+    async (primaryMess: MessWithRole) => {
+      if (!uid) return;
+      await applyPrimaryMessSelection({
+        uid,
+        primaryMess,
+        allActiveMesses: multiActiveMesses,
+      });
+      setNeedsPrimarySelection(false);
+      await refreshMesses(primaryMess.id);
+    },
+    [uid, multiActiveMesses, refreshMesses]
+  );
+
   const value = useMemo<MessContextValue>(
     () => ({
       messes,
+      activeMess,
+      archivedMesses,
+      needsPrimarySelection,
+      multiActiveMesses,
+      membershipPeriods,
       selectedMess,
       members,
       rooms,
       monthsByKey,
       planLeave,
       messesLoading: messesLoading || Boolean(uid && messesResolvedForUid !== uid),
+      messesError,
       membersLoading,
       roomsLoading,
       selectMess,
       refreshMesses,
       refreshMembers,
       refreshRooms,
+      refreshPeriods,
+      resolvePrimaryMess,
       patchLocalMess,
+      upsertLocalMess,
     }),
     [
       messes,
+      activeMess,
+      archivedMesses,
+      needsPrimarySelection,
+      multiActiveMesses,
+      membershipPeriods,
       selectedMess,
       members,
       rooms,
       monthsByKey,
       planLeave,
       messesLoading,
+      messesError,
       messesResolvedForUid,
       uid,
       membersLoading,
@@ -396,7 +531,10 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
       refreshMesses,
       refreshMembers,
       refreshRooms,
+      refreshPeriods,
+      resolvePrimaryMess,
       patchLocalMess,
+      upsertLocalMess,
     ]
   );
 

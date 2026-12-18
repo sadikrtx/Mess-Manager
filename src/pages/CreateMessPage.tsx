@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, Loader2 } from 'lucide-react';
+import { ActiveMessBlockCard } from '../components/ActiveMessBlockCard';
 import { BrandLogo } from '../components/BrandLogo';
 import { OfflineScreen } from '../components/OfflineScreen';
 import { useAuth } from '../contexts/AuthContext';
@@ -9,13 +10,24 @@ import { usePreferences } from '../contexts/PreferencesContext';
 import { useToast } from '../contexts/ToastContext';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { getSafeUiErrorMessage } from '../lib/authErrors';
-import { createMess, MESS_CONSTRAINTS } from '../lib/messService';
+import {
+  getOneActiveMessBlockMessage,
+  isOneActiveMessError,
+} from '../lib/membershipPeriodEngine';
+import { createMess, isMessTimeoutError, MESS_CONSTRAINTS } from '../lib/messService';
 
 const MONTH_DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
 
 export const CreateMessPage: React.FC = () => {
   const { user, profile, authReady } = useAuth();
-  const { selectedMess, refreshMesses } = useMess();
+  const {
+    selectedMess,
+    activeMess,
+    members,
+    messesLoading,
+    refreshMesses,
+    upsertLocalMess,
+  } = useMess();
   const { lang, t, bi } = usePreferences();
   const { showToast } = useToast();
   const isOnline = useOnlineStatus();
@@ -27,6 +39,7 @@ export const CreateMessPage: React.FC = () => {
   const [monthStartDay, setMonthStartDay] = useState<number>(1);
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const submittingRef = useRef(false);
 
   if (!isOnline) {
     return <OfflineScreen />;
@@ -56,7 +69,7 @@ export const CreateMessPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || submittingRef.current) return;
 
     setErrorMessage(null);
     const trimmedName = messName.trim();
@@ -65,6 +78,7 @@ export const CreateMessPage: React.FC = () => {
       return;
     }
 
+    submittingRef.current = true;
     setBusy(true);
     try {
       const displayName =
@@ -81,10 +95,24 @@ export const CreateMessPage: React.FC = () => {
         monthStartDay,
       });
 
-      await refreshMesses(created.id);
+      upsertLocalMess(created);
+      void refreshMesses(created.id);
       showToast(bi('মেস তৈরি হয়েছে ✓', 'Mess created ✓'));
       navigate(`/app?mess=${created.id}`, { replace: true });
     } catch (err) {
+      if (isOneActiveMessError(err)) {
+        setErrorMessage(getOneActiveMessBlockMessage(err.activeMessName, lang));
+        return;
+      }
+      if (isMessTimeoutError(err)) {
+        setErrorMessage(
+          bi(
+            'সার্ভার সাড়া দিতে দেরি করছে। মেসটি তৈরি হয়েছে কি না দেখতে হোমে ফিরে যান বা কিছুক্ষণ পর আবার চেষ্টা করুন।',
+            'The server is taking too long to respond. Return home to check if the mess was created, or try again shortly.'
+          )
+        );
+        return;
+      }
       console.error('Create mess failed:', err);
       setErrorMessage(
         getSafeUiErrorMessage(
@@ -97,6 +125,7 @@ export const CreateMessPage: React.FC = () => {
         )
       );
     } finally {
+      submittingRef.current = false;
       setBusy(false);
     }
   };
@@ -121,18 +150,31 @@ export const CreateMessPage: React.FC = () => {
       </header>
 
       <main className="flex-1 px-4 py-6 sm:py-10">
-        <div className="max-w-lg mx-auto rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 sm:p-8">
-          {errorMessage && (
-            <div
-              role="alert"
-              className="mb-5 rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3.5 text-sm text-[#DC2626] flex items-start gap-2.5"
-            >
-              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-              <p className="font-medium">{errorMessage}</p>
+        <div className="max-w-lg mx-auto">
+          {messesLoading ? (
+            <div className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-6 sm:p-8 flex items-center justify-center">
+              <Loader2 className="w-6 h-6 animate-spin text-[#0B5D3B]" />
             </div>
-          )}
+          ) : activeMess ? (
+            <ActiveMessBlockCard
+              activeMess={activeMess}
+              myMemberId={
+                members.find((m) => m.uid === user.uid && m.status === 'active')?.id ?? user.uid
+              }
+            />
+          ) : (
+            <div className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 sm:p-8">
+              {errorMessage && (
+                <div
+                  role="alert"
+                  className="mb-5 rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3.5 text-sm text-[#DC2626] flex items-start gap-2.5"
+                >
+                  <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+                  <p className="font-medium">{errorMessage}</p>
+                </div>
+              )}
 
-          <form onSubmit={handleSubmit} noValidate className="space-y-5">
+              <form onSubmit={handleSubmit} noValidate className="space-y-5">
             {/* 1. মেসের নাম */}
             <div>
               <label
@@ -216,7 +258,9 @@ export const CreateMessPage: React.FC = () => {
               {busy && <Loader2 className="w-5 h-5 animate-spin" />}
               <span>{bi('মেস তৈরি করুন', 'Create mess')}</span>
             </button>
-          </form>
+              </form>
+            </div>
+          )}
         </div>
       </main>
     </div>

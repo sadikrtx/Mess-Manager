@@ -47,12 +47,19 @@ import {
   type ComplaintTicket,
 } from '../lib/complaintsEngine';
 import { subscribeMessComplaints } from '../lib/complaintsService';
+import { formatDisplayDate } from '../lib/dateUtils';
+import {
+  getMembershipRoleLabel,
+  resolveEffectivePeriodRole,
+} from '../lib/membershipPeriodEngine';
 import { MESS_CONSTRAINTS, updateMessInfo } from '../lib/messService';
 
 export const MoreTabView: React.FC = () => {
   const { user, profile } = useAuth();
   const {
     messes,
+    archivedMesses,
+    membershipPeriods,
     selectedMess,
     members,
     rooms,
@@ -61,7 +68,7 @@ export const MoreTabView: React.FC = () => {
     patchLocalMess,
   } = useMess();
   const { isOnline } = useOfflineSync();
-  const { t, bi } = usePreferences();
+  const { lang, t, bi } = usePreferences();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -242,6 +249,24 @@ export const MoreTabView: React.FC = () => {
     () => countOpenOrInProgressComplaints(complaintTickets),
     [complaintTickets]
   );
+
+  const pastPeriods = useMemo(
+    () => membershipPeriods.filter((p) => p.status === 'left'),
+    [membershipPeriods]
+  );
+  const activePeriod = useMemo(
+    () =>
+      selectedMess
+        ? membershipPeriods.find(
+            (p) => p.messId === selectedMess.id && p.status === 'active'
+          ) ?? null
+        : null,
+    [membershipPeriods, selectedMess]
+  );
+  const currentEffectiveRole = selectedMess
+    ? resolveEffectivePeriodRole(selectedMess.myRole, selectedMess.myIsHelper)
+    : 'member';
+  const currentJoinDate = activePeriod?.joinDate || selectedMess?.myJoinDate || '';
 
   return (
     <div className="space-y-6">
@@ -844,8 +869,13 @@ export const MoreTabView: React.FC = () => {
                           </span>
                         )}
                       </div>
-                      <div className="mt-0.5 text-xs sm:text-sm text-[#5B6B62] tabular-nums">
-                        {bi(`সদস্য: ${count} জন`, `Members: ${count}`)}
+                      <div className="mt-0.5 text-xs sm:text-sm text-[#5B6B62] tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span>{bi(`সদস্য: ${count} জন`, `Members: ${count}`)}</span>
+                        {mess.myJoinDate && (
+                          <span>
+                            • {bi('যোগ:', 'Joined:')} {formatDisplayDate(mess.myJoinDate, lang)}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -862,6 +892,146 @@ export const MoreTabView: React.FC = () => {
               );
             })}
           </div>
+        </section>
+      )}
+
+      {/* 2b. Current Membership & Past Messes Archive (Prompt 33) */}
+      {(selectedMess || pastPeriods.length > 0 || archivedMesses.length > 0) && (
+        <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#E3E9E4] flex items-center justify-between gap-2">
+            <h2 className="text-base sm:text-lg font-bold text-[#14201A]">
+              {bi('সদস্যপদ ও পূর্বের মেস', 'Membership & Past Messes')}
+            </h2>
+            {pastPeriods.length > 0 && (
+              <span className="text-xs font-semibold text-[#5B6B62] tabular-nums">
+                {bi(`পূর্বের ${pastPeriods.length} টি`, `${pastPeriods.length} past`)}
+              </span>
+            )}
+          </div>
+
+          {selectedMess && (
+            <div className="px-5 py-4 bg-[#EAF4EE]/45 border-b border-[#E3E9E4] flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#0B5D3B]">
+                  {selectedMess.myStatus === 'active'
+                    ? bi('বর্তমান মেস', 'Current mess')
+                    : bi('আর্কাইভ মেস (শুধু দেখা যাবে)', 'Archived mess (read-only)')}
+                </div>
+                <div className="mt-0.5 text-base font-bold text-[#14201A] break-words">
+                  {selectedMess.name}
+                </div>
+                <div className="mt-1 text-xs text-[#5B6B62] tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  {currentJoinDate && (
+                    <span>
+                      {bi('যোগদান:', 'Joined:')} {formatDisplayDate(currentJoinDate, lang)}
+                    </span>
+                  )}
+                  {selectedMess.myStatus === 'left' && selectedMess.myLeaveDate && (
+                    <span>
+                      • {bi('বিদায়:', 'Left:')} {formatDisplayDate(selectedMess.myLeaveDate, lang)}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <span
+                className={`rounded-full px-3 py-1 text-xs font-bold shrink-0 ${
+                  currentEffectiveRole === 'manager'
+                    ? 'bg-[#FFF7ED] text-[#C2410C] border border-[#F97316]/30'
+                    : currentEffectiveRole === 'co-manager'
+                      ? 'bg-[#EAF4EE] text-[#0B5D3B] border border-[#0B5D3B]/25'
+                      : 'bg-white text-[#5B6B62] border border-[#E3E9E4]'
+                }`}
+              >
+                {getMembershipRoleLabel(currentEffectiveRole, lang)}
+              </span>
+            </div>
+          )}
+
+          {pastPeriods.length > 0 ? (
+            <div className="divide-y divide-[#E3E9E4]">
+              {pastPeriods.map((period) => {
+                const matchingArchived = archivedMesses.find((m) => m.id === period.messId);
+                return (
+                  <div
+                    key={period.id}
+                    className="px-5 py-3.5 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-sm font-bold text-[#14201A] truncate">
+                          {period.messName || matchingArchived?.name || bi('পূর্বের মেস', 'Past mess')}
+                        </span>
+                        <span className="rounded-full bg-[#F1F5F2] text-[#5B6B62] px-2 py-0.5 text-[11px] font-semibold">
+                          {bi('আর্কাইভ', 'Read-only')}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-xs text-[#5B6B62] tabular-nums">
+                        {formatDisplayDate(period.joinDate, lang)} —{' '}
+                        {period.leaveDate
+                          ? formatDisplayDate(period.leaveDate, lang)
+                          : bi('আগে', 'Earlier')}{' '}
+                        • {getMembershipRoleLabel(period.role, lang)}
+                      </div>
+                    </div>
+                    {matchingArchived && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleSwitchMess(matchingArchived.id, matchingArchived.name)
+                        }
+                        className="min-h-[38px] px-3 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-xs font-semibold text-[#0B5D3B] shrink-0 cursor-pointer"
+                      >
+                        {bi('দেখুন', 'View')}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : archivedMesses.length > 0 ? (
+            <div className="divide-y divide-[#E3E9E4]">
+              {archivedMesses.map((mess) => (
+                <div
+                  key={mess.id}
+                  className="px-5 py-3.5 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-sm font-bold text-[#14201A] truncate">
+                        {mess.name}
+                      </span>
+                      <span className="rounded-full bg-[#F1F5F2] text-[#5B6B62] px-2 py-0.5 text-[11px] font-semibold">
+                        {bi('আর্কাইভ', 'Read-only')}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-xs text-[#5B6B62] tabular-nums">
+                      {mess.myJoinDate ? formatDisplayDate(mess.myJoinDate, lang) : '—'} —{' '}
+                      {mess.myLeaveDate ? formatDisplayDate(mess.myLeaveDate, lang) : bi('বিদায়', 'Left')}{' '}
+                      •{' '}
+                      {getMembershipRoleLabel(
+                        resolveEffectivePeriodRole(mess.myRole, mess.myIsHelper),
+                        lang
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleSwitchMess(mess.id, mess.name)}
+                    className="min-h-[38px] px-3 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-xs font-semibold text-[#0B5D3B] shrink-0 cursor-pointer"
+                  >
+                    {bi('দেখুন', 'View')}
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="px-5 py-3.5 text-xs text-[#5B6B62]">
+              {bi(
+                'পূর্বের কোনো মেসের ইতিহাস নেই।',
+                'No past mess history yet.'
+              )}
+            </div>
+          )}
         </section>
       )}
 

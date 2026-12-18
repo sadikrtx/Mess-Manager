@@ -64,9 +64,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     let active = true;
+    let initialSettled = false;
 
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+    const handleUser = async (firebaseUser: User | null) => {
       if (!active) return;
+
+      // Never flip authReady with a premature null while persisted session is still hydrating
+      if (!firebaseUser && !initialSettled) {
+        return;
+      }
 
       setUser(firebaseUser);
       setProviderFlags(computeProviders(firebaseUser));
@@ -106,7 +112,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setProfileLoaded(true);
         }
       }
+    };
+
+    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+      if (firebaseUser) {
+        initialSettled = true;
+      }
+      void handleUser(firebaseUser);
     });
+
+    if (typeof auth.authStateReady === 'function') {
+      void auth
+        .authStateReady()
+        .then(() => {
+          initialSettled = true;
+          if (!active) return;
+          if (!auth.currentUser) {
+            void handleUser(null);
+          }
+        })
+        .catch(() => {
+          initialSettled = true;
+          if (active && !auth.currentUser) {
+            void handleUser(null);
+          }
+        });
+    } else {
+      initialSettled = true;
+    }
 
     return () => {
       active = false;
