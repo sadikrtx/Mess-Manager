@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   limit,
   query,
@@ -109,7 +110,13 @@ export async function fetchUserActiveMessLock(
 ): Promise<ActiveMessLockInfo> {
   if (!uid) return { activeMessId: null, activeMessName: null };
 
-  const userSnap = await getDoc(doc(db, 'users', uid));
+  const userRef = doc(db, 'users', uid);
+  let userSnap;
+  try {
+    userSnap = await getDocFromServer(userRef);
+  } catch {
+    userSnap = await getDoc(userRef);
+  }
   const userData = userSnap.exists() ? userSnap.data() : {};
   const lockedId =
     typeof userData.activeMessId === 'string' && userData.activeMessId
@@ -130,12 +137,31 @@ export async function fetchUserActiveMessLock(
   }
 
   // Fallback check for legacy accounts whose activeMessId hasn't been migrated yet
+  const candidateIds: string[] = [];
+  const seen = new Set<string>();
+  const addCandidate = (raw: unknown) => {
+    if (typeof raw === 'string' && raw.trim() && !seen.has(raw.trim())) {
+      seen.add(raw.trim());
+      candidateIds.push(raw.trim());
+    }
+  };
+
   try {
     const memSnap = await getDocs(
       query(collection(db, 'users', uid, 'memberships'), limit(20))
     );
     for (const d of memSnap.docs) {
-      const mid = d.id;
+      addCandidate(d.data()?.messId);
+      addCandidate(d.id);
+    }
+  } catch {
+    // Non-fatal fallback: still check lastMessId pointer below
+  }
+
+  addCandidate(userData.lastMessId);
+
+  for (const mid of candidateIds) {
+    try {
       const memberSnap = await getDoc(doc(db, 'messes', mid, 'members', uid));
       if (!memberSnap.exists()) continue;
       if (memberSnap.data().status !== 'left') {
@@ -150,9 +176,9 @@ export async function fetchUserActiveMessLock(
         }
         return { activeMessId: mid, activeMessName: name };
       }
+    } catch {
+      // Skip unreadable candidate cleanly
     }
-  } catch {
-    // Non-fatal fallback
   }
 
   return { activeMessId: null, activeMessName: null };
@@ -311,12 +337,21 @@ export async function syncLegacyMembershipsOnLogin(params: {
   }
 
   let mutated = false;
+  let needsReassignAfterRelease = false;
   const batch = writeBatch(db);
 
   // Backfill active period & lock for single active mess
   if (classified.mode === 'single') {
     const primary = classified.activeMesses[0];
-    if (currentProfileActiveMessId !== primary.id) {
+    if (currentProfileActiveMessId && currentProfileActiveMessId !== primary.id) {
+      // Rules only allow activeMessId transitions via null -> mid
+      batch.update(doc(db, 'users', uid), {
+        activeMessId: null,
+        lastMessId: primary.id,
+      });
+      needsReassignAfterRelease = true;
+      mutated = true;
+    } else if (!currentProfileActiveMessId) {
       batch.update(doc(db, 'users', uid), {
         activeMessId: primary.id,
         lastMessId: primary.id,
@@ -363,6 +398,13 @@ export async function syncLegacyMembershipsOnLogin(params: {
   if (mutated) {
     try {
       await batch.commit();
+      if (needsReassignAfterRelease && classified.mode === 'single') {
+        const primary = classified.activeMesses[0];
+        await updateDoc(doc(db, 'users', uid), {
+          activeMessId: primary.id,
+          lastMessId: primary.id,
+        });
+      }
       return {
         needsPrimarySelection: false,
         periods: await fetchUserMembershipPeriods(uid),
@@ -410,10 +452,22 @@ export async function applyPrimaryMessSelection(params: {
     existingActiveByMess.set(p.messId, arr);
   }
 
+  const membershipPtrExistence = await Promise.all(
+    others.map(async (other) => {
+      try {
+        const snap = await getDoc(doc(db, 'users', uid, 'memberships', other.id));
+        return snap.exists();
+      } catch {
+        return false;
+      }
+    })
+  );
+
   const batch = writeBatch(db);
 
   // 1. Archive every non-primary active mess (data preserved read-only)
-  for (const other of others) {
+  for (let idx = 0; idx < others.length; idx++) {
+    const other = others[idx];
     batch.update(doc(db, 'messes', other.id, 'members', uid), {
       status: 'left',
       leaveDate: todayYMD,
@@ -422,10 +476,21 @@ export async function applyPrimaryMessSelection(params: {
       helperAssignedAt: null,
       updatedAt: serverTimestamp(),
     });
-    batch.update(doc(db, 'users', uid, 'memberships', other.id), {
-      status: 'left',
-      leaveDate: todayYMD,
-    });
+    if (membershipPtrExistence[idx]) {
+      batch.update(doc(db, 'users', uid, 'memberships', other.id), {
+        status: 'left',
+        leaveDate: todayYMD,
+      });
+    } else {
+      batch.set(doc(db, 'users', uid, 'memberships', other.id), {
+        messId: other.id,
+        role: other.myRole,
+        joinedAt: serverTimestamp(),
+        status: 'left',
+        joinDate: other.myJoinDate || todayYMD,
+        leaveDate: todayYMD,
+      });
+    }
     if (other.myRole === 'member' || other.memberCount > 1) {
       // Only decrement memberCount via rules if manager? Actually members can't update messes.memberCount when leaving,
       // so skip direct memberCount write here to respect strict rules (UI counts active member docs directly!).

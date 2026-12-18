@@ -363,6 +363,9 @@ export interface AdminMessSummary {
   deactivatedReason: string | null;
   deactivatedBy: string | null;
   deactivatedAtMs: number | null;
+  closed?: boolean;
+  closedAtMs?: number | null;
+  closedReason?: string | null;
   managerName: string;
   managerEmail: string;
   mealSettings: MealSettings;
@@ -525,6 +528,10 @@ function mapMessDoc(
     deactivatedBy:
       typeof raw.deactivatedBy === 'string' ? raw.deactivatedBy : null,
     deactivatedAtMs: tsToMs(raw.deactivatedAt),
+    closed: raw.closed === true,
+    closedAtMs: tsToMs(raw.closedAt),
+    closedReason:
+      typeof raw.closedReason === 'string' ? raw.closedReason : null,
     managerName: creator?.name ?? 'ম্যানেজার',
     managerEmail: creator?.email ?? '',
     mealSettings: normalizeMealSettings(raw.mealSettings),

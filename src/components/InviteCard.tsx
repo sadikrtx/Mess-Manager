@@ -7,16 +7,20 @@ import {
   Loader2,
   MessageCircle,
   Power,
+  Printer,
   RefreshCw,
   Share2,
   ShieldOff,
 } from 'lucide-react';
+import { MessPosterModal } from './MessPosterModal';
 import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
 import { useOfflineSync } from '../contexts/OfflineSyncContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { useToast } from '../contexts/ToastContext';
 import { appendAuditLog } from '../lib/auditService';
+import { computeVacantSeatsFromRooms } from '../lib/joinProEngine';
+import { syncInvitePublicPreview } from '../lib/joinProService';
 import {
   buildInviteLink,
   regenerateMessInviteCode,
@@ -61,7 +65,7 @@ export const InviteCard: React.FC<InviteCardProps> = ({
   collapseStorageKey,
 }) => {
   const { user, profile } = useAuth();
-  const { patchLocalMess } = useMess();
+  const { patchLocalMess, members, rooms } = useMess();
   const { isOnline } = useOfflineSync();
   const { t, bi } = usePreferences();
   const { showToast } = useToast();
@@ -119,6 +123,12 @@ export const InviteCard: React.FC<InviteCardProps> = ({
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
   const [toggling, setToggling] = useState(false);
+  const [posterOpen, setPosterOpen] = useState(false);
+
+  const activeMembers = members.filter((m) => m.status === 'active');
+  const managerMember = activeMembers.find((m) => m.role === 'manager');
+  const managerName = managerMember?.name || profile?.name || user?.displayName || null;
+  const vacantSeats = computeVacantSeatsFromRooms(rooms, activeMembers.length);
 
   const inviteLink = buildInviteLink(mess.inviteCode);
   const shareText = bi(
@@ -187,7 +197,10 @@ export const InviteCard: React.FC<InviteCardProps> = ({
     if (regenerating) return;
     setRegenerating(true);
     try {
-      const nextCode = await regenerateMessInviteCode(mess);
+      const nextCode = await regenerateMessInviteCode(mess, {
+        managerName,
+        vacantSeats,
+      });
       patchLocalMess(mess.id, { inviteCode: nextCode });
       if (user) {
         void appendAuditLog(mess.id, {
@@ -399,7 +412,37 @@ export const InviteCard: React.FC<InviteCardProps> = ({
                 <span>{bi('WhatsApp-এ পাঠান', 'Send on WhatsApp')}</span>
               </a>
             )}
+
+            <button
+              type="button"
+              disabled={isDisabled}
+              onClick={() => {
+                void syncInvitePublicPreview({
+                  inviteCode: mess.inviteCode,
+                  managerName,
+                  vacantSeats,
+                  approvalRequired: mess.joinApprovalRequired !== false,
+                });
+                setPosterOpen(true);
+              }}
+              className="sm:col-span-2 min-h-[48px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-semibold text-sm sm:text-[15px] inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <Printer className="w-4 h-4 shrink-0" />
+              <span>{bi('প্রিন্টযোগ্য পোস্টার ডাউনলোড', 'Download printable poster')}</span>
+            </button>
           </div>
+
+          <p className="mt-2.5 text-[11px] font-medium text-[#5B6B62]">
+            {mess.joinApprovalRequired !== false
+              ? bi(
+                  'নিরাপত্তা: নতুন সদস্যরা QR/লিংক থেকে যোগদানের অনুরোধ পাঠাবেন, আপনি অনুমোদন করলে তবেই যুক্ত হবেন।',
+                  'Security: QR/link visitors send a join request and only join after your approval.'
+                )
+              : bi(
+                  'অটো-অ্যাপ্রুভাল চালু আছে: QR/লিংক দিয়ে সরাসরি যোগ দিতে পারবেন।',
+                  'Auto-approve is ON: visitors can join directly via QR/link.'
+                )}
+          </p>
 
           {/* Secondary Text-Button Row */}
           <div className="mt-4 pt-4 border-t border-[#E3E9E4] flex flex-wrap items-center justify-between gap-3">
@@ -482,6 +525,17 @@ export const InviteCard: React.FC<InviteCardProps> = ({
           </div>
         </div>
       )}
+
+      <MessPosterModal
+        open={posterOpen}
+        onClose={() => setPosterOpen(false)}
+        messName={mess.name}
+        area={mess.area}
+        inviteCode={mess.inviteCode}
+        managerName={managerName}
+        vacantSeats={vacantSeats}
+        defaultPhone={managerMember?.mobile ?? ''}
+      />
     </section>
   );
 };

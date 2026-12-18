@@ -86,6 +86,14 @@ export interface Mess {
   financeAlertSettings?: FinanceAlertSettings;
   /** Prompt 24: once-per-crossing alert state */
   financeAlertState?: FinanceAlertState;
+  /** Prompt 34: days before a pending member exit request auto-confirms (default 3) */
+  exitAutoConfirmDays?: number;
+  /** Prompt 35: require manager/co-manager approval for invite/QR join requests (default true) */
+  joinApprovalRequired?: boolean;
+  /** Prompt 34: true when the last active member leaves (data kept read-only, বন্ধ) */
+  closed?: boolean;
+  closedAt?: Timestamp | null;
+  closedReason?: string | null;
 }
 
 export interface MessWithRole extends Mess {
@@ -140,6 +148,10 @@ export interface InvitePreview {
   area: string;
   memberCount: number;
   active: boolean;
+  /** Prompt 35: public-safe preview metadata (no phone, no exact address, no uids) */
+  managerName?: string | null;
+  vacantSeats?: number | null;
+  approvalRequired?: boolean;
 }
 
 export interface ClaimCodePreview {
@@ -422,11 +434,11 @@ export async function createMess(params: {
     const todayYMD = getTodayDhakaYMD();
 
     // Prompt 33: enforce one-active-mess rule before creating a new mess
-    await withTimeout(assertNoActiveMessForUser(params.uid), 12000, 'check-active-mess');
+    await withTimeout(assertNoActiveMessForUser(params.uid), 6000, 'check-active-mess');
 
     const inviteCode = await withTimeout(
       generateUniqueCodeInCollection('invites'),
-      12000,
+      6000,
       'generate-invite-code'
     );
     const messRef = doc(collection(db, 'messes'));
@@ -462,6 +474,7 @@ export async function createMess(params: {
       inviteCode,
       inviteEnabled: true,
       memberCount: 1,
+      joinApprovalRequired: true,
     });
     batch.set(doc(db, 'messes', messId, 'members', params.uid), memberPayload);
     batch.set(doc(db, 'invites', inviteCode), {
@@ -470,6 +483,9 @@ export async function createMess(params: {
       area: cleanArea,
       memberCount: 1,
       active: true,
+      managerName: cleanUserName,
+      vacantSeats: null,
+      approvalRequired: true,
       createdAt: serverTimestamp(),
     });
     batch.set(doc(db, 'users', params.uid, 'memberships', messId), {
@@ -495,14 +511,14 @@ export async function createMess(params: {
     });
 
     try {
-      await withTimeout(batch.commit(), 15000, 'create-mess-commit');
+      await withTimeout(batch.commit(), 12000, 'create-mess-commit');
     } catch (error) {
       if (isMessTimeoutError(error)) {
         // Recover cleanly if server actually committed the mess right as the timer fired
         try {
           const recoveredList = await withTimeout(
             fetchUserMesses(params.uid, [messId]),
-            8000,
+            6000,
             'recover-created-mess'
           );
           const createdOrActive =
@@ -578,6 +594,7 @@ export async function createMess(params: {
       chatManagerOnly: false,
       pollMemberCreate: false,
       dueReminderSettings: { ...DEFAULT_DUE_REMINDER_SETTINGS },
+      joinApprovalRequired: true,
       myRole: 'manager',
       myStatus: 'active',
       myJoinDate: todayYMD,
@@ -616,6 +633,16 @@ export async function lookupInviteByCode(rawCode: string): Promise<InvitePreview
       area: typeof data.area === 'string' ? data.area : '',
       memberCount: typeof data.memberCount === 'number' ? data.memberCount : 1,
       active: Boolean(data.active),
+      managerName:
+        typeof data.managerName === 'string' && data.managerName.trim()
+          ? data.managerName.trim()
+          : null,
+      vacantSeats:
+        typeof data.vacantSeats === 'number' && Number.isFinite(data.vacantSeats) && data.vacantSeats >= 0
+          ? Math.round(data.vacantSeats)
+          : null,
+      approvalRequired:
+        typeof data.approvalRequired === 'boolean' ? data.approvalRequired : true,
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
@@ -823,6 +850,7 @@ export async function joinMessByInvite(params: {
       dueReminderSettings: normalizeDueReminderSettings(messRawData.dueReminderSettings),
       financeAlertSettings: normalizeFinanceAlertSettings(messRawData.financeAlertSettings),
       financeAlertState: normalizeFinanceAlertState(messRawData.financeAlertState),
+      joinApprovalRequired: messRawData.joinApprovalRequired !== false,
       myRole: 'member',
       myStatus: 'active',
       myJoinDate: todayYMD,
@@ -847,6 +875,10 @@ export async function fetchUserMesses(
     );
     for (const d of snap.docs) {
       if (d.id) membershipIdSet.add(d.id);
+      const docMessId = d.data()?.messId;
+      if (typeof docMessId === 'string' && docMessId.trim()) {
+        membershipIdSet.add(docMessId.trim());
+      }
     }
   } catch (error) {
     listError = error;
@@ -928,6 +960,17 @@ export async function fetchUserMesses(
           dueReminderSettings: normalizeDueReminderSettings(data.dueReminderSettings),
           financeAlertSettings: normalizeFinanceAlertSettings(data.financeAlertSettings),
           financeAlertState: normalizeFinanceAlertState(data.financeAlertState),
+          exitAutoConfirmDays:
+            typeof data.exitAutoConfirmDays === 'number' &&
+            data.exitAutoConfirmDays >= 1 &&
+            data.exitAutoConfirmDays <= 14
+              ? Math.round(data.exitAutoConfirmDays)
+              : 3,
+          joinApprovalRequired: data.joinApprovalRequired !== false,
+          closed: data.closed === true,
+          closedAt: (data.closedAt as Timestamp | null | undefined) ?? null,
+          closedReason:
+            typeof data.closedReason === 'string' ? data.closedReason : null,
           myRole: normalizedMember.role,
           myStatus: normalizedMember.status,
           myJoinDate: normalizedMember.joinDate,
@@ -1072,19 +1115,34 @@ export async function toggleMessInvite(params: {
   }
 }
 
-export async function regenerateMessInviteCode(mess: Mess): Promise<string> {
+export async function regenerateMessInviteCode(
+  mess: Mess,
+  previewMeta?: { managerName?: string | null; vacantSeats?: number | null }
+): Promise<string> {
   const newCode = await generateUniqueCodeInCollection('invites', mess.inviteCode);
-
-  const batch = writeBatch(db);
-  batch.delete(doc(db, 'invites', mess.inviteCode));
-  batch.set(doc(db, 'invites', newCode), {
+  const inviteDoc: Record<string, unknown> = {
     messId: mess.id,
     messName: mess.name,
     area: mess.area,
     memberCount: mess.memberCount,
     active: mess.inviteEnabled,
+    approvalRequired: mess.joinApprovalRequired !== false,
     createdAt: serverTimestamp(),
-  });
+  };
+  if (previewMeta?.managerName && previewMeta.managerName.trim()) {
+    inviteDoc.managerName = previewMeta.managerName.trim().slice(0, 100);
+  }
+  if (
+    typeof previewMeta?.vacantSeats === 'number' &&
+    Number.isFinite(previewMeta.vacantSeats) &&
+    previewMeta.vacantSeats >= 0
+  ) {
+    inviteDoc.vacantSeats = Math.min(1000, Math.round(previewMeta.vacantSeats));
+  }
+
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'invites', mess.inviteCode));
+  batch.set(doc(db, 'invites', newCode), inviteDoc);
   batch.update(doc(db, 'messes', mess.id), {
     inviteCode: newCode,
   });

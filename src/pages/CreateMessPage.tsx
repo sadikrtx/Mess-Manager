@@ -25,6 +25,7 @@ export const CreateMessPage: React.FC = () => {
     activeMess,
     members,
     messesLoading,
+    messesError,
     refreshMesses,
     upsertLocalMess,
   } = useMess();
@@ -102,6 +103,7 @@ export const CreateMessPage: React.FC = () => {
     } catch (err) {
       if (isOneActiveMessError(err)) {
         setErrorMessage(getOneActiveMessBlockMessage(err.activeMessName, lang));
+        void refreshMesses(err.activeMessId);
         return;
       }
       if (isMessTimeoutError(err)) {
@@ -151,7 +153,7 @@ export const CreateMessPage: React.FC = () => {
 
       <main className="flex-1 px-4 py-6 sm:py-10">
         <div className="max-w-lg mx-auto">
-          {messesLoading ? (
+          {messesLoading && !activeMess ? (
             <div className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-6 sm:p-8 flex items-center justify-center">
               <Loader2 className="w-6 h-6 animate-spin text-[#0B5D3B]" />
             </div>
@@ -162,6 +164,21 @@ export const CreateMessPage: React.FC = () => {
                 members.find((m) => m.uid === user.uid && m.status === 'active')?.id ?? user.uid
               }
             />
+          ) : messesError ? (
+            <div
+              role="alert"
+              className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-6 sm:p-8 text-center flex flex-col items-center"
+            >
+              <AlertCircle className="w-8 h-8 text-[#DC2626] mb-3" />
+              <p className="text-sm font-medium text-[#14201A]">{messesError}</p>
+              <button
+                type="button"
+                onClick={() => void refreshMesses()}
+                className="mt-4 min-h-[44px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-sm transition-colors cursor-pointer"
+              >
+                {bi('আবার চেষ্টা করুন', 'Try again')}
+              </button>
+            </div>
           ) : (
             <div className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 sm:p-8">
               {errorMessage && (

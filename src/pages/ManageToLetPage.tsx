@@ -17,10 +17,12 @@ import {
   Phone,
   Play,
   Plus,
+  QrCode,
   RefreshCw,
   Trash2,
   X,
 } from 'lucide-react';
+import { SeatQrModal } from '../components/SeatQrModal';
 import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
 import { usePreferences } from '../contexts/PreferencesContext';
@@ -150,6 +152,7 @@ export const ManageToLetPage: React.FC = () => {
   const [reportTarget, setReportTarget] = useState<ToLetEnquiry | null>(null);
   const [reportReason, setReportReason] = useState('');
   const [reportBusy, setReportBusy] = useState(false);
+  const [seatQrPost, setSeatQrPost] = useState<ToLetPost | null>(null);
 
   useEffect(() => {
     if (!activeMess?.id || !isManager) {
@@ -776,6 +779,14 @@ export const ManageToLetPage: React.FC = () => {
                                 >
                                   <Copy className="h-3.5 w-3.5" />
                                   {bn ? 'লিংক কপি' : 'Share Link'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setSeatQrPost(post)}
+                                  className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-orange-200 bg-orange-50 px-2.5 text-xs font-semibold text-[#C2410C] dark:border-orange-900 dark:bg-orange-950/60 dark:text-orange-300"
+                                >
+                                  <QrCode className="h-3.5 w-3.5" />
+                                  {bn ? 'সিট QR' : 'Seat QR'}
                                 </button>
                               </>
                             )}
@@ -1473,6 +1484,8 @@ export const ManageToLetPage: React.FC = () => {
           }}
         />
       )}
+
+      <SeatQrModal post={seatQrPost} onClose={() => setSeatQrPost(null)} />
     </div>
   );
 };

@@ -12,6 +12,7 @@ import {
   MapPin,
   MessageCircle,
   Phone,
+  QrCode,
   Search,
   Send,
   SlidersHorizontal,
@@ -56,6 +57,7 @@ export const ToLetSearchPage: React.FC = () => {
   const { user, profile } = useAuth();
   const { lang } = usePreferences();
   const bn = lang !== 'en';
+  const fromSeatQr = searchParams.get('qr') === '1';
 
   const [posts, setPosts] = useState<ToLetPost[]>([]);
   const [loading, setLoading] = useState(true);
@@ -790,18 +792,57 @@ export const ToLetSearchPage: React.FC = () => {
             </div>
 
             {detailNotFound && !selectedPost ? (
-              <div className="p-8 text-center">
-                <p className="text-sm font-semibold text-gray-700 dark:text-slate-200">
-                  {bn
-                    ? 'এই পোস্টটি এখন আর পাওয়া যাচ্ছে না অথবা স্থগিত করা হয়েছে।'
-                    : 'This listing is no longer available or has been paused.'}
-                </p>
+              <div className="p-6 sm:p-8 text-center space-y-4">
+                <div className="mx-auto w-14 h-14 rounded-2xl bg-orange-50 text-[#F97316] flex items-center justify-center dark:bg-orange-950/60">
+                  <QrCode className="h-7 w-7" />
+                </div>
+                <div>
+                  <p className="text-lg font-extrabold text-gray-900 dark:text-white">
+                    {bn ? 'সিটটি আর খালি নেই' : 'This seat is no longer available'}
+                  </p>
+                  <p className="mt-1 text-xs sm:text-sm text-gray-500 dark:text-slate-400">
+                    {bn
+                      ? 'এই সিটটি ইতিমধ্যে পূর্ণ, বন্ধ বা মেয়াদোত্তীর্ণ হয়েছে। নিচে কাছাকাছি খালি সিটগুলো দেখুন।'
+                      : 'This listing has been filled, paused, or expired. Browse similar vacant seats below.'}
+                  </p>
+                </div>
+
+                {posts.length > 0 && (
+                  <div className="text-left space-y-2 pt-2">
+                    <p className="text-xs font-bold text-gray-600 dark:text-slate-300">
+                      {bn ? 'অনুরূপ খালি সিট' : 'Similar available seats'}
+                    </p>
+                    <div className="space-y-2">
+                      {posts.slice(0, 3).map((sim) => (
+                        <button
+                          key={sim.id}
+                          type="button"
+                          onClick={() => openDetail(sim)}
+                          className="w-full rounded-xl border border-gray-200 bg-white p-3 text-left flex items-center justify-between gap-3 hover:border-[#0B5D3B]/50 dark:border-slate-800 dark:bg-slate-900 cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-gray-900 dark:text-white truncate">
+                              {sim.messName}
+                            </p>
+                            <p className="text-xs text-gray-500 dark:text-slate-400 truncate">
+                              {formatToLetTypeLabel(sim.type, lang)} · {sim.area}
+                            </p>
+                          </div>
+                          <span className="text-sm font-extrabold text-[#0B5D3B] dark:text-emerald-400 shrink-0 tabular-nums">
+                            ৳{sim.monthlyRent.toLocaleString('en-US')}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <button
                   type="button"
                   onClick={closeDetail}
-                  className="mt-4 min-h-[44px] rounded-xl bg-[#0B5D3B] px-5 text-sm font-semibold text-white"
+                  className="mt-2 min-h-[44px] w-full sm:w-auto rounded-xl bg-[#0B5D3B] px-6 text-sm font-semibold text-white cursor-pointer"
                 >
-                  {bn ? 'অন্যান্য সিট দেখুন' : 'Browse other seats'}
+                  {bn ? 'সব খালি সিট দেখুন' : 'Browse all available seats'}
                 </button>
               </div>
             ) : selectedPost ? (
@@ -869,6 +910,12 @@ export const ToLetSearchPage: React.FC = () => {
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
+                      {fromSeatQr && (
+                        <span className="inline-flex items-center gap-1 rounded-lg bg-[#FFF7ED] px-2.5 py-1 text-xs font-bold text-[#C2410C] dark:bg-orange-950/60 dark:text-orange-300">
+                          <QrCode className="h-3.5 w-3.5" />
+                          {bn ? 'সিট QR' : 'Seat QR'}
+                        </span>
+                      )}
                       <span className="rounded-lg bg-[#0B5D3B] px-2.5 py-1 text-xs font-bold text-white">
                         {formatToLetTypeLabel(selectedPost.type, lang)}
                       </span>
@@ -961,7 +1008,9 @@ export const ToLetSearchPage: React.FC = () => {
                           : 'Please log in to send an enquiry and chat with the manager.'}
                       </p>
                       <Link
-                        to={`/login?redirect=/find-seat/${selectedPost.id}`}
+                        to={`/login?redirect=${encodeURIComponent(
+                          `/find-seat/${selectedPost.id}${fromSeatQr ? '?qr=1' : ''}`
+                        )}`}
                         className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#0B5D3B] px-4 text-sm font-bold text-white hover:bg-[#063D27]"
                       >
                         <Send className="h-4 w-4" />

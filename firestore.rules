@@ -98,9 +98,29 @@ service cloud.firestore {
     function platformAdmin() {
       return superAdmin() || isActiveAdminStaff();
     }
+    function ownOrPlat(u) {
+      return isOwner(u) || platformAdmin();
+    }
+    function handoverSwapUser(mid, u) {
+      let h = handoverAfter(mid);
+      return canAccess(mid) && handoverExistsAfter(mid) && h.status == 'completed'
+        && (uid() == h.toUid || uid() == h.fromUid) && (u == h.toUid || u == h.fromUid);
+    }
     function platformMgrOrSuper() {
       return superAdmin()
         || (isActiveAdminStaff() && get(topP('platformAdmins', authEmailLower())).data.role == 'manager');
+    }
+    function validMessNotifTitle(d) {
+      return d.userId != uid()
+        || d.type == 'duty'
+        || (d.type == 'bazar' && d.titleKey in ['bazar_reminder_eve', 'bazar_reminder_morning', 'bazar_reminder_manager_tomorrow', 'bazar_unbooked_tomorrow', 'low_stock_alert'])
+        || (d.type == 'meal' && d.titleKey in ['meal_survey_new', 'meal_req_expired'])
+        || (d.type == 'poll' && d.titleKey in ['poll_deadline_3h', 'poll_result'])
+        || (d.type == 'meeting' && d.titleKey in ['meeting_reminder_1d', 'meeting_reminder_1h'])
+        || (d.type == 'member' && d.titleKey == 'manager_changed')
+        || (d.type == 'deposit' && d.titleKey in ['low_fund_alert', 'budget_cap_80', 'budget_cap_100'])
+        || (d.type == 'settlement' && d.titleKey in ['settlement_pending', 'settlement_confirmed', 'settlement_rejected', 'due_reminder', 'due_reminder_auto'])
+        || (d.type == 'tolet' && d.titleKey == 'tolet_expired_paused' && roleMgr(d.messId));
     }
     function isUserActive(uid) {
       let p = topP('users', uid);
@@ -144,11 +164,60 @@ service cloud.firestore {
       let m = memData(mid, uid());
       return m.role == 'manager' || isHelperData(m);
     }
+    function notJoinBlocked(mid, u) {
+      return !exists(messSubP(mid, 'blockedJoinUsers', u));
+    }
+    function joinReqApprovedAfter(mid, u) {
+      let p = messSubP(mid, 'joinRequests', u);
+      return exists(p) && get(p).data.status == 'pending' && existsAfter(p) && getAfter(p).data.status == 'approved';
+    }
     function onBool(data, key) {
       return !(key in data) || data[key] is bool;
     }
     function onStr(data, key, max) {
       return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= max);
+    }
+    function onDec(d) {
+      return onId(d, 'decidedBy') && onStr(d, 'decidedByName', 100) && onTs(d, 'decidedAt');
+    }
+    function bkOk(mid, bid, memId, dt) {
+      let b = get(messSubP(mid, 'bookings', bid)).data;
+      return b.status == 'booked' && b.memberId == memId && b.date == dt;
+    }
+    function canInitHandover(mid) {
+      return mineTs('createdBy', 'createdAt') && (
+        (isManager(mid) && inc().type in ['direct', 'election_runnerup'] && inSt('pending') && mine('fromUid') && !offlineMember(mid, inc().toUid))
+        || (validElectionWinnerAuthorization(mid, inc()) && (
+          (inSt('declined') && nowTs('respondedAt'))
+          || (inSt('scheduled') && nowTs('respondedAt') && 'effectiveFrom' in inc() && inc().effectiveFrom != null && inc().effectiveFrom > todayYMD())
+          || (inSt('completed') && nowTs('respondedAt') && validHandoverCompletionWrite(mid, inc()))
+        ))
+      );
+    }
+    function canDelClaimed(mid, memId) {
+      let c = get(topP('claimCodes', exc().activeClaimCode)).data;
+      return c.messId == mid && c.memberId == memId && c.used == false
+        && c.expiresAt > request.time && getAfter(topP('claimCodes', exc().activeClaimCode)).data.used == true;
+    }
+    function pbSeedOk(noticeId) {
+      let b = get(topP('platformBroadcasts', inc().broadcastId)).data;
+      return inc().source == 'platform' && inc().senderName == 'Mess Manager টিম'
+        && 'broadcastId' in inc() && validId(inc().broadcastId) && noticeId == 'pb_' + inc().broadcastId
+        && broadcastExists(inc().broadcastId) && b.active == true && b.targetMode == 'all'
+        && inc().title == b.title && inc().body == b.body;
+    }
+    function tlPostOk() {
+      let p = topP('toLetPosts', inc().postId);
+      return exists(p) && get(p).data.status == 'published'
+        && get(p).data.messId == inc().messId && get(p).data.ownerUid == inc().postOwnerUid;
+    }
+    function tlRepEnqOk() {
+      let p = topP('toLetEnquiries', inc().targetId);
+      return exists(p) && (get(p).data.postOwnerUid == uid() || get(p).data.enquirerUid == uid() || isManager(inc().messId));
+    }
+    function selfJoinBase(mid, memId, r) {
+      return memId == uid() && mine('uid') && inc().role == r && inc().isOffline == false
+        && inSt('active') && nowTs('joinedAt') && noActiveMess(uid()) && lockedToMid(uid(), mid);
     }
     function strMax(val, max) {
       return val is string && val.size() <= max;
@@ -286,7 +355,13 @@ service cloud.firestore {
     function oNote(d) { return onStr(d, 'note', 300); }
     function vMk(d) { return validMonthKey(d.monthKey); }
     function inMem(mid) { return memExists(mid, inc().memberId); }
-    function isPrevMem(mid) { return exc().memberId == memData(mid, uid()).previousMemberId; }
+    function isMyPrev(mid) { let m = memData(mid, uid()); return 'previousMemberId' in m && exc().memberId == m.previousMemberId; }
+    function canReadPriv(mid) { return isMember(mid) && (isManager(mid) || exc().memberUid == uid() || isMyPrev(mid)); }
+    function arcOwnOk(mid, d) { let m = memData(mid, uid()); return 'status' in m && m.status == 'left' && (exc().memberId == uid() || ('previousMemberId' in m && exc().memberId == m.previousMemberId)) && (!('leaveDate' in m) || m.leaveDate == null || d <= m.leaveDate); }
+    function canReadDated(mid) { return signedIn() && (platformAdmin() || activeMember(mid) || (isMember(mid) && arcOwnOk(mid, exc().date))); }
+    function arcMkOk(mid, mk) { let m = memData(mid, uid()); return 'status' in m && m.status == 'left' && (!('joinDate' in m) || m.joinDate == null || mk >= m.joinDate[0:7]) && (!('leaveDate' in m) || m.leaveDate == null || mk <= m.leaveDate[0:7]); }
+    function canReadMk(mid, mk) { return signedIn() && (platformAdmin() || activeMember(mid) || (isMember(mid) && arcMkOk(mid, mk))); }
+    function validAutoExitReq(mid, rid) { let p = messSubP(mid, 'exitRequests', rid); return exists(p) && get(p).data.memberUid == uid() && get(p).data.status == 'pending' && request.time >= get(p).data.autoConfirmAt && getAfter(p).data.status == 'auto_confirmed'; }
     function iCr(d) { return idF(d, 'createdBy'); }
     function exactKeys(data, keys) {
       return keysAll(data, keys) && keysOnly(data, keys);
@@ -310,6 +385,12 @@ service cloud.firestore {
     }
     function nr0(data, key) { return numR(data, key, 0, 10000000); }
     function nrs(data, key) { return numR(data, key, -10000000, 10000000); }
+    function mapMax(m, n) { return m is map && m.size() <= n; }
+    function nn0(d, k) { return isNum(d, k) && d[k] >= 0; }
+    function nr0_4(d, a, b, c, e) { return nr0(d, a) && nr0(d, b) && nr0(d, c) && nr0(d, e); }
+    function nr0_5(d, a, b, c, e, f) { return nr0_4(d, a, b, c, e) && nr0(d, f); }
+    function nrs_4(d, a, b, c, e) { return nrs(d, a) && nrs(d, b) && nrs(d, c) && nrs(d, e); }
+    function validOptIds(xs) { return xs is list && xs.size() >= 1 && xs.size() <= 6 && xs[0] is string; }
     function uid() { return request.auth.uid; }
     function messP(mid) {
       return /databases/$(database)/documents/messes/$(mid);
@@ -322,6 +403,12 @@ service cloud.firestore {
     }
     function topP(coll, id) {
       return /databases/$(database)/documents/$(coll)/$(id);
+    }
+    function userSubP(u, coll, id) {
+      return /databases/$(database)/documents/users/$(u)/$(coll)/$(id);
+    }
+    function becameMemberAfter(mid) {
+      return memberExistsAfter(mid, uid()) && memberAfter(mid, uid()).role == 'member';
     }
     function stampU() { return mineTs('updatedBy', 'updatedAt'); }
     function stampC() {
@@ -532,20 +619,12 @@ service cloud.firestore {
       return ms is map
         && reqOpt(ms, ['breakfastEnabled', 'weights', 'cutoffs'], ['requireApprovalForRequests', 'autoApproveGuestMax', 'allowPastDateRequests', 'autoExpireRequests', 'surveyAutoEnabled', 'surveyAutoTimeHHMM', 'planSelfEdit', 'leaveFixedCost'])
         && ms.breakfastEnabled is bool
-        && ms.weights is map
-        && keysAll(ms.weights, bld())
-        && keysOnly(ms.weights, bld())
-        && validMealWeight(ms.weights.breakfast)
-        && validMealWeight(ms.weights.lunch)
-        && validMealWeight(ms.weights.dinner)
-        && ms.cutoffs is map
-        && keysAll(ms.cutoffs, bld())
-        && keysOnly(ms.cutoffs, bld())
-        && validHHMM(ms.cutoffs.breakfast)
-        && validHHMM(ms.cutoffs.lunch)
-        && validHHMM(ms.cutoffs.dinner)
+        && ms.weights is map && exactKeys(ms.weights, bld())
+        && validMealWeight(ms.weights.breakfast) && validMealWeight(ms.weights.lunch) && validMealWeight(ms.weights.dinner)
+        && ms.cutoffs is map && exactKeys(ms.cutoffs, bld())
+        && validHHMM(ms.cutoffs.breakfast) && validHHMM(ms.cutoffs.lunch) && validHHMM(ms.cutoffs.dinner)
         && ob5(ms, 'requireApprovalForRequests', 'allowPastDateRequests', 'autoExpireRequests', 'surveyAutoEnabled', 'planSelfEdit')
-        && (!('autoApproveGuestMax' in ms) || (ms.autoApproveGuestMax is int && ms.autoApproveGuestMax >= 0 && ms.autoApproveGuestMax <= 10))
+        && onIntR(ms, 'autoApproveGuestMax', 0, 10)
         && (!('surveyAutoTimeHHMM' in ms) || validHHMM(ms.surveyAutoTimeHHMM))
         && (!('leaveFixedCost' in ms) || ms.leaveFixedCost in ['count', 'prorata']);
     }
@@ -568,10 +647,7 @@ service cloud.firestore {
         && dc.enabled is bool
         && listMax(dc.participantIds, 100)
         && (dc.participantIds.size() == 0 || validId(dc.participantIds[0]))
-        && validYMD(dc.startDate)
-        && dc.startIndex is int
-        && dc.startIndex >= 0
-        && dc.startIndex <= 100;
+        && validYMD(dc.startDate) && intR(dc, 'startIndex', 0, 100);
     }
     function validDutySettings(ds) {
       return ds is map
@@ -579,15 +655,14 @@ service cloud.firestore {
         && validDutyTypeConfig(ds.bazar)
         && validDutyTypeConfig(ds.cleaning);
     }
-    function messBazarApprovalRequired(messData) {
-      return ('bazarSettings' in messData && messData.bazarSettings is map && 'approvalRequired' in messData.bazarSettings)
-        ? messData.bazarSettings.approvalRequired
-        : false;
+    function hasBS(m, k) {
+      return 'bazarSettings' in m && m.bazarSettings is map && k in m.bazarSettings;
     }
-    function messBookingMultiPerDay(messData) {
-      return ('bazarSettings' in messData && messData.bazarSettings is map && 'bookingMultiPerDay' in messData.bazarSettings)
-        ? messData.bazarSettings.bookingMultiPerDay == true
-        : false;
+    function messBazarApprovalRequired(m) {
+      return hasBS(m, 'approvalRequired') ? m.bazarSettings.approvalRequired : false;
+    }
+    function messBookingMultiPerDay(m) {
+      return hasBS(m, 'bookingMultiPerDay') ? m.bazarSettings.bookingMultiPerDay == true : false;
     }
     function messChatEnabled(messData) {
       return !('chatEnabled' in messData) || messData.chatEnabled != false;
@@ -667,38 +742,15 @@ service cloud.firestore {
         + (data.guests.dinner * data.weightsUsed.dinner);
     }
     function validMealEntry(data, entryId) {
-      return exactKeys(data, [
-          'date',
-          'memberId',
-          'breakfast',
-          'lunch',
-          'dinner',
-          'guests',
-          'weightsUsed',
-          'totalWeight',
-          'updatedBy',
-          'updatedAt'
-        ])
-        && vDt(data)
-        && idF(data, 'memberId')
-        && entryId == data.date + '_' + data.memberId
+      return exactKeys(data, ['date', 'memberId', 'breakfast', 'lunch', 'dinner', 'guests', 'weightsUsed', 'totalWeight', 'updatedBy', 'updatedAt'])
+        && vDt(data) && idF(data, 'memberId') && entryId == data.date + '_' + data.memberId
         && bl3(data, 'breakfast', 'lunch', 'dinner')
-        && data.guests is map
-        && keysAll(data.guests, bld())
-        && keysOnly(data.guests, bld())
-        && validGuestCount(data.guests.breakfast)
-        && validGuestCount(data.guests.lunch)
-        && validGuestCount(data.guests.dinner)
-        && data.weightsUsed is map
-        && keysAll(data.weightsUsed, bld())
-        && keysOnly(data.weightsUsed, bld())
-        && validMealWeight(data.weightsUsed.breakfast)
-        && validMealWeight(data.weightsUsed.lunch)
-        && validMealWeight(data.weightsUsed.dinner)
-        && isNum(data, 'totalWeight')
-        && data.totalWeight == computedMealTotalWeight(data)
-        && data.updatedBy == uid()
-        && data.updatedAt == request.time;
+        && data.guests is map && exactKeys(data.guests, bld())
+        && validGuestCount(data.guests.breakfast) && validGuestCount(data.guests.lunch) && validGuestCount(data.guests.dinner)
+        && data.weightsUsed is map && exactKeys(data.weightsUsed, bld())
+        && validMealWeight(data.weightsUsed.breakfast) && validMealWeight(data.weightsUsed.lunch) && validMealWeight(data.weightsUsed.dinner)
+        && isNum(data, 'totalWeight') && data.totalWeight == computedMealTotalWeight(data)
+        && data.updatedBy == uid() && data.updatedAt == request.time;
     }
     function memberMatchesMessWeights(messData, data) {
       return data.weightsUsed.breakfast == messWeightBreakfast(messData)
@@ -706,57 +758,36 @@ service cloud.firestore {
         && data.weightsUsed.dinner == messWeightDinner(messData)
         && (messBreakfastEnabled(messData) || (data.breakfast == false && data.guests.breakfast == 0));
     }
+    function mLockDflt(md, x, chkG) {
+      return (!isBreakfastLockedForMember(x.date, md) || (x.breakfast == messBreakfastEnabled(md) && (!chkG || x.guests.breakfast == 0)))
+        && (!isLunchLockedForMember(x.date, md) || (x.lunch == true && (!chkG || x.guests.lunch == 0)))
+        && (!isDinnerLockedForMember(x.date, md) || (x.dinner == true && (!chkG || x.guests.dinner == 0)));
+    }
+    function mLockU(md, x, p, chkG) {
+      return (!isBreakfastLockedForMember(x.date, md) || (x.breakfast == p.breakfast && (!chkG || x.guests.breakfast == p.guests.breakfast)))
+        && (!isLunchLockedForMember(x.date, md) || (x.lunch == p.lunch && (!chkG || x.guests.lunch == p.guests.lunch)))
+        && (!isDinnerLockedForMember(x.date, md) || (x.dinner == p.dinner && (!chkG || x.guests.dinner == p.guests.dinner)));
+    }
+    function gWinOk(md, n) {
+      return n.date >= todayYMD() && n.date <= maxFutureYMD() && memberMatchesMessWeights(md, n);
+    }
     function memberRespectsCutoffsOnCreate(messData, data) {
-      let defaultBreakfast = messBreakfastEnabled(messData);
-      return memberMatchesMessWeights(messData, data)
-        && (!isBreakfastLockedForMember(data.date, messData)
-          || (data.breakfast == defaultBreakfast && data.guests.breakfast == 0))
-        && (!isLunchLockedForMember(data.date, messData)
-          || (data.lunch == true && data.guests.lunch == 0))
-        && (!isDinnerLockedForMember(data.date, messData)
-          || (data.dinner == true && data.guests.dinner == 0));
+      return memberMatchesMessWeights(messData, data) && mLockDflt(messData, data, true);
     }
     function memberRespectsCutoffsOnUpdate(messData, prev, next) {
-      return memberMatchesMessWeights(messData, next)
-        && (!isBreakfastLockedForMember(next.date, messData)
-          || (next.breakfast == prev.breakfast && next.guests.breakfast == prev.guests.breakfast))
-        && (!isLunchLockedForMember(next.date, messData)
-          || (next.lunch == prev.lunch && next.guests.lunch == prev.guests.lunch))
-        && (!isDinnerLockedForMember(next.date, messData)
-          || (next.dinner == prev.dinner && next.guests.dinner == prev.guests.dinner));
+      return memberMatchesMessWeights(messData, next) && mLockU(messData, next, prev, true);
     }
     function memberRespectsCutoffsOnDelete(messData, prev) {
-      let defaultBreakfast = messBreakfastEnabled(messData);
-      return (!isBreakfastLockedForMember(prev.date, messData)
-          || (prev.breakfast == defaultBreakfast && prev.guests.breakfast == 0))
-        && (!isLunchLockedForMember(prev.date, messData)
-          || (prev.lunch == true && prev.guests.lunch == 0))
-        && (!isDinnerLockedForMember(prev.date, messData)
-          || (prev.dinner == true && prev.guests.dinner == 0));
+      return mLockDflt(messData, prev, true);
     }
     function memberAutoApproveGuestsCreateAllowed(messData, next) {
       let maxG = messAutoApproveGuestMax(messData);
-      let defaultB = messBreakfastEnabled(messData);
-      return maxG > 0
-        && next.date >= todayYMD()
-        && next.date <= maxFutureYMD()
-        && memberMatchesMessWeights(messData, next)
-        && (!isBreakfastLockedForMember(next.date, messData) || next.breakfast == defaultB)
-        && (!isLunchLockedForMember(next.date, messData) || next.lunch == true)
-        && (!isDinnerLockedForMember(next.date, messData) || next.dinner == true)
-        && next.guests.breakfast <= maxG
-        && next.guests.lunch <= maxG
-        && next.guests.dinner <= maxG;
+      return maxG > 0 && gWinOk(messData, next) && mLockDflt(messData, next, false)
+        && next.guests.breakfast <= maxG && next.guests.lunch <= maxG && next.guests.dinner <= maxG;
     }
     function memberAutoApproveGuestsUpdateAllowed(messData, prev, next) {
       let maxG = messAutoApproveGuestMax(messData);
-      return maxG > 0
-        && next.date >= todayYMD()
-        && next.date <= maxFutureYMD()
-        && memberMatchesMessWeights(messData, next)
-        && (!isBreakfastLockedForMember(next.date, messData) || next.breakfast == prev.breakfast)
-        && (!isLunchLockedForMember(next.date, messData) || next.lunch == prev.lunch)
-        && (!isDinnerLockedForMember(next.date, messData) || next.dinner == prev.dinner)
+      return maxG > 0 && gWinOk(messData, next) && mLockU(messData, next, prev, false)
         && next.guests.breakfast <= prev.guests.breakfast + maxG
         && next.guests.lunch <= prev.guests.lunch + maxG
         && next.guests.dinner <= prev.guests.dinner + maxG;
@@ -768,79 +799,39 @@ service cloud.firestore {
         && memberMatchesMessWeights(messData, next);
     }
     function validBazarStockLink(link) {
-      return link is map
-        && exactKeys(link, ['itemId', 'itemName', 'qty', 'unit'])
-        && validId(link.itemId)
-        && strRange(link.itemName, 1, 80)
-        && (link.qty is int || link.qty is float)
-        && link.qty > 0
-        && link.qty <= 10000
-        && link.unit is string
-        && link.unit in iunits();
+      return link is map && exactKeys(link, ['itemId', 'itemName', 'qty', 'unit'])
+        && validId(link.itemId) && strRange(link.itemName, 1, 80)
+        && numPos(link, 'qty', 10000) && link.unit is string && link.unit in iunits();
     }
     function validBazarEntry(data) {
       return reqOpt(data, ['date', 'memberId', 'amount', 'items', 'source', 'status', 'createdBy', 'createdAt'], ['note', 'receiptUrl', 'updatedBy', 'updatedAt', 'approvedBy', 'voidReason', 'stockLinks', 'stockApplied'])
-        && vDt(data)
-        && data.date <= todayYMD()
-        && iMC(data)
-        && isNum(data, 'amount')
-        && data.amount > 0
-        && data.amount <= 10000000
-        && strRange(data.items, 1, 500)
-        && data.source in ['fund', 'own']
-        && oNote(data)
+        && vDt(data) && data.date <= todayYMD() && iMC(data) && numPos(data, 'amount', 10000000)
+        && strRange(data.items, 1, 500) && data.source in ['fund', 'own'] && oNote(data)
         && (!('receiptUrl' in data) || data.receiptUrl == null || mediaUrl(data.receiptUrl))
-        && data.status in ['approved', 'pending', 'void', 'rejected']
-        && tCr(data)
-        && ni2(data, 'updatedBy', 'approvedBy')
-        && onTs(data, 'updatedAt')
-        && onStr(data, 'voidReason', 200)
+        && data.status in ['approved', 'pending', 'void', 'rejected'] && tCr(data)
+        && ni2(data, 'updatedBy', 'approvedBy') && onTs(data, 'updatedAt') && onStr(data, 'voidReason', 200)
         && (!('stockLinks' in data) || data.stockLinks == null || (listMax(data.stockLinks, 20) && (data.stockLinks.size() == 0 || validBazarStockLink(data.stockLinks[0]))))
         && onBoolN(data, 'stockApplied');
     }
     function validShoppingListItem(data) {
       return reqOpt(data, ['text', 'done', 'addedBy', 'addedByName', 'createdAt'], ['quantityNote', 'sourceItemId', 'suggestedQty', 'doneBy', 'doneByName', 'doneAt'])
-        && strRange(data.text, 1, 150)
-        && onStr(data, 'quantityNote', 80)
-        && ni2(data, 'sourceItemId', 'doneBy')
-        && onPos(data, 'suggestedQty', 10000)
-        && data.done is bool
-        && idF(data, 'addedBy')
-        && name100(data, 'addedByName')
-        && tCr(data)
-        && onStr(data, 'doneByName', 100)
-        && onTs(data, 'doneAt');
+        && strRange(data.text, 1, 150) && onStr(data, 'quantityNote', 80) && ni2(data, 'sourceItemId', 'doneBy')
+        && onPos(data, 'suggestedQty', 10000) && data.done is bool && idF(data, 'addedBy')
+        && name100(data, 'addedByName') && tCr(data) && onStr(data, 'doneByName', 100) && onTs(data, 'doneAt');
+    }
+    function depCore(data) {
+      return iMC(data) && numPos(data, 'amount', 10000000) && vDt(data) && data.date <= todayYMD()
+        && strRange(data.method, 1, 60) && onStr(data, 'trxId', 40) && oNote(data) && tCr(data);
     }
     function validDeposit(data) {
       return reqOpt(data, ['memberId', 'amount', 'date', 'method', 'status', 'createdBy', 'createdAt'], ['trxId', 'duplicateTrxReason', 'note', 'updatedBy', 'updatedAt', 'voidReason'])
-        && iMC(data)
-        && isNum(data, 'amount')
-        && data.amount > 0
-        && data.amount <= 10000000
-        && vDt(data)
-        && data.date <= todayYMD()
-        && strRange(data.method, 1, 60)
-        && onStr(data, 'trxId', 40)
-        && ns2(data, 200, 'duplicateTrxReason', 'voidReason')
-        && oNote(data)
-        && data.status in ['confirmed', 'void']
-        && tCr(data)
-        && onId(data, 'updatedBy')
-        && onTs(data, 'updatedAt');
+        && depCore(data) && ns2(data, 200, 'duplicateTrxReason', 'voidReason')
+        && data.status in ['confirmed', 'void'] && onId(data, 'updatedBy') && onTs(data, 'updatedAt');
     }
     function validDepositRequest(data) {
       return reqOpt(data, ['memberId', 'amount', 'date', 'method', 'status', 'createdBy', 'createdAt'], ['trxId', 'note', 'decidedBy', 'decidedAt', 'depositId'])
-        && iMC(data)
-        && numPos(data, 'amount', 10000000)
-        && vDt(data)
-        && data.date <= todayYMD()
-        && strRange(data.method, 1, 60)
-        && onStr(data, 'trxId', 40)
-        && oNote(data)
-        && data.status in ['pending', 'confirmed', 'rejected']
-        && tCr(data)
-        && ni2(data, 'decidedBy', 'depositId')
-        && onTs(data, 'decidedAt');
+        && depCore(data) && data.status in ['pending', 'confirmed', 'rejected']
+        && ni2(data, 'decidedBy', 'depositId') && onTs(data, 'decidedAt');
     }
     function validFixedCost(data) {
       return reqOpt(data, ['category', 'amount', 'monthKey', 'paidFrom', 'splitRule', 'shares', 'recurring', 'status', 'createdBy', 'createdAt'], ['customName', 'paidByMemberId', 'roomAmounts', 'paidDate', 'note', 'updatedBy', 'updatedAt', 'voidReason', 'linkedComplaintId', 'linkedComplaintTitle'])
@@ -852,8 +843,8 @@ service cloud.firestore {
         && ( (data.paidFrom == 'member' && 'paidByMemberId' in data && idF(data, 'paidByMemberId')) || (data.paidFrom != 'member' && optNull(data, 'paidByMemberId')) )
         && data.splitRule in ['equal', 'room', 'custom']
         && listMax(data.shares, 200)
-        && ( data.shares.size() == 0 || ( data.shares[0] is map && data.shares[0].keys().hasAll(['memberId', 'daysPresent', 'share']) && data.shares[0].keys().hasOnly(['memberId', 'daysPresent', 'share']) && validId(data.shares[0].memberId) && data.shares[0].daysPresent is int && data.shares[0].daysPresent >= 0 && data.shares[0].daysPresent <= 31 && (data.shares[0].share is int || data.shares[0].share is float) && data.shares[0].share >= 0 && data.shares[0].share <= 10000000 ) )
-        && ( !('roomAmounts' in data) || data.roomAmounts == null || ( listMax(data.roomAmounts, 100) && ( data.roomAmounts.size() == 0 || ( data.roomAmounts[0] is map && data.roomAmounts[0].keys().hasAll(['roomId', 'amount']) && data.roomAmounts[0].keys().hasOnly(['roomId', 'amount']) && validId(data.roomAmounts[0].roomId) && (data.roomAmounts[0].amount is int || data.roomAmounts[0].amount is float) && data.roomAmounts[0].amount >= 0 && data.roomAmounts[0].amount <= 10000000 ) ) ) )
+        && ( data.shares.size() == 0 || ( data.shares[0] is map && exactKeys(data.shares[0], ['memberId', 'daysPresent', 'share']) && idF(data.shares[0], 'memberId') && intR(data.shares[0], 'daysPresent', 0, 31) && nr0(data.shares[0], 'share') ) )
+        && ( !('roomAmounts' in data) || data.roomAmounts == null || ( listMax(data.roomAmounts, 100) && ( data.roomAmounts.size() == 0 || ( data.roomAmounts[0] is map && exactKeys(data.roomAmounts[0], ['roomId', 'amount']) && idF(data.roomAmounts[0], 'roomId') && nr0(data.roomAmounts[0], 'amount') ) ) ) )
         && data.recurring is bool
         && data.status in ['confirmed', 'draft', 'void']
         && (!('paidDate' in data) || data.paidDate == null || (validYMD(data.paidDate) && data.paidDate <= todayYMD()))
@@ -869,6 +860,8 @@ service cloud.firestore {
       let mess = messData(mid);
       let invite = get(topP('invites', mess.inviteCode)).data;
       return mess.inviteEnabled == true
+        && 'joinApprovalRequired' in mess && mess.joinApprovalRequired == false
+        && notJoinBlocked(mid, uid())
         && invite.active == true
         && invite.messId == mid
         && messAfter(mid).memberCount == mess.memberCount + 1
@@ -904,21 +897,15 @@ service cloud.firestore {
         && s.language in ['bn', 'en']
         && s.theme in ['light', 'dark', 'system']
         && s.notifications is map
-        && keysAll(s.notifications, ncats())
-        && keysOnly(s.notifications, ncats())
-        && s.notifications.notice is bool
-        && s.notifications.bazar is bool
-        && s.notifications.deposit is bool
-        && s.notifications.duty is bool
-        && s.notifications.month is bool
+        && exactKeys(s.notifications, ncats())
+        && bl5(s.notifications, 'notice', 'bazar', 'deposit', 'duty', 'month')
         && (!('notificationDisabledAt' in s) || s.notificationDisabledAt == null || (s.notificationDisabledAt is map && keysOnly(s.notificationDisabledAt, ncats())));
     }
     function validFcmTokens(tokens) {
       return listMax(tokens, 10)
         && (tokens.size() == 0
           || (tokens[0] is map
-            && tokens[0].keys().hasAll(['token', 'device', 'updatedAt'])
-            && tokens[0].keys().hasOnly(['token', 'device', 'updatedAt'])
+            && exactKeys(tokens[0], ['token', 'device', 'updatedAt'])
             && strRange(tokens[0].token, 10, 512)
             && strRange(tokens[0].device, 1, 120)
             && (tokens[0].updatedAt is int || tokens[0].updatedAt is timestamp)));
@@ -935,7 +922,11 @@ service cloud.firestore {
       return existsAfter(p) && 'activeMessId' in getAfter(p).data && getAfter(p).data.activeMessId == mid;
     }
     function memberLeftAfter(mid, u) {
-      return !memberExistsAfter(mid, u) || memberAfter(mid, u).status == 'left';
+      return !memberExistsAfter(mid, u) || ('status' in memberAfter(mid, u) && memberAfter(mid, u).status == 'left');
+    }
+    function memberActiveAfter(mid, u) {
+      let m = memberAfter(mid, u);
+      return memberExistsAfter(mid, u) && (!('status' in m) || m.status == 'active');
     }
     function canUpdateUserProfile(userId) {
       let am = userActiveMid(userId);
@@ -944,10 +935,9 @@ service cloud.firestore {
           && (onlyChg(['name', 'photoURL', 'language', 'lastMessId', 'settings', 'fcmTokens', 'lastActiveAt'])
             || (onlyChg(['activeMessId', 'lastMessId'])
               && ((inc().activeMessId == null && am != null && memberLeftAfter(am, userId))
-                || (inc().activeMessId != null && am == null
-                  && memberExistsAfter(inc().activeMessId, userId)
-                  && memberAfter(inc().activeMessId, userId).status == 'active')))))
+                || (inc().activeMessId != null && am == null && memberActiveAfter(inc().activeMessId, userId))))))
         || (am != null && mgrActive(am) && onlyChg(['activeMessId']) && inc().activeMessId == null && memberLeftAfter(am, userId))
+        || (am == null && onlyChg(['activeMessId', 'lastMessId']) && inc().activeMessId != null && inc().lastMessId == inc().activeMessId && mgrOrHelper(inc().activeMessId) && messActive(inc().activeMessId) && joinReqApprovedAfter(inc().activeMessId, userId) && memberExistsAfter(inc().activeMessId, userId))
         || (platformMgrOrSuper() && userId != uid() && !(exc().email.lower() in superAdminEmails())
           && onlyChg(dkeys())
           && inc().deactivated is bool && inc().deactivatedBy == authEmailLower()
@@ -994,27 +984,26 @@ service cloud.firestore {
         && (data.status == 'active' ? data.leaveDate == null : data.leaveDate != null);
     }
     function validMess(data) {
-      return reqOpt(data, ['name', 'area', 'monthStartDay', 'createdBy', 'createdAt', 'inviteCode', 'inviteEnabled', 'memberCount'], ['mealSettings', 'bazarSettings', 'dutySettings', 'deactivated', 'deactivatedReason', 'deactivatedAt', 'deactivatedBy', 'lastActivityAt', 'managerLastActiveAt', 'chatEnabled', 'chatManagerOnly', 'pollMemberCreate', 'dueReminderSettings', 'financeAlertSettings', 'financeAlertState'])
+      return reqOpt(data, ['name', 'area', 'monthStartDay', 'createdBy', 'createdAt', 'inviteCode', 'inviteEnabled', 'memberCount'], ['mealSettings', 'bazarSettings', 'dutySettings', 'deactivated', 'deactivatedReason', 'deactivatedAt', 'deactivatedBy', 'lastActivityAt', 'managerLastActiveAt', 'chatEnabled', 'chatManagerOnly', 'pollMemberCreate', 'dueReminderSettings', 'financeAlertSettings', 'financeAlertState', 'exitAutoConfirmDays', 'joinApprovalRequired', 'closed', 'closedAt', 'closedReason'])
         && name100(data, 'name')
-        && data.area is string
-        && data.area.size() <= 150
-        && data.monthStartDay is int
-        && data.monthStartDay >= 1
-        && data.monthStartDay <= 28
+        && strMax(data.area, 150)
+        && intR(data, 'monthStartDay', 1, 28)
         && iCr(data)
         && tCr(data)
         && validInviteCode(data.inviteCode)
         && data.inviteEnabled is bool
-        && data.memberCount is int
-        && data.memberCount >= 1
-        && data.memberCount <= 10000
+        && intR(data, 'memberCount', 0, 10000)
         && (!('mealSettings' in data) || validMealSettings(data.mealSettings))
         && (!('bazarSettings' in data) || validBazarSettings(data.bazarSettings))
         && (!('dutySettings' in data) || validDutySettings(data.dutySettings))
-        && ob4(data, 'deactivated', 'chatEnabled', 'chatManagerOnly', 'pollMemberCreate')
+        && ob5(data, 'deactivated', 'chatEnabled', 'chatManagerOnly', 'pollMemberCreate', 'closed')
+        && onBool(data, 'joinApprovalRequired')
         && onStr(data, 'deactivatedReason', 300)
+        && onStr(data, 'closedReason', 100)
         && ot3(data, 'deactivatedAt', 'lastActivityAt', 'managerLastActiveAt')
+        && onTs(data, 'closedAt')
         && onStr(data, 'deactivatedBy', 254)
+        && onIntR(data, 'exitAutoConfirmDays', 1, 14)
         && (!('dueReminderSettings' in data) || validDueReminderSettings(data.dueReminderSettings))
         && (!('financeAlertSettings' in data) || validFinanceAlertSettings(data.financeAlertSettings))
         && (!('financeAlertState' in data) || validFinanceAlertState(data.financeAlertState));
@@ -1023,24 +1012,17 @@ service cloud.firestore {
       return cfg is map
         && exactKeys(cfg, ['autoEnabled', 'daysAfterMonthEnd', 'capDays', 'paymentNumber', 'templateBn'])
         && cfg.autoEnabled is bool
-        && cfg.daysAfterMonthEnd is int
-        && cfg.daysAfterMonthEnd >= 1
-        && cfg.daysAfterMonthEnd <= 15
-        && cfg.capDays is int
-        && cfg.capDays >= 1
-        && cfg.capDays <= 30
-        && cfg.paymentNumber is string
-        && cfg.paymentNumber.size() <= 30
+        && intR(cfg, 'daysAfterMonthEnd', 1, 15)
+        && intR(cfg, 'capDays', 1, 30)
+        && strMax(cfg.paymentNumber, 30)
         && strRange(cfg.templateBn, 1, 500);
     }
     function validFinanceAlertSettings(cfg) {
       return cfg is map
         && exactKeys(cfg, ['lowFundEnabled', 'lowFundThreshold', 'budgetCapEnabled', 'budgetCap'])
         && bl2(cfg, 'lowFundEnabled', 'budgetCapEnabled')
-        && (cfg.lowFundThreshold is int || cfg.lowFundThreshold is float)
-        && cfg.lowFundThreshold >= 0
-        && cfg.lowFundThreshold <= 10000000
-        && (cfg.budgetCap == null || ((cfg.budgetCap is int || cfg.budgetCap is float) && cfg.budgetCap > 0 && cfg.budgetCap <= 10000000));
+        && nr0(cfg, 'lowFundThreshold')
+        && onPos(cfg, 'budgetCap', 10000000);
     }
     function validFinanceAlertState(cfg) {
       return cfg is map
@@ -1066,28 +1048,28 @@ service cloud.firestore {
         && (!('createdAt' in data) || tCr(data))
         && (!('updatedAt' in data) || tsF(data, 'updatedAt'))
         && onCode(data, 'activeClaimCode')
-        && onCode(data, 'claimedFromCode')
-        && (!(data.role == 'manager' && 'status' in data && data.status == 'left'));
+        && onCode(data, 'claimedFromCode');
     }
     function validMessRoom(data) {
       return exactKeys(data, ['name', 'bedCount', 'createdAt', 'updatedAt'])
-        && strRange(data.name, 1, 80)
-        && data.bedCount is int
-        && data.bedCount >= 1
-        && data.bedCount <= 20
-        && tCU(data);
+        && strRange(data.name, 1, 80) && intR(data, 'bedCount', 1, 20) && tCU(data);
     }
     function validMessInvite(data) {
-      return exactKeys(data, ['messId', 'messName', 'area', 'memberCount', 'active', 'createdAt'])
-        && idF(data, 'messId')
-        && name100(data, 'messName')
-        && data.area is string
-        && data.area.size() <= 150
-        && data.memberCount is int
-        && data.memberCount >= 1
-        && data.memberCount <= 10000
-        && data.active is bool
-        && tCr(data);
+      return reqOpt(data, ['messId', 'messName', 'area', 'memberCount', 'active', 'createdAt'], ['managerName', 'vacantSeats', 'approvalRequired'])
+        && idF(data, 'messId') && name100(data, 'messName') && strMax(data.area, 150)
+        && intR(data, 'memberCount', 0, 10000) && data.active is bool && tCr(data)
+        && onStr(data, 'managerName', 100) && onIntR(data, 'vacantSeats', 0, 1000) && onBool(data, 'approvalRequired');
+    }
+    function validJoinReq(data, mid, reqId) {
+      return reqOpt(data, ['messId', 'userId', 'userName', 'note', 'status', 'createdAt', 'updatedAt'], ['userPhotoURL', 'sourcePostId', 'sourceSeatLabel', 'decidedBy', 'decidedByName', 'rejectReason', 'decidedAt'])
+        && dataMess(data, mid) && data.userId == reqId && name100(data, 'userName') && strMax(data.note, 240)
+        && data.status in ['pending', 'approved', 'rejected', 'cancelled'] && tCU(data)
+        && onStr(data, 'userPhotoURL', 2048) && onId(data, 'sourcePostId') && onStr(data, 'sourceSeatLabel', 80)
+        && onDec(data) && onStr(data, 'rejectReason', 200);
+    }
+    function validBlockedJoin(data, bUid) {
+      return exactKeys(data, ['userId', 'userName', 'reason', 'blockedBy', 'blockedByName', 'createdAt'])
+        && data.userId == bUid && nm2(data, 'userName', 'blockedByName') && idF(data, 'blockedBy') && strMax(data.reason, 200) && tCr(data);
     }
     function validClaimCode(data) {
       return reqOpt(data, ['messId', 'memberId', 'messName', 'memberName', 'memberJoinDate', 'memberStatus', 'expiresAt', 'used', 'createdBy', 'createdAt'], ['memberMobile', 'memberRoomId', 'memberBed', 'memberLeaveDate'])
@@ -1116,40 +1098,18 @@ service cloud.firestore {
           'totalDibe',
           'members'
         ])
-        && (snap.totalBazar is int || snap.totalBazar is float)
-        && snap.totalBazar >= 0
-        && (snap.fundBazar is int || snap.fundBazar is float)
-        && snap.fundBazar >= 0
-        && (snap.ownBazar is int || snap.ownBazar is float)
-        && snap.ownBazar >= 0
-        && (snap.totalMeals is int || snap.totalMeals is float)
-        && snap.totalMeals >= 0
-        && (snap.mealRate == null || snap.mealRate is int || snap.mealRate is float)
-        && (snap.totalFixed is int || snap.totalFixed is float)
-        && snap.totalFixed >= 0
-        && (snap.monthDeposits is int || snap.monthDeposits is float)
-        && snap.monthDeposits >= 0
-        && (snap.fundBalance is int || snap.fundBalance is float)
-        && (snap.totalPabe is int || snap.totalPabe is float)
-        && snap.totalPabe >= 0
-        && (snap.totalDibe is int || snap.totalDibe is float)
-        && snap.totalDibe >= 0
-        && snap.members is list
-        && snap.members.size() >= 1
-        && snap.members.size() <= 200
-        && snap.members[0] is map
-        && 'memberId' in snap.members[0]
-        && validId(snap.members[0].memberId);
+        && nn0(snap, 'totalBazar') && nn0(snap, 'fundBazar') && nn0(snap, 'ownBazar')
+        && nn0(snap, 'totalMeals') && (snap.mealRate == null || isNum(snap, 'mealRate'))
+        && nn0(snap, 'totalFixed') && nn0(snap, 'monthDeposits') && isNum(snap, 'fundBalance')
+        && nn0(snap, 'totalPabe') && nn0(snap, 'totalDibe')
+        && snap.members is list && snap.members.size() >= 1 && snap.members.size() <= 200
+        && snap.members[0] is map && 'memberId' in snap.members[0] && idF(snap.members[0], 'memberId');
     }
     function validMonthRecord(data, monthKey) {
       return reqOpt(data, ['monthKey', 'status', 'version', 'history', 'updatedAt'], ['closedAt', 'closedBy', 'closedByName', 'snapshot', 'reopenReason', 'reopenedAt', 'reopenedBy'])
-        && vMk(data)
-        && data.monthKey == monthKey
-        && data.status is string
+        && vMk(data) && data.monthKey == monthKey
         && data.status in ['open', 'closed']
-        && data.version is int
-        && data.version >= 1
-        && data.version <= 100
+        && intR(data, 'version', 1, 100)
         && ot2(data, 'closedAt', 'reopenedAt')
         && ni2(data, 'closedBy', 'reopenedBy')
         && onNm(data, 'closedByName')
@@ -1261,14 +1221,11 @@ service cloud.firestore {
         && strRange(data.title, 1, 160)
         && strRange(data.body, 1, 400)
         && data.link is map
-        && keysAll(data.link, ['tab'])
-        && keysOnly(data.link, ['tab', 'route', 'entryId', 'messId'])
+        && reqOpt(data.link, ['tab'], ['route', 'entryId', 'messId'])
         && strRange(data.link.tab, 1, 40)
-        && (!('route' in data.link) || data.link.route == null || (data.link.route is string && data.link.route.size() <= 120))
-        && (!('entryId' in data.link) || data.link.entryId == null || validId(data.link.entryId))
-        && (!('messId' in data.link) || data.link.messId == null || validId(data.link.messId))
-        && data.read is bool
-        && tCr(data);
+        && onStr(data.link, 'route', 120)
+        && ni2(data.link, 'entryId', 'messId')
+        && data.read is bool && tCr(data);
     }
     function validClosedMonthFlag(data, flagId) {
       return reqOpt(data, ['entryType', 'clientEntryId', 'targetMonthKey', 'date', 'memberId', 'memberName', 'summary', 'payloadJson', 'flaggedLabel', 'status', 'createdBy', 'createdAt'], ['amount', 'resolutionReason', 'resolvedBy', 'resolvedByName', 'resolvedAt'])
@@ -1339,42 +1296,22 @@ service cloud.firestore {
     }
     function validMealRequest(data) {
       return reqOpt(data, ['memberId', 'memberName', 'requesterUid', 'requesterName', 'type', 'startDate', 'endDate', 'meals', 'guestCount', 'status', 'autoApproved', 'createdAt'], ['reason', 'decidedBy', 'decidedByName', 'decidedAt', 'rejectReason'])
-        && id2(data, 'memberId', 'requesterUid')
-        && nm2(data, 'memberName', 'requesterName')
+        && id2(data, 'memberId', 'requesterUid') && nm2(data, 'memberName', 'requesterName')
         && data.type in ['on', 'off', 'guest', 'range_on', 'range_off']
-        && ym2(data, 'startDate', 'endDate')
-        && data.endDate >= data.startDate
-        && data.endDate <= maxFutureYMD()
-        && data.meals is list
-        && data.meals.size() >= 1
-        && data.meals.size() <= 3
-        && (data.meals[0] in bld())
-        && data.guestCount is int
-        && data.guestCount >= 0
-        && data.guestCount <= 50
-        && (data.type != 'guest' || data.guestCount >= 1)
-        && onStr(data, 'reason', 240)
+        && ym2(data, 'startDate', 'endDate') && data.endDate >= data.startDate && data.endDate <= maxFutureYMD()
+        && listMax(data.meals, 3) && data.meals.size() >= 1 && (data.meals[0] in bld())
+        && intR(data, 'guestCount', 0, 50) && (data.type != 'guest' || data.guestCount >= 1)
+        && onStr(data, 'reason', 240) && onStr(data, 'rejectReason', 200)
         && data.status in ['pending', 'approved', 'rejected', 'cancelled', 'expired']
-        && data.autoApproved is bool
-        && onId(data, 'decidedBy')
-        && onStr(data, 'decidedByName', 100)
-        && onTs(data, 'decidedAt')
-        && onStr(data, 'rejectReason', 200)
-        && tCr(data);
+        && data.autoApproved is bool && onDec(data) && tCr(data);
     }
     function validMealSurveyReply(reply) {
       return reply is map
         && reqOpt(reply, ['memberId', 'breakfast', 'lunch', 'dinner', 'guests', 'repliedAt'], ['viaRequestId'])
-        && validId(reply.memberId)
-        && bl3(reply, 'breakfast', 'lunch', 'dinner')
-        && reply.guests is map
-        && keysAll(reply.guests, bld())
-        && keysOnly(reply.guests, bld())
-        && validGuestCount(reply.guests.breakfast)
-        && validGuestCount(reply.guests.lunch)
-        && validGuestCount(reply.guests.dinner)
-        && reply.repliedAt == request.time
-        && onId(reply, 'viaRequestId');
+        && validId(reply.memberId) && bl3(reply, 'breakfast', 'lunch', 'dinner')
+        && reply.guests is map && exactKeys(reply.guests, bld())
+        && validGuestCount(reply.guests.breakfast) && validGuestCount(reply.guests.lunch) && validGuestCount(reply.guests.dinner)
+        && reply.repliedAt == request.time && onId(reply, 'viaRequestId');
     }
     function validMealSurvey(data, surveyId) {
       return reqOpt(data, ['date', 'createdBy', 'createdByName', 'autoTriggered', 'createdAt', 'replies'], ['lastReminderAt', 'lastReminderBy'])
@@ -1449,16 +1386,11 @@ service cloud.firestore {
         && data.type in ['general', 'election']
         && (!('templateKey' in data) || data.templateKey == null || data.templateKey in ['next_manager', 'special_meal', 'bazar_budget', 'meeting_time'])
         && strRange(data.question, 1, 200)
-        && data.options is list
-        && data.options.size() >= 2
-        && data.options.size() <= 6
-        && data.options[0] is map
-        && data.options[0].keys().hasAll(['id', 'label'])
+        && data.options is list && data.options.size() >= 2 && data.options.size() <= 6
+        && data.options[0] is map && data.options[0].keys().hasAll(['id', 'label'])
         && strRange(data.options[0].label, 1, 80)
         && data.optionCounts is map
-        && data.totalVotes is int
-        && data.totalVotes >= 0
-        && data.totalVotes <= 500
+        && intR(data, 'totalVotes', 0, 500)
         && bl5(data, 'multi', 'secret', 'allowVoteChange', 'isTie', 'inactiveTriggered')
         && (data.type != 'election' || data.multi == false)
         && data.resultVisibility in ['live', 'after_close']
@@ -1476,24 +1408,13 @@ service cloud.firestore {
     }
     function validOpenVote(data, uid) {
       return exactKeys(data, ['uid', 'voterName', 'optionIds', 'votedAt', 'updatedAt'])
-        && data.uid == uid
-        && name100(data, 'voterName')
-        && data.optionIds is list
-        && data.optionIds.size() >= 1
-        && data.optionIds.size() <= 6
-        && data.optionIds[0] is string
-        && tsF(data, 'votedAt')
-        && data.updatedAt == request.time;
+        && data.uid == uid && name100(data, 'voterName') && validOptIds(data.optionIds)
+        && tsF(data, 'votedAt') && data.updatedAt == request.time;
     }
     function validSecretBallot(data, uid) {
       return exactKeys(data, ['uid', 'optionIds', 'votedAt', 'updatedAt'])
-        && data.uid == uid
-        && data.optionIds is list
-        && data.optionIds.size() >= 1
-        && data.optionIds.size() <= 6
-        && data.optionIds[0] is string
-        && tsF(data, 'votedAt')
-        && data.updatedAt == request.time;
+        && data.uid == uid && validOptIds(data.optionIds)
+        && tsF(data, 'votedAt') && data.updatedAt == request.time;
     }
     function validHandoverRecord(data, mid) {
       return reqOpt(data, ['messId', 'type', 'fromUid', 'fromName', 'toUid', 'toName', 'status', 'createdBy', 'createdAt'], ['pollId', 'effectiveFrom', 'respondedAt', 'completedAt', 'declinedReason'])
@@ -1532,64 +1453,41 @@ service cloud.firestore {
         && reqOpt(m, ['decisions', 'actions'], ['linkedPollQuestion', 'linkedPollSummary', 'publishedAt', 'publishedBy', 'publishedByName', 'updatedAt', 'updatedBy'])
         && lm2(m, 25, 'decisions', 'actions')
         && (m.decisions.size() == 0 || (strRange(m.decisions[0], 1, 260)))
-        && ( m.actions.size() == 0 || ( m.actions[0] is map && m.actions[0].keys().hasAll(['id', 'assigneeName', 'task']) && m.actions[0].keys().hasOnly(['id', 'assigneeUid', 'assigneeName', 'task', 'dueDate']) && validId(m.actions[0].id) && (!('assigneeUid' in m.actions[0]) || m.actions[0].assigneeUid == null || validId(m.actions[0].assigneeUid)) && strRange(m.actions[0].assigneeName, 1, 100) && strRange(m.actions[0].task, 1, 220) && (!('dueDate' in m.actions[0]) || m.actions[0].dueDate == null || validYMD(m.actions[0].dueDate)) ) )
+        && ( m.actions.size() == 0 || ( m.actions[0] is map && reqOpt(m.actions[0], ['id', 'assigneeName', 'task'], ['assigneeUid', 'dueDate']) && idF(m.actions[0], 'id') && onId(m.actions[0], 'assigneeUid') && name100(m.actions[0], 'assigneeName') && strRange(m.actions[0].task, 1, 220) && onYmd(m.actions[0], 'dueDate') ) )
         && onStr(m, 'linkedPollQuestion', 200)
         && onStr(m, 'linkedPollSummary', 400)
         && ot2(m, 'publishedAt', 'updatedAt')
         && ni2(m, 'publishedBy', 'updatedBy')
         && onStr(m, 'publishedByName', 100);
     }
+    function mtgSuggOk(mid, meetingId) {
+      let mt = meetingData(mid, meetingId);
+      return mt.status == 'scheduled' && (roleMgr(mid) || uid() in mt.inviteeIds);
+    }
     function validMeeting(data, mid) {
       return reqOpt(data, ['messId', 'title', 'date', 'timeHHMM', 'durationMinutes', 'startsAt', 'endsAt', 'type', 'agenda', 'inviteeMode', 'inviteeIds', 'isElectionTemplate', 'recurrence', 'status', 'rsvps', 'offlineStatuses', 'joinClicks', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'], ['meetingLink', 'provider', 'place', 'mapLink', 'linkedPollId', 'seriesId', 'seriesIndex', 'seriesTotal', 'cancelReason', 'cancelledBy', 'cancelledAt', 'minutes', 'lastReminderAt', 'lastReminderBy'])
-        && dataMess(data, mid)
-        && strRange(data.title, 1, 150)
-        && vDt(data)
-        && validHHMM(data.timeHHMM)
-        && data.durationMinutes is int
-        && data.durationMinutes >= 15
-        && data.durationMinutes <= 360
-        && ts4(data, 'startsAt', 'endsAt', 'createdAt', 'updatedAt')
-        && data.endsAt > data.startsAt
-        && data.type in ['online', 'in_person']
-        && ( data.type == 'online' ? ( 'meetingLink' in data && validHttpsUrl(data.meetingLink) && 'provider' in data && data.provider in ['meet', 'zoom', 'whatsapp', 'teams', 'other'] && optNull(data, 'place') && optNull(data, 'mapLink') ) : ( 'place' in data && strRange(data.place, 1, 200) && onUrl(data, 'mapLink') && optNull(data, 'meetingLink') && optNull(data, 'provider') ) )
+        && dataMess(data, mid) && strRange(data.title, 1, 150) && vDt(data) && validHHMM(data.timeHHMM)
+        && intR(data, 'durationMinutes', 15, 360) && ts4(data, 'startsAt', 'endsAt', 'createdAt', 'updatedAt')
+        && data.endsAt > data.startsAt && data.type in ['online', 'in_person']
+        && (data.type == 'online' ? ('meetingLink' in data && validHttpsUrl(data.meetingLink) && 'provider' in data && data.provider in ['meet', 'zoom', 'whatsapp', 'teams', 'other'] && on2('place', 'mapLink')) : ('place' in data && strRange(data.place, 1, 200) && onUrl(data, 'mapLink') && on2('meetingLink', 'provider')))
         && listMax(data.agenda, 20)
-        && ( data.agenda.size() == 0 || ( data.agenda[0] is map && data.agenda[0].keys().hasAll(['id', 'text']) && data.agenda[0].keys().hasOnly(['id', 'text', 'suggestedByUid', 'suggestedByName']) && validId(data.agenda[0].id) && strRange(data.agenda[0].text, 1, 200) ) )
+        && (data.agenda.size() == 0 || (data.agenda[0] is map && reqOpt(data.agenda[0], ['id', 'text'], ['suggestedByUid', 'suggestedByName']) && idF(data.agenda[0], 'id') && strRange(data.agenda[0].text, 1, 200)))
         && data.inviteeMode in ['all', 'selected']
-        && data.inviteeIds is list
-        && data.inviteeIds.size() >= 1
-        && data.inviteeIds.size() <= 100
-        && validId(data.inviteeIds[0])
+        && listMax(data.inviteeIds, 100) && data.inviteeIds.size() >= 1 && validId(data.inviteeIds[0])
         && ni4(data, 'linkedPollId', 'seriesId', 'cancelledBy', 'lastReminderBy')
-        && data.isElectionTemplate is bool
-        && data.recurrence in ['none', 'weekly', 'monthly']
-        && onIntR(data, 'seriesIndex', 0, 20)
-        && onIntR(data, 'seriesTotal', 1, 20)
+        && data.isElectionTemplate is bool && data.recurrence in ['none', 'weekly', 'monthly']
+        && onIntR(data, 'seriesIndex', 0, 20) && onIntR(data, 'seriesTotal', 1, 20)
         && data.status in ['scheduled', 'done', 'cancelled']
-        && onStr(data, 'cancelReason', 200)
-        && ot2(data, 'cancelledAt', 'lastReminderAt')
-        && data.rsvps is map
-        && data.rsvps.size() <= 100
-        && data.offlineStatuses is map
-        && data.offlineStatuses.size() <= 100
-        && data.joinClicks is map
-        && data.joinClicks.size() <= 100
+        && onStr(data, 'cancelReason', 200) && ot2(data, 'cancelledAt', 'lastReminderAt')
+        && mapMax(data.rsvps, 100) && mapMax(data.offlineStatuses, 100) && mapMax(data.joinClicks, 100)
         && (!('minutes' in data) || data.minutes == null || validMeetingMinutes(data.minutes))
-        && iCr(data)
-        && name100(data, 'createdByName');
+        && iCr(data) && name100(data, 'createdByName');
     }
     function validMeetingSuggestion(data, mid, meetingId) {
       return reqOpt(data, ['messId', 'meetingId', 'authorUid', 'authorName', 'text', 'status', 'createdAt'], ['declineNote', 'decidedBy', 'decidedByName', 'decidedAt'])
-        && dataMess(data, mid)
-        && data.meetingId == meetingId
-        && idF(data, 'authorUid')
-        && name100(data, 'authorName')
-        && strRange(data.text, 1, 200)
-        && data.status in ['pending', 'approved', 'declined']
-        && onStr(data, 'declineNote', 160)
-        && onId(data, 'decidedBy')
-        && onStr(data, 'decidedByName', 100)
-        && tCr(data)
-        && onTs(data, 'decidedAt');
+        && dataMess(data, mid) && data.meetingId == meetingId && idF(data, 'authorUid') && name100(data, 'authorName')
+        && strRange(data.text, 1, 200) && data.status in ['pending', 'approved', 'declined']
+        && onStr(data, 'declineNote', 160) && onDec(data) && tCr(data);
     }
     function validHandoverMemberSwap(mid, memId, prev, next) {
       let hAfter = handoverAfter(mid);
@@ -1648,25 +1546,14 @@ service cloud.firestore {
     }
     function validSettlement(data, mid) {
       return reqOpt(data, ['messId', 'monthKey', 'fromMemberId', 'fromMemberName', 'toMemberId', 'toMemberName', 'toIsOffline', 'amount', 'method', 'date', 'note', 'status', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'], ['fromMemberUid', 'toMemberUid', 'confirmedBy', 'confirmedByName', 'confirmedAt', 'rejectedReason'])
-        && dataMess(data, mid)
-        && vMk(data)
-        && id2(data, 'fromMemberId', 'createdBy')
+        && dataMess(data, mid) && vMk(data) && id2(data, 'fromMemberId', 'createdBy')
         && ni3(data, 'fromMemberUid', 'toMemberUid', 'confirmedBy')
         && nm3(data, 'fromMemberName', 'toMemberName', 'createdByName')
         && st4(data, 'toMemberId', 'method', 'note', 'status')
-        && (data.toMemberId == 'fund' || idF(data, 'toMemberId'))
-        && data.toIsOffline is bool
-        && isNum(data, 'amount')
-        && data.amount >= 1
-        && data.amount <= 500000
-        && data.method in ['cash', 'bkash', 'nagad', 'bank', 'other']
-        && vDt(data)
-        && data.note.size() <= 200
-        && data.status in ['pending', 'confirmed', 'rejected']
-        && onStr(data, 'confirmedByName', 100)
-        && onTs(data, 'confirmedAt')
-        && onStr(data, 'rejectedReason', 200)
-        && tCU(data);
+        && (data.toMemberId == 'fund' || idF(data, 'toMemberId')) && data.toIsOffline is bool
+        && numR(data, 'amount', 1, 500000) && data.method in ['cash', 'bkash', 'nagad', 'bank', 'other']
+        && vDt(data) && data.note.size() <= 200 && data.status in ['pending', 'confirmed', 'rejected']
+        && onStr(data, 'confirmedByName', 100) && onTs(data, 'confirmedAt') && onStr(data, 'rejectedReason', 200) && tCU(data);
     }
     function validDueReminderLog(data, mid) {
       return reqOpt(data, ['messId', 'monthKey', 'memberId', 'memberName', 'dueAmount', 'channel', 'messageText', 'sentBy', 'sentByName', 'sentAt'], ['memberUid'])
@@ -1675,12 +1562,9 @@ service cloud.firestore {
         && id2(data, 'memberId', 'sentBy')
         && onId(data, 'memberUid')
         && nm2(data, 'memberName', 'sentByName')
-        && isNum(data, 'dueAmount')
-        && data.dueAmount >= 1
-        && data.dueAmount <= 500000
+        && numR(data, 'dueAmount', 1, 500000)
         && data.channel in ['in_app', 'whatsapp', 'auto']
-        && strRange(data.messageText, 1, 600)
-        && tsF(data, 'sentAt');
+        && strRange(data.messageText, 1, 600) && tsF(data, 'sentAt');
     }
     function validMenuDay(day) {
       return day is map
@@ -1710,24 +1594,14 @@ service cloud.firestore {
         && vDt(data)
         && data.date == dateYMD
         && ns3(data, 160, 'breakfast', 'lunch', 'dinner')
-        && data.specialFlags is map
-        && exactKeys(data.specialFlags, bld())
-        && data.specialFlags.breakfast is bool
-        && data.specialFlags.lunch is bool
-        && data.specialFlags.dinner is bool
-        && onStr(data, 'note', 200)
-        && onId(data, 'linkedPollId')
-        && idF(data, 'updatedBy')
-        && name100(data, 'updatedByName')
-        && tsF(data, 'updatedAt');
+        && data.specialFlags is map && exactKeys(data.specialFlags, bld())
+        && bl3(data.specialFlags, 'breakfast', 'lunch', 'dinner')
+        && onStr(data, 'note', 200) && onId(data, 'linkedPollId')
+        && idF(data, 'updatedBy') && name100(data, 'updatedByName') && tsF(data, 'updatedAt');
     }
     function validFoodRatingComment(c) {
-      return c is map
-        && exactKeys(c, ['id', 'stars', 'text', 'createdDate'])
-        && validId(c.id)
-        && c.stars is int
-        && c.stars >= 1
-        && c.stars <= 5
+      return c is map && exactKeys(c, ['id', 'stars', 'text', 'createdDate'])
+        && idF(c, 'id') && intR(c, 'stars', 1, 5)
         && strRange(c.text, 1, 200)
         && validYMD(c.createdDate);
     }
@@ -1751,16 +1625,10 @@ service cloud.firestore {
         && strMax(data.menuText, 160)
         && sc is map
         && exactKeys(sc, ['1', '2', '3', '4', '5'])
-        && sc['1'] is int && sc['1'] >= 0 && sc['1'] <= 1000
-        && sc['2'] is int && sc['2'] >= 0 && sc['2'] <= 1000
-        && sc['3'] is int && sc['3'] >= 0 && sc['3'] <= 1000
-        && sc['4'] is int && sc['4'] >= 0 && sc['4'] <= 1000
-        && sc['5'] is int && sc['5'] >= 0 && sc['5'] <= 1000
-        && data.totalRatings is int
-        && data.totalRatings >= 0
+        && intR(sc, '1', 0, 1000) && intR(sc, '2', 0, 1000) && intR(sc, '3', 0, 1000) && intR(sc, '4', 0, 1000) && intR(sc, '5', 0, 1000)
+        && data.totalRatings is int && data.totalRatings >= 0
         && data.totalRatings == sc['1'] + sc['2'] + sc['3'] + sc['4'] + sc['5']
-        && data.sumStars is int
-        && data.sumStars >= 0
+        && data.sumStars is int && data.sumStars >= 0
         && data.sumStars == sc['1'] * 1 + sc['2'] * 2 + sc['3'] * 3 + sc['4'] * 4 + sc['5'] * 5
         && listMax(data.recentComments, 30)
         && (data.recentComments.size() == 0 || validFoodRatingComment(data.recentComments[0]))
@@ -1808,36 +1676,22 @@ service cloud.firestore {
         && tCr(data);
     }
     function validFoodRatingCreateTotals(mid, ratingId) {
-      let bAfter = getAfter(messSub2P(mid, 'foodRatings', ratingId, 'ballots', uid())).data;
-      return !exists(messSub2P(mid, 'foodRatings', ratingId, 'ballots', uid()))
-        && existsAfter(messSub2P(mid, 'foodRatings', ratingId, 'ballots', uid()))
-        && inc().totalRatings == 1
-        && inc().sumStars == bAfter.stars;
+      let bp = messSub2P(mid, 'foodRatings', ratingId, 'ballots', uid());
+      return !exists(bp) && existsAfter(bp) && inc().totalRatings == 1 && inc().sumStars == getAfter(bp).data.stars;
     }
     function validFoodRatingUpdateTotals(mid, ratingId) {
-      let ballotExistsBefore = exists(messSub2P(mid, 'foodRatings', ratingId, 'ballots', uid()));
-      let bAfter = getAfter(messSub2P(mid, 'foodRatings', ratingId, 'ballots', uid())).data;
-      return existsAfter(messSub2P(mid, 'foodRatings', ratingId, 'ballots', uid()))
-        && (
-          (!ballotExistsBefore
-            && inc().totalRatings == exc().totalRatings + 1
-            && inc().sumStars == exc().sumStars + bAfter.stars)
-          || (ballotExistsBefore
-            && inc().totalRatings == exc().totalRatings
-            && inc().sumStars == exc().sumStars - get(messSub2P(mid, 'foodRatings', ratingId, 'ballots', uid())).data.stars + bAfter.stars)
-        );
+      let bp = messSub2P(mid, 'foodRatings', ratingId, 'ballots', uid());
+      let ex = exists(bp);
+      let ns = getAfter(bp).data.stars;
+      return existsAfter(bp) && (
+        (!ex && inc().totalRatings == exc().totalRatings + 1 && inc().sumStars == exc().sumStars + ns)
+        || (ex && inc().totalRatings == exc().totalRatings && inc().sumStars == exc().sumStars - get(bp).data.stars + ns)
+      );
     }
     function validRepairCostMap(rc) {
-      return rc is map
-        && reqOpt(rc, ['amount', 'payer', 'fixedCostCreated'], ['payerMemberId', 'payerMemberName'])
-        && (rc.amount is int || rc.amount is float)
-        && rc.amount >= 1
-        && rc.amount <= 10000000
-        && rc.payer is string
-        && rc.payer in ['fund', 'member', 'landlord']
-        && onId(rc, 'payerMemberId')
-        && onStr(rc, 'payerMemberName', 100)
-        && rc.fixedCostCreated is bool
+      return rc is map && reqOpt(rc, ['amount', 'payer', 'fixedCostCreated'], ['payerMemberId', 'payerMemberName'])
+        && numPos(rc, 'amount', 10000000) && rc.payer in ['fund', 'member', 'landlord']
+        && onId(rc, 'payerMemberId') && onStr(rc, 'payerMemberName', 100) && rc.fixedCostCreated is bool
         && (rc.payer != 'member' || (rc.payerMemberId is string && validId(rc.payerMemberId)));
     }
     function validComplaint(data, mid) {
@@ -1846,49 +1700,32 @@ service cloud.firestore {
         && strRange(data.title, 1, 120)
         && strMax(data.description, 1000)
         && data.category in ['water', 'electricity', 'wifi', 'cleaning', 'cooking', 'room', 'other']
-        && data.urgency in ['normal', 'urgent']
-        && data.status in ['open', 'in_progress', 'resolved']
-        && onUrl(data, 'photoUrl')
-        && id2(data, 'raisedByMemberId', 'enteredByUid')
+        && data.urgency in ['normal', 'urgent'] && data.status in ['open', 'in_progress', 'resolved']
+        && onUrl(data, 'photoUrl') && id2(data, 'raisedByMemberId', 'enteredByUid')
         && ni6(data, 'raisedByUid', 'assignedToMemberId', 'assignedToUid', 'resolvedByUid', 'raiserConfirmedBy', 'linkedFixedCostId')
-        && name100(data, 'raisedByName')
-        && bl3(data, 'enteredForOffline', 'raiserConfirmed', 'linkedFixedCostVoided')
+        && name100(data, 'raisedByName') && bl3(data, 'enteredForOffline', 'raiserConfirmed', 'linkedFixedCostVoided')
         && (!('assignedToType' in data) || data.assignedToType == null || data.assignedToType in ['member', 'external'])
-        && ns2(data, 100, 'assignedToName', 'resolvedByName')
-        && onYmd(data, 'expectedDate')
-        && onStr(data, 'resolutionNote', 500)
-        && ot2(data, 'resolvedAt', 'raiserConfirmedAt')
+        && ns2(data, 100, 'assignedToName', 'resolvedByName') && onYmd(data, 'expectedDate')
+        && onStr(data, 'resolutionNote', 500) && ot2(data, 'resolvedAt', 'raiserConfirmedAt')
         && (!('repairCost' in data) || data.repairCost == null || validRepairCostMap(data.repairCost))
-        && onMk(data, 'linkedFixedCostMonthKey')
-        && onStr(data, 'linkedFixedCostVoidReason', 200)
+        && onMk(data, 'linkedFixedCostMonthKey') && onStr(data, 'linkedFixedCostVoidReason', 200)
         && tCU(data);
     }
     function validComplaintNote(data, mid, complaintId) {
       return exactKeys(data, ['messId', 'complaintId', 'text', 'kind', 'authorUid', 'authorName', 'authorRole', 'createdAt'])
-        && dataMess(data, mid)
-        && data.complaintId == complaintId
-        && strRange(data.text, 1, 500)
-        && data.kind in ['progress', 'comment', 'system']
-        && idF(data, 'authorUid')
-        && name100(data, 'authorName')
-        && data.authorRole in ['manager', 'helper', 'member']
-        && tCr(data);
+        && dataMess(data, mid) && data.complaintId == complaintId && strRange(data.text, 1, 500)
+        && data.kind in ['progress', 'comment', 'system'] && idF(data, 'authorUid')
+        && name100(data, 'authorName') && data.authorRole in ['manager', 'helper', 'member'] && tCr(data);
     }
     function validVisitorLog(data, mid) {
       return reqOpt(data, ['messId', 'guestName', 'hostMemberId', 'hostName', 'date', 'inTime', 'overnight', 'guestMealLinked', 'createdBy', 'createdByName', 'createdAt', 'updatedBy', 'updatedAt'], ['hostUid', 'outTime', 'outDate', 'note', 'guestMealDate', 'guestMealType', 'guestMealEntryId', 'guestMealRequestId'])
-        && dataMess(data, mid)
-        && nm3(data, 'guestName', 'hostName', 'createdByName')
-        && id3(data, 'hostMemberId', 'createdBy', 'updatedBy')
-        && ni3(data, 'hostUid', 'guestMealEntryId', 'guestMealRequestId')
-        && vDt(data)
-        && validHHMM(data.inTime)
+        && dataMess(data, mid) && nm3(data, 'guestName', 'hostName', 'createdByName')
+        && id3(data, 'hostMemberId', 'createdBy', 'updatedBy') && ni3(data, 'hostUid', 'guestMealEntryId', 'guestMealRequestId')
+        && vDt(data) && validHHMM(data.inTime)
         && (!('outTime' in data) || data.outTime == null || validHHMM(data.outTime))
-        && onYmd(data, 'outDate')
-        && bl2(data, 'overnight', 'guestMealLinked')
-        && onStr(data, 'note', 200)
-        && onYmd(data, 'guestMealDate')
-        && (!('guestMealType' in data) || data.guestMealType == null || data.guestMealType in bld())
-        && tCU(data);
+        && onYmd(data, 'outDate') && bl2(data, 'overnight', 'guestMealLinked')
+        && onStr(data, 'note', 200) && onYmd(data, 'guestMealDate')
+        && (!('guestMealType' in data) || data.guestMealType == null || data.guestMealType in bld()) && tCU(data);
     }
     function validAdvanceSummary(data, mid, docMemberId) {
       return reqOpt(data, ['messId', 'memberId', 'memberName', 'totalHeld', 'originalAmount', 'refundedTotal', 'reversedTotal', 'status', 'method', 'date', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'], ['memberUid', 'trxId', 'note'])
@@ -1897,10 +1734,7 @@ service cloud.firestore {
         && data.memberId == docMemberId
         && onId(data, 'memberUid')
         && name100(data, 'memberName')
-        && nr0(data, 'totalHeld')
-        && nr0(data, 'originalAmount')
-        && nr0(data, 'refundedTotal')
-        && nr0(data, 'reversedTotal')
+        && nr0_4(data, 'totalHeld', 'originalAmount', 'refundedTotal', 'reversedTotal')
         && st2(data, 'status', 'method')
         && data.status in ['held', 'partial_refund', 'refunded']
         && data.method in pmeths()
@@ -1927,38 +1761,40 @@ service cloud.firestore {
         && name100(data, 'createdByName')
         && tCr(data);
     }
+    function exitBaseKeys() {
+      return ['messId', 'memberId', 'memberName', 'joinDate', 'leaveDate', 'monthKey', 'daysPresent', 'monthTotalDays', 'mealsUpToLeave', 'mealRateUpToToday', 'mealCost', 'fixedShare', 'finesTotal', 'depositsTotal', 'ownBazarTotal', 'ownFixedPaidTotal', 'carryForward', 'monthlyNetBalance', 'advanceHeldBefore', 'advanceRefundDue', 'finalNetAmount', 'previousBed', 'status', 'createdAt', 'updatedAt'];
+    }
+    function validExitBase(d, mid) {
+      return dataMess(d, mid) && idF(d, 'memberId') && name100(d, 'memberName')
+        && ym2(d, 'joinDate', 'leaveDate') && d.leaveDate >= d.joinDate && vMk(d)
+        && intR(d, 'daysPresent', 0, 31) && intR(d, 'monthTotalDays', 1, 31)
+        && numR(d, 'mealsUpToLeave', 0, 100000) && numR(d, 'mealRateUpToToday', 0, 1000000)
+        && nr0_5(d, 'mealCost', 'finesTotal', 'depositsTotal', 'ownBazarTotal', 'ownFixedPaidTotal')
+        && nr0(d, 'advanceHeldBefore') && nr0(d, 'advanceRefundDue')
+        && nrs_4(d, 'fixedShare', 'carryForward', 'monthlyNetBalance', 'finalNetAmount')
+        && onStr(d, 'fixedProRataNote', 200)
+        && onId(d, 'previousRoomId') && onStr(d, 'previousRoomName', 100) && strMax(d.previousBed, 40)
+        && onStr(d, 'reason', 300) && ts2(d, 'createdAt', 'updatedAt');
+    }
     function validExitSettlement(data, mid) {
-      return reqOpt(data, ['messId', 'memberId', 'memberName', 'joinDate', 'leaveDate', 'monthKey', 'daysPresent', 'monthTotalDays', 'mealsUpToLeave', 'mealRateUpToToday', 'mealCost', 'fixedShare', 'finesTotal', 'depositsTotal', 'ownBazarTotal', 'ownFixedPaidTotal', 'carryForward', 'monthlyNetBalance', 'advanceHeldBefore', 'advanceRefundDue', 'finalNetAmount', 'previousBed', 'status', 'confirmedBy', 'confirmedByName', 'confirmedAt', 'memberConfirmed', 'createdAt', 'updatedAt'], ['memberUid', 'reason', 'fixedProRataNote', 'previousRoomId', 'previousRoomName', 'toLetDraftId', 'memberConfirmedBy', 'memberConfirmedAt', 'undoneReason', 'undoneBy', 'undoneByName', 'undoneAt'])
-        && dataMess(data, mid)
-        && id2(data, 'memberId', 'confirmedBy')
-        && ni5(data, 'memberUid', 'previousRoomId', 'toLetDraftId', 'memberConfirmedBy', 'undoneBy')
-        && nm2(data, 'memberName', 'confirmedByName')
-        && ym2(data, 'joinDate', 'leaveDate')
-        && data.leaveDate >= data.joinDate
-        && ns2(data, 300, 'reason', 'undoneReason')
-        && vMk(data)
-        && intR(data, 'daysPresent', 0, 31)
-        && intR(data, 'monthTotalDays', 1, 31)
-        && numR(data, 'mealsUpToLeave', 0, 100000)
-        && numR(data, 'mealRateUpToToday', 0, 1000000)
-        && nr0(data, 'mealCost')
-        && nrs(data, 'fixedShare')
-        && onStr(data, 'fixedProRataNote', 200)
-        && nr0(data, 'finesTotal')
-        && nr0(data, 'depositsTotal')
-        && nr0(data, 'ownBazarTotal')
-        && nr0(data, 'ownFixedPaidTotal')
-        && nrs(data, 'carryForward')
-        && nrs(data, 'monthlyNetBalance')
-        && nr0(data, 'advanceHeldBefore')
-        && nr0(data, 'advanceRefundDue')
-        && nrs(data, 'finalNetAmount')
-        && ns2(data, 100, 'previousRoomName', 'undoneByName')
-        && strMax(data.previousBed, 40)
-        && data.status in ['confirmed', 'undone']
-        && ts3(data, 'confirmedAt', 'createdAt', 'updatedAt')
-        && data.memberConfirmed is bool
-        && ot2(data, 'memberConfirmedAt', 'undoneAt');
+      return reqOpt(data, exitBaseKeys().concat(['confirmedBy', 'confirmedByName', 'confirmedAt', 'memberConfirmed']), ['memberUid', 'reason', 'fixedProRataNote', 'previousRoomId', 'previousRoomName', 'toLetDraftId', 'exitRequestId', 'memberConfirmedBy', 'memberConfirmedAt', 'undoneReason', 'undoneBy', 'undoneByName', 'undoneAt'])
+        && validExitBase(data, mid)
+        && idF(data, 'confirmedBy') && name100(data, 'confirmedByName')
+        && ni5(data, 'memberUid', 'toLetDraftId', 'memberConfirmedBy', 'undoneBy', 'exitRequestId')
+        && onStr(data, 'undoneReason', 300) && onStr(data, 'undoneByName', 100)
+        && data.status in ['confirmed', 'undone'] && tsF(data, 'confirmedAt')
+        && data.memberConfirmed is bool && ot2(data, 'memberConfirmedAt', 'undoneAt');
+    }
+    function validExitReq(d, mid) {
+      return reqOpt(d, exitBaseKeys().concat(['memberUid', 'dueAmount', 'paymentStatus', 'autoConfirmDays', 'autoConfirmAt', 'requestedBy', 'requestedAt']), ['reason', 'fixedProRataNote', 'previousRoomId', 'previousRoomName', 'estimatedSeatRent', 'managerNote', 'settlementId', 'decidedBy', 'decidedByName', 'decidedAt'])
+        && validExitBase(d, mid)
+        && id2(d, 'memberUid', 'requestedBy') && ni2(d, 'settlementId', 'decidedBy')
+        && onStr(d, 'decidedByName', 100) && onStr(d, 'managerNote', 300)
+        && nr0(d, 'dueAmount') && d.paymentStatus in ['settled', 'due']
+        && onNumR(d, 'estimatedSeatRent', 0, 1000000)
+        && d.status in ['pending', 'returned', 'confirmed', 'auto_confirmed', 'cancelled']
+        && intR(d, 'autoConfirmDays', 1, 14) && ts2(d, 'autoConfirmAt', 'requestedAt')
+        && onTs(d, 'decidedAt');
     }
     function validToLetDraft(data, mid) {
       return reqOpt(data, ['messId', 'settlementId', 'memberId', 'memberName', 'bed', 'availableFrom', 'title', 'note', 'status', 'createdBy', 'createdAt', 'updatedAt'], ['roomId', 'roomName', 'monthlyRentEstimate', 'publishedPostId'])
@@ -1991,91 +1827,55 @@ service cloud.firestore {
     }
     function validToLetPost(data) {
       return reqOpt(data, ['messId', 'messName', 'ownerUid', 'type', 'area', 'monthlyRent', 'advance', 'availableFrom', 'facilities', 'preferredMemberType', 'description', 'photos', 'seatsTotal', 'seatsRemaining', 'status', 'verified', 'createdAt', 'updatedAt'], ['verifiedByEmail', 'verifiedAt', 'moderatedReason', 'moderatedByEmail', 'moderatedAt', 'sourceDraftId', 'publishedAt', 'expiresAt', 'lastRenewedAt'])
-        && id2(data, 'messId', 'ownerUid')
-        && name100(data, 'messName')
-        && data.type in ['seat', 'room']
-        && strRange(data.area, 1, 80)
-        && numPos(data, 'monthlyRent', 500000)
-        && numR(data, 'advance', 0, 1000000)
-        && validYMD(data.availableFrom)
-        && listMax(data.facilities, 8)
+        && id2(data, 'messId', 'ownerUid') && name100(data, 'messName')
+        && data.type in ['seat', 'room'] && strRange(data.area, 1, 80)
+        && numPos(data, 'monthlyRent', 500000) && numR(data, 'advance', 0, 1000000)
+        && validYMD(data.availableFrom) && listMax(data.facilities, 8)
         && (data.facilities.size() == 0 || data.facilities[0] in ['wifi', 'meal_included', 'no_meal', 'attached_bath', 'balcony', 'lift', 'gas', 'water_24h'])
-        && data.preferredMemberType in ['working', 'student', 'all']
-        && strMax(data.description, 1000)
-        && listMax(data.photos, 4)
-        && (data.photos.size() == 0 || mediaUrl(data.photos[0]))
-        && intR(data, 'seatsTotal', 1, 20)
-        && intR(data, 'seatsRemaining', 0, 20)
+        && data.preferredMemberType in ['working', 'student', 'all'] && strMax(data.description, 1000)
+        && listMax(data.photos, 4) && (data.photos.size() == 0 || mediaUrl(data.photos[0]))
+        && intR(data, 'seatsTotal', 1, 20) && intR(data, 'seatsRemaining', 0, 20)
         && data.seatsRemaining <= data.seatsTotal
         && data.status in ['draft', 'published', 'paused', 'closed', 'hidden', 'removed']
-        && data.verified is bool
-        && ns2(data, 254, 'verifiedByEmail', 'moderatedByEmail')
-        && onStr(data, 'moderatedReason', 300)
-        && onId(data, 'sourceDraftId')
-        && ot3(data, 'verifiedAt', 'moderatedAt', 'lastRenewedAt')
-        && ot2(data, 'publishedAt', 'expiresAt')
+        && data.verified is bool && ns2(data, 254, 'verifiedByEmail', 'moderatedByEmail')
+        && onStr(data, 'moderatedReason', 300) && onId(data, 'sourceDraftId')
+        && ot3(data, 'verifiedAt', 'moderatedAt', 'lastRenewedAt') && ot2(data, 'publishedAt', 'expiresAt')
         && (data.status != 'published' || (data.seatsRemaining >= 1 && ts2(data, 'publishedAt', 'expiresAt') && data.expiresAt <= request.time + duration.value(31, 'd')))
         && tCU(data);
     }
     function validToLetPrivate(data) {
       return exactKeys(data, ['messId', 'ownerUid', 'exactAddress', 'phone', 'createdAt', 'updatedAt'])
-        && id2(data, 'messId', 'ownerUid')
-        && strRange(data.exactAddress, 3, 300)
-        && strRange(data.phone, 6, 30)
-        && tCU(data);
+        && id2(data, 'messId', 'ownerUid') && strRange(data.exactAddress, 3, 300)
+        && strRange(data.phone, 6, 30) && tCU(data);
     }
     function validToLetEnquiry(data) {
       return reqOpt(data, ['postId', 'messId', 'messName', 'postArea', 'postType', 'postOwnerUid', 'enquirerUid', 'enquirerName', 'message', 'status', 'createdAt', 'updatedAt'], ['enquirerPhone', 'revealedAddress', 'revealedPhone', 'decidedBy', 'decidedAt', 'lastMessageText', 'lastMessageAt', 'lastMessageSenderUid'])
-        && id4(data, 'postId', 'messId', 'postOwnerUid', 'enquirerUid')
-        && nm2(data, 'messName', 'enquirerName')
-        && strRange(data.postArea, 1, 80)
-        && st2(data, 'postType', 'status')
-        && data.postType in ['seat', 'room']
-        && onStr(data, 'enquirerPhone', 30)
-        && strRange(data.message, 1, 500)
-        && data.status in ['pending', 'accepted', 'declined']
-        && onStr(data, 'revealedAddress', 300)
-        && onStr(data, 'revealedPhone', 30)
-        && ni2(data, 'decidedBy', 'lastMessageSenderUid')
-        && ot2(data, 'decidedAt', 'lastMessageAt')
-        && onStr(data, 'lastMessageText', 200)
-        && tCU(data);
+        && id4(data, 'postId', 'messId', 'postOwnerUid', 'enquirerUid') && nm2(data, 'messName', 'enquirerName')
+        && strRange(data.postArea, 1, 80) && data.postType in ['seat', 'room']
+        && ns2(data, 30, 'enquirerPhone', 'revealedPhone') && strRange(data.message, 1, 500)
+        && data.status in ['pending', 'accepted', 'declined'] && onStr(data, 'revealedAddress', 300)
+        && ni2(data, 'decidedBy', 'lastMessageSenderUid') && ot2(data, 'decidedAt', 'lastMessageAt')
+        && onStr(data, 'lastMessageText', 200) && tCU(data);
     }
     function validToLetChatMessage(data, enqId) {
       return reqOpt(data, ['enquiryId', 'senderId', 'senderName', 'text', 'deleted', 'createdAt'], ['editedAt', 'deletedBy', 'deletedAt'])
-        && id2(data, 'enquiryId', 'senderId')
-        && data.enquiryId == enqId
-        && name100(data, 'senderName')
-        && strMax(data.text, 2000)
-        && data.deleted is bool
-        && onId(data, 'deletedBy')
-        && ot2(data, 'editedAt', 'deletedAt')
-        && tCr(data)
+        && id2(data, 'enquiryId', 'senderId') && data.enquiryId == enqId && name100(data, 'senderName')
+        && strMax(data.text, 2000) && data.deleted is bool && onId(data, 'deletedBy')
+        && ot2(data, 'editedAt', 'deletedAt') && tCr(data)
         && (data.deleted == true ? data.text == '' : data.text.size() >= 1);
     }
     function validToLetReport(data) {
       return reqOpt(data, ['targetType', 'targetId', 'postId', 'messId', 'messName', 'postArea', 'reason', 'reporterUid', 'reporterName', 'status', 'createdAt'], ['reviewedByEmail', 'reviewedAt'])
-        && st2(data, 'targetType', 'status')
-        && data.targetType in ['post', 'enquiry']
-        && id4(data, 'targetId', 'postId', 'messId', 'reporterUid')
-        && nm2(data, 'messName', 'reporterName')
-        && strRange(data.postArea, 1, 80)
-        && strRange(data.reason, 3, 400)
-        && data.status in ['open', 'reviewed', 'dismissed']
-        && onStr(data, 'reviewedByEmail', 254)
-        && onTs(data, 'reviewedAt')
-        && tCr(data);
+        && data.targetType in ['post', 'enquiry'] && id4(data, 'targetId', 'postId', 'messId', 'reporterUid')
+        && nm2(data, 'messName', 'reporterName') && strRange(data.postArea, 1, 80) && strRange(data.reason, 3, 400)
+        && data.status in ['open', 'reviewed', 'dismissed'] && onStr(data, 'reviewedByEmail', 254)
+        && onTs(data, 'reviewedAt') && tCr(data);
     }
     function validToLetNotif(n) {
+      let p = topP('toLetEnquiries', n.link.entryId);
       return 'entryId' in n.link && n.link.entryId is string && (
-        (n.titleKey == 'tolet_enquiry_new'
-          && existsAfter(topP('toLetEnquiries', n.link.entryId))
-          && getAfter(topP('toLetEnquiries', n.link.entryId)).data.enquirerUid == uid()
-          && getAfter(topP('toLetEnquiries', n.link.entryId)).data.postOwnerUid == n.userId)
-        || (n.titleKey in ['tolet_enquiry_accepted', 'tolet_enquiry_declined', 'tolet_enquiry_reply']
-          && exists(topP('toLetEnquiries', n.link.entryId))
-          && isManager(get(topP('toLetEnquiries', n.link.entryId)).data.messId)
-          && get(topP('toLetEnquiries', n.link.entryId)).data.enquirerUid == n.userId)
+        (n.titleKey == 'tolet_enquiry_new' && existsAfter(p) && getAfter(p).data.enquirerUid == uid() && getAfter(p).data.postOwnerUid == n.userId)
+        || (n.titleKey in ['tolet_enquiry_accepted', 'tolet_enquiry_declined', 'tolet_enquiry_reply'] && exists(p) && isManager(get(p).data.messId) && get(p).data.enquirerUid == n.userId)
       );
     }
     function canReadToLetEnquiry(enqId) {
@@ -2093,7 +1893,7 @@ service cloud.firestore {
         && ((e.enquirerUid == uid() && (resource == null || exc().senderId == uid())) || isManager(e.messId));
     }
     match /users/{userId} {
-      allow get: if (isOwner(userId) || platformAdmin()) && validId(userId);
+      allow get: if ownOrPlat(userId) && validId(userId);
       allow list: if platformAdmin();
       allow create: if signedIn()
         && validUserProfile(inc())
@@ -2110,21 +1910,21 @@ service cloud.firestore {
         && canUpdateUserProfile(userId);
       allow delete: if isOwner(userId) && isUserActive(userId) && validId(userId);
       match /memberships/{mid} {
-        allow read: if (isOwner(userId) || platformAdmin()) && validId(mid);
+        allow get: if ownOrPlat(userId) && validId(mid);
+        allow list: if ownOrPlat(userId);
         allow create: if signedIn()
           && validUserMembership(inc(), mid)
           && memberAfter(mid, userId).role == inc().role
-          && uid() == userId
-          && isUserActive(userId)
           && (!messExists(mid) || messActive(mid))
           && nowTs('joinedAt')
-          && memberExistsAfter(mid, userId);
+          && memberExistsAfter(mid, userId)
+          && ((uid() == userId && isUserActive(userId)) || (mgrOrHelper(mid) && joinReqApprovedAfter(mid, userId)));
         allow update: if signedIn()
           && validUserMembership(inc(), mid)
           && memberAfter(mid, userId).role == inc().role
           && (
             (onlyChg(['role'])
-              && (platformMgrOrSuper() || (canAccess(mid) && handoverExistsAfter(mid) && handoverAfter(mid).status == 'completed' && (uid() == handoverAfter(mid).toUid || uid() == handoverAfter(mid).fromUid) && (userId == handoverAfter(mid).toUid || userId == handoverAfter(mid).fromUid))))
+              && (platformMgrOrSuper() || handoverSwapUser(mid, userId)))
             || (onlyChg(['status', 'leaveDate'])
               && (isOwner(userId) || mgrActive(mid))
               && ((inc().status == 'left' && memberAfter(mid, userId).status == 'left')
@@ -2133,12 +1933,13 @@ service cloud.firestore {
         allow delete: if isOwner(userId) && isUserActive(userId) && validId(mid);
       }
       match /membershipPeriods/{pid} {
-        allow read: if (isOwner(userId) || platformAdmin()) && validId(pid);
+        allow get: if ownOrPlat(userId) && validId(pid);
+        allow list: if ownOrPlat(userId);
         allow create: if signedIn()
           && validId(pid)
           && validMembershipPeriod(inc(), userId)
           && tsCU()
-          && ((isOwner(userId) && isUserActive(userId)) || mgrActive(inc().messId));
+          && ((isOwner(userId) && isUserActive(userId)) || mgrActive(inc().messId) || (mgrOrHelper(inc().messId) && joinReqApprovedAfter(inc().messId, userId)));
         allow update: if signedIn()
           && validId(pid)
           && validMembershipPeriod(inc(), userId)
@@ -2175,6 +1976,12 @@ service cloud.firestore {
           && (resource == null || inc1('count'))
           && (resource != null || inc().count == 1);
       }
+      match /joinLimits/{mid} {
+        allow get: if isOwner(userId) && validId(mid);
+        allow create, update: if isOwner(userId) && isUserActive(userId) && validId(mid)
+          && exactKeys(inc(), ['messId', 'ymd', 'count', 'lastAt'])
+          && dataMess(inc(), mid) && inc().ymd == todayYMD() && intR(inc(), 'count', 1, 3) && nowTs('lastAt');
+      }
     }
     match /messes/{mid} {
       allow get: if canRead(mid);
@@ -2198,7 +2005,7 @@ service cloud.firestore {
           (mgrActive(mid) && (
             onlyChg(['name', 'area'])
             || (inc().diff(exc()).affectedKeys().size() == 1
-              && inc().diff(exc()).affectedKeys().hasAny(['inviteEnabled', 'mealSettings', 'bazarSettings', 'dutySettings', 'pollMemberCreate', 'dueReminderSettings', 'financeAlertSettings', 'financeAlertState']))
+              && inc().diff(exc()).affectedKeys().hasAny(['inviteEnabled', 'mealSettings', 'bazarSettings', 'dutySettings', 'pollMemberCreate', 'dueReminderSettings', 'financeAlertSettings', 'financeAlertState', 'exitAutoConfirmDays', 'joinApprovalRequired']))
             || (onlyChg(['inviteCode'])
               && inc().inviteCode != exc().inviteCode
               && !inviteExistsAfter(exc().inviteCode)
@@ -2207,10 +2014,18 @@ service cloud.firestore {
             || (onlyChg(['memberCount']) && (inc1('memberCount') || dec1('memberCount')))
             || onlyChg(['chatEnabled', 'chatManagerOnly'])
           ))
+          || (activeMember(mid) && onlyChg(['memberCount']) && dec1('memberCount') && memberLeftAfter(mid, uid()))
+          || (activeMember(mid) && exc().memberCount == 1
+            && onlyChg(['memberCount', 'inviteEnabled', 'closed', 'closedAt', 'closedReason'])
+            && inc().memberCount == 0 && inc().inviteEnabled == false && inc().closed == true
+            && nowTs('closedAt') && inc().closedReason == 'last_member_left'
+            && memberLeftAfter(mid, uid()))
+          || (mgrOrHelper(mid) && messActive(mid) && onlyChg(['memberCount']) && inc1('memberCount'))
           || (!isMember(mid)
             && isUserActive(uid())
             && messActive(mid)
             && exc().inviteEnabled == true
+            && notJoinBlocked(mid, uid())
             && onlyChg(['memberCount'])
             && inc1('memberCount')
             && memberExistsAfter(mid, uid())
@@ -2243,30 +2058,11 @@ service cloud.firestore {
         allow list: if canRead(mid);
         allow create: if signedIn()
           && validMessMember(inc(), memId)
+          && !(inc().role == 'manager' && 'status' in inc() && inSt('left'))
           && isUserActive(uid())
           && (
-            (memId == uid()
-              && mine('uid')
-              && inc().role == 'manager'
-              && inc().isOffline == false
-              && inSt('active')
-              && nowTs('joinedAt')
-              && noActiveMess(uid())
-              && lockedToMid(uid(), mid)
-              && !messExists(mid)
-              && messExistsAfter(mid)
-              && messAfter(mid).createdBy == uid())
-            || (memId == uid()
-              && mine('uid')
-              && inc().role == 'member'
-              && inc().isOffline == false
-              && inSt('active')
-              && nowTs('joinedAt')
-              && noActiveMess(uid())
-              && lockedToMid(uid(), mid)
-              && messExists(mid)
-              && messActive(mid)
-              && canJoinMessWithActiveInvite(mid))
+            (selfJoinBase(mid, memId, 'manager') && !messExists(mid) && messExistsAfter(mid) && messAfter(mid).createdBy == uid())
+            || (selfJoinBase(mid, memId, 'member') && messExists(mid) && messActive(mid) && canJoinMessWithActiveInvite(mid))
             || (mgrActive(mid)
               && inc().uid == null
               && inc().role == 'member'
@@ -2283,6 +2079,10 @@ service cloud.firestore {
               && nUp()
               && claimExists(inc().claimedFromCode)
               && canClaimOfflineMember(mid, memId, inc()))
+            || (mgrOrHelper(mid) && messActive(mid)
+              && inc().uid == memId && inc().role == 'member' && inc().isOffline == false
+              && inSt('active') && noActiveMess(memId) && lockedToMid(memId, mid)
+              && joinReqApprovedAfter(mid, memId) && nowTs('joinedAt') && tsCU())
           );
         allow update: if signedIn()
           && validMessMember(inc(), memId)
@@ -2291,6 +2091,7 @@ service cloud.firestore {
           && (
             (mgrActive(mid)
               && sameField('role')
+              && !(inc().role == 'manager' && 'status' in inc() && inSt('left'))
               && !('isHelper' in inc() && inc().isHelper == true && (inc().role == 'manager' || ('isOffline' in inc() && inc().isOffline == true) || ('status' in inc() && inSt('left'))))
               && onlyChgU(['name', 'mobile', 'roomId', 'bed', 'joinDate', 'leaveDate', 'status', 'isOffline', 'appJoinedAt', 'createdAt', 'activeClaimCode', 'isHelper', 'helperAssignedBy', 'helperAssignedAt']))
             || (memId == uid()
@@ -2303,9 +2104,9 @@ service cloud.firestore {
                 || onlyChgU(['dueReminderOptOut'])
                 || (inSt('left')
                   && validYMD(inc().leaveDate)
-                  && (exc().role == 'member' || messData(mid).memberCount <= 1)
+                  && (exc().role == 'member' || (messData(mid).memberCount <= 1 && messAfter(mid).closed == true))
                   && inc().isHelper == false
-                  && onlyChgU(['status', 'leaveDate', 'isHelper', 'helperAssignedBy', 'helperAssignedAt']))
+                  && onlyChgU(['status', 'leaveDate', 'roomId', 'bed', 'isHelper', 'helperAssignedBy', 'helperAssignedAt']))
               ))
             || validHandoverMemberSwap(mid, memId, exc(), inc())
             || (platformMgrOrSuper()
@@ -2315,19 +2116,9 @@ service cloud.firestore {
               && inc().role != exc().role
               && onlyChgU(['role']))
           );
-        allow delete: if activeUser()
-          && messActive(mid)
-          && exc().isOffline == true
-          && exc().uid == null
-          && 'activeClaimCode' in exc()
-          && validInviteCode(exc().activeClaimCode)
-          && claimExists(exc().activeClaimCode)
-          && get(topP('claimCodes', exc().activeClaimCode)).data.messId == mid
-          && get(topP('claimCodes', exc().activeClaimCode)).data.memberId == memId
-          && get(topP('claimCodes', exc().activeClaimCode)).data.used == false
-          && get(topP('claimCodes', exc().activeClaimCode)).data.expiresAt > request.time
-          && getAfter(topP('claimCodes', exc().activeClaimCode)).data.used == true
-          && memberExistsAfter(mid, uid());
+        allow delete: if activeUser() && messActive(mid) && exc().isOffline == true && exc().uid == null
+          && 'activeClaimCode' in exc() && validInviteCode(exc().activeClaimCode) && claimExists(exc().activeClaimCode)
+          && canDelClaimed(mid, memId) && memberExistsAfter(mid, uid());
       }
       match /rooms/{roomId} {
         allow read: if canRead(mid);
@@ -2338,7 +2129,7 @@ service cloud.firestore {
         allow delete: if mgrActive(mid);
       }
       match /meals/{entryId} {
-        allow read: if canRead(mid);
+        allow read: if canReadDated(mid);
         allow create, update: if signedActive(mid)
           && validMealEntry(inc(), entryId)
           && inMem(mid)
@@ -2381,7 +2172,7 @@ service cloud.firestore {
           && (resource != null || (isManager(mid) && inc().messId == mid && mineTs('createdBy', 'createdAt') && inSt('active') && inc().comments.size() == 0 && isDateMonthOpen(mid, inc().date) && inMem(mid)));
       }
       match /bazar/{entryId} {
-        allow read: if canRead(mid);
+        allow read: if canReadDated(mid);
         allow create, update: if signedActive(mid)
           && validBazarEntry(inc())
           && isDateMonthOpen(mid, inc().date)
@@ -2402,7 +2193,7 @@ service cloud.firestore {
           && (mgrOrHelper(mid) || (activeMember(mid) && exMine('addedBy')));
       }
       match /deposits/{depositId} {
-        allow read: if canRead(mid);
+        allow read: if canReadDated(mid);
         allow create, update: if signedActive(mid)
           && validDeposit(inc())
           && mgrOrHelper(mid)
@@ -2419,7 +2210,7 @@ service cloud.firestore {
           && (resource != null || (activeMember(mid) && !mgrOrHelper(mid) && mine('memberId') && mineTs('createdBy', 'createdAt') && inSt('pending') && (inc().date == todayYMD() || inc().date == yesterdayYMD()) && isDateMonthOpen(mid, inc().date) && on3('decidedBy', 'decidedAt', 'depositId')));
       }
       match /fixedCosts/{costId} {
-        allow read: if canRead(mid);
+        allow read: if canReadMk(mid, exc().monthKey);
         allow create, update: if signedActive(mid)
           && validFixedCost(inc())
           && isManager(mid)
@@ -2429,7 +2220,8 @@ service cloud.firestore {
           && (resource != null || ((inSt('confirmed') || inSt('draft')) && mineTs('createdBy', 'createdAt') && on3('updatedBy', 'updatedAt', 'voidReason') && ( !('linkedComplaintId' in inc()) || inc().linkedComplaintId == null || exists(messSubP(mid, 'complaints', inc().linkedComplaintId)) )));
       }
       match /months/{monthKey} {
-        allow read: if canRead(mid);
+        allow get: if canReadMk(mid, monthKey);
+        allow list: if canReadMk(mid, exc().monthKey);
         allow create, update: if signedIn()
           && validMonthKey(monthKey)
           && messActive(mid)
@@ -2499,17 +2291,7 @@ service cloud.firestore {
                 && 'broadcastId' in inc()
                 && validId(inc().broadcastId)
                 && noticeId == 'pb_' + inc().broadcastId)
-              || (mgrActive(mid)
-                && inc().source == 'platform'
-                && inc().senderName == 'Mess Manager টিম'
-                && 'broadcastId' in inc()
-                && validId(inc().broadcastId)
-                && noticeId == 'pb_' + inc().broadcastId
-                && broadcastExists(inc().broadcastId)
-                && get(topP('platformBroadcasts', inc().broadcastId)).data.active == true
-                && get(topP('platformBroadcasts', inc().broadcastId)).data.targetMode == 'all'
-                && inc().title == get(topP('platformBroadcasts', inc().broadcastId)).data.title
-                && inc().body == get(topP('platformBroadcasts', inc().broadcastId)).data.body)
+              || (mgrActive(mid) && pbSeedOk(noticeId))
             )
           ));
       }
@@ -2607,26 +2389,15 @@ service cloud.firestore {
         allow create, update: if canAccess(mid)
           && validBookingSwap(inc())
           && (resource == null || (
-            exSt('pending')
-            && mDec()
-            && onlyChg(['status', 'decidedBy', 'decidedAt'])
+            exSt('pending') && mDec() && onlyChg(['status', 'decidedBy', 'decidedAt'])
             && ( (exMine('fromMemberId') && inSt('cancelled')) || (exMine('toMemberId') && inc().status in ['accepted', 'rejected'] && ( inSt('rejected') || ( bookingAfter(mid, exc().fromBookingId).data.memberId == exc().toMemberId && bookingAfter(mid, exc().fromBookingId).data.lastSwapId == swapId && bookingAfter(mid, exc().toBookingId).data.memberId == exc().fromMemberId && bookingAfter(mid, exc().toBookingId).data.lastSwapId == swapId ) )) )
           ))
           && (resource != null || (
-            inSt('pending')
-            && mine('createdBy')
-            && mineTs('fromMemberId', 'createdAt')
-            && on2('decidedBy', 'decidedAt')
-            && inc().fromDate >= todayYMD()
-            && inc().toDate >= todayYMD()
-            && bookingExists(mid, inc().fromBookingId)
-            && get(messSubP(mid, 'bookings', inc().fromBookingId)).data.status == 'booked'
-            && get(messSubP(mid, 'bookings', inc().fromBookingId)).data.memberId == uid()
-            && get(messSubP(mid, 'bookings', inc().fromBookingId)).data.date == inc().fromDate
-            && bookingExists(mid, inc().toBookingId)
-            && get(messSubP(mid, 'bookings', inc().toBookingId)).data.status == 'booked'
-            && get(messSubP(mid, 'bookings', inc().toBookingId)).data.memberId == inc().toMemberId
-            && get(messSubP(mid, 'bookings', inc().toBookingId)).data.date == inc().toDate
+            inSt('pending') && mine('createdBy') && mineTs('fromMemberId', 'createdAt')
+            && on2('decidedBy', 'decidedAt') && inc().fromDate >= todayYMD() && inc().toDate >= todayYMD()
+            && bookingExists(mid, inc().fromBookingId) && bookingExists(mid, inc().toBookingId)
+            && bkOk(mid, inc().fromBookingId, uid(), inc().fromDate)
+            && bkOk(mid, inc().toBookingId, inc().toMemberId, inc().toDate)
           ));
       }
       match /bookingNudges/{dateYMD} {
@@ -2858,8 +2629,7 @@ service cloud.firestore {
           allow create, update: if selfUid(uid)
             && canAccess(mid)
             && !offlineMember(mid, uid)
-            && keysAll(inc(), ['uid', 'votedAt', 'updatedAt'])
-            && keysOnly(inc(), ['uid', 'votedAt', 'updatedAt'])
+            && exactKeys(inc(), ['uid', 'votedAt', 'updatedAt'])
             && nUp()
             && (resource == null || (pollData(mid, pollId).allowVoteChange == true && same2('uid', 'votedAt')))
             && (resource != null || (inc().uid == uid && nowTs('votedAt')));
@@ -2889,12 +2659,19 @@ service cloud.firestore {
       }
       match /handovers/{handoverId} {
         allow read: if activeMember(mid);
-        allow create, update: if signedIn()
-          && handoverId == 'active'
-          && canAccess(mid)
-          && validHandoverRecord(inc(), mid)
-          && (resource == null || (( (exc().status in ['completed', 'declined', 'cancelled'] && mineTs('createdBy', 'createdAt') && ( (isManager(mid) && inc().type in ['direct', 'election_runnerup'] && inSt('pending') && mine('fromUid') && !offlineMember(mid, inc().toUid)) || (validElectionWinnerAuthorization(mid, inc()) && ( (inSt('declined') && nowTs('respondedAt')) || (inSt('scheduled') && nowTs('respondedAt') && 'effectiveFrom' in inc() && inc().effectiveFrom != null && inc().effectiveFrom > todayYMD()) || (inSt('completed') && nowTs('respondedAt') && validHandoverCompletionWrite(mid, inc())) )) )) || (exSt('pending') && same5('fromUid', 'toUid', 'type', 'createdBy', 'createdAt') && ( (uid() == exc().toUid && ( (inSt('declined') && nowTs('respondedAt')) || (inSt('scheduled') && nowTs('respondedAt') && 'effectiveFrom' in inc() && inc().effectiveFrom != null && inc().effectiveFrom > todayYMD()) || (inSt('completed') && validHandoverCompletionWrite(mid, inc())) )) || (isManager(mid) && inSt('cancelled') && nowTs('respondedAt')) )) || (exSt('scheduled') && same5('fromUid', 'toUid', 'type', 'createdBy', 'createdAt') && ( ((uid() == exc().toUid || isManager(mid)) && inSt('completed') && validHandoverCompletionWrite(mid, inc())) || (isManager(mid) && inSt('cancelled') && nowTs('respondedAt')) )) )))
-          && (resource != null || (mineTs('createdBy', 'createdAt') && ( (isManager(mid) && inc().type in ['direct', 'election_runnerup'] && inSt('pending') && mine('fromUid') && !offlineMember(mid, inc().toUid)) || (validElectionWinnerAuthorization(mid, inc()) && ( (inSt('declined') && nowTs('respondedAt')) || (inSt('scheduled') && nowTs('respondedAt') && 'effectiveFrom' in inc() && inc().effectiveFrom != null && inc().effectiveFrom > todayYMD()) || (inSt('completed') && nowTs('respondedAt') && validHandoverCompletionWrite(mid, inc())) )) )));
+        allow create, update: if signedIn() && handoverId == 'active' && canAccess(mid) && validHandoverRecord(inc(), mid)
+          && (resource == null || (
+            (exc().status in ['completed', 'declined', 'cancelled'] && canInitHandover(mid))
+            || (exSt('pending') && same5('fromUid', 'toUid', 'type', 'createdBy', 'createdAt') && (
+              (uid() == exc().toUid && ((inSt('declined') && nowTs('respondedAt')) || (inSt('scheduled') && nowTs('respondedAt') && 'effectiveFrom' in inc() && inc().effectiveFrom != null && inc().effectiveFrom > todayYMD()) || (inSt('completed') && validHandoverCompletionWrite(mid, inc()))))
+              || (isManager(mid) && inSt('cancelled') && nowTs('respondedAt'))
+            ))
+            || (exSt('scheduled') && same5('fromUid', 'toUid', 'type', 'createdBy', 'createdAt') && (
+              ((uid() == exc().toUid || isManager(mid)) && inSt('completed') && validHandoverCompletionWrite(mid, inc()))
+              || (isManager(mid) && inSt('cancelled') && nowTs('respondedAt'))
+            ))
+          ))
+          && (resource != null || canInitHandover(mid));
       }
       match /roleHistory/{entryId} {
         allow read: if activeMember(mid);
@@ -2989,58 +2766,29 @@ service cloud.firestore {
               && nCr()
               && on2('decidedBy', 'decidedAt')
               && exists(messSubP(mid, 'meetings', meetingId))
-              && meetingData(mid, meetingId).status == 'scheduled'
-              && (
-                roleMgr(mid)
-                || uid() in meetingData(mid, meetingId).inviteeIds
-              )
+              && mtgSuggOk(mid, meetingId)
             ));
         }
       }
+      function isPartySide(d, idK, uK) {
+        return d[idK] == uid() || (uK in d && d[uK] == uid());
+      }
       match /settlements/{settlementId} {
         allow read: if isMember(mid)
-          && (
-            isManager(mid)
-            || exc().fromMemberId == uid()
-            || exc().toMemberId == uid()
-            || ('fromMemberUid' in resource.data && exc().fromMemberUid == uid())
-            || ('toMemberUid' in resource.data && exc().toMemberUid == uid())
-          );
+          && (isManager(mid) || isPartySide(exc(), 'fromMemberId', 'fromMemberUid') || isPartySide(exc(), 'toMemberId', 'toMemberUid'));
         allow create, update: if canAccess(mid)
           && validSettlement(inc(), mid)
           && (resource == null || (
-            exSt('pending')
-            && inc().status in ['confirmed', 'rejected']
-            && mConf()
-            && nUp()
+            exSt('pending') && inc().status in ['confirmed', 'rejected'] && mConf() && nUp()
             && onlyChgU(['status', 'confirmedBy', 'confirmedByName', 'confirmedAt', 'rejectedReason'])
-            && ( (exMine('toMemberId') || ('toMemberUid' in exc() && exMine('toMemberUid'))) || (roleMgr(mid) && ( exc().toMemberId == 'fund' || exc().toIsOffline == true || offlineMember(mid, exc().toMemberId) )) || (exMine('createdBy') && inSt('rejected')) )
+            && (isPartySide(exc(), 'toMemberId', 'toMemberUid') || (roleMgr(mid) && (exc().toMemberId == 'fund' || exc().toIsOffline == true || offlineMember(mid, exc().toMemberId))) || (exMine('createdBy') && inSt('rejected')))
           ))
           && (resource != null || (
-            mine('createdBy')
-            && tsCU()
-            && inc().fromMemberId != inc().toMemberId
+            mine('createdBy') && tsCU() && inc().fromMemberId != inc().toMemberId
             && (
-              (inSt('pending')
-                && on2('confirmedBy', 'confirmedAt')
-                && (
-                  roleMgr(mid)
-                  || mine('fromMemberId')
-                  || ('fromMemberUid' in inc() && mine('fromMemberUid'))
-                ))
-              || (roleMgr(mid)
-                && inSt('confirmed')
-                && mConf()
-                && (
-                  inc().toMemberId == 'fund'
-                  || (inc().toIsOffline == true && offlineMember(mid, inc().toMemberId))
-                ))
-              || (inSt('confirmed')
-                && mConf()
-                && (
-                  mine('toMemberId')
-                  || ('toMemberUid' in inc() && mine('toMemberUid'))
-                ))
+              (inSt('pending') && on2('confirmedBy', 'confirmedAt') && (roleMgr(mid) || isPartySide(inc(), 'fromMemberId', 'fromMemberUid')))
+              || (roleMgr(mid) && inSt('confirmed') && mConf() && (inc().toMemberId == 'fund' || (inc().toIsOffline == true && offlineMember(mid, inc().toMemberId))))
+              || (inSt('confirmed') && mConf() && isPartySide(inc(), 'toMemberId', 'toMemberUid'))
             )
           ));
       }
@@ -3183,13 +2931,7 @@ service cloud.firestore {
           && (resource != null || (mine('createdBy') && mine('updatedBy') && tsCU() && inc().guestMealLinked == false && on4('guestMealDate', 'guestMealType', 'guestMealEntryId', 'guestMealRequestId') && ( roleMgrOrHelper(mid) || (inc().hostUid == uid() && memData(mid, inc().hostMemberId).uid == uid()) )));
       }
       match /advances/{memId} {
-        allow read: if isMember(mid)
-          && (
-            isManager(mid)
-            || exc().memberUid == uid()
-            || ('previousMemberId' in memData(mid, uid())
-              && isPrevMem(mid))
-          );
+        allow read: if canReadPriv(mid);
         allow create, update: if mgrActive(mid)
           && validAdvanceSummary(inc(), mid, memId)
           && (resource == null || (same4('messId', 'memberId', 'createdBy', 'createdAt') && stampU()))
@@ -3197,13 +2939,7 @@ service cloud.firestore {
         allow delete: if false;
       }
       match /advanceEntries/{entryId} {
-        allow read: if isMember(mid)
-          && (
-            isManager(mid)
-            || exc().memberUid == uid()
-            || ('previousMemberId' in memData(mid, uid())
-              && isPrevMem(mid))
-          );
+        allow read: if canReadPriv(mid);
         allow create: if mgrActive(mid)
           && validAdvanceEntry(inc(), mid)
           && inMem(mid)
@@ -3211,13 +2947,7 @@ service cloud.firestore {
         allow update, delete: if false;
       }
       match /exitSettlements/{settlementId} {
-        allow read: if isMember(mid)
-          && (
-            isManager(mid)
-            || exc().memberUid == uid()
-            || ('previousMemberId' in memData(mid, uid())
-              && isPrevMem(mid))
-          );
+        allow read: if canReadPriv(mid);
         allow create, update: if signedActive(mid)
           && validExitSettlement(inc(), mid)
           && (resource == null || (
@@ -3231,11 +2961,7 @@ service cloud.firestore {
                 && request.time <= exc().confirmedAt + duration.value(7, 'd')
                 && onlyChgU(['status', 'undoneReason', 'undoneBy', 'undoneByName', 'undoneAt']))
               || (isMember(mid)
-                && (
-                  exc().memberUid == uid()
-                  || ('previousMemberId' in memData(mid, uid())
-                    && isPrevMem(mid))
-                )
+                && (exc().memberUid == uid() || isMyPrev(mid))
                 && exSt('confirmed')
                 && exc().memberConfirmed == false
                 && inc().memberConfirmed == true
@@ -3248,17 +2974,46 @@ service cloud.firestore {
             )
           ))
           && (resource != null || (
-            isManager(mid)
-            && inMem(mid)
-            && inc().memberId != uid()
-            && memData(mid, inc().memberId).role != 'manager'
-            && inSt('confirmed')
-            && mConf()
-            && tsCU()
-            && inc().memberConfirmed == false
-            && on6('memberConfirmedBy', 'memberConfirmedAt', 'undoneReason', 'undoneBy', 'undoneByName', 'undoneAt')
-            && isDateMonthOpen(mid, inc().leaveDate)
+            inSt('confirmed') && mConf() && tsCU() && isDateMonthOpen(mid, inc().leaveDate)
+            && on4('undoneReason', 'undoneBy', 'undoneByName', 'undoneAt')
+            && (
+              (isManager(mid)
+                && inMem(mid)
+                && inc().memberId != uid()
+                && memData(mid, inc().memberId).role != 'manager'
+                && inc().memberConfirmed == false
+                && on2('memberConfirmedBy', 'memberConfirmedAt'))
+              || (activeMember(mid)
+                && mine('memberId') && mine('memberUid')
+                && inc().memberConfirmed == true
+                && mineTs('memberConfirmedBy', 'memberConfirmedAt')
+                && (messData(mid).memberCount <= 1
+                  || ('exitRequestId' in inc() && inc().exitRequestId != null && validAutoExitReq(mid, inc().exitRequestId))))
+            )
           ));
+        allow delete: if false;
+      }
+      match /exitRequests/{requestId} {
+        allow read: if isMember(mid) && (isManager(mid) || exc().memberUid == uid());
+        allow create: if activeMember(mid) && messActive(mid)
+          && validExitReq(inc(), mid)
+          && mine('memberId') && mine('memberUid') && mine('requestedBy')
+          && inSt('pending') && tsCU() && nowTs('requestedAt')
+          && on5('managerNote', 'settlementId', 'decidedBy', 'decidedByName', 'decidedAt')
+          && inc().autoConfirmAt >= request.time + duration.value(23, 'h');
+        allow update: if activeMember(mid) && messActive(mid)
+          && validExitReq(inc(), mid)
+          && same4('messId', 'memberId', 'memberUid', 'createdAt') && nUp()
+          && (
+            (exSt('pending') && (
+              ((roleMgr(mid) && inSt('confirmed') || ((roleMgr(mid) || exMine('memberUid')) && inSt('auto_confirmed') && request.time >= exc().autoConfirmAt)) && idF(inc(), 'settlementId') && mDec() && onlyChgU(['status', 'settlementId', 'decidedBy', 'decidedByName', 'decidedAt']))
+              || (roleMgr(mid) && inSt('returned') && strRange(inc().managerNote, 2, 300) && mDec() && onlyChgU(['status', 'managerNote', 'decidedBy', 'decidedByName', 'decidedAt']))
+            ))
+            || (exMine('memberUid') && (
+              (trans('returned', 'pending') && optNull(inc(), 'managerNote') && nowTs('requestedAt') && inc().autoConfirmAt >= request.time + duration.value(23, 'h'))
+              || (exc().status in ['pending', 'returned'] && inSt('cancelled') && mDec() && onlyChgU(['status', 'decidedBy', 'decidedByName', 'decidedAt']))
+            ))
+          );
         allow delete: if false;
       }
       match /toLetDrafts/{draftId} {
@@ -3294,13 +3049,36 @@ service cloud.firestore {
             && exists(messSubP(mid, inc().entryType == 'fixed' ? 'fixedCosts' : inc().entryType == 'deposit' ? 'deposits' : 'bazar', inc().entryId))
           ));
       }
+      match /joinRequests/{reqUid} {
+        allow get: if signedIn() && (uid() == reqUid || (isMember(mid) && roleMgrOrHelper(mid)));
+        allow list: if isMember(mid) && roleMgrOrHelper(mid);
+        allow create: if activeUser() && messActive(mid) && reqUid == uid() && !isMember(mid)
+          && noActiveMess(uid()) && notJoinBlocked(mid, uid())
+          && validJoinReq(inc(), mid, reqUid) && inSt('pending') && tsCU();
+        allow update: if activeUser() && messActive(mid) && validJoinReq(inc(), mid, reqUid) && nUp() && (
+          (mgrOrHelper(mid) && same4('messId', 'userId', 'userName', 'createdAt') && exSt('pending')
+            && (inSt('approved') || inSt('rejected')) && inc().decidedBy == uid() && nowTs('decidedAt')
+            && onlyChgU(rkeys()))
+          || (reqUid == uid() && same2('messId', 'userId') && (
+            (exSt('pending') && inSt('cancelled') && onlyChgU(['status']))
+            || ((exSt('rejected') || exSt('cancelled')) && inSt('pending') && noActiveMess(uid()) && notJoinBlocked(mid, uid()) && nowTs('createdAt'))
+          ))
+        );
+        allow delete: if false;
+      }
+      match /blockedJoinUsers/{bUid} {
+        allow get: if isManager(mid) || (signedIn() && uid() == bUid);
+        allow list: if isManager(mid);
+        allow create, update: if mgrActive(mid) && validId(bUid) && validBlockedJoin(inc(), bUid) && mineTs('blockedBy', 'createdAt');
+        allow delete: if mgrActive(mid) && validId(bUid);
+      }
     }
     match /invites/{code} {
       allow get: if validInviteCode(code);
       allow create, update: if activeUser()
         && validInviteCode(code)
         && validMessInvite(inc())
-        && (resource == null || (messActive(exc().messId) && same2('messId', 'createdAt') && ( (isManager(exc().messId) && (onlyChg(['messName', 'area']) || onlyChg(['active']) || (onlyChg(['memberCount']) && (inc1('memberCount') || dec1('memberCount'))))) || (exc().active == true && !isMember(exc().messId) && onlyChg(['memberCount']) && inc1('memberCount') && existsAfter(messSubP(exc().messId, 'members', uid())) && getAfter(messSubP(exc().messId, 'members', uid())).data.role == 'member') )))
+        && (resource == null || (messActive(exc().messId) && same2('messId', 'createdAt') && ( (isManager(exc().messId) && (onlyChg(['messName', 'area', 'managerName', 'vacantSeats', 'approvalRequired']) || onlyChg(['active']) || (onlyChg(['memberCount']) && (inc1('memberCount') || dec1('memberCount'))))) || (mgrOrHelper(exc().messId) && onlyChg(['memberCount']) && inc1('memberCount')) || (activeMember(exc().messId) && onlyChg(['memberCount']) && dec1('memberCount') && memberLeftAfter(exc().messId, uid())) || (exc().active == true && !isMember(exc().messId) && notJoinBlocked(exc().messId, uid()) && onlyChg(['memberCount']) && inc1('memberCount') && becameMemberAfter(exc().messId)) )))
         && (resource != null || (nCr() && messExistsAfter(inc().messId) && messDocAfter(inc().messId).data.inviteCode == code && inc().active == messDocAfter(inc().messId).data.inviteEnabled && ( (!messExists(inc().messId) && messDocAfter(inc().messId).data.createdBy == uid() && inc().memberCount == 1) || (isManager(inc().messId) && messActive(inc().messId) && inc().memberCount == messDoc(inc().messId).data.memberCount) )));
       allow delete: if activeUser()
         && validInviteCode(code)
@@ -3398,43 +3176,7 @@ service cloud.firestore {
               && messActive(inc().messId)
               && activeMember(inc().messId)
               && exists(messSubP(inc().messId, 'members', inc().userId))
-              && (
-                inc().userId != uid()
-                || inc().type == 'duty'
-                || (inc().type == 'bazar' && inc().titleKey in [
-                  'bazar_reminder_eve',
-                  'bazar_reminder_morning',
-                  'bazar_reminder_manager_tomorrow',
-                  'bazar_unbooked_tomorrow',
-                  'low_stock_alert'
-                ])
-                || (inc().type == 'meal' && inc().titleKey in [
-                  'meal_survey_new',
-                  'meal_req_expired'
-                ])
-                || (inc().type == 'poll' && inc().titleKey in [
-                  'poll_deadline_3h',
-                  'poll_result'
-                ])
-                || (inc().type == 'meeting' && inc().titleKey in [
-                  'meeting_reminder_1d',
-                  'meeting_reminder_1h'
-                ])
-                || (inc().type == 'member' && inc().titleKey == 'manager_changed')
-                || (inc().type == 'deposit' && inc().titleKey in [
-                  'low_fund_alert',
-                  'budget_cap_80',
-                  'budget_cap_100'
-                ])
-                || (inc().type == 'settlement' && inc().titleKey in [
-                  'settlement_pending',
-                  'settlement_confirmed',
-                  'settlement_rejected',
-                  'due_reminder',
-                  'due_reminder_auto'
-                ])
-                || (inc().type == 'tolet' && inc().titleKey == 'tolet_expired_paused' && roleMgr(inc().messId))
-              ))
+              && validMessNotifTitle(inc()))
             || (platformMgrOrSuper()
               && inc().type in ['notice', 'tolet']
               && inc().userId != uid())
@@ -3462,8 +3204,7 @@ service cloud.firestore {
             || (!isMember(exc().messId)
               && isUserActive(uid())
               && messActive(exc().messId)
-              && memberExistsAfter(exc().messId, uid())
-              && memberAfter(exc().messId, uid()).role == 'member'
+              && becameMemberAfter(exc().messId)
               && exSt('published')
               && exc().seatsRemaining >= 1
               && dec1('seatsRemaining')
@@ -3544,13 +3285,10 @@ service cloud.firestore {
           && on4('revealedAddress', 'revealedPhone', 'decidedBy', 'decidedAt')
           && on3('lastMessageText', 'lastMessageAt', 'lastMessageSenderUid')
           && tsCU()
-          && exists(topP('toLetPosts', inc().postId))
-          && get(topP('toLetPosts', inc().postId)).data.status == 'published'
-          && get(topP('toLetPosts', inc().postId)).data.messId == inc().messId
-          && get(topP('toLetPosts', inc().postId)).data.ownerUid == inc().postOwnerUid
+          && tlPostOk()
           && inc().enquirerUid != inc().postOwnerUid
-          && existsAfter(/databases/$(database)/documents/users/$(uid())/toLetEnquiryGuards/$(inc().postId))
-          && existsAfter(/databases/$(database)/documents/users/$(uid())/toLetDailyLimits/$(todayYMD()))
+          && existsAfter(userSubP(uid(), 'toLetEnquiryGuards', inc().postId))
+          && existsAfter(userSubP(uid(), 'toLetDailyLimits', todayYMD()))
         ));
       match /messages/{messageId} {
         allow read: if canReadToLetEnquiry(enquiryId);
@@ -3604,11 +3342,7 @@ service cloud.firestore {
           && on2('reviewedByEmail', 'reviewedAt')
           && nCr()
           && exists(topP('toLetPosts', inc().postId))
-          && (inc().targetType != 'enquiry'
-            || (exists(topP('toLetEnquiries', inc().targetId))
-              && (get(topP('toLetEnquiries', inc().targetId)).data.postOwnerUid == uid()
-                || get(topP('toLetEnquiries', inc().targetId)).data.enquirerUid == uid()
-                || isManager(inc().messId))))
+          && (inc().targetType != 'enquiry' || tlRepEnqOk())
         ));
     }
   }

@@ -41,6 +41,11 @@ import { useOfflineSync } from '../contexts/OfflineSyncContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import type { TranslationKey } from '../lib/i18n';
+import { formatDisplayDate } from '../lib/dateUtils';
+import {
+  getMembershipRoleLabel,
+  resolveEffectivePeriodRole,
+} from '../lib/membershipPeriodEngine';
 import { touchMessLastActivity } from '../lib/messService';
 import { touchUserLastActive } from '../lib/userProfile';
 
@@ -84,7 +89,7 @@ export const AppShellPage: React.FC = () => {
     refreshMesses,
   } = useMess();
   const { isOnline, pendingCount, syncing } = useOfflineSync();
-  const { t, bi } = usePreferences();
+  const { lang, t, bi } = usePreferences();
   const { isInstallable, isInstalled, install } = usePWAInstall();
 
   const { tab: paramTab } = useParams<{ tab?: string }>();
@@ -362,6 +367,29 @@ export const AppShellPage: React.FC = () => {
                     {displayEmail && (
                       <div className="text-xs text-[#5B6B62] truncate mt-0.5">{displayEmail}</div>
                     )}
+                    {selectedMess && (
+                      <div className="mt-2 pt-2 border-t border-[#E3E9E4] space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-[#0B5D3B] truncate">
+                            {selectedMess.name}
+                          </span>
+                          <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-2 py-0.5 text-[11px] font-bold shrink-0">
+                            {getMembershipRoleLabel(
+                              resolveEffectivePeriodRole(
+                                selectedMess.myRole,
+                                selectedMess.myIsHelper
+                              ),
+                              lang
+                            )}
+                          </span>
+                        </div>
+                        {selectedMess.myJoinDate && (
+                          <div className="text-[11px] text-[#5B6B62] tabular-nums">
+                            {bi('যোগদান:', 'Joined:')} {formatDisplayDate(selectedMess.myJoinDate, lang)}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="p-1.5">
@@ -516,7 +544,7 @@ export const AppShellPage: React.FC = () => {
             )}
 
             {/* Loading Skeleton while resolving user's messes */}
-            {messesLoading ? (
+            {messesLoading && !selectedMess ? (
               <div className="space-y-4 animate-pulse">
                 <div className="h-40 rounded-2xl bg-white border border-[#E3E9E4]" />
                 <div className="h-32 rounded-2xl bg-white border border-[#E3E9E4]" />

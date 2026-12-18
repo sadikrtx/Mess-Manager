@@ -14,6 +14,8 @@ import {
   Users,
   Vote,
 } from 'lucide-react';
+import { ExitRequestsInboxCard } from '../components/ExitRequestsInboxCard';
+import { JoinRequestsCard } from '../components/JoinRequestsCard';
 import { MessAdvanceSummaryModal } from '../components/MessAdvanceSummaryModal';
 import { OfflineBanner } from '../components/OfflineBanner';
 import { useAuth } from '../contexts/AuthContext';
@@ -24,6 +26,8 @@ import type { AdvanceSummary } from '../lib/advanceEngine';
 import { subscribeMessAdvances } from '../lib/advanceService';
 import { formatTaka } from '../lib/bazarEngine';
 import { formatDisplayDate } from '../lib/dateUtils';
+import type { ExitRequestRecord } from '../lib/exitFlowEngine';
+import { subscribeMessExitRequests } from '../lib/exitFlowService';
 import type { ToLetDraftRecord } from '../lib/exitSettlementEngine';
 import { subscribeMessToLetDrafts } from '../lib/exitSettlementService';
 import type { MessMember } from '../lib/messService';
@@ -66,8 +70,8 @@ const MemberAvatar: React.FC<{ member: MessMember; muted?: boolean }> = ({
 };
 
 export const MembersPage: React.FC = () => {
-  const { user, authReady } = useAuth();
-  const { selectedMess, members, rooms, messesLoading, membersLoading } = useMess();
+  const { user, profile, authReady } = useAuth();
+  const { selectedMess, members, rooms, messesLoading, membersLoading, refreshMesses } = useMess();
   const { t, bi } = usePreferences();
   const isOnline = useOnlineStatus();
   const navigate = useNavigate();
@@ -76,6 +80,7 @@ export const MembersPage: React.FC = () => {
   const [leftExpanded, setLeftExpanded] = useState(false);
   const [messAdvances, setMessAdvances] = useState<AdvanceSummary[]>([]);
   const [toLetDrafts, setToLetDrafts] = useState<ToLetDraftRecord[]>([]);
+  const [exitRequests, setExitRequests] = useState<ExitRequestRecord[]>([]);
   const [summaryModalTab, setSummaryModalTab] = useState<'advances' | 'tolet' | null>(null);
 
   const isActiveManagerNow = Boolean(
@@ -84,11 +89,13 @@ export const MembersPage: React.FC = () => {
       selectedMess.myStatus === 'active'
   );
   const messIdNow = selectedMess?.id ?? null;
+  const viewerUidNow = user?.uid ?? null;
 
   useEffect(() => {
-    if (!messIdNow || !isActiveManagerNow) {
+    if (!messIdNow || !isActiveManagerNow || !viewerUidNow) {
       setMessAdvances([]);
       setToLetDrafts([]);
+      setExitRequests([]);
       return;
     }
     const unsubAdv = subscribeMessAdvances(messIdNow, isActiveManagerNow, (list) => {
@@ -97,11 +104,18 @@ export const MembersPage: React.FC = () => {
     const unsubToLet = subscribeMessToLetDrafts(messIdNow, isActiveManagerNow, (list) => {
       setToLetDrafts(list);
     });
+    const unsubExit = subscribeMessExitRequests({
+      messId: messIdNow,
+      isManager: true,
+      viewerUid: viewerUidNow,
+      onData: setExitRequests,
+    });
     return () => {
       unsubAdv();
       unsubToLet();
+      unsubExit();
     };
-  }, [messIdNow, isActiveManagerNow]);
+  }, [messIdNow, isActiveManagerNow, viewerUidNow]);
 
   const totalAdvanceHeld = useMemo(
     () => messAdvances.reduce((sum, a) => sum + a.totalHeld, 0),
@@ -269,6 +283,36 @@ export const MembersPage: React.FC = () => {
               <ChevronRight className="w-4 h-4 text-[#B45309] shrink-0" />
             </button>
           )}
+
+        {/* Manager & Co-Manager Join Requests Inbox (Prompt 35) */}
+        {(isActiveManager || (selectedMess.myIsHelper && selectedMess.myStatus === 'active')) && (
+          <JoinRequestsCard
+            mess={selectedMess}
+            actorUid={user.uid}
+            actorName={profile?.name || user.displayName || 'ম্যানেজার'}
+            isManager={isActiveManager}
+            isHelper={Boolean(selectedMess.myIsHelper)}
+            isOnline={isOnline}
+            onMemberApproved={() => {
+              void refreshMesses();
+            }}
+          />
+        )}
+
+        {/* Manager-Only Pending Exit Requests Inbox */}
+        {isActiveManager && exitRequests.length > 0 && (
+          <ExitRequestsInboxCard
+            mess={selectedMess}
+            members={members}
+            rooms={rooms}
+            requests={exitRequests}
+            managerUid={user.uid}
+            managerName={profile?.name || user.displayName || 'ম্যানেজার'}
+            onUpdated={() => {
+              void refreshMesses();
+            }}
+          />
+        )}
 
         {/* Manager-Only Advance Deposit & To-let Draft Summary Bar */}
         {isActiveManager && (

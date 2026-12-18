@@ -3,10 +3,15 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-route
 import {
   AlertCircle,
   ArrowLeft,
+  Ban,
+  BedDouble,
   CheckCircle2,
+  Clock,
   KeyRound,
   Loader2,
   MapPin,
+  ShieldCheck,
+  User,
   Users,
 } from 'lucide-react';
 import { ActiveMessBlockCard } from '../components/ActiveMessBlockCard';
@@ -19,9 +24,24 @@ import { useToast } from '../contexts/ToastContext';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { formatDisplayDate } from '../lib/dateUtils';
 import {
+  formatVacantSeatsLabel,
+  JOIN_REQUEST_NOTE_MAX,
+  type JoinRequestRecord,
+} from '../lib/joinProEngine';
+import {
+  cancelMyJoinRequest,
+  checkIsBlockedFromMess,
+  fetchMyJoinRequestForMess,
+  submitMessJoinRequest,
+} from '../lib/joinProService';
+import {
   getOneActiveMessBlockMessage,
   isOneActiveMessError,
 } from '../lib/membershipPeriodEngine';
+import {
+  fetchUserActiveMessLock,
+  type ActiveMessLockInfo,
+} from '../lib/membershipPeriodService';
 import {
   claimOfflineMember,
   fetchMessMembers,
@@ -60,7 +80,16 @@ const LEFT_REJOIN_MESSAGE_EN =
 export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
   const { code: routeCode } = useParams<{ code?: string }>();
   const { user, profile, authReady } = useAuth();
-  const { selectedMess, activeMess, members, selectMess, refreshMesses, upsertLocalMess } = useMess();
+  const {
+    messes,
+    selectedMess,
+    activeMess,
+    messesLoading,
+    members,
+    selectMess,
+    refreshMesses,
+    upsertLocalMess,
+  } = useMess();
   const { lang, t, bi } = usePreferences();
   const { showToast } = useToast();
   const isOnline = useOnlineStatus();
@@ -86,6 +115,17 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
   const [checkingMember, setCheckingMember] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [existingRequest, setExistingRequest] = useState<JoinRequestRecord | null>(null);
+  const [isBlockedByMess, setIsBlockedByMess] = useState(false);
+  const [requestNote, setRequestNote] = useState('');
+  const [activeLock, setActiveLock] = useState<ActiveMessLockInfo>({
+    activeMessId: null,
+    activeMessName: null,
+  });
+
+  const searchParams = new URLSearchParams(location.search);
+  const sourcePostId = searchParams.get('post')?.trim() || null;
+  const sourceSeatLabel = searchParams.get('seat')?.trim() || null;
 
   // Path A: automatically look up invite code from /join/:code
   useEffect(() => {
@@ -138,20 +178,35 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
     if (!authReady || !user || !resolvedMessId) {
       setMembershipStatus('none');
       setCheckingMember(false);
+      setActiveLock({ activeMessId: null, activeMessName: null });
       return;
     }
 
     setCheckingMember(true);
-    getMyMembershipStatus(resolvedMessId, user.uid)
-      .then((status) => {
+    Promise.all([
+      getMyMembershipStatus(resolvedMessId, user.uid),
+      fetchMyJoinRequestForMess(resolvedMessId, user.uid),
+      checkIsBlockedFromMess(resolvedMessId, user.uid),
+      fetchUserActiveMessLock(user.uid).catch(() => ({
+        activeMessId: null,
+        activeMessName: null,
+      })),
+    ])
+      .then(([status, req, blocked, lockInfo]) => {
         if (active) {
           setMembershipStatus(status);
+          setExistingRequest(req);
+          setIsBlockedByMess(blocked);
+          setActiveLock(lockInfo);
           setCheckingMember(false);
         }
       })
       .catch(() => {
         if (active) {
           setMembershipStatus('none');
+          setExistingRequest(null);
+          setIsBlockedByMess(false);
+          setActiveLock({ activeMessId: null, activeMessName: null });
           setCheckingMember(false);
         }
       });
@@ -284,18 +339,22 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
 
   const handleGoToLoginForInvite = () => {
     const code = invite?.code || normalizeInviteCode(routeCode ?? '');
-    const returnPath = `/join/${code}`;
+    const qs = location.search || '';
+    const returnPath = `/join/${code}${qs}`;
     try {
       sessionStorage.setItem('mm_post_login_redirect', returnPath);
     } catch {
       // Ignore storage error
     }
     navigate(`/login?next=${encodeURIComponent(returnPath)}`, {
-      state: { from: { pathname: returnPath, search: '' } },
+      state: { from: { pathname: `/join/${code}`, search: qs } },
     });
   };
 
   const handleOpenExistingMess = async (targetMessId: string) => {
+    if (!messes.some((m) => m.id === targetMessId)) {
+      await refreshMesses(targetMessId);
+    }
     await selectMess(targetMessId);
     navigate(`/app?mess=${targetMessId}`, { replace: true });
   };
@@ -321,6 +380,43 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
 
       const displayName =
         profile?.name || user.displayName || user.email?.split('@')[0] || bi('ব্যবহারকারী', 'User');
+
+      // Prompt 35: approval required is default ON
+      if (freshInvite.approvalRequired !== false) {
+        const createdReq = await submitMessJoinRequest({
+          invite: freshInvite,
+          uid: user.uid,
+          userName: displayName,
+          userPhotoURL: profile?.photoURL || user.photoURL || null,
+          note: requestNote,
+          sourcePostId,
+          sourceSeatLabel,
+          lang,
+        });
+        setExistingRequest(createdReq);
+        setRequestNote('');
+        showToast(
+          bi(
+            'অনুরোধ পাঠানো হয়েছে, ম্যানেজারের অনুমোদনের অপেক্ষায়',
+            'Request sent, waiting for manager approval'
+          )
+        );
+        return;
+      }
+
+      // Manager explicitly disabled approval (auto-approve ON)
+      const blocked = await checkIsBlockedFromMess(freshInvite.messId, user.uid);
+      if (blocked) {
+        setIsBlockedByMess(true);
+        setActionError(
+          bi(
+            'এই মেসে আপনার অ্যাকাউন্ট থেকে যোগদান ম্যানেজার ব্লক করেছেন।',
+            'The manager has blocked your account from joining this mess.'
+          )
+        );
+        return;
+      }
+
       const joinedMess = await joinMessByInvite({
         code: freshInvite.code,
         messId: freshInvite.messId,
@@ -370,6 +466,10 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
         );
         return;
       }
+      if (err instanceof Error && err.message && !err.message.toLowerCase().includes('permission')) {
+        setActionError(err.message);
+        return;
+      }
       console.error('Join mess failed:', err);
       setActionError(
         bi(
@@ -377,6 +477,21 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
           'Could not join the mess. Please verify the link is still active.'
         )
       );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCancelPendingRequest = async () => {
+    if (!user || !invite || submitting) return;
+    setSubmitting(true);
+    setActionError(null);
+    try {
+      await cancelMyJoinRequest(invite.messId, user.uid);
+      setExistingRequest((prev) => (prev ? { ...prev, status: 'cancelled' } : null));
+      showToast(bi('অনুরোধ বাতিল করা হয়েছে।', 'Request cancelled.'));
+    } catch {
+      setActionError(bi('অনুরোধ বাতিল করা যায়নি।', 'Could not cancel request.'));
     } finally {
       setSubmitting(false);
     }
@@ -639,7 +754,7 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
           {/* Valid Active Invite Found */}
           {lookupState === 'found' && invite && (
             <>
-              {/* Logged Out Preview — Strictly Mess Name ONLY */}
+              {/* Logged Out Preview — Public-safe fields ONLY (NO phone / exact address / private data) */}
               {authReady && !user && (
                 <div className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-7 text-center">
                   <span className="inline-flex rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-3.5 py-1 text-xs font-semibold">
@@ -650,10 +765,48 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
                     {invite.messName}
                   </h2>
 
+                  <div className="mt-4 rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] p-4 space-y-2 text-left text-sm text-[#5B6B62]">
+                    {invite.area && (
+                      <div className="flex items-center gap-2">
+                        <MapPin className="w-4 h-4 text-[#0B5D3B] shrink-0" />
+                        <span>{invite.area}</span>
+                      </div>
+                    )}
+                    {invite.managerName && (
+                      <div className="flex items-center gap-2">
+                        <User className="w-4 h-4 text-[#0B5D3B] shrink-0" />
+                        <span>
+                          {bi(`ম্যানেজার: ${invite.managerName}`, `Manager: ${invite.managerName}`)}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex items-center gap-2 font-semibold text-[#14201A]">
+                      <Users className="w-4 h-4 text-[#0B5D3B] shrink-0" />
+                      <span className="tabular-nums">
+                        {bi(`সদস্য: ${invite.memberCount} জন`, `Members: ${invite.memberCount}`)}
+                      </span>
+                    </div>
+                    {formatVacantSeatsLabel(invite.vacantSeats, lang) && (
+                      <div className="flex items-center gap-2 font-semibold text-[#0B5D3B]">
+                        <BedDouble className="w-4 h-4 text-[#F97316] shrink-0" />
+                        <span className="tabular-nums">
+                          {formatVacantSeatsLabel(invite.vacantSeats, lang)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {sourceSeatLabel && (
+                    <p className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[#FFF7ED] text-[#C2410C] px-3 py-1 text-xs font-semibold">
+                      <BedDouble className="w-3.5 h-3.5" />
+                      <span>{bi(`সিট: ${sourceSeatLabel}`, `Seat: ${sourceSeatLabel}`)}</span>
+                    </p>
+                  )}
+
                   <button
                     type="button"
                     onClick={handleGoToLoginForInvite}
-                    className="mt-7 w-full min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base transition-colors cursor-pointer"
+                    className="mt-6 w-full min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base transition-colors cursor-pointer"
                   >
                     {bi('যোগ দিতে লগইন করুন', 'Log in to join')}
                   </button>
@@ -663,7 +816,7 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
               {/* Logged In — Invite Confirmation / Already Member / Left Block */}
               {authReady && user && (
                 <div className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-7">
-                  {checkingMember ? (
+                  {checkingMember || messesLoading ? (
                     <div className="py-6 flex items-center justify-center">
                       <Loader2 className="w-6 h-6 animate-spin text-[#0B5D3B]" />
                     </div>
@@ -717,10 +870,105 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
                         user.uid
                       }
                     />
+                  ) : activeLock.activeMessId && activeLock.activeMessId !== invite.messId ? (
+                    <div
+                      role="alert"
+                      className="text-center flex flex-col items-center"
+                    >
+                      <div className="w-14 h-14 rounded-2xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center mb-4">
+                        <AlertCircle className="w-7 h-7" />
+                      </div>
+                      <h2 className="text-xl font-bold text-[#14201A]">
+                        {bi('একসাথে একটি মেসে থাকা যাবে', 'One active mess allowed')}
+                      </h2>
+                      <p className="mt-2 text-sm sm:text-base font-medium text-[#14201A] leading-relaxed">
+                        {getOneActiveMessBlockMessage(
+                          activeLock.activeMessName ?? bi('বর্তমান মেস', 'current mess'),
+                          lang
+                        )}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleOpenExistingMess(activeLock.activeMessId!)
+                        }
+                        className="mt-6 w-full min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base transition-colors cursor-pointer"
+                      >
+                        {bi('বর্তমান মেসে যান', 'Go to current mess')}
+                      </button>
+                    </div>
+                  ) : isBlockedByMess ? (
+                    <div className="text-center flex flex-col items-center">
+                      <div className="w-14 h-14 rounded-2xl bg-[#FEF2F2] text-[#DC2626] flex items-center justify-center mb-4">
+                        <Ban className="w-7 h-7" />
+                      </div>
+                      <h2 className="text-xl font-bold text-[#14201A] break-words">
+                        {invite.messName}
+                      </h2>
+                      <p className="mt-2 text-sm sm:text-base font-medium text-[#DC2626] leading-snug">
+                        {bi(
+                          'এই মেসে আপনার অ্যাকাউন্ট থেকে যোগদানের অনুরোধ ম্যানেজার ব্লক করেছেন।',
+                          'The manager has blocked join requests from your account for this mess.'
+                        )}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleBack}
+                        className="mt-6 w-full min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base transition-colors cursor-pointer"
+                      >
+                        {bi('হোমে ফিরে যান', 'Back to home')}
+                      </button>
+                    </div>
+                  ) : existingRequest?.status === 'pending' ? (
+                    <div className="text-center flex flex-col items-center">
+                      <div className="w-14 h-14 rounded-2xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center mb-4">
+                        <Clock className="w-7 h-7" />
+                      </div>
+                      <h2 className="text-xl font-bold text-[#14201A] break-words">
+                        {invite.messName}
+                      </h2>
+                      <p className="mt-2 text-base font-semibold text-[#14201A] leading-snug">
+                        {bi(
+                          'অনুরোধ পাঠানো হয়েছে, ম্যানেজারের অনুমোদনের অপেক্ষায়',
+                          'Request sent, waiting for manager approval'
+                        )}
+                      </p>
+                      {existingRequest.sourceSeatLabel && (
+                        <p className="mt-2 inline-flex items-center gap-1 rounded-lg bg-[#FFF7ED] text-[#C2410C] px-2.5 py-1 text-xs font-semibold">
+                          <BedDouble className="w-3.5 h-3.5" />
+                          <span>{bi(`সিট: ${existingRequest.sourceSeatLabel}`, `Seat: ${existingRequest.sourceSeatLabel}`)}</span>
+                        </p>
+                      )}
+                      {actionError && (
+                        <div
+                          role="alert"
+                          className="mt-4 w-full rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3 text-sm text-[#DC2626] font-medium"
+                        >
+                          {actionError}
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => void handleCancelPendingRequest()}
+                        className="mt-6 w-full min-h-[46px] px-5 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#DC2626] font-semibold text-sm transition-colors disabled:opacity-60 cursor-pointer"
+                      >
+                        {bi('অনুরোধ বাতিল করুন', 'Cancel request')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleBack}
+                        className="mt-2 w-full min-h-[44px] rounded-xl text-[#5B6B62] hover:text-[#14201A] text-sm font-semibold cursor-pointer"
+                      >
+                        {bi('হোমে ফিরে যান', 'Back to home')}
+                      </button>
+                    </div>
                   ) : (
                     <div>
                       <span className="inline-flex rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-3 py-1 text-xs font-semibold">
-                        {bi('মেসে যোগ দিন', 'Join mess')}
+                        {invite.approvalRequired !== false
+                          ? bi('যোগদানের অনুরোধ', 'Join request')
+                          : bi('মেসে যোগ দিন', 'Join mess')}
                       </span>
 
                       <h2 className="mt-3 text-2xl sm:text-3xl font-bold text-[#14201A] break-words">
@@ -734,13 +982,70 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
                             <span>{invite.area}</span>
                           </div>
                         )}
+                        {invite.managerName && (
+                          <div className="flex items-center gap-2">
+                            <User className="w-4 h-4 text-[#0B5D3B] shrink-0" />
+                            <span>
+                              {bi(`ম্যানেজার: ${invite.managerName}`, `Manager: ${invite.managerName}`)}
+                            </span>
+                          </div>
+                        )}
                         <div className="flex items-center gap-2 font-semibold text-[#14201A]">
                           <Users className="w-4 h-4 text-[#0B5D3B] shrink-0" />
                           <span className="tabular-nums">
                             {bi(`সদস্য: ${invite.memberCount} জন`, `Members: ${invite.memberCount}`)}
                           </span>
                         </div>
+                        {formatVacantSeatsLabel(invite.vacantSeats, lang) && (
+                          <div className="flex items-center gap-2 font-semibold text-[#0B5D3B]">
+                            <BedDouble className="w-4 h-4 text-[#F97316] shrink-0" />
+                            <span className="tabular-nums">
+                              {formatVacantSeatsLabel(invite.vacantSeats, lang)}
+                            </span>
+                          </div>
+                        )}
                       </div>
+
+                      {existingRequest?.status === 'rejected' && (
+                        <div className="mt-4 rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3 text-xs text-[#DC2626] font-medium">
+                          {bi(
+                            'আপনার আগের অনুরোধ প্রত্যাখ্যান করা হয়েছে।',
+                            'Your previous request was rejected.'
+                          )}
+                          {existingRequest.rejectReason ? ` — ${existingRequest.rejectReason}` : ''}
+                        </div>
+                      )}
+
+                      {invite.approvalRequired !== false && (
+                        <div className="mt-4 space-y-2">
+                          <div className="flex items-center gap-1.5 text-xs font-medium text-[#0B5D3B]">
+                            <ShieldCheck className="w-4 h-4 shrink-0" />
+                            <span>
+                              {bi(
+                                'ম্যানেজার অনুমোদন করলে আপনি মেসে যুক্ত হবেন।',
+                                'You will join once the manager approves your request.'
+                              )}
+                            </span>
+                          </div>
+                          {sourceSeatLabel && (
+                            <p className="inline-flex items-center gap-1 rounded-lg bg-[#FFF7ED] text-[#C2410C] px-2.5 py-1 text-xs font-semibold">
+                              <BedDouble className="w-3.5 h-3.5" />
+                              <span>{bi(`সিট: ${sourceSeatLabel}`, `Seat: ${sourceSeatLabel}`)}</span>
+                            </p>
+                          )}
+                          <textarea
+                            value={requestNote}
+                            onChange={(e) => setRequestNote(e.target.value)}
+                            maxLength={JOIN_REQUEST_NOTE_MAX}
+                            rows={2}
+                            placeholder={bi(
+                              'সংক্ষিপ্ত পরিচয় বা নোট (ঐচ্ছিক)',
+                              'Short intro or note (optional)'
+                            )}
+                            className="w-full rounded-xl border border-[#E3E9E4] bg-[#F7F8F5] px-3 py-2 text-sm focus:border-[#0B5D3B] focus:outline-none"
+                          />
+                        </div>
+                      )}
 
                       {actionError && (
                         <div
@@ -758,7 +1063,11 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
                         className="mt-6 w-full min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
                       >
                         {submitting && <Loader2 className="w-5 h-5 animate-spin" />}
-                        <span>{bi('এই মেসে যোগ দিন', 'Join this mess')}</span>
+                        <span>
+                          {invite.approvalRequired !== false
+                            ? bi('যোগদানের অনুরোধ পাঠান', 'Send join request')
+                            : bi('এই মেসে যোগ দিন', 'Join this mess')}
+                        </span>
                       </button>
 
                       <button
@@ -779,7 +1088,7 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
           {/* Valid Claim Code Found (Manual Claim Tab) */}
           {lookupState === 'found' && claimPreview && authReady && user && (
             <div className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-7">
-              {checkingMember ? (
+              {checkingMember || messesLoading ? (
                 <div className="py-6 flex items-center justify-center">
                   <Loader2 className="w-6 h-6 animate-spin text-[#0B5D3B]" />
                 </div>
@@ -821,6 +1130,35 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
                     user.uid
                   }
                 />
+              ) : claimPreview.memberStatus === 'active' &&
+                activeLock.activeMessId &&
+                activeLock.activeMessId !== claimPreview.messId ? (
+                <div
+                  role="alert"
+                  className="text-center flex flex-col items-center"
+                >
+                  <div className="w-14 h-14 rounded-2xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center mb-4">
+                    <AlertCircle className="w-7 h-7" />
+                  </div>
+                  <h2 className="text-xl font-bold text-[#14201A]">
+                    {bi('একসাথে একটি মেসে থাকা যাবে', 'One active mess allowed')}
+                  </h2>
+                  <p className="mt-2 text-sm sm:text-base font-medium text-[#14201A] leading-relaxed">
+                    {getOneActiveMessBlockMessage(
+                      activeLock.activeMessName ?? bi('বর্তমান মেস', 'current mess'),
+                      lang
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleOpenExistingMess(activeLock.activeMessId!)
+                    }
+                    className="mt-6 w-full min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base transition-colors cursor-pointer"
+                  >
+                    {bi('বর্তমান মেসে যান', 'Go to current mess')}
+                  </button>
+                </div>
               ) : (
                 <div>
                   <div className="w-12 h-12 rounded-2xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center mb-4">

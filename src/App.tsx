@@ -38,6 +38,8 @@ import { MenuPlannerPage } from './pages/MenuPlannerPage';
 import { MessChatPage } from './pages/MessChatPage';
 import { MyDashboardPage } from './pages/MyDashboardPage';
 import { NoticesPage } from './pages/NoticesPage';
+import { PastMessArchivePage } from './pages/PastMessArchivePage';
+import { PersonalHistoryPage } from './pages/PersonalHistoryPage';
 import { PollsPage } from './pages/PollsPage';
 import { ReportPage } from './pages/ReportPage';
 import { RoomsPage } from './pages/RoomsPage';
@@ -304,6 +306,22 @@ export default function App() {
                   element={
                     <UserAccountGuard>
                       <ManageToLetPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/archive/:messId"
+                  element={
+                    <UserAccountGuard>
+                      <PastMessArchivePage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/my-history"
+                  element={
+                    <UserAccountGuard>
+                      <PersonalHistoryPage />
                     </UserAccountGuard>
                   }
                 />

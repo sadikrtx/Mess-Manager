@@ -25,6 +25,12 @@ import type {
 } from '../lib/i18n';
 import { getDevicePushStatus, requestDevicePushSetup } from '../lib/pushService';
 import { updateMemberDueReminderOptOut } from '../lib/settleUpService';
+import {
+  DEFAULT_EXIT_AUTO_CONFIRM_DAYS,
+  EXIT_AUTO_CONFIRM_DAY_OPTIONS,
+} from '../lib/exitFlowEngine';
+import { updateMessExitAutoConfirmDays } from '../lib/exitFlowService';
+import { updateMessJoinApprovalRequired } from '../lib/joinProService';
 
 const NOTIFICATION_TOGGLES: {
   key: NotificationCategory;
@@ -39,7 +45,7 @@ const NOTIFICATION_TOGGLES: {
 
 export const SettingsPage: React.FC = () => {
   const { user, profile } = useAuth();
-  const { selectedMess, members } = useMess();
+  const { selectedMess, members, patchLocalMess } = useMess();
   const { isOnline } = useOfflineSync();
   const { settings, lang, setLanguage, setTheme, setNotificationToggle, t, bi } =
     usePreferences();
@@ -49,6 +55,8 @@ export const SettingsPage: React.FC = () => {
   const [pushLoading, setPushLoading] = useState(false);
   const [pushStatusTick, setPushStatusTick] = useState(0);
   const [dueOptSaving, setDueOptSaving] = useState(false);
+  const [exitDaysSaving, setExitDaysSaving] = useState(false);
+  const [joinApprovalSaving, setJoinApprovalSaving] = useState(false);
 
   const myMember = useMemo(
     () => (user && selectedMess ? members.find((m) => m.uid === user.uid) ?? null : null),
@@ -444,6 +452,134 @@ export const SettingsPage: React.FC = () => {
                   </span>
                   <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
                 </button>
+              )}
+
+              {/* Manager-only: Exit auto-confirm days (default 3) */}
+              {selectedMess.myStatus === 'active' && selectedMess.myRole === 'manager' && (
+                <div className="px-4 sm:px-5 py-4 space-y-2.5">
+                  <div>
+                    <div className="text-[15px] font-semibold text-[#14201A]">
+                      {bi('বিদায় অটো-কনফার্ম সময়সীমা', 'Exit auto-confirm window')}
+                    </div>
+                    <p className="text-xs text-[#5B6B62] mt-0.5">
+                      {bi(
+                        'সদস্যের বিদায় অনুরোধে এই সময়ের মধ্যে সাড়া না দিলে স্বয়ংক্রিয়ভাবে নিশ্চিত হবে।',
+                        'If you do not act on a member exit request within this period, it auto-confirms.'
+                      )}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {EXIT_AUTO_CONFIRM_DAY_OPTIONS.map((days) => {
+                      const current =
+                        selectedMess.exitAutoConfirmDays ?? DEFAULT_EXIT_AUTO_CONFIRM_DAYS;
+                      const active = current === days;
+                      return (
+                        <button
+                          key={days}
+                          type="button"
+                          disabled={exitDaysSaving || !isOnline}
+                          onClick={() => {
+                            if (active || exitDaysSaving) return;
+                            setExitDaysSaving(true);
+                            void updateMessExitAutoConfirmDays(selectedMess.id, days)
+                              .then((saved) => {
+                                patchLocalMess(selectedMess.id, {
+                                  exitAutoConfirmDays: saved,
+                                });
+                                showToast(
+                                  bi(
+                                    `অটো-কনফার্ম সময়সীমা ${saved} দিন সংরক্ষিত ✓`,
+                                    `Auto-confirm window saved: ${saved} day(s) ✓`
+                                  )
+                                );
+                              })
+                              .catch(() => {
+                                showToast(
+                                  bi('সংরক্ষণ করা যায়নি', 'Could not save setting'),
+                                  'error'
+                                );
+                              })
+                              .finally(() => setExitDaysSaving(false));
+                          }}
+                          className={`min-h-[40px] px-3.5 rounded-xl text-xs font-bold tabular-nums transition-colors cursor-pointer disabled:opacity-50 ${
+                            active
+                              ? 'bg-[#0B5D3B] text-white'
+                              : 'bg-[#F7F8F5] text-[#14201A] border border-[#E3E9E4] hover:border-[#0B5D3B]/40'
+                          }`}
+                        >
+                          {bi(`${days} দিন`, `${days}d`)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Manager-only: QR/Invite Join Approval (default ON — Prompt 35) */}
+              {selectedMess.myStatus === 'active' && selectedMess.myRole === 'manager' && (
+                <div className="px-4 sm:px-5 py-4 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-[15px] font-semibold text-[#14201A]">
+                      {bi('যোগদানে অনুমোদন প্রয়োজন', 'Require join approval')}
+                    </div>
+                    <p className="text-xs text-[#5B6B62] mt-0.5">
+                      {selectedMess.joinApprovalRequired !== false
+                        ? bi(
+                            'চালু (ডিফল্ট): QR/লিংক থেকে আসা অনুরোধ আপনি অনুমোদন করলে তবেই সদস্য যুক্ত হবেন।',
+                            'ON (default): QR/link visitors send a request and join after approval.'
+                          )
+                        : bi(
+                            'বন্ধ (অটো-অ্যাপ্রুভাল): QR/লিংক থেকে সরাসরি মেসে যোগ দেওয়া যাবে।',
+                            'OFF (auto-approve): QR/link visitors join immediately.'
+                          )}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={selectedMess.joinApprovalRequired !== false}
+                    disabled={joinApprovalSaving || !isOnline}
+                    onClick={() => {
+                      const next = selectedMess.joinApprovalRequired === false;
+                      setJoinApprovalSaving(true);
+                      void updateMessJoinApprovalRequired({
+                        messId: selectedMess.id,
+                        inviteCode: selectedMess.inviteCode,
+                        required: next,
+                      })
+                        .then((saved) => {
+                          patchLocalMess(selectedMess.id, { joinApprovalRequired: saved });
+                          showToast(
+                            saved
+                              ? bi(
+                                  'যোগদানে অনুমোদন চালু করা হয়েছে ✓',
+                                  'Join approval turned ON ✓'
+                                )
+                              : bi(
+                                  'অটো-অ্যাপ্রুভাল চালু করা হয়েছে ✓',
+                                  'Auto-approve turned ON ✓'
+                                )
+                          );
+                        })
+                        .catch(() => {
+                          showToast(
+                            bi('সংরক্ষণ করা যায়নি', 'Could not save setting'),
+                            'error'
+                          );
+                        })
+                        .finally(() => setJoinApprovalSaving(false));
+                    }}
+                    className={`relative w-12 h-7 rounded-full transition-colors shrink-0 cursor-pointer disabled:opacity-50 ${
+                      selectedMess.joinApprovalRequired !== false ? 'bg-[#0B5D3B]' : 'bg-[#CBD5CE]'
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 w-6 h-6 rounded-full bg-white shadow transition-transform ${
+                        selectedMess.joinApprovalRequired !== false ? 'left-[22px]' : 'left-0.5'
+                      }`}
+                    />
+                  </button>
+                </div>
               )}
             </div>
           </section>

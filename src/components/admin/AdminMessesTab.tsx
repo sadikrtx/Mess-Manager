@@ -411,10 +411,12 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
                         className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${
                           m.deactivated
                             ? 'bg-[#FEF2F2] text-[#DC2626]'
-                            : 'bg-[#EAF4EE] text-[#0B5D3B]'
+                            : m.closed
+                              ? 'bg-[#F1F5F2] text-[#5B6B62]'
+                              : 'bg-[#EAF4EE] text-[#0B5D3B]'
                         }`}
                       >
-                        {m.deactivated ? 'নিষ্ক্রিয়' : 'সক্রিয়'}
+                        {m.deactivated ? 'নিষ্ক্রিয়' : m.closed ? 'বন্ধ' : 'সক্রিয়'}
                       </span>
                     </td>
                   </tr>
@@ -445,10 +447,12 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
                     className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold shrink-0 ${
                       m.deactivated
                         ? 'bg-[#FEF2F2] text-[#DC2626]'
-                        : 'bg-[#EAF4EE] text-[#0B5D3B]'
+                        : m.closed
+                          ? 'bg-[#F1F5F2] text-[#5B6B62]'
+                          : 'bg-[#EAF4EE] text-[#0B5D3B]'
                     }`}
                   >
-                    {m.deactivated ? 'নিষ্ক্রিয়' : 'সক্রিয়'}
+                    {m.deactivated ? 'নিষ্ক্রিয়' : m.closed ? 'বন্ধ' : 'সক্রিয়'}
                   </span>
                 </div>
                 <div className="text-xs text-[#5B6B62] truncate">
@@ -554,6 +558,14 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
                           কারণ: {detail.mess.deactivatedReason}
                         </div>
                       )}
+                    </div>
+                  )}
+                  {detail.mess.closed && !detail.mess.deactivated && (
+                    <div className="rounded-xl bg-[#F1F5F2] border border-[#CBD5CF] p-3.5 text-sm text-[#374151] space-y-1">
+                      <div className="font-bold">এই মেসটি বন্ধ (আর্কাইভ)</div>
+                      <div className="text-xs">
+                        সর্বশেষ সদস্য বিদায় নেওয়ায় মেসটি বন্ধ অবস্থায় সংরক্ষিত রয়েছে—কোনো হিসাব মুছে যায়নি।
+                      </div>
                     </div>
                   )}
 

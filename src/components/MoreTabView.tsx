@@ -14,6 +14,7 @@ import {
   History,
   Home,
   Loader2,
+  LogOut,
   Megaphone,
   MessageCircle,
   Package,
@@ -53,6 +54,10 @@ import {
   resolveEffectivePeriodRole,
 } from '../lib/membershipPeriodEngine';
 import { MESS_CONSTRAINTS, updateMessInfo } from '../lib/messService';
+import { ExitRequestsInboxCard } from './ExitRequestsInboxCard';
+import { MemberExitRequestSheet } from './MemberExitRequestSheet';
+import type { ExitRequestRecord } from '../lib/exitFlowEngine';
+import { subscribeMessExitRequests } from '../lib/exitFlowService';
 
 export const MoreTabView: React.FC = () => {
   const { user, profile } = useAuth();
@@ -66,6 +71,8 @@ export const MoreTabView: React.FC = () => {
     membersLoading,
     selectMess,
     patchLocalMess,
+    refreshMesses,
+    refreshMembers,
   } = useMess();
   const { isOnline } = useOfflineSync();
   const { lang, t, bi } = usePreferences();
@@ -86,6 +93,8 @@ export const MoreTabView: React.FC = () => {
   });
   const [complaintTickets, setComplaintTickets] = useState<ComplaintTicket[]>([]);
   const [complaintsReady, setComplaintsReady] = useState(false);
+  const [exitRequests, setExitRequests] = useState<ExitRequestRecord[]>([]);
+  const [exitSheetOpen, setExitSheetOpen] = useState(false);
 
   const activeMemberCount = useMemo(() => {
     if (!selectedMess) return 0;
@@ -149,6 +158,20 @@ export const MoreTabView: React.FC = () => {
     );
     return () => unsub();
   }, [selectedMess?.id, selectedMess?.myStatus, selectedMess?.deactivated, user?.uid]);
+
+  useEffect(() => {
+    if (!selectedMess || !user || selectedMess.myStatus !== 'active') {
+      setExitRequests([]);
+      return;
+    }
+    const unsub = subscribeMessExitRequests({
+      messId: selectedMess.id,
+      isManager: selectedMess.myRole === 'manager',
+      viewerUid: user.uid,
+      onData: setExitRequests,
+    });
+    return () => unsub();
+  }, [selectedMess?.id, selectedMess?.myStatus, selectedMess?.myRole, user?.uid]);
 
   const handleSwitchMess = async (messId: string, messName: string) => {
     if (selectedMess?.id === messId) return;
@@ -267,6 +290,21 @@ export const MoreTabView: React.FC = () => {
     ? resolveEffectivePeriodRole(selectedMess.myRole, selectedMess.myIsHelper)
     : 'member';
   const currentJoinDate = activePeriod?.joinDate || selectedMess?.myJoinDate || '';
+  const myMemberDoc = useMemo(
+    () => (user ? members.find((m) => m.uid === user.uid) ?? null : null),
+    [members, user]
+  );
+  const myOpenExitReq = useMemo(
+    () =>
+      user
+        ? exitRequests.find(
+            (r) =>
+              r.memberUid === user.uid &&
+              (r.status === 'pending' || r.status === 'returned')
+          ) ?? null
+        : null,
+    [exitRequests, user]
+  );
 
   return (
     <div className="space-y-6">
@@ -895,9 +933,24 @@ export const MoreTabView: React.FC = () => {
         </section>
       )}
 
-      {/* 2b. Current Membership & Past Messes Archive (Prompt 33) */}
-      {(selectedMess || pastPeriods.length > 0 || archivedMesses.length > 0) && (
-        <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
+      {/* 2a. Pending Member Exit Requests Inbox (Manager only) */}
+      {selectedMess && isActiveManager && user && (
+        <ExitRequestsInboxCard
+          mess={selectedMess}
+          members={members}
+          rooms={rooms}
+          requests={exitRequests}
+          managerUid={user.uid}
+          managerName={profile?.name || user.displayName || bi('ম্যানেজার', 'Manager')}
+          onUpdated={() => {
+            void refreshMembers(selectedMess.id);
+            void refreshMesses(selectedMess.id);
+          }}
+        />
+      )}
+
+      {/* 2b. Current Membership, Personal History & Past Messes Archive (Prompt 33 & 34) */}
+      <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
           <div className="px-5 py-4 border-b border-[#E3E9E4] flex items-center justify-between gap-2">
             <h2 className="text-base sm:text-lg font-bold text-[#14201A]">
               {bi('সদস্যপদ ও পূর্বের মেস', 'Membership & Past Messes')}
@@ -973,17 +1026,15 @@ export const MoreTabView: React.FC = () => {
                         • {getMembershipRoleLabel(period.role, lang)}
                       </div>
                     </div>
-                    {matchingArchived && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void handleSwitchMess(matchingArchived.id, matchingArchived.name)
-                        }
-                        className="min-h-[38px] px-3 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-xs font-semibold text-[#0B5D3B] shrink-0 cursor-pointer"
-                      >
-                        {bi('দেখুন', 'View')}
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate(`/app/archive/${period.messId}?period=${period.id}`)
+                      }
+                      className="min-h-[38px] px-3 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-xs font-semibold text-[#0B5D3B] shrink-0 cursor-pointer"
+                    >
+                      {bi('আর্কাইভ', 'Archive')}
+                    </button>
                   </div>
                 );
               })}
@@ -1016,10 +1067,10 @@ export const MoreTabView: React.FC = () => {
                   </div>
                   <button
                     type="button"
-                    onClick={() => void handleSwitchMess(mess.id, mess.name)}
+                    onClick={() => navigate(`/app/archive/${mess.id}`)}
                     className="min-h-[38px] px-3 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-xs font-semibold text-[#0B5D3B] shrink-0 cursor-pointer"
                   >
-                    {bi('দেখুন', 'View')}
+                    {bi('আর্কাইভ', 'Archive')}
                   </button>
                 </div>
               ))}
@@ -1032,8 +1083,61 @@ export const MoreTabView: React.FC = () => {
               )}
             </div>
           )}
-        </section>
-      )}
+
+          {/* Personal History (আমার ইতিহাস) & Leave Mess (বিদায় নিন) actions */}
+          <div className="border-t border-[#E3E9E4] divide-y divide-[#E3E9E4]">
+            <button
+              type="button"
+              onClick={() => navigate('/app/my-history')}
+              className="w-full min-h-[56px] px-5 py-3 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+                  <History className="w-5 h-5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[15px] font-bold text-[#14201A]">
+                    {bi('আমার ইতিহাস', 'My History')}
+                  </span>
+                  <span className="block text-xs font-medium text-[#5B6B62]">
+                    {bi(
+                      'টাইমলাইন, গড় মিল রেট ও PDF/CSV এক্সপোর্ট',
+                      'Timeline, meal rate trends & PDF/CSV export'
+                    )}
+                  </span>
+                </span>
+              </span>
+              <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+            </button>
+
+            {selectedMess && selectedMess.myStatus === 'active' && myMemberDoc && (
+              <button
+                type="button"
+                onClick={() => setExitSheetOpen(true)}
+                className="w-full min-h-[56px] px-5 py-3 flex items-center justify-between gap-3 text-left hover:bg-[#FEF2F2]/60 transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <span className="w-9 h-9 rounded-xl bg-[#FEF2F2] text-[#DC2626] flex items-center justify-center shrink-0">
+                    <LogOut className="w-5 h-5" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-[15px] font-bold text-[#DC2626]">
+                      {bi('বিদায় নিন', 'Leave Mess')}
+                    </span>
+                    <span className="block text-xs font-medium text-[#5B6B62]">
+                      {myOpenExitReq?.status === 'pending'
+                        ? bi('অনুরোধ পর্যালোচনার অপেক্ষায়', 'Exit request pending review')
+                        : myOpenExitReq?.status === 'returned'
+                          ? bi('সংশোধনের জন্য ফেরত পাঠানো হয়েছে', 'Sent back — tap to revise')
+                          : bi('চূড়ান্ত হিসাব দেখে বিদায় অনুরোধ পাঠান', 'Preview settlement slip & request exit')}
+                    </span>
+                  </span>
+                </span>
+                <ChevronRight className="w-5 h-5 text-[#DC2626] shrink-0" />
+              </button>
+            )}
+          </div>
+      </section>
 
       {/* 3. Two Action Rows: Create Mess + Join Mess */}
       <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft divide-y divide-[#E3E9E4] overflow-hidden">
@@ -1165,6 +1269,24 @@ export const MoreTabView: React.FC = () => {
             </form>
           )}
         </section>
+      )}
+
+      {/* Member Exit Request Sheet (Prompt 34) */}
+      {exitSheetOpen && selectedMess && myMemberDoc && user && (
+        <MemberExitRequestSheet
+          mess={selectedMess}
+          myMember={myMemberDoc}
+          members={members}
+          rooms={rooms}
+          existingRequests={exitRequests}
+          userUid={user.uid}
+          onClose={() => setExitSheetOpen(false)}
+          onExitCompleted={() => {
+            setExitSheetOpen(false);
+            void refreshMesses();
+            navigate('/app/my-history', { replace: true });
+          }}
+        />
       )}
     </div>
   );
