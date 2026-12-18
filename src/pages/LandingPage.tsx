@@ -167,6 +167,13 @@ export const LandingPage: React.FC = () => {
               )}
             </button>
 
+            <Link
+              to="/find-seat"
+              className="hidden sm:inline-flex min-h-[40px] sm:min-h-[44px] px-3 sm:px-4 rounded-xl text-[#0B5D3B] hover:bg-[#EAF4EE]/80 text-sm sm:text-[15px] font-semibold items-center justify-center whitespace-nowrap transition-colors"
+            >
+              {bi(lang, 'সিট খুঁজুন', 'Find Seat')}
+            </Link>
+
             {isLoggedIn ? (
               <Link
                 to="/app"
@@ -230,6 +237,13 @@ export const LandingPage: React.FC = () => {
                     <Download className="w-5 h-5" />
                     {t('landing.installApp')}
                   </button>
+
+                  <Link
+                    to="/find-seat"
+                    className="w-full sm:w-auto min-h-[48px] px-6 rounded-xl bg-white/12 hover:bg-white/20 border border-white/30 text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                  >
+                    {bi(lang, 'সিট খুঁজুন', 'Find Seat')}
+                  </Link>
                 </div>
               </div>
 
@@ -657,6 +671,9 @@ export const LandingPage: React.FC = () => {
             <nav aria-label="Footer navigation" className="flex flex-wrap items-center gap-5 text-sm font-medium">
               <Link to="/login" className="text-white/90 hover:text-white transition-colors">
                 {t('landing.login')}
+              </Link>
+              <Link to="/find-seat" className="text-white/90 hover:text-white transition-colors">
+                {bi(lang, 'সিট খুঁজুন', 'Find Seat')}
               </Link>
               <Link
                 to="/login?mode=signup"

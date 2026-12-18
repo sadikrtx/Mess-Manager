@@ -38,6 +38,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { useToast } from '../contexts/ToastContext';
+import { SpreadsheetExportPanel } from '../components/SpreadsheetExportPanel';
 import { bi } from '../lib/i18n';
 import { usePreviousMonthHisab } from '../hooks/usePreviousMonthHisab';
 import {
@@ -921,6 +922,19 @@ export const ReportPage: React.FC = () => {
                   </button>
                 </div>
               </div>
+            )}
+
+            {rawSnapshot && (
+              <SpreadsheetExportPanel
+                mess={selectedMess}
+                monthRange={monthRange}
+                isClosedMonth={isClosedMonth}
+                hisab={hisab}
+                rawSnapshot={rawSnapshot}
+                members={members}
+                isActiveManager={isActiveManager}
+                ownMemberId={myMember?.id ?? null}
+              />
             )}
           </section>
         )}

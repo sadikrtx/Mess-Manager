@@ -553,12 +553,17 @@
             "app_update_save",
             "staff_add",
             "staff_toggle",
-            "staff_remove"
+            "staff_remove",
+            "tolet_verify",
+            "tolet_unverify",
+            "tolet_hide",
+            "tolet_unhide",
+            "tolet_remove"
           ]
         },
         "targetType": {
           "type": "string",
-          "enum": ["auth", "mess", "user", "broadcast", "settings", "staff"]
+          "enum": ["auth", "mess", "user", "broadcast", "settings", "staff", "tolet"]
         },
         "targetId": { "type": "string", "maxLength": 254 },
         "reason": { "type": "string", "maxLength": 300 },
@@ -607,7 +612,7 @@
       "properties": {
         "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "messId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "type": { "type": "string", "enum": ["notice", "bazar", "deposit", "duty", "month", "member", "meal", "chat", "poll", "meeting", "settlement", "complaint"] },
+        "type": { "type": "string", "enum": ["notice", "bazar", "deposit", "duty", "month", "member", "meal", "chat", "poll", "meeting", "settlement", "complaint", "tolet"] },
         "category": { "type": "string", "enum": ["notice", "bazar", "deposit", "duty", "month"] },
         "titleKey": { "type": "string", "minLength": 1, "maxLength": 80 },
         "title": { "type": "string", "minLength": 1, "maxLength": 160 },
@@ -1492,7 +1497,8 @@
         "availableFrom": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
         "title": { "type": "string", "minLength": 1, "maxLength": 160 },
         "note": { "type": "string", "maxLength": 500 },
-        "status": { "type": "string", "enum": ["draft", "cancelled"] },
+        "status": { "type": "string", "enum": ["draft", "published", "cancelled"] },
+        "publishedPostId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -1510,6 +1516,213 @@
         "createdBy",
         "createdAt",
         "updatedAt"
+      ]
+    },
+    "ExpenseComment": {
+      "title": "ExpenseComment",
+      "description": "Comment thread entry attached to a bazar, deposit, or fixed cost record inside a mess. Never modifies entry amounts or dates.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "entryType": { "type": "string", "enum": ["bazar", "deposit", "fixed"] },
+        "entryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "parentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "text": { "type": "string", "maxLength": 1000 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "resolved": { "type": "boolean" },
+        "resolvedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "resolvedAt": { "type": "string", "format": "date-time" },
+        "hidden": { "type": "boolean" },
+        "hiddenReason": { "type": "string", "maxLength": 200 },
+        "hiddenBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hiddenAt": { "type": "string", "format": "date-time" },
+        "deleted": { "type": "boolean" },
+        "editedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messId", "entryType", "entryId", "text", "authorUid", "authorName", "resolved", "hidden", "deleted", "createdAt", "updatedAt"]
+    },
+    "ToLetPost": {
+      "title": "ToLetPost",
+      "description": "Public To-Let vacant seat or room marketplace listing containing strictly non-PII public fields.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "messName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["seat", "room"] },
+        "area": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "monthlyRent": { "type": "number", "minimum": 1, "maximum": 500000 },
+        "advance": { "type": "number", "minimum": 0, "maximum": 1000000 },
+        "availableFrom": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "facilities": { "type": "array" },
+        "preferredMemberType": { "type": "string", "enum": ["working", "student", "all"] },
+        "description": { "type": "string", "maxLength": 1000 },
+        "photos": { "type": "array" },
+        "seatsTotal": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "seatsRemaining": { "type": "integer", "minimum": 0, "maximum": 20 },
+        "status": { "type": "string", "enum": ["draft", "published", "paused", "closed", "hidden", "removed"] },
+        "verified": { "type": "boolean" },
+        "verifiedByEmail": { "type": "string", "maxLength": 254 },
+        "verifiedAt": { "type": "string", "format": "date-time" },
+        "moderatedReason": { "type": "string", "maxLength": 300 },
+        "moderatedByEmail": { "type": "string", "maxLength": 254 },
+        "moderatedAt": { "type": "string", "format": "date-time" },
+        "sourceDraftId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "publishedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "lastRenewedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "messId",
+        "messName",
+        "ownerUid",
+        "type",
+        "area",
+        "monthlyRent",
+        "advance",
+        "availableFrom",
+        "facilities",
+        "preferredMemberType",
+        "description",
+        "photos",
+        "seatsTotal",
+        "seatsRemaining",
+        "status",
+        "verified",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ToLetPrivate": {
+      "title": "ToLetPrivate",
+      "description": "Isolated PII document holding exact address and manager phone for a To-Let post, readable ONLY by that mess's active manager.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "exactAddress": { "type": "string", "minLength": 3, "maxLength": 300 },
+        "phone": { "type": "string", "minLength": 6, "maxLength": 30 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messId", "ownerUid", "exactAddress", "phone", "createdAt", "updatedAt"]
+    },
+    "ToLetEnquiry": {
+      "title": "ToLetEnquiry",
+      "description": "Seat/room enquiry with privacy-gated PII reveal and 1:1 chat unlocked strictly after manager accepts.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "messName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "postArea": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "postType": { "type": "string", "enum": ["seat", "room"] },
+        "postOwnerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "enquirerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "enquirerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "enquirerPhone": { "type": "string", "maxLength": 30 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"] },
+        "revealedAddress": { "type": "string", "maxLength": 300 },
+        "revealedPhone": { "type": "string", "maxLength": 30 },
+        "decidedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "decidedAt": { "type": "string", "format": "date-time" },
+        "lastMessageText": { "type": "string", "maxLength": 200 },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "lastMessageSenderUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "postId",
+        "messId",
+        "messName",
+        "postArea",
+        "postType",
+        "postOwnerUid",
+        "enquirerUid",
+        "enquirerName",
+        "message",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ToLetEnquiryMessage": {
+      "title": "ToLetEnquiryMessage",
+      "description": "1:1 chat message under an accepted To-Let enquiry.",
+      "type": "object",
+      "properties": {
+        "enquiryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "text": { "type": "string", "maxLength": 2000 },
+        "deleted": { "type": "boolean" },
+        "editedAt": { "type": "string", "format": "date-time" },
+        "deletedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deletedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["enquiryId", "senderId", "senderName", "text", "deleted", "createdAt"]
+    },
+    "ToLetEnquiryGuard": {
+      "title": "ToLetEnquiryGuard",
+      "description": "Per-user duplicate-enquiry prevention guard keyed by postId.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "enquiryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "enquiryId", "createdAt"]
+    },
+    "ToLetDailyLimit": {
+      "title": "ToLetDailyLimit",
+      "description": "Per-user daily anti-spam enquiry counter capped at 5 per Asia/Dhaka day.",
+      "type": "object",
+      "properties": {
+        "ymd": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "count": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ymd", "count", "updatedAt"]
+    },
+    "ToLetReport": {
+      "title": "ToLetReport",
+      "description": "Abuse or fake-listing report on a To-Let post or enquiry for Super Admin moderation (no PII).",
+      "type": "object",
+      "properties": {
+        "targetType": { "type": "string", "enum": ["post", "enquiry"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "messId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "messName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "postArea": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 400 },
+        "reporterUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "status": { "type": "string", "enum": ["open", "reviewed", "dismissed"] },
+        "reviewedByEmail": { "type": "string", "maxLength": 254 },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "targetType",
+        "targetId",
+        "postId",
+        "messId",
+        "messName",
+        "postArea",
+        "reason",
+        "reporterUid",
+        "reporterName",
+        "status",
+        "createdAt"
       ]
     }
   },
@@ -1732,7 +1945,39 @@
     },
     "/messes/{messId}/toLetDrafts/{draftId}": {
       "schema": { "$ref": "#/entities/ToLetDraft" },
-      "description": "Draft-only vacant seat To-let cards auto-created on member exit; manager-only access, never auto-published."
+      "description": "Draft-only vacant seat To-let cards auto-created on member exit; manager-only access until explicitly published."
+    },
+    "/toLetPosts/{postId}": {
+      "schema": { "$ref": "#/entities/ToLetPost" },
+      "description": "Public To-Let vacant seat/room listings readable without login when published; strictly zero PII."
+    },
+    "/toLetPrivate/{postId}": {
+      "schema": { "$ref": "#/entities/ToLetPrivate" },
+      "description": "Strictly isolated exact address and manager phone readable ONLY by the owning mess manager."
+    },
+    "/toLetEnquiries/{enquiryId}": {
+      "schema": { "$ref": "#/entities/ToLetEnquiry" },
+      "description": "Enquiries on To-Let posts; PII revealed and chat unlocked strictly after manager accepts."
+    },
+    "/toLetEnquiries/{enquiryId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ToLetEnquiryMessage" },
+      "description": "1:1 chat messages between manager and enquirer strictly after enquiry acceptance."
+    },
+    "/users/{userId}/toLetEnquiryGuards/{postId}": {
+      "schema": { "$ref": "#/entities/ToLetEnquiryGuard" },
+      "description": "Duplicate-enquiry guard ensuring at most one enquiry per user per To-Let post."
+    },
+    "/users/{userId}/toLetDailyLimits/{ymd}": {
+      "schema": { "$ref": "#/entities/ToLetDailyLimit" },
+      "description": "Anti-spam daily counter capping enquiries at 5 per user per Dhaka day."
+    },
+    "/toLetReports/{reportId}": {
+      "schema": { "$ref": "#/entities/ToLetReport" },
+      "description": "Abuse/fake-listing reports queued for Super Admin moderation."
+    },
+    "/messes/{messId}/expenseComments/{commentId}": {
+      "schema": { "$ref": "#/entities/ExpenseComment" },
+      "description": "Own-mess expense comment threads for bazar, deposit, and fixed-cost entries; outsiders and platform admins denied."
     }
   }
 }

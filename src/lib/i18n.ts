@@ -630,6 +630,7 @@ export const UI_PHRASE_EN_MAP: Readonly<Record<string, string>> = {
   'ড্যাশবোর্ড': 'Dashboard',
   'মেসসমূহ': 'Messes',
   'ইউজার': 'Users',
+  'সিট পোস্ট': 'To-Let Posts',
   'ঘোষণা': 'Broadcasts',
   'অ্যাপ আপডেট': 'App Update',
   'স্টাফ ও নিরাপত্তা': 'Staff & Security',

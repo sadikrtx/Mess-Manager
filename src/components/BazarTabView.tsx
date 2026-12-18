@@ -9,8 +9,11 @@ import {
   ClipboardList,
   Loader2,
   Lock,
+  Mic,
+  MicOff,
   Package,
   Plus,
+  Receipt,
   Settings,
   ShoppingBasket,
   X,
@@ -57,6 +60,10 @@ import {
 import { appendAuditLog } from '../lib/auditService';
 import { getLockedMonthToast } from '../lib/monthCloseEngine';
 import { notifyBazarDecision } from '../lib/notificationService';
+import {
+  parseVoiceBazarTranscript,
+} from '../lib/voiceBazarEngine';
+import type { BazarSource } from '../lib/bazarEngine';
 import { BazarDetailSheet } from './BazarDetailSheet';
 import { BazarEntrySheet } from './BazarEntrySheet';
 import { ClosedMonthLockBanner } from './ClosedMonthLockBanner';
@@ -128,6 +135,19 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
     date: string | null;
     memberId: string | null;
     bookingId: string | null;
+    amount?: string | null;
+    items?: string | null;
+    source?: BazarSource | null;
+    banner?: string | null;
+  } | null>(null);
+
+  const [voiceModalOpen, setVoiceModalOpen] = useState<boolean>(false);
+  const [voiceListening, setVoiceListening] = useState<boolean>(false);
+  const [voiceTranscript, setVoiceTranscript] = useState<string>('');
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const recognitionRef = React.useRef<{
+    stop: () => void;
+    abort: () => void;
   } | null>(null);
 
   const actionParam = searchParams.get('action');
@@ -620,25 +640,188 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
         </section>
       )}
 
-      {/* 3. Prominent Orange Add Bazar Button */}
+      {/* 3. Prominent Orange Add Bazar Button + Voice Mic Button */}
       {isActiveMember && !isFutureMonth && (
-        <button
-          type="button"
-          aria-disabled={isMonthClosed}
-          onClick={handleOpenAdd}
-          className={`w-full min-h-[52px] px-5 rounded-xl font-bold text-base shadow-soft inline-flex items-center justify-center gap-2 transition-colors ${
-            isMonthClosed
-              ? 'bg-[#E3E9E4] text-[#5B6B62] cursor-not-allowed'
-              : 'bg-[#F97316] hover:bg-[#EA580C] text-white cursor-pointer'
-          }`}
-        >
-          {isMonthClosed ? (
-            <Lock className="w-4 h-4" />
-          ) : (
-            <Plus className="w-5 h-5" strokeWidth={2.5} />
-          )}
-          <span>{bi('বাজার যোগ করুন', 'Add bazar')}</span>
-        </button>
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            aria-disabled={isMonthClosed}
+            onClick={handleOpenAdd}
+            className={`flex-1 min-h-[52px] px-5 rounded-xl font-bold text-base shadow-soft inline-flex items-center justify-center gap-2 transition-colors ${
+              isMonthClosed
+                ? 'bg-[#E3E9E4] text-[#5B6B62] cursor-not-allowed'
+                : 'bg-[#F97316] hover:bg-[#EA580C] text-white cursor-pointer'
+            }`}
+          >
+            {isMonthClosed ? (
+              <Lock className="w-4 h-4" />
+            ) : (
+              <Plus className="w-5 h-5" strokeWidth={2.5} />
+            )}
+            <span>{bi('বাজার যোগ করুন', 'Add bazar')}</span>
+          </button>
+
+          <button
+            type="button"
+            aria-disabled={isMonthClosed}
+            aria-label={bi('ভয়েসে বাজার যোগ করুন', 'Add bazar by voice')}
+            onClick={() => {
+              if (isMonthClosed) {
+                showToast(getLockedMonthToast(lang), 'error');
+                return;
+              }
+              setVoiceModalOpen(true);
+              setVoiceTranscript('');
+              setVoiceError(null);
+              const win = window as unknown as {
+                SpeechRecognition?: new () => {
+                  lang: string;
+                  continuous: boolean;
+                  interimResults: boolean;
+                  maxAlternatives: number;
+                  onresult: ((ev: {
+                    results: ArrayLike<{
+                      isFinal: boolean;
+                      0: { transcript: string };
+                    }>;
+                  }) => void) | null;
+                  onerror: ((ev: { error: string }) => void) | null;
+                  onend: (() => void) | null;
+                  start: () => void;
+                  stop: () => void;
+                  abort: () => void;
+                };
+                webkitSpeechRecognition?: new () => {
+                  lang: string;
+                  continuous: boolean;
+                  interimResults: boolean;
+                  maxAlternatives: number;
+                  onresult: ((ev: {
+                    results: ArrayLike<{
+                      isFinal: boolean;
+                      0: { transcript: string };
+                    }>;
+                  }) => void) | null;
+                  onerror: ((ev: { error: string }) => void) | null;
+                  onend: (() => void) | null;
+                  start: () => void;
+                  stop: () => void;
+                  abort: () => void;
+                };
+              };
+              const SpeechCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
+              if (!SpeechCtor) {
+                setVoiceListening(false);
+                setVoiceError(
+                  bi(
+                    'আপনার ব্রাউজারে বাংলা ভয়েস ইনপুট সমর্থিত নয়। নিচের বাটনে চাপ দিয়ে ম্যানুয়ালি যোগ করুন।',
+                    'Voice input is not supported in this browser. Tap below to enter manually.'
+                  )
+                );
+                return;
+              }
+              try {
+                recognitionRef.current?.abort();
+                const rec = new SpeechCtor();
+                rec.lang = 'bn-BD';
+                rec.continuous = false;
+                rec.interimResults = true;
+                rec.maxAlternatives = 1;
+                recognitionRef.current = rec;
+                let latest = '';
+                rec.onresult = (ev) => {
+                  let text = '';
+                  for (let i = 0; i < ev.results.length; i += 1) {
+                    text += ev.results[i][0]?.transcript ?? '';
+                  }
+                  latest = text.trim();
+                  setVoiceTranscript(latest);
+                };
+                rec.onerror = (ev) => {
+                  setVoiceListening(false);
+                  if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+                    setVoiceError(
+                      bi(
+                        'মাইক্রোফোনের অনুমতি দেওয়া হয়নি। ব্রাউজার সেটিংস থেকে অনুমতি দিন অথবা ম্যানুয়ালি যোগ করুন।',
+                        'Microphone permission denied. Allow mic in browser settings or add manually.'
+                      )
+                    );
+                  } else if (ev.error === 'no-speech') {
+                    setVoiceError(
+                      bi(
+                        'কোনো কথা শোনা যায়নি। আবার চেষ্টা করুন অথবা ম্যানুয়ালি যোগ করুন।',
+                        'No speech detected. Try again or add manually.'
+                      )
+                    );
+                  } else if (ev.error === 'network') {
+                    setVoiceError(
+                      bi(
+                        'ভয়েস শনাক্ত করতে ইন্টারনেট সংযোগ প্রয়োজন। ম্যানুয়ালি যোগ করুন।',
+                        'Internet connection is required for voice input. Add manually.'
+                      )
+                    );
+                  } else {
+                    setVoiceError(
+                      bi(
+                        'ভয়েস পড়া যায়নি। আবার চেষ্টা করুন অথবা ম্যানুয়ালি যোগ করুন।',
+                        'Could not capture voice. Try again or add manually.'
+                      )
+                    );
+                  }
+                };
+                rec.onend = () => {
+                  setVoiceListening(false);
+                  recognitionRef.current = null;
+                  if (latest) {
+                    const parsed = parseVoiceBazarTranscript(
+                      latest,
+                      members.filter((m) => m.status === 'active').map((m) => ({ id: m.id, name: m.name })),
+                      todayYMD
+                    );
+                    setVoiceModalOpen(false);
+                    setEditingEntry(null);
+                    setActionPrefill({
+                      date: parsed.date,
+                      memberId: parsed.memberId,
+                      bookingId: null,
+                      amount: parsed.amount !== null ? String(parsed.amount) : '',
+                      items: parsed.items,
+                      source: parsed.source,
+                      banner:
+                        parsed.amount === null
+                          ? bi(
+                              `ভয়েস খসড়া: "${parsed.rawTranscript}" — টাকার পরিমাণ পড়া যায়নি, ম্যানুয়ালি লিখুন।`,
+                              `Voice draft: "${parsed.rawTranscript}" — amount not detected, fill manually.`
+                            )
+                          : bi(
+                              `ভয়েস খসড়া: "${parsed.rawTranscript}" — যাচাই করে সেভ করুন।`,
+                              `Voice draft: "${parsed.rawTranscript}" — verify before saving.`
+                            ),
+                    });
+                    setEntrySheetOpen(true);
+                  }
+                };
+                setVoiceListening(true);
+                rec.start();
+              } catch {
+                setVoiceListening(false);
+                setVoiceError(
+                  bi(
+                    'ভয়েস চালু করা যায়নি। ম্যানুয়ালি যোগ করুন।',
+                    'Could not start voice input. Add manually.'
+                  )
+                );
+              }
+            }}
+            className={`w-[52px] h-[52px] shrink-0 rounded-xl shadow-soft flex items-center justify-center transition-colors ${
+              isMonthClosed
+                ? 'bg-[#E3E9E4] text-[#5B6B62] cursor-not-allowed'
+                : 'bg-[#F97316] hover:bg-[#EA580C] text-white cursor-pointer'
+            }`}
+          >
+            <Mic className="w-5 h-5" />
+          </button>
+        </div>
       )}
 
       {isActiveMember && isFutureMonth && (
@@ -947,6 +1130,16 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
                               {getBazarSourceLabel(entry.source, 'short', lang)}
                             </span>
 
+                            {entry.receiptUrl && (
+                              <span
+                                title={bi('রসিদের ছবি সংযুক্ত', 'Receipt attached')}
+                                className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-2 py-0.5 text-[11px] font-bold inline-flex items-center gap-1"
+                              >
+                                <Receipt className="w-3 h-3" />
+                                <span>{bi('রসিদ', 'Receipt')}</span>
+                              </span>
+                            )}
+
                             {isPending && (
                               <span className="rounded-full bg-[#FFFBEB] text-[#B45309] border border-[#D97706]/30 px-2 py-0.5 text-[11px] font-bold">
                                 {bi('অপেক্ষমাণ', 'Pending')}
@@ -1057,6 +1250,10 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
           viewedMonthEnd={monthRange.endDate}
           prefillDate={actionPrefill?.date}
           prefillMemberId={actionPrefill?.memberId}
+          prefillAmount={actionPrefill?.amount}
+          prefillItems={actionPrefill?.items}
+          prefillSource={actionPrefill?.source}
+          prefillBanner={actionPrefill?.banner}
           linkedBookingId={actionPrefill?.bookingId}
           onClose={() => {
             setEntrySheetOpen(false);
@@ -1065,6 +1262,111 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
           }}
           onSaved={handleSaved}
         />
+      )}
+
+      {/* Voice Bazar Listening Modal */}
+      {voiceModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={bi('ভয়েসে বাজার যোগ করুন', 'Voice bazar entry')}
+          className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              recognitionRef.current?.abort();
+              setVoiceListening(false);
+              setVoiceModalOpen(false);
+            }
+          }}
+        >
+          <div className="w-full sm:max-w-md bg-white rounded-t-2xl sm:rounded-2xl p-5 shadow-xl space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-lg font-bold text-[#14201A]">
+                {bi('ভয়েসে বাজার যোগ করুন', 'Voice bazar entry')}
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  recognitionRef.current?.abort();
+                  setVoiceListening(false);
+                  setVoiceModalOpen(false);
+                }}
+                aria-label={t('common.close')}
+                className="w-10 h-10 rounded-xl text-[#5B6B62] hover:bg-[#F7F8F5] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex flex-col items-center text-center py-3 space-y-3">
+              <div
+                className={`w-16 h-16 rounded-full flex items-center justify-center ${
+                  voiceListening
+                    ? 'bg-[#F97316] text-white animate-pulse'
+                    : voiceError
+                      ? 'bg-[#FEF2F2] text-[#DC2626]'
+                      : 'bg-[#FFF7ED] text-[#F97316]'
+                }`}
+              >
+                {voiceError ? <MicOff className="w-7 h-7" /> : <Mic className="w-7 h-7" />}
+              </div>
+
+              {voiceListening ? (
+                <div className="space-y-1">
+                  <div className="text-base font-bold text-[#14201A]">
+                    {bi('শুনছি... এখন বলুন', 'Listening... speak now')}
+                  </div>
+                  <div className="text-xs text-[#5B6B62]">
+                    {bi(
+                      'উদাহরণ: "আজ 650 টাকার সবজি নিজের পকেট"',
+                      'Example: "Today 650 taka vegetables own pocket"'
+                    )}
+                  </div>
+                </div>
+              ) : voiceError ? (
+                <p className="text-sm font-medium text-[#DC2626] max-w-sm">
+                  {voiceError}
+                </p>
+              ) : (
+                <div className="text-sm font-medium text-[#5B6B62]">
+                  {bi('খসড়া তৈরি হচ্ছে...', 'Preparing draft...')}
+                </div>
+              )}
+
+              {voiceTranscript && (
+                <div className="w-full rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] px-3.5 py-2.5 text-sm font-semibold text-[#14201A]">
+                  "{voiceTranscript}"
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              {voiceListening && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    recognitionRef.current?.stop();
+                  }}
+                  className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-bold text-sm cursor-pointer"
+                >
+                  {bi('থামুন ও খসড়া দেখুন', 'Stop & review draft')}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  recognitionRef.current?.abort();
+                  setVoiceListening(false);
+                  setVoiceModalOpen(false);
+                  handleOpenAdd();
+                }}
+                className="flex-1 min-h-[48px] px-4 rounded-xl border border-[#E3E9E4] bg-white hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-sm cursor-pointer"
+              >
+                {bi('ম্যানুয়ালি যোগ করুন', 'Add manually')}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Entry Detail Sheet */}

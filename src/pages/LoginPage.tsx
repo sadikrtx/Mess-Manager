@@ -88,12 +88,14 @@ export const LoginPage: React.FC = () => {
 
   const fromState = (location.state as { from?: { pathname?: string; search?: string } } | null)
     ?.from;
-  const nextParam = searchParams.get('next');
+  const nextParam = searchParams.get('next') || searchParams.get('redirect');
 
   const isSafeReturnPath = (candidate?: string | null): candidate is string =>
     Boolean(
       candidate &&
-        (candidate.startsWith('/app') || candidate.startsWith('/join/')) &&
+        (candidate.startsWith('/app') ||
+          candidate.startsWith('/join/') ||
+          candidate.startsWith('/find-seat')) &&
         !candidate.startsWith('//')
     );
 

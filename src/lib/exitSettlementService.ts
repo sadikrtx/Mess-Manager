@@ -166,7 +166,16 @@ export function normalizeToLetDraftDoc(
       : getTodayDhakaYMD(),
     title: String(data.title ?? ''),
     note: String(data.note ?? ''),
-    status: data.status === 'cancelled' ? 'cancelled' : 'draft',
+    status:
+      data.status === 'cancelled'
+        ? 'cancelled'
+        : data.status === 'published'
+          ? 'published'
+          : 'draft',
+    publishedPostId:
+      typeof data.publishedPostId === 'string' && data.publishedPostId
+        ? data.publishedPostId
+        : null,
     createdBy: String(data.createdBy ?? ''),
     createdAt: (data.createdAt as Timestamp | null | undefined) ?? null,
     updatedAt: (data.updatedAt as Timestamp | null | undefined) ?? null,
@@ -956,7 +965,9 @@ export function subscribeMessToLetDrafts(
       const list: ToLetDraftRecord[] = [];
       for (const d of snap.docs) {
         const norm = normalizeToLetDraftDoc(d.id, messId, d.data());
-        if (norm && norm.status === 'draft') list.push(norm);
+        if (norm && (norm.status === 'draft' || norm.status === 'published')) {
+          list.push(norm);
+        }
       }
       list.sort((a, b) => b.availableFrom.localeCompare(a.availableFrom));
       onData(list);
@@ -972,20 +983,33 @@ export async function updateToLetDraft(params: {
   note: string;
   monthlyRentEstimate: number | null;
   availableFrom: string;
-  status?: 'draft' | 'cancelled';
+  status?: 'draft' | 'published' | 'cancelled';
+  publishedPostId?: string | null;
 }): Promise<void> {
   const path = `messes/${params.messId}/toLetDrafts/${params.draftId}`;
   try {
-    await updateDoc(doc(db, 'messes', params.messId, 'toLetDrafts', params.draftId), {
+    const payload: Record<string, unknown> = {
       title: params.title.trim().slice(0, 160),
       note: params.note.trim().slice(0, 500),
       monthlyRentEstimate: params.monthlyRentEstimate,
       availableFrom: isValidYMD(params.availableFrom)
         ? params.availableFrom
         : getTodayDhakaYMD(),
-      status: params.status === 'cancelled' ? 'cancelled' : 'draft',
+      status:
+        params.status === 'cancelled'
+          ? 'cancelled'
+          : params.status === 'published'
+            ? 'published'
+            : 'draft',
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (params.publishedPostId !== undefined) {
+      payload.publishedPostId = params.publishedPostId;
+    }
+    await updateDoc(
+      doc(db, 'messes', params.messId, 'toLetDrafts', params.draftId),
+      payload
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }

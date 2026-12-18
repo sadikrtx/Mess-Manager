@@ -30,6 +30,7 @@ import { buildMemberLookupById, type MessMember, type MessWithRole } from '../li
 import { useAuth } from '../contexts/AuthContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { useToast } from '../contexts/ToastContext';
+import { ExpenseCommentsSection } from './ExpenseCommentsSection';
 
 interface DepositDetailSheetProps {
   deposit: DepositEntry | null;
@@ -448,6 +449,16 @@ export const DepositDetailSheet: React.FC<DepositDetailSheetProps> = ({
               </button>
             </div>
           )}
+
+          <ExpenseCommentsSection
+            mess={mess}
+            members={members}
+            actorUid={actorUid}
+            entryType="deposit"
+            entryId={deposit.id}
+            entryLabel={`${bi('জমা', 'Deposit')} ${formatTaka(deposit.amount)}`}
+            entryCreatorUid={deposit.createdBy}
+          />
         </div>
       </div>
     </div>

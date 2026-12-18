@@ -62,6 +62,7 @@ import {
   expectedRemainingMeals,
   isLowFund,
 } from '../lib/depositProEngine';
+import { SpreadsheetExportPanel } from './SpreadsheetExportPanel';
 
 interface HisabTabViewProps {
   mess: MessWithRole;
@@ -1040,6 +1041,21 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
         <MonthComparisonCard
           comparison={comparison}
           currentMonthLabel={monthRange.label}
+        />
+      )}
+
+      {/* Spreadsheet Export: CSV / Excel (.xlsx) / Google Sheets (one-way) */}
+      {hisab && rawSnapshot && (
+        <SpreadsheetExportPanel
+          mess={mess}
+          monthRange={monthRange}
+          isClosedMonth={isClosedMonth}
+          hisab={hisab}
+          rawSnapshot={rawSnapshot}
+          members={members}
+          isActiveManager={isActiveManager}
+          ownMemberId={myMember?.id ?? null}
+          compact
         />
       )}
 

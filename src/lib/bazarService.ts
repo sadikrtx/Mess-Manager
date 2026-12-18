@@ -101,6 +101,14 @@ export function normalizeBazarEntryDoc(
       : 0;
   const stockLinks = normalizeStockLinks(data.stockLinks);
 
+  const rawReceiptUrl = typeof data.receiptUrl === 'string' ? data.receiptUrl.trim() : '';
+  const validReceiptUrl =
+    rawReceiptUrl.length >= 8 &&
+    rawReceiptUrl.length <= 140_000 &&
+    (rawReceiptUrl.startsWith('https://') || rawReceiptUrl.startsWith('data:image/'))
+      ? rawReceiptUrl
+      : null;
+
   return {
     id: docId,
     date: String(data.date ?? ''),
@@ -109,10 +117,7 @@ export function normalizeBazarEntryDoc(
     items: String(data.items ?? ''),
     source,
     note: typeof data.note === 'string' && data.note.trim() ? data.note : null,
-    receiptUrl:
-      typeof data.receiptUrl === 'string' && data.receiptUrl.startsWith('https://')
-        ? data.receiptUrl
-        : null,
+    receiptUrl: validReceiptUrl,
     status,
     createdBy: String(data.createdBy ?? ''),
     createdAt: data.createdAt as Timestamp | undefined,
@@ -201,6 +206,7 @@ export async function createBazarEntry(params: {
   items: string;
   source: BazarSource;
   note?: string | null;
+  receiptUrl?: string | null;
   clientId?: string;
   stockLinks?: BazarStockLink[];
 }): Promise<BazarEntry> {
@@ -211,6 +217,13 @@ export async function createBazarEntry(params: {
   const cleanNote = params.note?.trim()
     ? params.note.trim().slice(0, BAZAR_CONSTRAINTS.NOTE_MAX)
     : null;
+  const rawReceipt = typeof params.receiptUrl === 'string' ? params.receiptUrl.trim() : '';
+  const cleanReceiptUrl =
+    rawReceipt.length >= 8 &&
+    rawReceipt.length <= 140_000 &&
+    (rawReceipt.startsWith('https://') || rawReceipt.startsWith('data:image/'))
+      ? rawReceipt
+      : null;
   const cleanAmount = roundTaka(params.amount);
   const cleanLinks = params.isManager ? normalizeStockLinks(params.stockLinks) : [];
   const cleanActorName = (params.actorName?.trim() || 'ম্যানেজার').slice(0, 100);
@@ -230,7 +243,7 @@ export async function createBazarEntry(params: {
     items: cleanItems,
     source: params.source,
     note: cleanNote,
-    receiptUrl: null,
+    receiptUrl: cleanReceiptUrl,
     status,
     createdBy: params.actorUid,
     createdAt: serverTimestamp(),
@@ -329,7 +342,7 @@ export async function createBazarEntry(params: {
     items: cleanItems,
     source: params.source,
     note: cleanNote,
-    receiptUrl: null,
+    receiptUrl: cleanReceiptUrl,
     status,
     createdBy: params.actorUid,
     createdAt: Timestamp.now(),
@@ -356,12 +369,21 @@ export async function updateBazarEntry(params: {
   items: string;
   source: BazarSource;
   note?: string | null;
+  receiptUrl?: string | null;
   stockLinks?: BazarStockLink[];
 }): Promise<void> {
   const cleanItems = params.items.trim().slice(0, BAZAR_CONSTRAINTS.ITEMS_MAX);
   const cleanNote = params.note?.trim()
     ? params.note.trim().slice(0, BAZAR_CONSTRAINTS.NOTE_MAX)
     : null;
+  const hasReceiptUpdate = params.receiptUrl !== undefined;
+  const rawReceipt = typeof params.receiptUrl === 'string' ? params.receiptUrl.trim() : '';
+  const cleanReceiptUrl =
+    rawReceipt.length >= 8 &&
+    rawReceipt.length <= 140_000 &&
+    (rawReceipt.startsWith('https://') || rawReceipt.startsWith('data:image/'))
+      ? rawReceipt
+      : null;
   const cleanAmount = roundTaka(params.amount);
   const cleanActorName = (params.actorName?.trim() || 'ম্যানেজার').slice(0, 100);
   const path = `messes/${params.messId}/bazar/${params.entryId}`;
@@ -377,6 +399,9 @@ export async function updateBazarEntry(params: {
       updatedBy: params.actorUid,
       updatedAt: serverTimestamp(),
     };
+    if (hasReceiptUpdate) {
+      updates.receiptUrl = cleanReceiptUrl;
+    }
     try {
       await updateDoc(bazarRef, updates);
     } catch (error) {
@@ -504,6 +529,9 @@ export async function updateBazarEntry(params: {
         updatedBy: params.actorUid,
         updatedAt: serverTimestamp(),
       };
+      if (hasReceiptUpdate) {
+        updates.receiptUrl = cleanReceiptUrl;
+      }
       tx.update(bazarRef, updates);
     });
   } catch (error) {

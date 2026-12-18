@@ -9,6 +9,7 @@ import {
   Check,
   ChevronRight,
   ClipboardList,
+  DoorOpen,
   FileText,
   History,
   Home,
@@ -20,6 +21,7 @@ import {
   Plus,
   QrCode,
   ReceiptText,
+  Search,
   Settings,
   ShoppingBasket,
   SlidersHorizontal,
@@ -530,6 +532,56 @@ export const MoreTabView: React.FC = () => {
                   {bi(
                     'রান্নাঘরের মজুদ, কম হলে সতর্কতা ও বাজারের লিস্ট',
                     'Pantry stock, low-stock alerts & smart shopping list'
+                  )}
+                </span>
+              </span>
+            </span>
+            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+          </button>
+
+          {isActiveManager && !selectedMess.deactivated && (
+            <button
+              type="button"
+              onClick={() => navigate(`/app/to-let${messQuery}`)}
+              className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+                  <DoorOpen className="w-5 h-5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[15px] font-bold text-[#14201A]">
+                    {bi('সিট খালি পোস্ট', 'Post Vacant Seat')}
+                  </span>
+                  <span className="block text-xs font-medium text-[#5B6B62]">
+                    {bi(
+                      'ফ্রি To-Let পোস্ট দিন ও জিজ্ঞাসার উত্তর দিন',
+                      'Publish free To-Let posts & reply to enquiries'
+                    )}
+                  </span>
+                </span>
+              </span>
+              <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => navigate('/find-seat')}
+            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
+                <Search className="w-5 h-5" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[15px] font-bold text-[#14201A]">
+                  {bi('সিট খুঁজুন', 'Find a Seat')}
+                </span>
+                <span className="block text-xs font-medium text-[#5B6B62]">
+                  {bi(
+                    'এলাকা ও ভাড়া অনুযায়ী খালি মেস সিট/রুম খুঁজুন',
+                    'Browse vacant mess seats & rooms by area and rent'
                   )}
                 </span>
               </span>

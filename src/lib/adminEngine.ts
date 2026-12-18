@@ -18,7 +18,12 @@ export type PlatformAuditAction =
   | 'app_update_save'
   | 'staff_add'
   | 'staff_toggle'
-  | 'staff_remove';
+  | 'staff_remove'
+  | 'tolet_verify'
+  | 'tolet_unverify'
+  | 'tolet_hide'
+  | 'tolet_unhide'
+  | 'tolet_remove';
 
 export type PlatformAuditTargetType =
   | 'auth'
@@ -26,7 +31,8 @@ export type PlatformAuditTargetType =
   | 'user'
   | 'broadcast'
   | 'settings'
-  | 'staff';
+  | 'staff'
+  | 'tolet';
 
 export const PLATFORM_AUDIT_ACTION_LABELS: Record<PlatformAuditAction, string> = {
   login_success: 'অ্যাডমিন লগইন',
@@ -43,6 +49,11 @@ export const PLATFORM_AUDIT_ACTION_LABELS: Record<PlatformAuditAction, string> =
   staff_add: 'নতুন স্টাফ যোগ করা হয়েছে',
   staff_toggle: 'স্টাফ স্ট্যাটাস পরিবর্তন',
   staff_remove: 'স্টাফ সরানো হয়েছে',
+  tolet_verify: 'সিট পোস্ট যাচাই করা হয়েছে',
+  tolet_unverify: 'সিট পোস্টের যাচাই সরানো হয়েছে',
+  tolet_hide: 'সিট পোস্ট লুকানো হয়েছে',
+  tolet_unhide: 'সিট পোস্ট পুনরায় দেখানো হয়েছে',
+  tolet_remove: 'ভুয়া সিট পোস্ট সরানো হয়েছে',
 };
 
 export interface AdminSessionRecord {

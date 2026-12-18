@@ -7,6 +7,7 @@ import {
   Copy,
   FileEdit,
   Loader2,
+  Send,
   Shield,
   Trash2,
   X,
@@ -344,8 +345,16 @@ export const MessAdvanceSummaryModal: React.FC<Props> = ({
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <span className="inline-block text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200 mb-1">
-                        {bi('খসড়া · অপ্রকাশিত', 'Draft · Unpublished')}
+                      <span
+                        className={`inline-block text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full mb-1 ${
+                          d.status === 'published'
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            : 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200'
+                        }`}
+                      >
+                        {d.status === 'published'
+                          ? bi('প্রকাশিত', 'Published')
+                          : bi('খসড়া · অপ্রকাশিত', 'Draft · Unpublished')}
                       </span>
                       <div className="text-sm font-bold text-[#14201A] dark:text-white">
                         {d.title}
@@ -367,6 +376,33 @@ export const MessAdvanceSummaryModal: React.FC<Props> = ({
                     </div>
                     {d.note && <p className="text-[11px] pt-1">{d.note}</p>}
                   </div>
+                  {d.status === 'published' && d.publishedPostId ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        navigate(`/find-seat/${d.publishedPostId}`);
+                      }}
+                      className="w-full min-h-[40px] rounded-xl bg-[#0B5D3B] text-white text-xs font-semibold flex items-center justify-center gap-1.5"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      {bi('প্রকাশিত পোস্ট দেখুন', 'View published post')}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        navigate(
+                          `/app/to-let?mess=${encodeURIComponent(messId)}&draft=${encodeURIComponent(d.id)}`
+                        );
+                      }}
+                      className="w-full min-h-[42px] rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      {bi('প্রকাশ করুন', 'Publish')}
+                    </button>
+                  )}
                   <div className="grid grid-cols-3 gap-1.5 pt-1">
                     <button
                       type="button"

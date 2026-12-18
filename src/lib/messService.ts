@@ -593,6 +593,33 @@ export async function joinMessByInvite(params: {
     lastMessId: params.messId,
   });
 
+  // Auto-decrement (and auto-close at 0) an active To-Let post for this mess
+  try {
+    const postSnap = await getDocs(
+      query(
+        collection(db, 'toLetPosts'),
+        where('messId', '==', params.messId),
+        where('status', '==', 'published'),
+        limit(5)
+      )
+    );
+    const activePostDoc = postSnap.docs.find((d) => {
+      const rem = d.data().seatsRemaining;
+      return typeof rem === 'number' && rem >= 1;
+    });
+    if (activePostDoc) {
+      const currentSeats = activePostDoc.data().seatsRemaining as number;
+      const nextSeats = Math.max(0, currentSeats - 1);
+      batch.update(activePostDoc.ref, {
+        seatsRemaining: nextSeats,
+        status: nextSeats === 0 ? 'closed' : 'published',
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch {
+    // Non-blocking: never prevent joining a mess if To-Let query fails
+  }
+
   try {
     await batch.commit();
   } catch (error) {

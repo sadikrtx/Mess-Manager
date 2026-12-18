@@ -1,10 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Camera,
   Check,
+  ImagePlus,
   Loader2,
+  Mic,
   Package,
   Plus,
+  Sparkles,
   Trash2,
   UserCheck,
   Wallet,
@@ -32,6 +36,10 @@ import {
   createBazarEntry,
   updateBazarEntry,
 } from '../lib/bazarService';
+import {
+  compressReceiptPhoto,
+  extractReceiptDraft,
+} from '../lib/receiptOcrClient';
 import {
   getUnitLabel,
   roundQty,
@@ -73,6 +81,10 @@ interface BazarEntrySheetProps {
   prefillDate?: string | null;
   prefillMemberId?: string | null;
   prefillNote?: string | null;
+  prefillAmount?: string | null;
+  prefillItems?: string | null;
+  prefillSource?: BazarSource | null;
+  prefillBanner?: string | null;
   linkedBookingId?: string | null;
   onClose: () => void;
   onSaved: (savedDate: string) => void;
@@ -89,6 +101,10 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
   prefillDate,
   prefillMemberId,
   prefillNote,
+  prefillAmount,
+  prefillItems,
+  prefillSource,
+  prefillBanner,
   linkedBookingId,
   onClose,
   onSaved,
@@ -136,6 +152,14 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
   const [source, setSource] = useState<BazarSource>('fund');
   const [date, setDate] = useState<string>(todayYMD);
   const [note, setNote] = useState<string>('');
+  const [receiptUrl, setReceiptUrl] = useState<string | null>(null);
+  const [ocrBusy, setOcrBusy] = useState<boolean>(false);
+  const [ocrMessage, setOcrMessage] = useState<{
+    tone: 'ok' | 'warn';
+    text: string;
+  } | null>(null);
+  const [receiptError, setReceiptError] = useState<string | null>(null);
+  const receiptInputRef = React.useRef<HTMLInputElement | null>(null);
   const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
   const [linkToStock, setLinkToStock] = useState<boolean>(false);
   const [stockRows, setStockRows] = useState<Array<{ itemId: string; qtyRaw: string }>>([]);
@@ -162,6 +186,10 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
       setSource(editingEntry.source);
       setDate(editingEntry.date);
       setNote(editingEntry.note ?? '');
+      setReceiptUrl(editingEntry.receiptUrl ?? null);
+      setOcrBusy(false);
+      setOcrMessage(null);
+      setReceiptError(null);
       if (editingEntry.stockLinks && editingEntry.stockLinks.length > 0) {
         setLinkToStock(true);
         setStockRows(
@@ -191,11 +219,15 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
           ? prefillDate
           : defaultAddDate;
       setMemberId(preferredMemberId);
-      setAmountRaw('');
-      setItems('');
-      setSource(canManageBazar ? 'fund' : 'own');
+      setAmountRaw(prefillAmount ?? '');
+      setItems(prefillItems ?? '');
+      setSource(prefillSource ?? (canManageBazar ? 'fund' : 'own'));
       setDate(preferredDate);
       setNote(prefillNote ?? '');
+      setReceiptUrl(null);
+      setOcrBusy(false);
+      setOcrMessage(null);
+      setReceiptError(null);
       setLinkToStock(false);
       setStockRows([]);
       setFormError(null);
@@ -211,6 +243,9 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
     prefillDate,
     prefillMemberId,
     prefillNote,
+    prefillAmount,
+    prefillItems,
+    prefillSource,
     todayYMD,
     yesterdayYMD,
   ]);
@@ -243,6 +278,70 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
       const next = appendQuickBazarItem(prev, chip);
       return next.slice(0, BAZAR_CONSTRAINTS.ITEMS_MAX);
     });
+  };
+
+  const handleReceiptFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setReceiptError(null);
+    setOcrMessage(null);
+    setOcrBusy(true);
+    try {
+      const compressed = await compressReceiptPhoto(file);
+      setReceiptUrl(compressed.dataUrl);
+
+      const ocr = await extractReceiptDraft(
+        compressed.ocrBase64,
+        compressed.ocrMimeType
+      );
+      if (ocr.ok) {
+        if (ocr.items) {
+          setItems((prev) => (prev.trim() ? prev : ocr.items.slice(0, BAZAR_CONSTRAINTS.ITEMS_MAX)));
+        }
+        if (ocr.total !== null && ocr.confidence !== 'low') {
+          setAmountRaw(String(ocr.total));
+          setOcrMessage({
+            tone: 'ok',
+            text: bi(
+              'রসিদ থেকে খসড়া নেওয়া হয়েছে — পরিমাণ ও বিবরণ যাচাই করে সেভ করুন।',
+              'Draft read from receipt — verify amount and items before saving.'
+            ),
+          });
+        } else {
+          setOcrMessage({
+            tone: 'warn',
+            text:
+              ocr.errorBn ??
+              bi(
+                'রসিদের মোট টাকা নিশ্চিতভাবে পড়া যায়নি। ছবি সংযুক্ত থাকবে — ম্যানুয়ালি পরিমাণ লিখুন।',
+                'Receipt total could not be read reliably. Photo stays attached — enter amount manually.'
+              ),
+          });
+        }
+      } else {
+        setOcrMessage({
+          tone: 'warn',
+          text:
+            ocr.errorBn ??
+            bi(
+              'রসিদ পড়া যায়নি। ছবি সংযুক্ত থাকবে — ম্যানুয়ালি পরিমাণ লিখুন।',
+              'Could not read receipt. Photo stays attached — enter amount manually.'
+            ),
+        });
+      }
+    } catch (err) {
+      setReceiptError(
+        err instanceof Error
+          ? err.message
+          : bi('ছবিটি প্রসেস করা যায়নি।', 'Could not process the photo.')
+      );
+    } finally {
+      setOcrBusy(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -345,6 +444,7 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
           items,
           source,
           note,
+          receiptUrl,
           stockLinks: resolvedStockLinks,
         });
         void appendAuditLog(mess.id, {
@@ -409,6 +509,7 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
           items,
           source,
           note,
+          receiptUrl,
           stockLinks: resolvedStockLinks,
         });
         if (linkedBookingId) {
@@ -538,6 +639,13 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
           noValidate
           className="flex-1 overflow-y-auto px-5 py-5 space-y-5"
         >
+          {!isEditMode && prefillBanner && (
+            <div className="rounded-xl bg-[#FFF7ED] border border-[#F97316]/30 p-3.5 text-xs sm:text-sm text-[#9A3412] font-medium flex items-start gap-2.5">
+              <Mic className="w-4 h-4 shrink-0 mt-0.5 text-[#F97316]" />
+              <span>{prefillBanner}</span>
+            </div>
+          )}
+
           {formError && (
             <div
               role="alert"
@@ -791,6 +899,116 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
               onChange={(e) => setNote(e.target.value)}
               className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-base text-[#14201A] placeholder:text-[#5B6B62]/65 focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
             />
+          </div>
+
+          {/* 6b. রসিদের ছবি (Receipt Photo + OCR Draft) */}
+          <div className="rounded-xl border border-[#E3E9E4] bg-[#F7F8F5] p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-8 h-8 rounded-lg bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
+                  <Camera className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-[#14201A]">
+                    {bi('রসিদের ছবি', 'Receipt photo')}
+                  </div>
+                  <div className="text-xs text-[#5B6B62]">
+                    {bi(
+                      'ছবি থেকে খসড়া তৈরি হবে — যাচাই করে সেভ করুন',
+                      'Reads draft from photo — confirm before saving'
+                    )}
+                  </div>
+                </div>
+              </div>
+              <input
+                ref={receiptInputRef}
+                type="file"
+                accept="image/*"
+                onChange={(e) => void handleReceiptFileChange(e)}
+                className="hidden"
+                aria-label={bi('রসিদের ছবি আপলোড করুন', 'Upload receipt photo')}
+              />
+              <button
+                type="button"
+                disabled={saving || ocrBusy}
+                onClick={() => receiptInputRef.current?.click()}
+                className="min-h-[44px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/40 hover:bg-[#EAF4EE] text-xs font-bold text-[#0B5D3B] inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60"
+              >
+                {ocrBusy ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <ImagePlus className="w-4 h-4" />
+                )}
+                <span>
+                  {receiptUrl
+                    ? bi('ছবি বদলান', 'Change')
+                    : bi('রসিদের ছবি', 'Add photo')}
+                </span>
+              </button>
+            </div>
+
+            {ocrBusy && (
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#0B5D3B]">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>{bi('রসিদ পড়া হচ্ছে...', 'Reading receipt...')}</span>
+              </div>
+            )}
+
+            {receiptError && (
+              <div className="rounded-lg bg-[#FEF2F2] border border-[#DC2626]/20 px-3 py-2 text-xs font-medium text-[#DC2626]">
+                {receiptError}
+              </div>
+            )}
+
+            {ocrMessage && (
+              <div
+                className={`rounded-lg px-3 py-2 text-xs font-medium flex items-start gap-2 ${
+                  ocrMessage.tone === 'ok'
+                    ? 'bg-[#EAF4EE] border border-[#0B5D3B]/20 text-[#063D27]'
+                    : 'bg-[#FFFBEB] border border-[#D97706]/30 text-[#92400E]'
+                }`}
+              >
+                {ocrMessage.tone === 'ok' ? (
+                  <Sparkles className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#0B5D3B]" />
+                ) : (
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#D97706]" />
+                )}
+                <span>{ocrMessage.text}</span>
+              </div>
+            )}
+
+            {receiptUrl && (
+              <div className="flex items-center gap-3 bg-white rounded-xl border border-[#E3E9E4] p-2">
+                <img
+                  src={receiptUrl}
+                  alt={bi('সংযুক্ত রসিদ', 'Attached receipt')}
+                  className="w-16 h-16 rounded-lg object-cover border border-[#E3E9E4] shrink-0"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-bold text-[#14201A]">
+                    {bi('রসিদ সংযুক্ত আছে', 'Receipt attached')}
+                  </div>
+                  <div className="text-[11px] text-[#5B6B62]">
+                    {bi(
+                      'সেভ করলে মেসের সব সদস্য দেখতে পাবেন',
+                      'Visible to all mess members after saving'
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={saving || ocrBusy}
+                  onClick={() => {
+                    setReceiptUrl(null);
+                    setOcrMessage(null);
+                  }}
+                  aria-label={bi('ছবি সরান', 'Remove photo')}
+                  className="min-w-[44px] min-h-[44px] rounded-xl hover:bg-[#FEF2F2] text-[#5B6B62] hover:text-[#DC2626] flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            )}
           </div>
 
           {/* 7. Optional Stock Sync (Manager / Co-Manager only) */}

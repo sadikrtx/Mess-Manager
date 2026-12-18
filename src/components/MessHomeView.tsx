@@ -25,6 +25,7 @@ import {
   Pin,
   Plus,
   ReceiptText,
+  Search,
   Settings,
   ShoppingBasket,
   Sparkles,
@@ -1428,6 +1429,12 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
         icon: History,
         to: `/app/history${messQuery}`,
         bg: 'bg-[#F1F5F2] text-[#14201A]',
+      },
+      {
+        label: bi('সিট খুঁজুন', 'Find Seat'),
+        icon: Search,
+        to: '/find-seat',
+        bg: 'bg-[#FFF7ED] text-[#F97316]',
       },
       {
         label: t('more.settings'),

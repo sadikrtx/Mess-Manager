@@ -28,6 +28,7 @@ import { InventoryPage } from './pages/InventoryPage';
 import { JoinMessPage } from './pages/JoinMessPage';
 import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
+import { ManageToLetPage } from './pages/ManageToLetPage';
 import { MealMonthPage } from './pages/MealMonthPage';
 import { MealSettingsPage } from './pages/MealSettingsPage';
 import { MeetingsPage } from './pages/MeetingsPage';
@@ -43,6 +44,7 @@ import { RoomsPage } from './pages/RoomsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { SettleUpPage } from './pages/SettleUpPage';
 import { ShoppingListPage } from './pages/ShoppingListPage';
+import { ToLetSearchPage } from './pages/ToLetSearchPage';
 import { VisitorLogPage } from './pages/VisitorLogPage';
 
 export default function App() {
@@ -63,6 +65,8 @@ export default function App() {
                     <Routes>
                       <Route path="/" element={<LandingPage />} />
                       <Route path="/login" element={<LoginPage />} />
+                      <Route path="/find-seat" element={<ToLetSearchPage />} />
+                      <Route path="/find-seat/:postId" element={<ToLetSearchPage />} />
                 <Route
                   path="/join/:code"
                   element={
@@ -292,6 +296,14 @@ export default function App() {
                   element={
                     <UserAccountGuard>
                       <VisitorLogPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/to-let"
+                  element={
+                    <UserAccountGuard>
+                      <ManageToLetPage />
                     </UserAccountGuard>
                   }
                 />

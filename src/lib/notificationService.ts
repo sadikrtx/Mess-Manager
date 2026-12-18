@@ -35,7 +35,8 @@ export type NotificationType =
   | 'poll'
   | 'meeting'
   | 'settlement'
-  | 'complaint';
+  | 'complaint'
+  | 'tolet';
 
 export interface NotificationLink {
   tab: 'home' | 'meal' | 'bazar' | 'hisab' | 'more';
@@ -150,6 +151,15 @@ const NOTIFICATION_TITLES: Record<string, { bn: string; en: string }> = {
   advance_refunded: { bn: 'অগ্রিম জামানত ফেরত দেওয়া হয়েছে', en: 'Advance deposit refunded' },
   exit_settled: { bn: 'মেস ছাড়ার চূড়ান্ত হিসাব তৈরি হয়েছে', en: 'Exit settlement confirmed' },
   exit_undone: { bn: 'মেস ছাড়ার হিসাব বাতিল করা হয়েছে', en: 'Exit settlement undone' },
+  tolet_enquiry_new: { bn: 'সিট/রুম নিয়ে নতুন জিজ্ঞাসা', en: 'New seat/room enquiry' },
+  tolet_enquiry_accepted: { bn: 'আপনার জিজ্ঞাসা গৃহীত হয়েছে', en: 'Your enquiry was accepted' },
+  tolet_enquiry_declined: { bn: 'আপনার জিজ্ঞাসা প্রত্যাখ্যাত হয়েছে', en: 'Your enquiry was declined' },
+  tolet_enquiry_reply: { bn: 'সিট জিজ্ঞাসায় নতুন মেসেজ', en: 'New message on seat enquiry' },
+  tolet_expired_paused: { bn: 'সিট পোস্টের মেয়াদ শেষ হয়েছে', en: 'To-Let post expired & paused' },
+  tolet_post_hidden_admin: { bn: 'আপনার সিট পোস্ট লুকানো হয়েছে', en: 'Your To-Let post was hidden' },
+  tolet_post_removed_admin: { bn: 'আপনার সিট পোস্ট সরানো হয়েছে', en: 'Your To-Let post was removed' },
+  expense_comment_new: { bn: 'খরচের এন্ট্রিতে নতুন মন্তব্য', en: 'New comment on expense' },
+  expense_comment_reply: { bn: 'আপনার মন্তব্যে উত্তর এসেছে', en: 'Reply to your comment' },
 };
 
 export function getNotificationDisplayTitle(
@@ -222,7 +232,8 @@ function mapNotificationDoc(
     typeRaw === 'poll' ||
     typeRaw === 'meeting' ||
     typeRaw === 'settlement' ||
-    typeRaw === 'complaint'
+    typeRaw === 'complaint' ||
+    typeRaw === 'tolet'
       ? typeRaw
       : 'notice';
 
@@ -2188,6 +2199,117 @@ export async function notifyComplaintStatusOrAssignee(params: {
         tab: 'more',
         route: `/app/complaints?mess=${params.messId}&ticket=${params.complaintId}`,
         entryId: params.complaintId,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    }))
+  );
+}
+
+export type ToLetNotificationKey =
+  | 'tolet_enquiry_new'
+  | 'tolet_enquiry_accepted'
+  | 'tolet_enquiry_declined'
+  | 'tolet_enquiry_reply'
+  | 'tolet_expired_paused'
+  | 'tolet_post_hidden_admin'
+  | 'tolet_post_removed_admin';
+
+export async function notifyToLetEvent(params: {
+  recipientUid: string;
+  actorUid: string;
+  messId: string | null;
+  titleKey: ToLetNotificationKey;
+  body: string;
+  entryId: string;
+  route: string;
+  allowSelf?: boolean;
+}): Promise<void> {
+  if (!params.recipientUid || !params.actorUid) return;
+  const title = NOTIFICATION_TITLES[params.titleKey]?.bn ?? 'সিট/রুম আপডেট';
+  await dispatchNotifications([
+    {
+      userId: params.recipientUid,
+      messId: params.messId,
+      type: 'tolet',
+      category: 'notice',
+      titleKey: params.titleKey,
+      title,
+      body: params.body.slice(0, 380),
+      link: {
+        tab: 'more',
+        route: params.route,
+        entryId: params.entryId,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+      allowSelf: params.allowSelf === true,
+    },
+  ]);
+}
+
+export async function notifyExpenseComment(params: {
+  messId: string;
+  members: ReadonlyArray<MessMember>;
+  entryType: 'bazar' | 'deposit' | 'fixed';
+  entryId: string;
+  entryLabel: string;
+  entryCreatorUid?: string | null;
+  parentAuthorUid?: string | null;
+  actorUid: string;
+  actorName: string;
+  commentPreview: string;
+}): Promise<void> {
+  if (!params.messId || !params.actorUid) return;
+  const recipients = new Set<string>();
+  if (params.entryCreatorUid) recipients.add(params.entryCreatorUid);
+  if (params.parentAuthorUid) recipients.add(params.parentAuthorUid);
+  for (const m of params.members) {
+    if (m.role === 'manager' && m.status !== 'left' && !m.isOffline && m.uid) {
+      recipients.add(m.uid);
+    }
+  }
+  recipients.delete(params.actorUid);
+  if (recipients.size === 0) return;
+
+  const isReply = Boolean(params.parentAuthorUid);
+  const titleKey = isReply ? 'expense_comment_reply' : 'expense_comment_new';
+  const type: NotificationType =
+    params.entryType === 'bazar'
+      ? 'bazar'
+      : params.entryType === 'deposit'
+        ? 'deposit'
+        : 'notice';
+  const category: NotificationCategory =
+    params.entryType === 'bazar'
+      ? 'bazar'
+      : params.entryType === 'deposit'
+        ? 'deposit'
+        : 'notice';
+  const tab: NotificationLink['tab'] =
+    params.entryType === 'bazar' ? 'bazar' : 'hisab';
+  const preview = params.commentPreview.trim().slice(0, 140);
+  const label = params.entryLabel.trim().slice(0, 80);
+  const body = `${params.actorName} (${label}): ${preview}`;
+
+  await dispatchNotifications(
+    Array.from(recipients).map((userId) => ({
+      userId,
+      messId: params.messId,
+      type,
+      category,
+      titleKey:
+        isReply && userId === params.parentAuthorUid
+          ? 'expense_comment_reply'
+          : 'expense_comment_new',
+      title:
+        isReply && userId === params.parentAuthorUid
+          ? NOTIFICATION_TITLES.expense_comment_reply.bn
+          : NOTIFICATION_TITLES[titleKey].bn,
+      body: body.slice(0, 380),
+      link: {
+        tab,
+        entryId: params.entryId,
         messId: params.messId,
       },
       actorId: params.actorUid,

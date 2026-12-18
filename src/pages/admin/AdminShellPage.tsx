@@ -16,6 +16,7 @@ import {
 } from '../../components/admin/AdminLayout';
 import { AdminMessesTab } from '../../components/admin/AdminMessesTab';
 import { AdminStaffTab } from '../../components/admin/AdminStaffTab';
+import { AdminToLetTab } from '../../components/admin/AdminToLetTab';
 import { AdminUsersTab } from '../../components/admin/AdminUsersTab';
 import { useAdminAuth } from '../../contexts/AdminAuthContext';
 import { usePreferences } from '../../contexts/PreferencesContext';
@@ -39,6 +40,7 @@ const VALID_ADMIN_TABS: readonly AdminTabId[] = [
   'dashboard',
   'messes',
   'users',
+  'to-let',
   'broadcasts',
   'app-update',
   'staff',
@@ -287,6 +289,14 @@ export const AdminShellPage: React.FC = () => {
           adminRole={gate.role}
           initialSelectedUid={deepUserId}
           onClearInitialSelection={() => setDeepUserId(null)}
+        />
+      )}
+
+      {effectiveTab === 'to-let' && (
+        <AdminToLetTab
+          actorUid={user!.uid}
+          actorEmail={gate.email}
+          adminRole={gate.role}
         />
       )}
 

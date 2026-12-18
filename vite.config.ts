@@ -67,7 +67,7 @@ export default defineConfig(() => {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/__\/auth/],
+          navigateFallbackDenylist: [/^\/__\/auth/, /^\/api\//],
           // Never cache Firebase Auth or Cloud Firestore responses.
           // Only cache static Google Fonts for fast offline rendering.
           runtimeCaching: [

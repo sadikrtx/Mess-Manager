@@ -45,6 +45,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useOfflineSync } from '../contexts/OfflineSyncContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { useToast } from '../contexts/ToastContext';
+import { ExpenseCommentsSection } from './ExpenseCommentsSection';
 
 interface BazarDetailSheetProps {
   entry: BazarEntry | null;
@@ -612,6 +613,16 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
                 )}
               </div>
             )}
+
+            <ExpenseCommentsSection
+              mess={mess}
+              members={members}
+              actorUid={actorUid}
+              entryType="bazar"
+              entryId={entry.id}
+              entryLabel={`${entry.items} (${formatTaka(entry.amount)})`}
+              entryCreatorUid={entry.createdBy}
+            />
           </div>
         </div>
       </div>

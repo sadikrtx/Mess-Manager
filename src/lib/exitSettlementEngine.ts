@@ -88,7 +88,8 @@ export interface ToLetDraftRecord {
   availableFrom: string;
   title: string;
   note: string;
-  status: 'draft' | 'cancelled';
+  status: 'draft' | 'published' | 'cancelled';
+  publishedPostId?: string | null;
   createdBy: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;

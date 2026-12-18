@@ -3,6 +3,7 @@ import {
   ArrowUpCircle,
   Building2,
   CloudOff,
+  DoorOpen,
   LayoutDashboard,
   LogOut,
   Megaphone,
@@ -32,6 +33,7 @@ export type AdminTabId =
   | 'dashboard'
   | 'messes'
   | 'users'
+  | 'to-let'
   | 'broadcasts'
   | 'app-update'
   | 'staff';
@@ -63,6 +65,12 @@ export const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
     label: 'ইউজার',
     shortLabel: 'ইউজার',
     icon: Users,
+  },
+  {
+    id: 'to-let',
+    label: 'সিট পোস্ট',
+    shortLabel: 'সিট',
+    icon: DoorOpen,
   },
   {
     id: 'broadcasts',

@@ -40,6 +40,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { useToast } from '../contexts/ToastContext';
 import { FixedCostCategoryIcon } from './FixedCostCategoryIcon';
+import { ExpenseCommentsSection } from './ExpenseCommentsSection';
 
 interface FixedCostDetailSheetProps {
   cost: FixedCostEntry | null;
@@ -577,6 +578,16 @@ export const FixedCostDetailSheet: React.FC<FixedCostDetailSheetProps> = ({
               </button>
             </div>
           )}
+
+          <ExpenseCommentsSection
+            mess={mess}
+            members={members}
+            actorUid={actorUid}
+            entryType="fixed"
+            entryId={cost.id}
+            entryLabel={`${getFixedCostTitle(cost, lang)} (${formatTaka(cost.amount)})`}
+            entryCreatorUid={cost.createdBy}
+          />
         </div>
       </div>
     </div>
