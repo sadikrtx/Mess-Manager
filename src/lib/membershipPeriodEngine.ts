@@ -150,3 +150,58 @@ export function appendRejoinPeriod(
   }
   return sortMembershipPeriods([...existing, next]);
 }
+
+export interface PrimaryMessPickerGroup {
+  key: string;
+  representative: MessWithRole;
+  messes: MessWithRole[];
+  duplicateCount: number;
+}
+
+/**
+ * Deduplicates by mess ID and collapses identical duplicate single-member messes
+ * (e.g. created by earlier hanging create-mess attempts) so the picker shows
+ * each mess once while keeping all underlying IDs for safe archival.
+ */
+export function groupPrimaryPickerMesses(
+  messes: ReadonlyArray<MessWithRole>
+): PrimaryMessPickerGroup[] {
+  const seenIds = new Set<string>();
+  const unique: MessWithRole[] = [];
+  for (const m of messes) {
+    if (!m?.id || seenIds.has(m.id)) continue;
+    seenIds.add(m.id);
+    unique.push(m);
+  }
+
+  const groupsByKey = new Map<string, PrimaryMessPickerGroup>();
+  const ordered: PrimaryMessPickerGroup[] = [];
+
+  for (const m of unique) {
+    const isSingleMember = (m.memberCount ?? 0) <= 1;
+    const normName = (m.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const normArea = (m.area || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const joinKey = m.myJoinDate || '';
+    const key = isSingleMember
+      ? `dup:${normName}|${normArea}|${m.myRole}|${joinKey}`
+      : `id:${m.id}`;
+
+    const existing = groupsByKey.get(key);
+    if (existing) {
+      existing.messes.push(m);
+      existing.duplicateCount = existing.messes.length;
+    } else {
+      const group: PrimaryMessPickerGroup = {
+        key,
+        representative: m,
+        messes: [m],
+        duplicateCount: 1,
+      };
+      groupsByKey.set(key, group);
+      ordered.push(group);
+    }
+  }
+
+  return ordered;
+}
+

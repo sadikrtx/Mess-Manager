@@ -420,19 +420,63 @@ export async function syncLegacyMembershipsOnLogin(params: {
   };
 }
 
+export interface PrimaryMessSelectionResult {
+  archivedCount: number;
+  emptyDuplicateCount: number;
+  preservedDataCount: number;
+}
+
+async function messHasAnyAccountData(messId: string): Promise<boolean> {
+  const subcollections = ['meals', 'bazar', 'deposits', 'fixedCosts'] as const;
+  const checks = await Promise.all(
+    subcollections.map(async (sub) => {
+      try {
+        const snap = await getDocs(
+          query(collection(db, 'messes', messId, sub), limit(1))
+        );
+        return !snap.empty;
+      } catch {
+        // Conservative: treat unreadable data as non-empty so it is always preserved
+        return true;
+      }
+    })
+  );
+  return checks.some(Boolean);
+}
+
+async function readFreshDoc(ref: ReturnType<typeof doc>) {
+  try {
+    return await getDocFromServer(ref);
+  } catch {
+    return await getDoc(ref);
+  }
+}
+
 /**
  * Resolves a legacy multi-mess user's choice of primary mess.
  * - Sets users/{uid}.activeMessId = primaryMess.id
- * - Archives every other active mess as read-only (status: 'left', leaveDate: today) WITHOUT deleting any হিসাব/meal/bazar/deposit data.
+ * - Archives every other active mess as read-only (status: 'left', leaveDate: today)
+ *   WITHOUT deleting any হিসাব/meal/bazar/deposit data.
+ * - For single-member messes where the user is manager (e.g. duplicate empty messes),
+ *   closes the mess doc (`closed: true, memberCount: 0, inviteEnabled: false,
+ *   closedAt: serverTimestamp(), closedReason: 'last_member_left'`) in the SAME batch
+ *   so Firestore rules allow updating the manager's member doc to `status: 'left'`.
  * - Refuses to silently leave any multi-member mess manager-less.
  */
 export async function applyPrimaryMessSelection(params: {
   uid: string;
   primaryMess: MessWithRole;
   allActiveMesses: MessWithRole[];
-}): Promise<void> {
+}): Promise<PrimaryMessSelectionResult> {
   const { uid, primaryMess, allActiveMesses } = params;
-  const others = allActiveMesses.filter((m) => m.id !== primaryMess.id);
+
+  // Dedupe non-primary messes by ID so a batch never double-writes the same doc
+  const otherMap = new Map<string, MessWithRole>();
+  for (const m of allActiveMesses) {
+    if (!m?.id || m.id === primaryMess.id || otherMap.has(m.id)) continue;
+    otherMap.set(m.id, m);
+  }
+  const others = Array.from(otherMap.values());
 
   // Guard: never silently leave a multi-member mess manager-less
   const blockingManagerMess = others.find((m) => !canArchiveMessDuringPrimarySelection(m));
@@ -443,7 +487,71 @@ export async function applyPrimaryMessSelection(params: {
   }
 
   const todayYMD = getTodayDhakaYMD();
-  const existingPeriods = await fetchUserMembershipPeriods(uid);
+
+  const [existingPeriods, userSnap, otherSnapshots] = await Promise.all([
+    fetchUserMembershipPeriods(uid),
+    readFreshDoc(doc(db, 'users', uid)),
+    Promise.all(
+      others.map(async (other) => {
+        const [messSnap, memberSnap, ptrSnap, hasData] = await Promise.all([
+          readFreshDoc(doc(db, 'messes', other.id)),
+          readFreshDoc(doc(db, 'messes', other.id, 'members', uid)),
+          readFreshDoc(doc(db, 'users', uid, 'memberships', other.id)),
+          messHasAnyAccountData(other.id),
+        ]);
+        const messData = messSnap.exists() ? (messSnap.data() as Record<string, unknown>) : null;
+        const inviteCode =
+          messData && typeof messData.inviteCode === 'string' && messData.inviteCode.trim()
+            ? messData.inviteCode.trim()
+            : '';
+        let inviteExists = false;
+        let inviteActive = false;
+        if (inviteCode) {
+          try {
+            const invSnap = await readFreshDoc(doc(db, 'invites', inviteCode));
+            if (invSnap.exists()) {
+              inviteExists = true;
+              inviteActive = invSnap.data()?.active !== false;
+            }
+          } catch {
+            inviteExists = false;
+          }
+        }
+        return {
+          other,
+          messExists: messSnap.exists(),
+          messData,
+          memberExists: memberSnap.exists(),
+          memberData: memberSnap.exists()
+            ? (memberSnap.data() as Record<string, unknown>)
+            : null,
+          ptrExists: ptrSnap.exists(),
+          ptrData: ptrSnap.exists() ? (ptrSnap.data() as Record<string, unknown>) : null,
+          hasData,
+          inviteCode,
+          inviteExists,
+          inviteActive,
+        };
+      })
+    ),
+  ]);
+
+  // Verify on fresh server data that no non-primary mess is actually a multi-member manager mess
+  for (const snap of otherSnapshots) {
+    if (!snap.messExists || !snap.memberExists) continue;
+    const memberStatus = snap.memberData?.status === 'left' ? 'left' : 'active';
+    const memberRole = snap.memberData?.role === 'manager' ? 'manager' : 'member';
+    const freshMemberCount =
+      typeof snap.messData?.memberCount === 'number'
+        ? snap.messData.memberCount
+        : snap.other.memberCount ?? 1;
+    if (memberStatus === 'active' && memberRole === 'manager' && freshMemberCount > 1) {
+      throw new Error(
+        `আপনি "${snap.other.name}" মেসের ম্যানেজার। অন্য মেসকে মূল মেস করার আগে সেখানে ম্যানেজারের দায়িত্ব হস্তান্তর করুন।`
+      );
+    }
+  }
+
   const existingActiveByMess = new Map<string, MembershipPeriodRecord[]>();
   for (const p of existingPeriods) {
     if (p.status !== 'active') continue;
@@ -452,49 +560,96 @@ export async function applyPrimaryMessSelection(params: {
     existingActiveByMess.set(p.messId, arr);
   }
 
-  const membershipPtrExistence = await Promise.all(
-    others.map(async (other) => {
-      try {
-        const snap = await getDoc(doc(db, 'users', uid, 'memberships', other.id));
-        return snap.exists();
-      } catch {
-        return false;
-      }
-    })
-  );
-
   const batch = writeBatch(db);
+  let archivedCount = 0;
+  let emptyDuplicateCount = 0;
+  let preservedDataCount = 0;
 
-  // 1. Archive every non-primary active mess (data preserved read-only)
-  for (let idx = 0; idx < others.length; idx++) {
-    const other = others[idx];
-    batch.update(doc(db, 'messes', other.id, 'members', uid), {
-      status: 'left',
-      leaveDate: todayYMD,
-      isHelper: false,
-      helperAssignedBy: null,
-      helperAssignedAt: null,
-      updatedAt: serverTimestamp(),
-    });
-    if (membershipPtrExistence[idx]) {
-      batch.update(doc(db, 'users', uid, 'memberships', other.id), {
-        status: 'left',
-        leaveDate: todayYMD,
-      });
+  // 1. Archive every non-primary active mess (data preserved read-only; never delete)
+  for (const snap of otherSnapshots) {
+    const {
+      other,
+      messExists,
+      messData,
+      memberExists,
+      memberData,
+      ptrExists,
+      ptrData,
+      hasData,
+      inviteCode,
+      inviteExists,
+      inviteActive,
+    } = snap;
+
+    const alreadyClosed = messData?.closed === true;
+    const memberAlreadyLeft = memberData?.status === 'left';
+    const freshRole: 'manager' | 'member' =
+      memberData?.role === 'manager' ? 'manager' : other.myRole === 'manager' ? 'manager' : 'member';
+    const freshMemberCount =
+      typeof messData?.memberCount === 'number' ? messData.memberCount : other.memberCount ?? 1;
+
+    if (hasData) {
+      preservedDataCount += 1;
     } else {
-      batch.set(doc(db, 'users', uid, 'memberships', other.id), {
-        messId: other.id,
-        role: other.myRole,
-        joinedAt: serverTimestamp(),
+      emptyDuplicateCount += 1;
+    }
+
+    // Track whether after this batch `memberAfter(other.id, uid).status == 'left'` holds
+    let memberWillBeLeft = memberAlreadyLeft;
+
+    if (messExists && memberExists && !memberAlreadyLeft && !alreadyClosed) {
+      batch.update(doc(db, 'messes', other.id, 'members', uid), {
         status: 'left',
-        joinDate: other.myJoinDate || todayYMD,
         leaveDate: todayYMD,
+        isHelper: false,
+        helperAssignedBy: null,
+        helperAssignedAt: null,
+        updatedAt: serverTimestamp(),
       });
+      memberWillBeLeft = true;
+      archivedCount += 1;
+
+      // CRITICAL (P0 v3 fix): Firestore rules require messAfter(mid).closed == true
+      // when a manager leaves a single-member mess (memberCount <= 1).
+      if (freshRole === 'manager' && freshMemberCount <= 1) {
+        batch.update(doc(db, 'messes', other.id), {
+          memberCount: 0,
+          inviteEnabled: false,
+          closed: true,
+          closedAt: serverTimestamp(),
+          closedReason: 'last_member_left',
+        });
+        if (inviteCode && inviteExists && inviteActive) {
+          batch.update(doc(db, 'invites', inviteCode), {
+            active: false,
+          });
+        }
+      }
     }
-    if (other.myRole === 'member' || other.memberCount > 1) {
-      // Only decrement memberCount via rules if manager? Actually members can't update messes.memberCount when leaving,
-      // so skip direct memberCount write here to respect strict rules (UI counts active member docs directly!).
+
+    if (memberWillBeLeft) {
+      if (ptrExists) {
+        if (ptrData?.status !== 'left') {
+          batch.update(doc(db, 'users', uid, 'memberships', other.id), {
+            status: 'left',
+            leaveDate: todayYMD,
+          });
+        }
+      } else if (messExists && !alreadyClosed) {
+        batch.set(doc(db, 'users', uid, 'memberships', other.id), {
+          messId: other.id,
+          role: freshRole,
+          joinedAt: serverTimestamp(),
+          status: 'left',
+          joinDate:
+            typeof memberData?.joinDate === 'string' && isValidYMD(memberData.joinDate)
+              ? memberData.joinDate
+              : other.myJoinDate || todayYMD,
+          leaveDate: todayYMD,
+        });
+      }
     }
+
     const openPeriods = existingActiveByMess.get(other.id) ?? [];
     if (openPeriods.length > 0) {
       for (const p of openPeriods) {
@@ -504,13 +659,13 @@ export async function applyPrimaryMessSelection(params: {
           updatedAt: serverTimestamp(),
         });
       }
-    } else {
+    } else if (memberWillBeLeft) {
       queueNewPeriodInBatch(batch, {
         userId: uid,
         messId: other.id,
         messName: other.name,
         area: other.area,
-        role: resolveEffectivePeriodRole(other.myRole, other.myIsHelper),
+        role: resolveEffectivePeriodRole(freshRole, other.myIsHelper),
         joinDate: other.myJoinDate || todayYMD,
         leaveDate: todayYMD,
         status: 'left',
@@ -518,10 +673,14 @@ export async function applyPrimaryMessSelection(params: {
     }
   }
 
-  const userSnap = await getDoc(doc(db, 'users', uid));
+  const userData = userSnap.exists() ? (userSnap.data() as Record<string, unknown>) : {};
   const currentActiveId =
-    userSnap.exists() && typeof userSnap.data().activeMessId === 'string'
-      ? (userSnap.data().activeMessId as string)
+    typeof userData.activeMessId === 'string' && userData.activeMessId
+      ? userData.activeMessId
+      : null;
+  const currentLastId =
+    typeof userData.lastMessId === 'string' && userData.lastMessId
+      ? userData.lastMessId
       : null;
 
   const needsTwoStepSwitch = Boolean(
@@ -537,9 +696,11 @@ export async function applyPrimaryMessSelection(params: {
       lastMessId: primaryMess.id,
     });
   } else if (currentActiveId === primaryMess.id) {
-    batch.update(doc(db, 'users', uid), {
-      lastMessId: primaryMess.id,
-    });
+    if (currentLastId !== primaryMess.id) {
+      batch.update(doc(db, 'users', uid), {
+        lastMessId: primaryMess.id,
+      });
+    }
   } else {
     batch.update(doc(db, 'users', uid), {
       activeMessId: primaryMess.id,
@@ -563,9 +724,24 @@ export async function applyPrimaryMessSelection(params: {
   await batch.commit();
 
   if (needsTwoStepSwitch) {
-    await updateDoc(doc(db, 'users', uid), {
-      activeMessId: primaryMess.id,
-      lastMessId: primaryMess.id,
-    });
+    try {
+      await updateDoc(doc(db, 'users', uid), {
+        activeMessId: primaryMess.id,
+        lastMessId: primaryMess.id,
+      });
+    } catch {
+      // Single retry for transient network hiccup after releasing activeMessId -> null
+      await updateDoc(doc(db, 'users', uid), {
+        activeMessId: primaryMess.id,
+        lastMessId: primaryMess.id,
+      });
+    }
   }
+
+  return {
+    archivedCount,
+    emptyDuplicateCount,
+    preservedDataCount,
+  };
 }
+

@@ -520,9 +520,17 @@ export const AdminToLetTab: React.FC<AdminToLetTabProps> = ({
                           ? bn
                             ? 'জিজ্ঞাসা রিপোর্ট'
                             : 'Enquiry Report'
-                          : bn
-                            ? 'পোস্ট রিপোর্ট'
-                            : 'Post Report'}
+                          : rep.targetType === 'comment'
+                            ? bn
+                              ? 'মন্তব্য রিপোর্ট'
+                              : 'Comment Report'
+                            : rep.targetType === 'looking' || rep.targetType === 'tips'
+                              ? bn
+                                ? 'ফিড পোস্ট রিপোর্ট'
+                                : 'Feed Post Report'
+                              : bn
+                                ? 'পোস্ট রিপোর্ট'
+                                : 'Post Report'}
                       </span>
                       <h3 className="mt-1 text-sm font-bold text-gray-900 dark:text-white">
                         {rep.messName} · {rep.postArea}

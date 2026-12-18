@@ -17,6 +17,7 @@ import { formatDisplayDate } from '../lib/dateUtils';
 import {
   canArchiveMessDuringPrimarySelection,
   getMembershipRoleLabel,
+  groupPrimaryPickerMesses,
   resolveEffectivePeriodRole,
 } from '../lib/membershipPeriodEngine';
 
@@ -30,21 +31,34 @@ export const PrimaryMessPickerModal: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const groupedMesses = useMemo(
+    () => groupPrimaryPickerMesses(multiActiveMesses),
+    [multiActiveMesses]
+  );
+
   // Default to the first mess where the user is manager (or first overall) so fewest handovers are needed
   useEffect(() => {
-    if (multiActiveMesses.length === 0) return;
+    if (groupedMesses.length === 0) return;
     setSelectedId((prev) => {
-      if (prev && multiActiveMesses.some((m) => m.id === prev)) return prev;
-      const managedBlocking = multiActiveMesses.find(
-        (m) => !canArchiveMessDuringPrimarySelection(m)
+      if (prev && groupedMesses.some((g) => g.representative.id === prev)) return prev;
+      const managedBlocking = groupedMesses.find(
+        (g) => !canArchiveMessDuringPrimarySelection(g.representative)
       );
-      return managedBlocking?.id ?? multiActiveMesses[0].id;
+      return managedBlocking?.representative.id ?? groupedMesses[0].representative.id;
     });
-  }, [multiActiveMesses]);
+  }, [groupedMesses]);
 
   const selectedMessObj = useMemo(
-    () => multiActiveMesses.find((m) => m.id === selectedId) ?? null,
-    [multiActiveMesses, selectedId]
+    () =>
+      groupedMesses.find((g) => g.representative.id === selectedId)?.representative ??
+      multiActiveMesses.find((m) => m.id === selectedId) ??
+      null,
+    [groupedMesses, multiActiveMesses, selectedId]
+  );
+
+  const totalDuplicateExtras = useMemo(
+    () => groupedMesses.reduce((sum, g) => sum + Math.max(0, g.duplicateCount - 1), 0),
+    [groupedMesses]
   );
 
   const blockingOtherManagers = useMemo(
@@ -60,13 +74,22 @@ export const PrimaryMessPickerModal: React.FC = () => {
     setSubmitting(true);
     setErrorMessage(null);
     try {
-      await resolvePrimaryMess(selectedMessObj);
-      showToast(
-        bi(
-          `মূল মেস নির্ধারিত হয়েছে: ${selectedMessObj.name}`,
-          `Primary mess set: ${selectedMessObj.name}`
-        )
-      );
+      const result = await resolvePrimaryMess(selectedMessObj);
+      if (result.archivedCount > 0) {
+        showToast(
+          bi(
+            `মূল মেস নির্ধারিত: ${selectedMessObj.name} (অন্য ${result.archivedCount}টি রেকর্ড নিরাপদে আর্কাইভ হয়েছে)`,
+            `Primary mess set: ${selectedMessObj.name} (${result.archivedCount} other record(s) archived safely)`
+          )
+        );
+      } else {
+        showToast(
+          bi(
+            `মূল মেস নির্ধারিত হয়েছে: ${selectedMessObj.name}`,
+            `Primary mess set: ${selectedMessObj.name}`
+          )
+        );
+      }
       navigate(`/app?mess=${encodeURIComponent(selectedMessObj.id)}`, { replace: true });
     } catch (err) {
       console.error('Primary mess selection failed:', err);
@@ -115,8 +138,18 @@ export const PrimaryMessPickerModal: React.FC = () => {
         </div>
 
         <div className="p-5 sm:p-6 space-y-4">
+          {totalDuplicateExtras > 0 && (
+            <div className="rounded-xl bg-[#FFFBEB] border border-[#F59E0B]/30 p-3.5 text-xs sm:text-sm text-[#92400E] leading-relaxed">
+              {bi(
+                `একই নামের ডুপ্লিকেট খালি রেকর্ড পাওয়া গেছে (${totalDuplicateExtras}টি অতিরিক্ত)। মূল মেস নিশ্চিত করলে সব ডুপ্লিকেট রেকর্ড নিরাপদে আর্কাইভ হবে—কোনো হিসাব ডেটা মুছে যাবে না।`,
+                `Duplicate empty records with the same name were detected (${totalDuplicateExtras} extra). Confirming your primary mess will safely archive them all read-only—no account data will be deleted.`
+              )}
+            </div>
+          )}
+
           <div className="space-y-2.5">
-            {multiActiveMesses.map((mess) => {
+            {groupedMesses.map((group) => {
+              const mess = group.representative;
               const selected = mess.id === selectedId;
               const role = resolveEffectivePeriodRole(mess.myRole, mess.myIsHelper);
               const roleLabel = getMembershipRoleLabel(role, lang);
@@ -124,7 +157,7 @@ export const PrimaryMessPickerModal: React.FC = () => {
 
               return (
                 <button
-                  key={mess.id}
+                  key={group.key}
                   type="button"
                   disabled={submitting}
                   onClick={() => {
@@ -162,6 +195,14 @@ export const PrimaryMessPickerModal: React.FC = () => {
                           >
                             {roleLabel}
                           </span>
+                          {group.duplicateCount > 1 && (
+                            <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold bg-[#FFFBEB] text-[#92400E] border border-[#F59E0B]/30 tabular-nums">
+                              {bi(
+                                `${group.duplicateCount}টি ডুপ্লিকেট রেকর্ড`,
+                                `${group.duplicateCount} duplicate records`
+                              )}
+                            </span>
+                          )}
                         </div>
 
                         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#5B6B62]">

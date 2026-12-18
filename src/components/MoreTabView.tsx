@@ -9,6 +9,7 @@ import {
   Check,
   ChevronRight,
   ClipboardList,
+  Compass,
   DoorOpen,
   FileText,
   History,
@@ -308,6 +309,38 @@ export const MoreTabView: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {/* 0a. Featured Mess Feed Entry (Always accessible for all audiences) */}
+      <section>
+        <button
+          type="button"
+          onClick={() => navigate(`/app/feed${messQuery}`)}
+          className="w-full rounded-2xl bg-gradient-to-r from-[#0B5D3B] to-[#063D27] text-white p-4 sm:p-5 flex items-center justify-between gap-3 text-left shadow-soft hover:opacity-95 transition-opacity cursor-pointer"
+        >
+          <span className="flex items-center gap-3.5 min-w-0">
+            <span className="w-11 h-11 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+              <Compass className="w-5 h-5 text-[#FDBA74]" />
+            </span>
+            <span className="min-w-0">
+              <span className="flex items-center gap-2">
+                <span className="text-[16px] font-bold leading-snug">
+                  {bi('মেস ফিড', 'Mess Feed')}
+                </span>
+                <span className="rounded-md bg-[#F97316] px-2 py-0.5 text-[10px] font-bold text-white">
+                  {bi('সিট ও টিপস', 'Seats & Tips')}
+                </span>
+              </span>
+              <span className="block text-xs text-white/85 mt-0.5 truncate">
+                {bi(
+                  'খালি সিট/রুম, "সিট খুঁজছি" পোস্ট ও মেস টিপস',
+                  'Vacant seats, looking posts & mess tips'
+                )}
+              </span>
+            </span>
+          </span>
+          <ChevronRight className="w-5 h-5 text-white/85 shrink-0" />
+        </button>
+      </section>
+
       {/* 0. App Settings (Always accessible even without a mess) */}
       <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
         <button

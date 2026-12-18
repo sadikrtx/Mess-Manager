@@ -1280,7 +1280,7 @@ export const MeetingsPage: React.FC = () => {
       </div>
     );
   }
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user) return <Navigate to="/login" state={{ from: location }} replace />;
 
   const handleBack = () => {
     const state = location.state as { backTo?: string } | null;

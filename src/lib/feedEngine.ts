@@ -1,0 +1,597 @@
+import type { Timestamp } from 'firebase/firestore';
+import type { AppLanguage } from './i18n';
+import type {
+  ToLetFacility,
+  ToLetPost,
+  ToLetPreferredType,
+  ToLetStatus,
+} from './toLetEngine';
+import { getTodayDhakaYMD, isValidYMD } from './dateUtils';
+
+export type FeedPostType = 'looking' | 'tips';
+export type FeedPostStatus = 'active' | 'closed' | 'hidden' | 'removed';
+export type FeedTargetType = 'tolet' | 'post';
+export type FeedFilterChip = 'all' | 'seat' | 'room' | 'looking' | 'tips';
+export type FeedSortOption = 'nearby' | 'newest' | 'rent_asc';
+export type FeedAudience = 'non_member' | 'member' | 'manager' | 'left';
+export type FeedAuthorRole = 'user' | 'member' | 'manager' | 'admin';
+
+export const FEED_POPULAR_AREAS: ReadonlyArray<string> = [
+  'গাজীপুর চৌরাস্তা',
+  'সালনা',
+  'ভোগড়া',
+  'বোর্ড বাজার',
+  'মিরপুর',
+  'উত্তরা',
+];
+
+export const FEED_CONSTRAINTS = {
+  TITLE_MAX: 120,
+  BODY_MAX: 1000,
+  AREA_MAX: 80,
+  COMMENT_MAX: 600,
+  REASON_MAX: 400,
+  BUDGET_MAX: 500_000,
+  FEED_LIMIT: 60,
+  COMMENTS_LIMIT: 120,
+} as const;
+
+export interface FeedPost {
+  id: string;
+  type: FeedPostType;
+  authorUid: string;
+  authorName: string;
+  authorRole: FeedAuthorRole;
+  /** Only populated on manager/admin tips posts — NEVER on member looking posts */
+  authorMessId: string | null;
+  authorMessName: string | null;
+  area: string;
+  title: string;
+  body: string;
+  budgetMin: number | null;
+  budgetMax: number | null;
+  moveInDate: string | null;
+  preferredMemberType: ToLetPreferredType;
+  status: FeedPostStatus;
+  moderatedReason: string | null;
+  moderatedByEmail: string | null;
+  createdAt?: Timestamp | null;
+  createdAtMs: number;
+  updatedAt?: Timestamp | null;
+  updatedAtMs: number;
+}
+
+export interface FeedComment {
+  id: string;
+  targetType: FeedTargetType;
+  targetId: string;
+  postOwnerUid: string;
+  parentId: string | null;
+  authorUid: string;
+  authorName: string;
+  authorRole: FeedAuthorRole;
+  authorMessName: string | null;
+  text: string;
+  deleted: boolean;
+  hidden: boolean;
+  hiddenReason: string | null;
+  createdAt?: Timestamp | null;
+  createdAtMs: number;
+  updatedAt?: Timestamp | null;
+  updatedAtMs: number;
+}
+
+export interface FeedCommentNode extends FeedComment {
+  replies: FeedComment[];
+}
+
+export interface SeatAlertPref {
+  id: string;
+  area: string;
+  type: 'all' | 'seat' | 'room';
+  maxRent: number | null;
+  active: boolean;
+  createdAtMs: number;
+}
+
+export type UnifiedFeedItem =
+  | {
+      kind: 'tolet';
+      key: string;
+      id: string;
+      area: string;
+      rentValue: number;
+      availableDate: string;
+      createdAtMs: number;
+      preferredMemberType: ToLetPreferredType;
+      tolet: ToLetPost;
+    }
+  | {
+      kind: 'post';
+      key: string;
+      id: string;
+      area: string;
+      rentValue: number;
+      availableDate: string;
+      createdAtMs: number;
+      preferredMemberType: ToLetPreferredType;
+      post: FeedPost;
+    };
+
+export interface FeedFilterState {
+  chip: FeedFilterChip;
+  area: string;
+  search: string;
+  minRent: number | null;
+  maxRent: number | null;
+  preferredMemberType: 'all' | ToLetPreferredType;
+  sortBy: FeedSortOption;
+  selectedArea: string;
+}
+
+export const DEFAULT_FEED_FILTER: FeedFilterState = {
+  chip: 'all',
+  area: 'all',
+  search: '',
+  minRent: null,
+  maxRent: null,
+  preferredMemberType: 'all',
+  sortBy: 'nearby',
+  selectedArea: '',
+};
+
+/**
+ * Basic bilingual profanity word list (checked as normalized substrings/tokens).
+ */
+const PROFANITY_TERMS: ReadonlyArray<string> = [
+  'fuck',
+  'fucking',
+  'shit',
+  'bitch',
+  'bastard',
+  'asshole',
+  'motherfucker',
+  'dick',
+  'pussy',
+  'slut',
+  'whore',
+  'চুদ',
+  'মাগি',
+  'খানকি',
+  'মাদারচোদ',
+  'বাইঞ্চোদ',
+  'বাল',
+  'হারামি',
+  'কুত্তা',
+  'শুওর',
+  'গালি',
+];
+
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function findProfanity(text: string): string | null {
+  const normalized = (text || '').toLowerCase();
+  if (!normalized.trim()) return null;
+  for (const term of PROFANITY_TERMS) {
+    // Use word boundaries for ASCII terms so innocent words are not falsely flagged
+    if (/^[a-z]+$/.test(term)) {
+      const re = new RegExp(`\\b${escapeRegex(term)}\\b`, 'i');
+      if (re.test(normalized)) return term;
+    } else if (normalized.includes(term)) {
+      return term;
+    }
+  }
+  return null;
+}
+
+export function containsProfanity(text: string): boolean {
+  return findProfanity(text) !== null;
+}
+
+export function maskProfanity(text: string): string {
+  let out = text || '';
+  for (const term of PROFANITY_TERMS) {
+    if (/^[a-z]+$/.test(term)) {
+      const re = new RegExp(`\\b${escapeRegex(term)}\\b`, 'gi');
+      out = out.replace(re, '***');
+    } else if (out.includes(term)) {
+      out = out.split(term).join('***');
+    }
+  }
+  return out;
+}
+
+const BN_DIGIT_MAP: Record<string, string> = {
+  '০': '0',
+  '১': '1',
+  '২': '2',
+  '৩': '3',
+  '৪': '4',
+  '৫': '5',
+  '৬': '6',
+  '৭': '7',
+  '৮': '8',
+  '৯': '9',
+};
+
+function normalizeDigits(text: string): string {
+  return (text || '').replace(/[০-৯]/g, (ch) => BN_DIGIT_MAP[ch] ?? ch);
+}
+
+/**
+ * Detects Bangladesh phone numbers in Bangla or English digits so users never
+ * leak public contact numbers in feed posts or comments.
+ */
+export function containsPublicPhoneNumber(text: string): boolean {
+  const digitsNormalized = normalizeDigits(text).replace(/[\s\-()]/g, '');
+  return /(?:\+?88)?01[3-9]\d{8}/.test(digitsNormalized);
+}
+
+export function resolveFeedAudience(params: {
+  hasActiveMess: boolean;
+  isActiveManager: boolean;
+  hasArchivedMess: boolean;
+}): FeedAudience {
+  if (params.isActiveManager) return 'manager';
+  if (params.hasActiveMess) return 'member';
+  if (params.hasArchivedMess) return 'left';
+  return 'non_member';
+}
+
+export function getFeedToLetStatusLabel(
+  status: ToLetStatus,
+  lang: AppLanguage
+): string {
+  if (status === 'published') return lang === 'en' ? 'Available' : 'খালি';
+  if (status === 'paused') return lang === 'en' ? 'Booked' : 'বুক হয়েছে';
+  if (status === 'closed') return lang === 'en' ? 'Filled' : 'ভরে গেছে';
+  if (status === 'hidden') return lang === 'en' ? 'Hidden' : 'লুকানো';
+  if (status === 'removed') return lang === 'en' ? 'Removed' : 'সরানো হয়েছে';
+  return lang === 'en' ? 'Draft' : 'খসড়া';
+}
+
+export function getFeedToLetStatusBadgeClass(status: ToLetStatus): string {
+  if (status === 'published') {
+    return 'bg-[#EAF4EE] text-[#0B5D3B] border-[#0B5D3B]/20 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800';
+  }
+  if (status === 'paused') {
+    return 'bg-[#FFF7ED] text-[#C2410C] border-[#F97316]/30 dark:bg-orange-950/60 dark:text-orange-300 dark:border-orange-800';
+  }
+  return 'bg-gray-100 text-gray-700 border-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:border-gray-700';
+}
+
+export function getFeedFacilityShortLabel(
+  facility: ToLetFacility,
+  lang: AppLanguage
+): string {
+  switch (facility) {
+    case 'wifi':
+      return 'WiFi';
+    case 'attached_bath':
+      return lang === 'en' ? 'Bath' : 'বাথ';
+    case 'gas':
+      return lang === 'en' ? 'Gas' : 'গ্যাস';
+    case 'meal_included':
+      return lang === 'en' ? 'Meal' : 'খাবার';
+    case 'no_meal':
+      return lang === 'en' ? 'No meal' : 'খাবার ছাড়া';
+    case 'balcony':
+      return lang === 'en' ? 'Balcony' : 'বারান্দা';
+    case 'lift':
+      return lang === 'en' ? 'Lift' : 'লিফট';
+    case 'water_24h':
+      return lang === 'en' ? 'Water' : 'পানি';
+    default:
+      return facility;
+  }
+}
+
+export function makeFeedItemKey(targetType: FeedTargetType, targetId: string): string {
+  return `${targetType}_${targetId}`;
+}
+
+export function makeFeedInterestId(
+  uid: string,
+  targetType: FeedTargetType,
+  targetId: string
+): string {
+  return `${uid}_${targetType}_${targetId}`.slice(0, 128);
+}
+
+export function buildUnifiedFeedItems(
+  toLetPosts: ReadonlyArray<ToLetPost>,
+  feedPosts: ReadonlyArray<FeedPost>,
+  options?: { includeOwnNonPublishedToLetUid?: string | null; nowMs?: number }
+): UnifiedFeedItem[] {
+  const nowMs = options?.nowMs ?? Date.now();
+  const viewerUid = options?.includeOwnNonPublishedToLetUid ?? null;
+  const items: UnifiedFeedItem[] = [];
+
+  for (const t of toLetPosts) {
+    const isOwn = Boolean(viewerUid && t.ownerUid === viewerUid);
+    const isExpired = t.status === 'published' && t.expiresAtMs > 0 && nowMs > t.expiresAtMs;
+    if (!isOwn) {
+      if (t.status !== 'published' || t.seatsRemaining < 1 || isExpired) continue;
+    } else if (t.status === 'removed' || t.status === 'hidden') {
+      continue;
+    }
+    items.push({
+      kind: 'tolet',
+      key: makeFeedItemKey('tolet', t.id),
+      id: t.id,
+      area: t.area,
+      rentValue: t.monthlyRent,
+      availableDate: t.availableFrom,
+      createdAtMs: t.publishedAtMs || t.createdAtMs || t.updatedAtMs,
+      preferredMemberType: t.preferredMemberType,
+      tolet: t,
+    });
+  }
+
+  for (const p of feedPosts) {
+    if (p.status === 'hidden' || p.status === 'removed') continue;
+    if (p.status === 'closed' && (!viewerUid || p.authorUid !== viewerUid)) continue;
+    items.push({
+      kind: 'post',
+      key: makeFeedItemKey('post', p.id),
+      id: p.id,
+      area: p.area,
+      rentValue: p.budgetMax ?? p.budgetMin ?? 0,
+      availableDate: p.moveInDate ?? '',
+      createdAtMs: p.createdAtMs || p.updatedAtMs,
+      preferredMemberType: p.preferredMemberType,
+      post: p,
+    });
+  }
+
+  return items;
+}
+
+export function areaMatchesQuery(itemArea: string, targetArea: string): boolean {
+  const cleanTarget = targetArea.trim().toLowerCase();
+  if (!cleanTarget || cleanTarget === 'all') return true;
+  const cleanItem = (itemArea || '').trim().toLowerCase();
+  if (!cleanItem) return false;
+  if (cleanItem.includes(cleanTarget) || cleanTarget.includes(cleanItem)) return true;
+  // Support "গাজীপুর চৌরাস্তা" matching "চৌরাস্তা"
+  const tokens = cleanTarget.split(/\s+/).filter((t) => t.length >= 3);
+  return tokens.some((tok) => cleanItem.includes(tok));
+}
+
+export function filterAndSortUnifiedFeed(
+  items: ReadonlyArray<UnifiedFeedItem>,
+  filter: FeedFilterState
+): UnifiedFeedItem[] {
+  const searchClean = filter.search.trim().toLowerCase();
+  const areaClean = filter.area.trim();
+  const preferredArea = filter.selectedArea.trim();
+
+  const filtered = items.filter((item) => {
+    // Chip filter
+    if (filter.chip === 'seat') {
+      if (item.kind !== 'tolet' || item.tolet.type !== 'seat') return false;
+    } else if (filter.chip === 'room') {
+      if (item.kind !== 'tolet' || item.tolet.type !== 'room') return false;
+    } else if (filter.chip === 'looking') {
+      if (item.kind !== 'post' || item.post.type !== 'looking') return false;
+    } else if (filter.chip === 'tips') {
+      if (item.kind !== 'post' || item.post.type !== 'tips') return false;
+    }
+
+    // Area filter
+    if (areaClean && areaClean !== 'all' && !areaMatchesQuery(item.area, areaClean)) {
+      return false;
+    }
+
+    // Rent range filter (applies to to-let and looking posts with budget; keeps tips out when rent range active)
+    const rentRangeActive =
+      (filter.minRent !== null && Number.isFinite(filter.minRent)) ||
+      (filter.maxRent !== null && Number.isFinite(filter.maxRent));
+    if (rentRangeActive) {
+      if (item.kind === 'post' && item.post.type === 'tips') return false;
+      if (filter.minRent !== null && Number.isFinite(filter.minRent) && item.rentValue < filter.minRent) {
+        return false;
+      }
+      if (filter.maxRent !== null && Number.isFinite(filter.maxRent) && item.rentValue > filter.maxRent) {
+        return false;
+      }
+    }
+
+    // Student / working preference filter
+    if (
+      filter.preferredMemberType !== 'all' &&
+      item.preferredMemberType !== 'all' &&
+      item.preferredMemberType !== filter.preferredMemberType
+    ) {
+      return false;
+    }
+
+    // Text search across area, title, description, messName
+    if (searchClean) {
+      const hay =
+        item.kind === 'tolet'
+          ? `${item.tolet.area} ${item.tolet.messName} ${item.tolet.description}`.toLowerCase()
+          : `${item.post.area} ${item.post.title} ${item.post.body} ${item.post.authorMessName ?? ''}`.toLowerCase();
+      if (!hay.includes(searchClean)) return false;
+    }
+
+    return true;
+  });
+
+  const sorted = [...filtered];
+  sorted.sort((a, b) => {
+    if (filter.sortBy === 'rent_asc') {
+      const aRent = a.rentValue > 0 ? a.rentValue : Number.MAX_SAFE_INTEGER;
+      const bRent = b.rentValue > 0 ? b.rentValue : Number.MAX_SAFE_INTEGER;
+      return aRent - bRent || b.createdAtMs - a.createdAtMs;
+    }
+    if (filter.sortBy === 'nearby' && preferredArea) {
+      const aMatch = areaMatchesQuery(a.area, preferredArea) ? 1 : 0;
+      const bMatch = areaMatchesQuery(b.area, preferredArea) ? 1 : 0;
+      if (aMatch !== bMatch) return bMatch - aMatch;
+    }
+    return b.createdAtMs - a.createdAtMs;
+  });
+  return sorted;
+}
+
+export interface FeedSections {
+  nearbySeats: UnifiedFeedItem[];
+  newestPosts: UnifiedFeedItem[];
+  soonAvailable: UnifiedFeedItem[];
+}
+
+/**
+ * Splits filtered feed items into the three curated home sections without duplicating empty placeholders.
+ */
+export function partitionFeedSections(
+  items: ReadonlyArray<UnifiedFeedItem>,
+  selectedArea: string,
+  todayYMD: string = getTodayDhakaYMD()
+): FeedSections {
+  const nearbySeats = selectedArea.trim()
+    ? items
+        .filter(
+          (i) =>
+            i.kind === 'tolet' &&
+            i.tolet.status === 'published' &&
+            areaMatchesQuery(i.area, selectedArea)
+        )
+        .slice(0, 4)
+    : [];
+
+  const soonAvailable = [...items]
+    .filter(
+      (i) =>
+        i.kind === 'tolet' &&
+        i.tolet.status === 'published' &&
+        isValidYMD(i.availableDate) &&
+        i.availableDate >= todayYMD
+    )
+    .sort((a, b) => a.availableDate.localeCompare(b.availableDate))
+    .slice(0, 4);
+
+  const newestPosts = [...items].slice(0, 30);
+
+  return {
+    nearbySeats,
+    newestPosts,
+    soonAvailable,
+  };
+}
+
+export function buildCommentTree(
+  comments: ReadonlyArray<FeedComment>
+): FeedCommentNode[] {
+  const sorted = [...comments].sort((a, b) => a.createdAtMs - b.createdAtMs);
+  const byId = new Map<string, FeedCommentNode>();
+  const roots: FeedCommentNode[] = [];
+
+  for (const c of sorted) {
+    byId.set(c.id, { ...c, replies: [] });
+  }
+  for (const c of sorted) {
+    const node = byId.get(c.id)!;
+    if (c.parentId && byId.has(c.parentId)) {
+      byId.get(c.parentId)!.replies.push(node);
+    } else {
+      roots.push(node);
+    }
+  }
+  return roots;
+}
+
+export function validateFeedPostInput(
+  input: {
+    type: FeedPostType;
+    area: string;
+    title: string;
+    body: string;
+    budgetMin?: number | null;
+    budgetMax?: number | null;
+    moveInDate?: string | null;
+  },
+  lang: AppLanguage = 'bn'
+): string | null {
+  const t = (bn: string, en: string) => (lang === 'en' ? en : bn);
+  const area = input.area.trim();
+  const title = input.title.trim();
+  const body = input.body.trim();
+
+  if (area.length < 2 || area.length > FEED_CONSTRAINTS.AREA_MAX) {
+    return t('সঠিক এলাকার নাম লিখুন।', 'Enter a valid area name.');
+  }
+  if (title.length < 3 || title.length > FEED_CONSTRAINTS.TITLE_MAX) {
+    return t(
+      `শিরোনাম ৩ থেকে ${FEED_CONSTRAINTS.TITLE_MAX} অক্ষরের মধ্যে রাখুন।`,
+      `Title must be between 3 and ${FEED_CONSTRAINTS.TITLE_MAX} characters.`
+    );
+  }
+  if (body.length < 5 || body.length > FEED_CONSTRAINTS.BODY_MAX) {
+    return t(
+      `বিবরণ ৫ থেকে ${FEED_CONSTRAINTS.BODY_MAX} অক্ষরের মধ্যে রাখুন।`,
+      `Details must be between 5 and ${FEED_CONSTRAINTS.BODY_MAX} characters.`
+    );
+  }
+  if (containsProfanity(title) || containsProfanity(body)) {
+    return t(
+      'অনুগ্রহ করে শালীন ভাষা ব্যবহার করুন। আপত্তিকর শব্দ থাকায় পোস্ট করা যায়নি।',
+      'Please use respectful language. Offensive words are not allowed.'
+    );
+  }
+  if (containsPublicPhoneNumber(title) || containsPublicPhoneNumber(body)) {
+    return t(
+      'পোস্টে সরাসরি ফোন নম্বর দেওয়া যাবে না। যোগাযোগের জন্য এনকোয়ারি বাটন ব্যবহার করুন।',
+      'Public phone numbers are not allowed in posts. Use enquiry requests to connect.'
+    );
+  }
+  if (input.type === 'looking') {
+    if (
+      input.budgetMax !== null &&
+      input.budgetMax !== undefined &&
+      (!Number.isFinite(input.budgetMax) ||
+        input.budgetMax < 0 ||
+        input.budgetMax > FEED_CONSTRAINTS.BUDGET_MAX)
+    ) {
+      return t('সঠিক বাজেট লিখুন।', 'Enter a valid budget.');
+    }
+    if (
+      input.moveInDate &&
+      input.moveInDate.trim() &&
+      !isValidYMD(input.moveInDate.trim())
+    ) {
+      return t('সঠিক তারিখ দিন।', 'Enter a valid date.');
+    }
+  }
+  return null;
+}
+
+export function validateFeedCommentInput(
+  text: string,
+  lang: AppLanguage = 'bn'
+): string | null {
+  const t = (bn: string, en: string) => (lang === 'en' ? en : bn);
+  const clean = text.trim();
+  if (!clean) return t('মন্তব্য লিখুন।', 'Write a comment.');
+  if (clean.length > FEED_CONSTRAINTS.COMMENT_MAX) {
+    return t(
+      `মন্তব্য সর্বোচ্চ ${FEED_CONSTRAINTS.COMMENT_MAX} অক্ষরের মধ্যে রাখুন।`,
+      `Comment must be at most ${FEED_CONSTRAINTS.COMMENT_MAX} characters.`
+    );
+  }
+  if (containsProfanity(clean)) {
+    return t(
+      'অনুগ্রহ করে শালীন ভাষা ব্যবহার করুন। আপত্তিকর শব্দ থাকায় মন্তব্য পাঠানো যায়নি।',
+      'Please use respectful language. Offensive words are blocked.'
+    );
+  }
+  if (containsPublicPhoneNumber(clean)) {
+    return t(
+      'মন্তব্যে সরাসরি ফোন নম্বর দেওয়া যাবে না। এনকোয়ারির মাধ্যমে যোগাযোগ করুন।',
+      'Phone numbers cannot be posted in public comments.'
+    );
+  }
+  return null;
+}

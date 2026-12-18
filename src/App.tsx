@@ -22,6 +22,7 @@ import { ComplaintsPage } from './pages/ComplaintsPage';
 import { CreateMessPage } from './pages/CreateMessPage';
 import { DepositsPage } from './pages/DepositsPage';
 import { DutyRosterPage } from './pages/DutyRosterPage';
+import { FeedPage } from './pages/FeedPage';
 import { FixedCostsPage } from './pages/FixedCostsPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { InventoryPage } from './pages/InventoryPage';
@@ -322,6 +323,14 @@ export default function App() {
                   element={
                     <UserAccountGuard>
                       <PersonalHistoryPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/feed"
+                  element={
+                    <UserAccountGuard>
+                      <FeedPage />
                     </UserAccountGuard>
                   }
                 />

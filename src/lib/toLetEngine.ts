@@ -26,7 +26,7 @@ export type ToLetStatus =
   | 'removed';
 
 export type ToLetEnquiryStatus = 'pending' | 'accepted' | 'declined';
-export type ToLetReportTargetType = 'post' | 'enquiry';
+export type ToLetReportTargetType = 'post' | 'enquiry' | 'looking' | 'tips' | 'comment';
 export type ToLetReportStatus = 'open' | 'reviewed' | 'dismissed';
 export type ToLetSortOption = 'newest' | 'rent_asc' | 'rent_desc' | 'available_soon';
 

@@ -14,6 +14,7 @@ import {
   getOneActiveMessBlockMessage,
   isOneActiveMessError,
 } from '../lib/membershipPeriodEngine';
+import { fetchUserActiveMessLock } from '../lib/membershipPeriodService';
 import { createMess, isMessTimeoutError, MESS_CONSTRAINTS } from '../lib/messService';
 
 const MONTH_DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
@@ -82,6 +83,25 @@ export const CreateMessPage: React.FC = () => {
     submittingRef.current = true;
     setBusy(true);
     try {
+      if (activeMess) {
+        setErrorMessage(getOneActiveMessBlockMessage(activeMess.name, lang));
+        return;
+      }
+      const liveLock = await fetchUserActiveMessLock(user.uid).catch(() => ({
+        activeMessId: null,
+        activeMessName: null,
+      }));
+      if (liveLock.activeMessId) {
+        setErrorMessage(
+          getOneActiveMessBlockMessage(
+            liveLock.activeMessName ?? bi('বর্তমান মেস', 'current mess'),
+            lang
+          )
+        );
+        void refreshMesses(liveLock.activeMessId);
+        return;
+      }
+
       const displayName =
         profile?.name ||
         user.displayName ||
@@ -114,6 +134,24 @@ export const CreateMessPage: React.FC = () => {
           )
         );
         return;
+      }
+      const errCode = (err as { code?: string })?.code ?? '';
+      const errMsg = err instanceof Error ? err.message : '';
+      if (errCode === 'permission-denied' || errMsg.toLowerCase().includes('permission')) {
+        const lockAfterFail = await fetchUserActiveMessLock(user.uid).catch(() => ({
+          activeMessId: null,
+          activeMessName: null,
+        }));
+        if (lockAfterFail.activeMessId) {
+          setErrorMessage(
+            getOneActiveMessBlockMessage(
+              lockAfterFail.activeMessName ?? bi('বর্তমান মেস', 'current mess'),
+              lang
+            )
+          );
+          void refreshMesses(lockAfterFail.activeMessId);
+          return;
+        }
       }
       console.error('Create mess failed:', err);
       setErrorMessage(

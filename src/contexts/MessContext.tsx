@@ -35,6 +35,7 @@ import {
   applyPrimaryMessSelection,
   fetchUserMembershipPeriods,
   syncLegacyMembershipsOnLogin,
+  type PrimaryMessSelectionResult,
 } from '../lib/membershipPeriodService';
 
 interface MessContextValue {
@@ -62,7 +63,7 @@ interface MessContextValue {
   refreshMembers: (messId?: string) => Promise<void>;
   refreshRooms: (messId?: string) => Promise<void>;
   refreshPeriods: () => Promise<void>;
-  resolvePrimaryMess: (primaryMess: MessWithRole) => Promise<void>;
+  resolvePrimaryMess: (primaryMess: MessWithRole) => Promise<PrimaryMessSelectionResult>;
   patchLocalMess: (messId: string, patch: Partial<MessWithRole>) => void;
   upsertLocalMess: (mess: MessWithRole) => void;
 }
@@ -100,7 +101,14 @@ function getUrlMessParam(): string | null {
 }
 
 export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, profile, authReady, profileLoaded, updateLocalLastMessId } = useAuth();
+  const {
+    user,
+    profile,
+    authReady,
+    profileLoaded,
+    updateLocalLastMessId,
+    updateLocalActiveMessId,
+  } = useAuth();
   const [messes, setMesses] = useState<MessWithRole[]>([]);
   const [selectedMessId, setSelectedMessId] = useState<string | null>(null);
   const [members, setMembers] = useState<MessMember[]>([]);
@@ -136,7 +144,9 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const chooseMessId = useCallback(
     (list: MessWithRole[], explicitPrefer?: string): string | null => {
       if (list.length === 0) return null;
+      const activeList = list.filter((m) => m.myStatus === 'active' && !m.closed);
       const validIds = new Set(list.map((m) => m.id));
+      const activeIds = new Set(activeList.map((m) => m.id));
 
       if (explicitPrefer && validIds.has(explicitPrefer)) {
         return explicitPrefer;
@@ -147,21 +157,29 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return urlMess;
       }
 
-      const lastFromProfile = profileLastMessIdRef.current;
-      if (lastFromProfile && validIds.has(lastFromProfile)) {
-        return lastFromProfile;
+      const activeFromProfile = profileActiveMessIdRef.current;
+      if (activeFromProfile && activeIds.has(activeFromProfile)) {
+        return activeFromProfile;
       }
 
-      const activeFromProfile = profileActiveMessIdRef.current;
-      if (activeFromProfile && validIds.has(activeFromProfile)) {
-        return activeFromProfile;
+      const lastFromProfile = profileLastMessIdRef.current;
+      if (lastFromProfile && activeIds.has(lastFromProfile)) {
+        return lastFromProfile;
       }
 
       if (uid) {
         const localSaved = readLocalLastMessId(uid);
-        if (localSaved && validIds.has(localSaved)) {
+        if (localSaved && activeIds.has(localSaved)) {
           return localSaved;
         }
+      }
+
+      if (activeList.length > 0) {
+        return activeList[0].id;
+      }
+
+      if (lastFromProfile && validIds.has(lastFromProfile)) {
+        return lastFromProfile;
       }
 
       return list[0].id;
@@ -204,7 +222,14 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
           profileLastMessIdRef.current,
           readLocalLastMessId(uid),
         ];
-        const list = await fetchUserMesses(uid, fallbackIds);
+        const rawList = await fetchUserMesses(uid, fallbackIds);
+        const dedupedById = new Map<string, MessWithRole>();
+        for (const item of rawList) {
+          if (item?.id && !dedupedById.has(item.id)) {
+            dedupedById.set(item.id, item);
+          }
+        }
+        const list = Array.from(dedupedById.values());
         setMesses(list);
         setMessesError(null);
         const chosen = chooseMessId(list, preferMessId);
@@ -470,17 +495,39 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [uid]);
 
   const resolvePrimaryMess = useCallback(
-    async (primaryMess: MessWithRole) => {
-      if (!uid) return;
-      await applyPrimaryMessSelection({
+    async (primaryMess: MessWithRole): Promise<PrimaryMessSelectionResult> => {
+      if (!uid) {
+        return { archivedCount: 0, emptyDuplicateCount: 0, preservedDataCount: 0 };
+      }
+      const result = await applyPrimaryMessSelection({
         uid,
         primaryMess,
         allActiveMesses: multiActiveMesses,
       });
+
+      // Immediately update local refs, auth profile, and mess statuses so
+      // refreshMesses never sees a stale activeMessId or re-opens the modal.
+      profileActiveMessIdRef.current = primaryMess.id;
+      profileLastMessIdRef.current = primaryMess.id;
+      writeLocalLastMessId(uid, primaryMess.id);
+      updateLocalActiveMessId(primaryMess.id);
+      updateLocalLastMessId(primaryMess.id);
       setNeedsPrimarySelection(false);
+      setSelectedMessId(primaryMess.id);
+      setMesses((prev) =>
+        prev.map((m) =>
+          m.id === primaryMess.id
+            ? { ...m, myStatus: 'active' }
+            : m.myStatus === 'active'
+              ? { ...m, myStatus: 'left', closed: (m.memberCount ?? 1) <= 1 && m.myRole === 'manager' ? true : m.closed }
+              : m
+        )
+      );
+
       await refreshMesses(primaryMess.id);
+      return result;
     },
-    [uid, multiActiveMesses, refreshMesses]
+    [uid, multiActiveMesses, refreshMesses, updateLocalActiveMessId, updateLocalLastMessId]
   );
 
   const value = useMemo<MessContextValue>(

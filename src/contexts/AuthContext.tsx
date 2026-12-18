@@ -41,6 +41,7 @@ interface AuthContextValue {
   setPasswordForGoogleUser: (newPassword: string) => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   updateLocalLastMessId: (messId: string | undefined) => void;
+  updateLocalActiveMessId: (messId: string | null | undefined) => void;
   logout: () => Promise<void>;
 }
 
@@ -69,8 +70,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const handleUser = async (firebaseUser: User | null) => {
       if (!active) return;
 
-      // Never flip authReady with a premature null while persisted session is still hydrating
-      if (!firebaseUser && !initialSettled) {
+      // Never drop an active session on a premature/transient null event
+      if (!firebaseUser && (!initialSettled || auth.currentUser)) {
         return;
       }
 
@@ -78,6 +79,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setProviderFlags(computeProviders(firebaseUser));
 
       if (!firebaseUser) {
+        if (typeof window !== 'undefined') {
+          const currentPath = `${window.location.pathname}${window.location.search}`;
+          if (currentPath.startsWith('/app') || currentPath.startsWith('/join/')) {
+            try {
+              sessionStorage.setItem('mm_post_login_redirect', currentPath);
+            } catch {
+              // Ignore storage restriction
+            }
+          }
+        }
         setProfile(null);
         setProfileLoaded(true);
         setAuthReady(true);
@@ -149,6 +160,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const updateLocalLastMessId = useCallback((messId: string | undefined) => {
     setProfile((prev) => (prev ? { ...prev, lastMessId: messId } : prev));
+  }, []);
+
+  const updateLocalActiveMessId = useCallback((messId: string | null | undefined) => {
+    setProfile((prev) => (prev ? { ...prev, activeMessId: messId ?? undefined } : prev));
   }, []);
 
   const signInWithGoogle = useCallback(async (loginHint?: string): Promise<User> => {
@@ -264,6 +279,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setPasswordForGoogleUser,
       changePassword,
       updateLocalLastMessId,
+      updateLocalActiveMessId,
       logout,
     }),
     [
@@ -281,6 +297,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setPasswordForGoogleUser,
       changePassword,
       updateLocalLastMessId,
+      updateLocalActiveMessId,
       logout,
     ]
   );

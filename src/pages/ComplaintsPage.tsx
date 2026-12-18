@@ -280,7 +280,7 @@ export const ComplaintsPage: React.FC = () => {
   }, [initialUrgentFilter, loading, tickets]);
 
   if (authReady && !user) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
   const handleOpenRaise = () => {

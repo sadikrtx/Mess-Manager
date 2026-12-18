@@ -12,6 +12,7 @@ import {
   ChevronRight,
   ClipboardList,
   Clock,
+  Compass,
   ExternalLink,
   FileText,
   History,
@@ -2540,6 +2541,60 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
     />
   ) : null;
 
+  // 8b. মেস ফিড (Feed Core Card: To-Let + Looking + Tips)
+  const renderFeedCard = (
+    <section className="rounded-2xl bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white shadow-soft p-4 sm:p-5">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start gap-3 min-w-0">
+          <span className="w-10 h-10 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+            <Compass className="w-5 h-5 text-[#FDBA74]" />
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-bold leading-snug">
+                {bi('মেস ফিড', 'Mess Feed')}
+              </h2>
+              <span className="rounded-md bg-[#F97316] px-2 py-0.5 text-[10px] font-bold text-white">
+                {bi('সিট ও টিপস', 'Seats & Tips')}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-white/85">
+              {isActiveManager
+                ? bi(
+                    'এলাকার খালি সিট, "সিট খুঁজছি" পোস্ট ও ম্যানেজার টিপস দেখুন',
+                    'Browse vacant seats, looking posts & share manager tips'
+                  )
+                : bi(
+                    'এলাকার খালি সিট/রুম খুঁজুন অথবা ব্যক্তিগতভাবে "সিট খুঁজছি" পোস্ট দিন',
+                    'Browse nearby vacant seats or privately post seat requests'
+                  )}
+            </p>
+          </div>
+        </div>
+      </div>
+      <div className="mt-3.5 flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => navigate(`/app/feed${messQuery}`)}
+          className="min-h-[40px] flex-1 rounded-xl bg-white text-[#063D27] hover:bg-[#EAF4EE] px-4 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+        >
+          <span>{bi('ফিড খুলুন', 'Open Feed')}</span>
+          <ChevronRight className="w-4 h-4" />
+        </button>
+        {isActiveManager && !mess.deactivated && (
+          <button
+            type="button"
+            onClick={() => navigate(`/app/to-let${messQuery}`)}
+            className="min-h-[40px] rounded-xl bg-white/15 border border-white/25 hover:bg-white/20 text-white px-3.5 text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>{bi('সিট পোস্ট', 'Post Seat')}</span>
+          </button>
+        )}
+      </div>
+    </section>
+  );
+
   // 9. Quick Links Grid (small icon tiles)
   const renderQuickLinks = (
     <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-4">
@@ -2588,6 +2643,7 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
         {renderActivePollCard}
         {renderUpcomingMeetingCard}
         {renderInviteCard}
+        {renderFeedCard}
         {renderQuickLinks}
       </div>
 
@@ -2617,6 +2673,7 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
             {renderActivePollCard}
             {renderUpcomingMeetingCard}
             {renderInviteCard}
+            {renderFeedCard}
           </div>
         </div>
       </div>

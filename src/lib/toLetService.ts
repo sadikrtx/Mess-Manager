@@ -188,8 +188,14 @@ function mapToLetReport(id: string, raw: Record<string, unknown>): ToLetReport {
   const statusRaw = String(raw.status ?? 'open');
   const status: ToLetReportStatus =
     statusRaw === 'reviewed' || statusRaw === 'dismissed' ? statusRaw : 'open';
+  const targetTypeRaw = String(raw.targetType ?? 'post');
   const targetType: ToLetReportTargetType =
-    raw.targetType === 'enquiry' ? 'enquiry' : 'post';
+    targetTypeRaw === 'enquiry' ||
+    targetTypeRaw === 'looking' ||
+    targetTypeRaw === 'tips' ||
+    targetTypeRaw === 'comment'
+      ? targetTypeRaw
+      : 'post';
   return {
     id,
     targetType,

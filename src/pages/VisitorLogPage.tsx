@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
@@ -62,6 +62,7 @@ export const VisitorLogPage: React.FC = () => {
   const { lang, bi, t } = usePreferences();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [entries, setEntries] = useState<VisitorLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -168,7 +169,7 @@ export const VisitorLogPage: React.FC = () => {
   }, [filteredEntries]);
 
   if (authReady && !user) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
   const canManageEntry = (entry: VisitorLogEntry): boolean => {

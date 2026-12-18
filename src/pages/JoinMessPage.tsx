@@ -365,6 +365,35 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
     setActionError(null);
 
     try {
+      // Proactive one-active-mess guard before any join request/write
+      if (activeMess && activeMess.id !== invite.messId) {
+        setActionError(getOneActiveMessBlockMessage(activeMess.name, lang));
+        return;
+      }
+      if (activeLock.activeMessId && activeLock.activeMessId !== invite.messId) {
+        setActionError(
+          getOneActiveMessBlockMessage(
+            activeLock.activeMessName ?? bi('বর্তমান মেস', 'current mess'),
+            lang
+          )
+        );
+        return;
+      }
+      const liveLock = await fetchUserActiveMessLock(user.uid).catch(() => ({
+        activeMessId: null,
+        activeMessName: null,
+      }));
+      if (liveLock.activeMessId && liveLock.activeMessId !== invite.messId) {
+        setActiveLock(liveLock);
+        setActionError(
+          getOneActiveMessBlockMessage(
+            liveLock.activeMessName ?? bi('বর্তমান মেস', 'current mess'),
+            lang
+          )
+        );
+        return;
+      }
+
       const freshInvite = await lookupInviteByCode(invite.code);
       if (!freshInvite || !freshInvite.active) {
         setInvite(null);
@@ -466,7 +495,27 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
         );
         return;
       }
-      if (err instanceof Error && err.message && !err.message.toLowerCase().includes('permission')) {
+      const errCode = (err as { code?: string })?.code ?? '';
+      const errMsg = err instanceof Error ? err.message : '';
+      const isPermDenied =
+        errCode === 'permission-denied' || errMsg.toLowerCase().includes('permission');
+      if (isPermDenied && user && invite) {
+        const lockAfterFail = await fetchUserActiveMessLock(user.uid).catch(() => ({
+          activeMessId: null,
+          activeMessName: null,
+        }));
+        if (lockAfterFail.activeMessId && lockAfterFail.activeMessId !== invite.messId) {
+          setActiveLock(lockAfterFail);
+          setActionError(
+            getOneActiveMessBlockMessage(
+              lockAfterFail.activeMessName ?? bi('বর্তমান মেস', 'current mess'),
+              lang
+            )
+          );
+          return;
+        }
+      }
+      if (err instanceof Error && err.message && !isPermDenied) {
         setActionError(err.message);
         return;
       }
@@ -503,6 +552,25 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
     setActionError(null);
 
     try {
+      if (activeMess && activeMess.id !== claimPreview.messId) {
+        setActionError(getOneActiveMessBlockMessage(activeMess.name, lang));
+        return;
+      }
+      const liveLock = await fetchUserActiveMessLock(user.uid).catch(() => ({
+        activeMessId: null,
+        activeMessName: null,
+      }));
+      if (liveLock.activeMessId && liveLock.activeMessId !== claimPreview.messId) {
+        setActiveLock(liveLock);
+        setActionError(
+          getOneActiveMessBlockMessage(
+            liveLock.activeMessName ?? bi('বর্তমান মেস', 'current mess'),
+            lang
+          )
+        );
+        return;
+      }
+
       // Re-verify claim code is still unused and unexpired right before claiming
       const freshClaim = await lookupClaimCode(claimPreview.code);
       if (!freshClaim || !isClaimCodeUsable(freshClaim)) {
@@ -574,6 +642,26 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
           )
         );
         return;
+      }
+      const errCode = (err as { code?: string })?.code ?? '';
+      const errMsg = err instanceof Error ? err.message : '';
+      const isPermDenied =
+        errCode === 'permission-denied' || errMsg.toLowerCase().includes('permission');
+      if (isPermDenied && user && claimPreview) {
+        const lockAfterFail = await fetchUserActiveMessLock(user.uid).catch(() => ({
+          activeMessId: null,
+          activeMessName: null,
+        }));
+        if (lockAfterFail.activeMessId && lockAfterFail.activeMessId !== claimPreview.messId) {
+          setActiveLock(lockAfterFail);
+          setActionError(
+            getOneActiveMessBlockMessage(
+              lockAfterFail.activeMessName ?? bi('বর্তমান মেস', 'current mess'),
+              lang
+            )
+          );
+          return;
+        }
       }
       console.error('Claim offline record failed:', err);
       setActionError(
