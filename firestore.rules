@@ -1901,7 +1901,8 @@ service cloud.firestore {
         && canUpdateUserProfile(userId);
       allow delete: if isOwner(userId) && isUserActive(userId);
       match /memberships/{mid} {
-        allow read: if ownOrPlat(userId);
+        allow get: if ownOrPlat(userId);
+        allow list: if isOwner(userId);
         allow create: if signedIn()
           && validUserMembership(inc(), mid)
           && memberAfter(mid, userId).role == inc().role
@@ -1923,7 +1924,8 @@ service cloud.firestore {
         allow delete: if isOwner(userId) && isUserActive(userId);
       }
       match /membershipPeriods/{pid} {
-        allow read: if ownOrPlat(userId);
+        allow get: if ownOrPlat(userId);
+        allow list: if isOwner(userId);
         allow create: if signedIn()
           && strRange(pid, 1, 128)
           && validMembershipPeriod(inc(), userId)

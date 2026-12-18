@@ -3,7 +3,9 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
+  getDocsFromServer,
   increment,
   limit,
   query,
@@ -865,24 +867,69 @@ export async function fetchUserMesses(
   uid: string,
   fallbackMessIds: ReadonlyArray<string | null | undefined> = []
 ): Promise<MessWithRole[]> {
+  // [mess-loader] v2 server-first: persistent IndexedDB cache can serve a
+  // stale/empty membership list after archive writes, which trapped users
+  // on the load-error screen. Critical loader reads go to the server
+  // first and only fall back to cache when the server is unreachable.
   const membershipsPath = `users/${uid}/memberships`;
   const membershipIdSet = new Set<string>();
   let listError: unknown = null;
+  const errCode = (e: unknown) =>
+    (e as { code?: string })?.code ?? String(e);
 
-  try {
-    const snap = await getDocs(
-      query(collection(db, 'users', uid, 'memberships'), limit(50))
-    );
-    for (const d of snap.docs) {
+  const collectIds = (docs: ReadonlyArray<{ id: string; data: () => Record<string, unknown> }>) => {
+    for (const d of docs) {
       if (d.id) membershipIdSet.add(d.id);
       const docMessId = d.data()?.messId;
       if (typeof docMessId === 'string' && docMessId.trim()) {
         membershipIdSet.add(docMessId.trim());
       }
     }
+  };
+
+  try {
+    const snap = await getDocsFromServer(
+      query(collection(db, 'users', uid, 'memberships'), limit(50))
+    );
+    collectIds(snap.docs);
   } catch (error) {
-    listError = error;
-    console.warn('Could not list memberships subcollection, trying fallback pointers:', error);
+    console.error('[mess-loader] memberships list (server) failed:', errCode(error), error);
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'users', uid, 'memberships'), limit(50))
+      );
+      collectIds(snap.docs);
+    } catch (cacheError) {
+      listError = cacheError;
+      console.error('[mess-loader] memberships list (cache) failed:', errCode(cacheError), cacheError);
+    }
+  }
+
+  // Discovery fallbacks: membershipPeriods + the user doc pointers.
+  // Tolerates legacy accounts whose memberships pointer docs are missing
+  // or were archived by a partially-completed primary-mess switch.
+  try {
+    const periodsSnap = await getDocsFromServer(
+      query(collection(db, 'users', uid, 'membershipPeriods'), limit(100))
+    );
+    for (const d of periodsSnap.docs) {
+      const mid = d.data()?.messId;
+      if (typeof mid === 'string' && mid.trim()) membershipIdSet.add(mid.trim());
+    }
+  } catch (error) {
+    console.warn('[mess-loader] membershipPeriods discovery failed:', errCode(error));
+  }
+  try {
+    const userSnap = await getDocFromServer(doc(db, 'users', uid));
+    if (userSnap.exists()) {
+      const data = userSnap.data() as Record<string, unknown>;
+      for (const key of ['activeMessId', 'lastMessId']) {
+        const v = data[key];
+        if (typeof v === 'string' && v.trim()) membershipIdSet.add(v.trim());
+      }
+    }
+  } catch (error) {
+    console.warn('[mess-loader] user doc discovery failed:', errCode(error));
   }
 
   const candidateIds = new Set<string>(membershipIdSet);
@@ -900,17 +947,29 @@ export async function fetchUserMesses(
   }
 
   let readErrors = 0;
+  const readDocServerFirst = async (ref: ReturnType<typeof doc>) => {
+    try {
+      return await getDocFromServer(ref);
+    } catch (error) {
+      console.warn('[mess-loader] server read failed, trying cache:', ref.path, errCode(error));
+      return getDoc(ref);
+    }
+  };
   const results = await Promise.all(
     Array.from(candidateIds).map(async (messId): Promise<MessWithRole | null> => {
       try {
-        // Read member doc first so rules checks on messes/{mid} see crisp auth context;
-        // never auto-delete users/{uid}/memberships/{mid} on a cache miss or transient error!
         const [messSnap, memberSnap] = await Promise.all([
-          getDoc(doc(db, 'messes', messId)),
-          getDoc(doc(db, 'messes', messId, 'members', uid)),
+          readDocServerFirst(doc(db, 'messes', messId)),
+          readDocServerFirst(doc(db, 'messes', messId, 'members', uid)),
         ]);
 
         if (!messSnap.exists() || !memberSnap.exists()) {
+          console.warn(
+            '[mess-loader] candidate skipped (missing doc):',
+            messId,
+            'messExists=', messSnap.exists(),
+            'memberExists=', memberSnap.exists()
+          );
           return null;
         }
 
@@ -929,7 +988,9 @@ export async function fetchUserMesses(
             status: normalizedMember.status,
             joinDate: normalizedMember.joinDate || getTodayDhakaYMD(),
             leaveDate: normalizedMember.leaveDate ?? null,
-          }).catch(() => {});
+          }).catch((err) => {
+            console.warn('[mess-loader] pointer self-heal failed:', messId, errCode(err));
+          });
         }
 
         return {
@@ -979,7 +1040,7 @@ export async function fetchUserMesses(
         };
       } catch (err) {
         readErrors += 1;
-        console.warn(`Failed loading mess ${messId}:`, err);
+        console.error('[mess-loader] candidate read failed:', messId, errCode(err), err);
         return null;
       }
     })
@@ -988,7 +1049,6 @@ export async function fetchUserMesses(
   const valid = results
     .filter((item): item is MessWithRole => item !== null)
     .sort((a, b) => {
-      // Active messes first, then left messes; newest created first within each group
       if (a.myStatus !== b.myStatus) {
         return a.myStatus === 'active' ? -1 : 1;
       }
@@ -997,7 +1057,18 @@ export async function fetchUserMesses(
       return tb - ta;
     });
 
-  if (valid.length === 0 && (listError || (membershipIdSet.size > 0 && readErrors === candidateIds.size))) {
+  console.info(
+    '[mess-loader] done: candidates=', candidateIds.size,
+    'valid=', valid.length,
+    'readErrors=', readErrors,
+    'listError=', listError ? errCode(listError) : null
+  );
+
+  // Only surface the load-error screen when reads actually errored and
+  // nothing valid was found. Candidates that simply no longer exist
+  // (archived duplicates) must not trap the user: return empty so
+  // onboarding / join recovery is reachable.
+  if (valid.length === 0 && readErrors > 0 && readErrors >= candidateIds.size) {
     handleFirestoreError(
       listError ?? new Error('Failed to load memberships'),
       OperationType.LIST,
