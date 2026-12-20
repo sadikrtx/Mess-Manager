@@ -417,6 +417,11 @@ export const MessChatPage: React.FC = () => {
     [members]
   );
 
+  const totalActiveMembersCount = useMemo(
+    () => members.filter((m) => m.status === 'active').length,
+    [members]
+  );
+
   const filteredMentionCandidates = useMemo<MentionCandidate[]>(() => {
     if (mentionQuery === null) return [];
     const q = mentionQuery.trim().toLowerCase();
@@ -1194,7 +1199,15 @@ export const MessChatPage: React.FC = () => {
               </h1>
               <p className="text-xs font-medium text-[#5B6B62] truncate tabular-nums">
                 {selectedMess.name} ·{' '}
-                {bi(`${activeChatCount} জন সদস্য`, `${activeChatCount} active`)}
+                {totalActiveMembersCount > activeChatCount
+                  ? bi(
+                      `${totalActiveMembersCount} জন সদস্য (${activeChatCount} চ্যাটে)`,
+                      `${totalActiveMembersCount} members (${activeChatCount} in chat)`
+                    )
+                  : bi(
+                      `${totalActiveMembersCount} জন সদস্য`,
+                      `${totalActiveMembersCount} members`
+                    )}
               </p>
             </div>
           </div>

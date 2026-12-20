@@ -31,9 +31,22 @@ export type PlatformStaffRole = 'manager' | 'support';
 
 export const ADMIN_ROLE_LABELS: Record<PlatformAdminRole, string> = {
   super_admin: 'সুপার অ্যাডমিন',
-  manager: 'ব্যবস্থাপক',
-  support: 'সহায়ক',
+  manager: 'মডারেটর',
+  support: 'সাপোর্ট',
 };
+
+export const ADMIN_ROLE_LABELS_EN: Record<PlatformAdminRole, string> = {
+  super_admin: 'Super Admin',
+  manager: 'Moderator',
+  support: 'Support',
+};
+
+export function getAdminRoleLabel(
+  role: PlatformAdminRole,
+  lang: 'bn' | 'en' = 'bn'
+): string {
+  return lang === 'en' ? ADMIN_ROLE_LABELS_EN[role] : ADMIN_ROLE_LABELS[role];
+}
 
 export function normalizeAdminEmail(email?: string | null): string {
   return (email ?? '').trim().toLowerCase();
@@ -48,14 +61,25 @@ export function isSuperAdminEmail(email?: string | null): boolean {
 }
 
 /**
- * Partially masks an email for display in Staff & Security (e.g. "ow***@example.com").
+ * Partially masks an email for display (e.g. "ow***@example.com").
  */
 export function maskEmailForDisplay(email: string): string {
   const trimmed = email.trim();
+  if (!trimmed) return '—';
   const atIdx = trimmed.indexOf('@');
   if (atIdx <= 0) return '***';
   const local = trimmed.slice(0, atIdx);
   const domain = trimmed.slice(atIdx + 1);
   const visible = local.length <= 2 ? local.slice(0, 1) : local.slice(0, 2);
   return `${visible}***@${domain}`;
+}
+
+/**
+ * Partially masks a phone number so admin views never reveal full personal numbers.
+ */
+export function maskPhoneForDisplay(phone?: string | null): string {
+  const digits = (phone ?? '').replace(/[^\d+]/g, '');
+  if (!digits) return 'তথ্য নেই';
+  if (digits.length <= 5) return '***';
+  return `${digits.slice(0, 3)}****${digits.slice(-3)}`;
 }

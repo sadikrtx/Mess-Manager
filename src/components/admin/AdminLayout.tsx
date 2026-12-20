@@ -8,6 +8,7 @@ import {
   LogOut,
   Megaphone,
   Menu,
+  Server,
   ShieldCheck,
   Users,
   X,
@@ -16,8 +17,8 @@ import { usePreferences } from '../../contexts/PreferencesContext';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { bi, UI_PHRASE_EN_MAP } from '../../lib/i18n';
 import {
-  ADMIN_ROLE_LABELS,
   APP_VERSION,
+  getAdminRoleLabel,
   type PlatformAdminRole,
 } from '../../lib/adminConfig';
 import {
@@ -36,7 +37,8 @@ export type AdminTabId =
   | 'to-let'
   | 'broadcasts'
   | 'app-update'
-  | 'staff';
+  | 'staff'
+  | 'system';
 
 export interface AdminNavItem {
   id: AdminTabId;
@@ -93,6 +95,12 @@ export const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
     icon: ShieldCheck,
     requiresSuperAdmin: true,
   },
+  {
+    id: 'system',
+    label: 'সিস্টেম',
+    shortLabel: 'সিস্টেম',
+    icon: Server,
+  },
 ];
 
 interface AdminLayoutProps {
@@ -121,8 +129,11 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const lastTouchRef = useRef<number>(Date.now());
 
-  const localizeItem = (label: string) =>
-    lang === 'en' ? (UI_PHRASE_EN_MAP[label] ?? label) : label;
+  const localizeItem = (label: string) => {
+    if (lang !== 'en') return label;
+    if (label === 'সিস্টেম') return 'System';
+    return UI_PHRASE_EN_MAP[label] ?? label;
+  };
 
   const visibleItems = ADMIN_NAV_ITEMS.filter((item) => {
     if (item.requiresSuperAdmin && !canManageStaff(adminRole)) return false;
@@ -174,7 +185,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   };
 
   return (
-    <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col lg:flex-row">
+    <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] dark:bg-[#0D1612] text-[#14201A] dark:text-[#ECF3EE] flex flex-col lg:flex-row">
       {/* Desktop Left Sidebar */}
       <aside className="hidden lg:flex lg:flex-col w-64 shrink-0 bg-[#063D27] text-white sticky top-[var(--env-bar-height)] h-[calc(100dvh-var(--env-bar-height))]">
         <div className="p-5 border-b border-white/10 space-y-2.5">
@@ -194,7 +205,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
           <div className="rounded-xl bg-white/10 px-3 py-2 space-y-0.5">
             <div className="text-[11px] font-bold text-[#FDBA74]">
-              {ADMIN_ROLE_LABELS[adminRole]}
+              {getAdminRoleLabel(adminRole, lang)}
             </div>
             <div className="text-xs text-white/85 truncate" title={adminEmail}>
               {adminEmail}
@@ -252,7 +263,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
               {currentItem ? localizeItem(currentItem.label) : t('admin.portal')}
             </div>
             <div className="text-[11px] text-[#FDBA74] font-semibold truncate">
-              {ADMIN_ROLE_LABELS[adminRole]}
+              {getAdminRoleLabel(adminRole, lang)}
             </div>
           </div>
         </div>
@@ -359,7 +370,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       {/* Mobile Bottom Nav */}
       <nav
         aria-label={t('admin.portal')}
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#E3E9E4] px-1 py-1.5 flex items-center justify-around"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white dark:bg-[#13201A] border-t border-[#E3E9E4] dark:border-[#24372E] px-1 py-1.5 flex items-center justify-around"
       >
         {visibleItems.slice(0, 5).map(({ id, shortLabel, icon: Icon }) => {
           const active = activeTab === id;

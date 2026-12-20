@@ -4,6 +4,7 @@ import { BrandLogo } from './BrandLogo';
 
 interface ErrorBoundaryState {
   hasError: boolean;
+  isSyncCrash: boolean;
 }
 
 export class ErrorBoundary extends React.Component<
@@ -12,11 +13,14 @@ export class ErrorBoundary extends React.Component<
 > {
   constructor(props: { children: React.ReactNode }) {
     super(props);
-    this.state = { hasError: false };
+    this.state = { hasError: false, isSyncCrash: false };
   }
 
-  static getDerivedStateFromError(): ErrorBoundaryState {
-    return { hasError: true };
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    const msg = error?.message || '';
+    const isSyncCrash =
+      msg.includes('INTERNAL ASSERTION FAILED') && msg.includes('FIRESTORE');
+    return { hasError: true, isSyncCrash };
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
@@ -45,8 +49,21 @@ export class ErrorBoundary extends React.Component<
             <AlertTriangle className="w-6 h-6" />
           </div>
           <h1 className="text-lg font-bold text-[#14201A]">
-            {isEn ? 'Something went wrong.' : 'কিছু একটা সমস্যা হয়েছে।'}
+            {this.state.isSyncCrash
+              ? isEn
+                ? 'Live sync paused. Please reload.'
+                : 'লাইভ সিঙ্ক সাময়িকভাবে আটকে গেছে।'
+              : isEn
+                ? 'Something went wrong.'
+                : 'কিছু একটা সমস্যা হয়েছে।'}
           </h1>
+          {this.state.isSyncCrash && (
+            <p className="mt-2 text-xs text-[#5B6B62]">
+              {isEn
+                ? 'Reload to reconnect cleanly. Your saved data is safe.'
+                : 'পুনরায় সংযুক্ত হতে পেইজ রিলোড করুন। আপনার সংরক্ষিত ডেটা নিরাপদ আছে।'}
+            </p>
+          )}
           <button
             type="button"
             onClick={() => window.location.reload()}

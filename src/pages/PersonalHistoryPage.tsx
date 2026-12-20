@@ -27,6 +27,15 @@ import {
   type PersonalTimelineEntry,
 } from '../lib/personalHistoryEngine';
 import { fetchPersonalCrossMessHistory } from '../lib/personalHistoryService';
+import { UserPerformanceReportCard } from '../components/PerformanceReportCard';
+import type {
+  PerformanceDisputeRecord,
+  UserPerformanceMetrics,
+} from '../lib/performanceReportEngine';
+import {
+  regenerateMyPerformanceReport,
+  subscribeMyPerformanceDisputes,
+} from '../lib/performanceReportService';
 
 const MiniTrendSvg: React.FC<{
   points: ReadonlyArray<{ label: string; value: number; sub?: string }>;
@@ -103,6 +112,9 @@ export const PersonalHistoryPage: React.FC = () => {
   const [monthlyPoints, setMonthlyPoints] = useState<PersonalMonthPoint[]>([]);
   const [analytics, setAnalytics] = useState<PersonalCrossMessAnalytics | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [perfReport, setPerfReport] = useState<UserPerformanceMetrics | null>(null);
+  const [perfRefreshing, setPerfRefreshing] = useState(false);
+  const [perfDisputes, setPerfDisputes] = useState<PerformanceDisputeRecord[]>([]);
 
   // Cross-mess comparison pickers (month/period keys)
   const [compareA, setCompareA] = useState<string>('');
@@ -153,6 +165,55 @@ export const PersonalHistoryPage: React.FC = () => {
       cancelled = true;
     };
   }, [user?.uid, messesLoading, messes.length, membershipPeriods.length, lang]);
+
+  useEffect(() => {
+    if (!user?.uid) {
+      setPerfDisputes([]);
+      return;
+    }
+    return subscribeMyPerformanceDisputes(user.uid, setPerfDisputes);
+  }, [user?.uid]);
+
+  useEffect(() => {
+    if (!user?.uid || messesLoading) return;
+    let cancelled = false;
+    regenerateMyPerformanceReport({
+      uid: user.uid,
+      userName: displayName,
+      messes,
+      periods: membershipPeriods,
+      lang,
+    })
+      .then((res) => {
+        if (!cancelled) setPerfReport(res);
+      })
+      .catch((err) => {
+        console.error('Performance report generation failed:', err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.uid, messesLoading, messes.length, membershipPeriods.length, lang, displayName]);
+
+  const handleRefreshPerfReport = async () => {
+    if (!user?.uid || perfRefreshing) return;
+    setPerfRefreshing(true);
+    try {
+      const fresh = await regenerateMyPerformanceReport({
+        uid: user.uid,
+        userName: displayName,
+        messes,
+        periods: membershipPeriods,
+        lang,
+      });
+      setPerfReport(fresh);
+      showToast(bi('রিপোর্ট পুনরায় যাচাই হয়েছে ✓', 'Report regenerated ✓'));
+    } catch {
+      showToast(bi('রিপোর্ট রিফ্রেশ করা যায়নি।', 'Could not refresh report.'), 'error');
+    } finally {
+      setPerfRefreshing(false);
+    }
+  };
 
   const compareResult = useMemo(() => {
     if (!compareA || !compareB || compareA === compareB) return null;
@@ -246,24 +307,45 @@ export const PersonalHistoryPage: React.FC = () => {
         )}
 
         {!loading && !error && analytics && !analytics.hasAnyHistory && (
-          <section className="rounded-3xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] shadow-soft p-8 text-center space-y-3">
-            <div className="w-14 h-14 rounded-2xl bg-[#EAF4EE] dark:bg-[#172B21] text-[#0B5D3B] mx-auto flex items-center justify-center">
-              <History className="w-7 h-7" />
-            </div>
-            <h2 className="text-lg font-bold">
-              {bi('এখনো কোনো মেসের ইতিহাস নেই', 'No mess history yet')}
-            </h2>
-            <p className="text-sm text-[#5B6B62] dark:text-[#9CB0A5] max-w-md mx-auto">
-              {bi(
-                'আপনি যখন মেসে যোগ দেবেন বা মাস শেষ করবেন, তখন এখানে আপনার আসল মিল রেট, খরচ ও সময়কালের টাইমলাইন দেখা যাবে।',
-                'Once you join a mess and record meals or deposits, your personal timeline and real trends will appear here.'
-              )}
-            </p>
-          </section>
+          <>
+            {perfReport && (
+              <UserPerformanceReportCard
+                report={perfReport}
+                mode="owner"
+                defaultExpanded
+                refreshing={perfRefreshing}
+                onRefresh={handleRefreshPerfReport}
+                disputes={perfDisputes}
+              />
+            )}
+            <section className="rounded-3xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] shadow-soft p-8 text-center space-y-3">
+              <div className="w-14 h-14 rounded-2xl bg-[#EAF4EE] dark:bg-[#172B21] text-[#0B5D3B] mx-auto flex items-center justify-center">
+                <History className="w-7 h-7" />
+              </div>
+              <h2 className="text-lg font-bold">
+                {bi('এখনো কোনো মেসের ইতিহাস নেই', 'No mess history yet')}
+              </h2>
+              <p className="text-sm text-[#5B6B62] dark:text-[#9CB0A5] max-w-md mx-auto">
+                {bi(
+                  'আপনি যখন মেসে যোগ দেবেন বা মাস শেষ করবেন, তখন এখানে আপনার আসল মিল রেট, খরচ ও সময়কালের টাইমলাইন দেখা যাবে।',
+                  'Once you join a mess and record meals or deposits, your personal timeline and real trends will appear here.'
+                )}
+              </p>
+            </section>
+          </>
         )}
 
         {!loading && !error && analytics && analytics.hasAnyHistory && (
           <>
+            {perfReport && (
+              <UserPerformanceReportCard
+                report={perfReport}
+                mode="owner"
+                refreshing={perfRefreshing}
+                onRefresh={handleRefreshPerfReport}
+                disputes={perfDisputes}
+              />
+            )}
             {/* Distinct Personal Journey Hero Banner */}
             <section className="rounded-3xl bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white p-6 shadow-soft space-y-4">
               <div className="flex items-start justify-between gap-3">

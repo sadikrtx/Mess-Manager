@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
+  BadgeCheck,
   BedDouble,
   CalendarDays,
   Scale,
@@ -26,6 +27,7 @@ import {
   Search,
   Settings,
   ShoppingBasket,
+  Siren,
   SlidersHorizontal,
   User,
   UserCheck,
@@ -35,6 +37,9 @@ import {
   Vote,
   Wallet,
   Wrench,
+  ChefHat,
+  Droplets,
+  Zap,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
@@ -352,8 +357,16 @@ export const MoreTabView: React.FC = () => {
             <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
               <SlidersHorizontal className="w-5 h-5" />
             </span>
-            <span className="block text-[15px] font-bold text-[#14201A]">
-              {t('settings.title')}
+            <span className="flex items-center gap-2 min-w-0">
+              <span className="block text-[15px] font-bold text-[#14201A]">
+                {t('settings.title')}
+              </span>
+              {profile?.phoneVerified && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-[#0B5D3B] text-white px-2 py-0.5 text-[10px] font-bold shrink-0">
+                  <BadgeCheck className="w-3 h-3" />
+                  <span>{bi('মোবাইল যাচাইকৃত', 'Verified')}</span>
+                </span>
+              )}
             </span>
           </span>
           <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
@@ -378,6 +391,51 @@ export const MoreTabView: React.FC = () => {
                 </span>
                 <span className="block text-xs font-medium text-[#5B6B62]">
                   {bi('আমার হিসাব, মিল, বাজার ও জমা', 'My balance, meals, bazar & deposits')}
+                </span>
+              </span>
+            </span>
+            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+          </button>
+
+          {selectedMess.verified && (
+            <div className="px-5 py-2.5 bg-[#EAF4EE]/70 flex items-center gap-2 text-xs text-[#063D27] font-semibold">
+              <BadgeCheck className="w-4 h-4 text-[#0B5D3B] shrink-0" />
+              <span>{bi('অ্যাডমিন যাচাইকৃত মেস (Verified Mess)', 'Admin Verified Mess')}</span>
+            </div>
+          )}
+          {!selectedMess.verified && selectedMess.verifiedReason && isActiveManager && (
+            <div className="px-5 py-2.5 bg-[#FFF7ED] flex items-start gap-2 text-xs text-[#9A3412]">
+              <AlertCircle className="w-4 h-4 text-[#F97316] shrink-0 mt-0.5" />
+              <span>
+                <strong>{bi('মেস যাচাইকৃত ব্যাজ বাতিল:', 'Verified badge revoked:')}</strong>{' '}
+                {selectedMess.verifiedReason}
+              </span>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              const target =
+                !isActiveManager && myMemberDoc
+                  ? `/app/members/${myMemberDoc.id}${messQuery}#agreement`
+                  : `/app/members${messQuery}`;
+              navigate(target);
+            }}
+            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+                <FileText className="w-5 h-5" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[15px] font-bold text-[#14201A]">
+                  {bi('ডিজিটাল চুক্তিপত্র', 'Digital Agreements')}
+                </span>
+                <span className="block text-xs font-medium text-[#5B6B62]">
+                  {isActiveManager
+                    ? bi('সদস্যদের ভাড়া ও নিয়মের চুক্তি ও PDF', 'Member terms, confirmations & PDF')
+                    : bi('আপনার চুক্তিপত্র দেখুন ও নিশ্চিত করুন', 'Review & confirm your agreement')}
                 </span>
               </span>
             </span>
@@ -724,6 +782,32 @@ export const MoreTabView: React.FC = () => {
           {selectedMess.myStatus === 'active' && !selectedMess.deactivated && (
             <button
               type="button"
+              onClick={() => navigate(`/app/emergency${messQuery}`)}
+              className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-[#FEF2F2] text-[#DC2626] flex items-center justify-center shrink-0">
+                  <Siren className="w-5 h-5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[15px] font-bold text-[#14201A]">
+                    {bi('জরুরি সাহায্য ও তথ্য', 'Emergency Help & Contacts')}
+                  </span>
+                  <span className="block text-xs font-medium text-[#5B6B62]">
+                    {bi(
+                      'SOS সতর্কবার্তা, জরুরি যোগাযোগ, অসুস্থ ছুটি ও হাসপাতাল নম্বর',
+                      'SOS alert, emergency contacts, sick leave & hospital numbers'
+                    )}
+                  </span>
+                </span>
+              </span>
+              <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+            </button>
+          )}
+
+          {selectedMess.myStatus === 'active' && !selectedMess.deactivated && (
+            <button
+              type="button"
               onClick={() => navigate(`/app/visitor-log${messQuery}`)}
               className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
             >
@@ -774,6 +858,122 @@ export const MoreTabView: React.FC = () => {
               </span>
               <span className="block text-[15px] font-bold text-[#14201A]">
                 {t('more.fixedCosts')}
+              </span>
+            </span>
+            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate(`/app/utility-meters${messQuery}`)}
+            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
+                <Zap className="w-5 h-5" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[15px] font-bold text-[#14201A]">
+                  {bi('মিটার বিল ভাগ', 'Utility Meter Split')}
+                </span>
+                <span className="block text-xs font-medium text-[#5B6B62]">
+                  {bi(
+                    'বিদ্যুৎ, গ্যাস, পানি মিটার রিডিং ও বিল ভাগ',
+                    'Electricity, gas & water meter bill split'
+                  )}
+                </span>
+              </span>
+            </span>
+            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate(`/app/cook-salary${messQuery}`)}
+            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+                <ChefHat className="w-5 h-5" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[15px] font-bold text-[#14201A]">
+                  {bi('বুয়ার বেতন ও হাজিরা', 'Cook Salary & Attendance')}
+                </span>
+                <span className="block text-xs font-medium text-[#5B6B62]">
+                  {bi(
+                    'দৈনিক হাজিরা, অগ্রিম, কর্তন ও বেতন হিসাব ভাগ',
+                    'Daily attendance, advances, deduction & salary split'
+                  )}
+                </span>
+              </span>
+            </span>
+            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate(`/app/water-wifi-keys${messQuery}`)}
+            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-[#E0F2FE] text-[#0369A1] flex items-center justify-center shrink-0">
+                <Droplets className="w-5 h-5" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[15px] font-bold text-[#14201A]">
+                  {bi('পানি, WiFi ও চাবি', 'Water, WiFi & Keys')}
+                </span>
+                <span className="block text-xs font-medium text-[#5B6B62]">
+                  {bi(
+                    'মোটর ডিউটি, WiFi বিল ও পাসওয়ার্ড, চাবি হস্তান্তর',
+                    'Motor duty, WiFi password & bill, key handover'
+                  )}
+                </span>
+              </span>
+            </span>
+            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate(`/app/price-compare${messQuery}`)}
+            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
+                <ShoppingBasket className="w-5 h-5" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[15px] font-bold text-[#14201A]">
+                  {bi('বাজারদর তুলনা', 'Bazar Price Comparison')}
+                </span>
+                <span className="block text-xs font-medium text-[#5B6B62]">
+                  {bi(
+                    'এলাকার পণ্যের সর্বশেষ ও গড় দাম (পরিচয় গোপন)',
+                    'Area latest & average prices (anonymous)'
+                  )}
+                </span>
+              </span>
+            </span>
+            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate(`/app/calendar${messQuery}`)}
+            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
+                <CalendarDays className="w-5 h-5" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[15px] font-bold text-[#14201A]">
+                  {bi('নামাজ ও ছুটির ক্যালেন্ডার', 'Prayer & Holiday Calendar')}
+                </span>
+                <span className="block text-xs font-medium text-[#5B6B62]">
+                  {bi(
+                    'নামাজের সময়, সরকারি/ঈদ ছুটি, মেস বন্ধ ও রমজান মোড',
+                    'Prayer times, BD holidays, mess closures & Ramadan'
+                  )}
+                </span>
               </span>
             </span>
             <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />

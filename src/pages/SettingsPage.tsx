@@ -31,6 +31,7 @@ import {
 } from '../lib/exitFlowEngine';
 import { updateMessExitAutoConfirmDays } from '../lib/exitFlowService';
 import { updateMessJoinApprovalRequired } from '../lib/joinProService';
+import { PhoneVerificationCard } from '../components/PhoneVerificationCard';
 
 const NOTIFICATION_TOGGLES: {
   key: NotificationCategory;
@@ -276,6 +277,9 @@ export const SettingsPage: React.FC = () => {
             </div>
           </div>
         </section>
+
+        {/* Prompt 43: Mobile Verification Badge (Real Firebase Phone OTP) */}
+        <PhoneVerificationCard />
 
         {/* Section 2: নোটিফিকেশন */}
         <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">

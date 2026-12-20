@@ -25,7 +25,10 @@ export type ToLetStatus =
   | 'hidden'
   | 'removed';
 
-export type ToLetEnquiryStatus = 'pending' | 'accepted' | 'declined';
+export type ToLetEnquiryStatus = 'pending' | 'accepted' | 'declined' | 'withdrawn';
+export type ToLetEnquiryTargetType = 'tolet' | 'looking';
+export type ToLetEnquiryPostType = ToLetType | 'looking';
+export type ToLetJoinOfferStatus = 'none' | 'offered' | 'requested' | 'joined';
 export type ToLetReportTargetType = 'post' | 'enquiry' | 'looking' | 'tips' | 'comment';
 export type ToLetReportStatus = 'open' | 'reviewed' | 'dismissed';
 export type ToLetSortOption = 'newest' | 'rent_asc' | 'rent_desc' | 'available_soon';
@@ -183,19 +186,32 @@ export interface ToLetPrivateDetails {
 
 export interface ToLetEnquiry {
   id: string;
+  targetType: ToLetEnquiryTargetType;
   postId: string;
+  postTitle: string | null;
   messId: string;
   messName: string;
   postArea: string;
-  postType: ToLetType;
+  postType: ToLetEnquiryPostType;
   postOwnerUid: string;
   enquirerUid: string;
+  seekerUid: string;
+  managerUid: string;
   enquirerName: string;
   enquirerPhone: string | null;
   message: string;
   status: ToLetEnquiryStatus;
+  contactShared: boolean;
+  contactSharedAt?: Timestamp | null;
+  contactSharedAtMs: number;
   revealedAddress: string | null;
   revealedPhone: string | null;
+  decisionReason: string | null;
+  joinOfferStatus: ToLetJoinOfferStatus;
+  joinOfferInviteCode: string | null;
+  blockedByManager: boolean;
+  unreadByManager: number;
+  unreadBySeeker: number;
   decidedBy: string | null;
   decidedAt?: Timestamp | null;
   decidedAtMs: number;
@@ -301,9 +317,60 @@ export function formatPreferredLabel(
   return lang === 'en' ? meta.en : meta.bn;
 }
 
-export function formatToLetTypeLabel(type: ToLetType, lang: AppLanguage): string {
+export function formatToLetTypeLabel(type: ToLetEnquiryPostType, lang: AppLanguage): string {
   if (type === 'room') return lang === 'en' ? 'Room' : 'রুম';
+  if (type === 'looking') return lang === 'en' ? 'Looking' : 'সিট খুঁজছি';
   return lang === 'en' ? 'Seat' : 'সিট';
+}
+
+export function formatEnquiryStatusLabel(
+  status: ToLetEnquiryStatus,
+  lang: AppLanguage
+): string {
+  if (status === 'accepted') return lang === 'en' ? 'Active' : 'চালু';
+  if (status === 'declined') return lang === 'en' ? 'Closed' : 'বন্ধ / প্রত্যাখ্যাত';
+  if (status === 'withdrawn') return lang === 'en' ? 'Withdrawn' : 'প্রত্যাহৃত';
+  return lang === 'en' ? 'Pending' : 'অপেক্ষমান';
+}
+
+/**
+ * Contact details (address/phone) are strictly visible ONLY after explicit manager share inside thread.
+ */
+export function isEnquiryContactRevealed(
+  enquiry: Pick<ToLetEnquiry, 'status' | 'contactShared' | 'revealedAddress' | 'revealedPhone'>
+): boolean {
+  return (
+    enquiry.status === 'accepted' &&
+    enquiry.contactShared === true &&
+    Boolean(enquiry.revealedAddress || enquiry.revealedPhone)
+  );
+}
+
+/**
+ * Detects potential duplicate active/draft To-Let posts for the same mess before publishing.
+ */
+export function findPotentialDuplicateToLet(
+  existingPosts: ReadonlyArray<ToLetPost>,
+  candidate: Pick<ToLetFormInput, 'type' | 'area' | 'monthlyRent' | 'availableFrom'>,
+  excludePostId?: string | null
+): ToLetPost | null {
+  const normArea = candidate.area.trim().toLowerCase();
+  if (!normArea || !Number.isFinite(candidate.monthlyRent) || candidate.monthlyRent <= 0) {
+    return null;
+  }
+  for (const post of existingPosts) {
+    if (excludePostId && post.id === excludePostId) continue;
+    if (post.status !== 'published' && post.status !== 'paused' && post.status !== 'draft') {
+      continue;
+    }
+    if (post.type !== candidate.type) continue;
+    if (post.area.trim().toLowerCase() !== normArea) continue;
+    const rentDiffRatio = Math.abs(post.monthlyRent - candidate.monthlyRent) / Math.max(1, post.monthlyRent);
+    if (rentDiffRatio <= 0.1 || post.availableFrom === candidate.availableFrom) {
+      return post;
+    }
+  }
+  return null;
 }
 
 export function formatToLetStatusLabel(

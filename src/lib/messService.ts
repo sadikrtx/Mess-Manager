@@ -96,6 +96,10 @@ export interface Mess {
   closed?: boolean;
   closedAt?: Timestamp | null;
   closedReason?: string | null;
+  /** Prompt 37/43: admin-verified mess badge and reason (kept when revoked) */
+  verified?: boolean;
+  verifiedReason?: string | null;
+  verifiedAt?: Timestamp | null;
 }
 
 export interface MessWithRole extends Mess {
@@ -1032,6 +1036,10 @@ export async function fetchUserMesses(
           closedAt: (data.closedAt as Timestamp | null | undefined) ?? null,
           closedReason:
             typeof data.closedReason === 'string' ? data.closedReason : null,
+          verified: data.verified === true,
+          verifiedReason:
+            typeof data.verifiedReason === 'string' ? data.verifiedReason : null,
+          verifiedAt: (data.verifiedAt as Timestamp | null | undefined) ?? null,
           myRole: normalizedMember.role,
           myStatus: normalizedMember.status,
           myJoinDate: normalizedMember.joinDate,

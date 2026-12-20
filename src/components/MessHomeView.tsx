@@ -29,6 +29,7 @@ import {
   Search,
   Settings,
   ShoppingBasket,
+  Siren,
   Sparkles,
   Users,
   UtensilsCrossed,
@@ -69,6 +70,8 @@ import {
   type BazarBooking,
 } from '../lib/bazarBookingEngine';
 import { subscribeMessBookings } from '../lib/bazarBookingService';
+import { BestMemberCard } from './BestMemberCard';
+import { PrayerTimesCard } from './PrayerTimesCard';
 import {
   dutyForDate,
   type DutyOverride,
@@ -254,6 +257,19 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
       setNowHHMM(getDhakaNowHHMM());
     }, 60_000);
     return () => window.clearInterval(timer);
+  }, []);
+
+  // Prevent duplicate Firestore listeners / API fetches across mobile & desktop branches
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : false
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
+    setIsDesktop(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
   }, []);
 
   // Mess switcher modal (when user belongs to > 1 mess)
@@ -676,7 +692,8 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
     bi,
   ]);
 
-  const financeLoading = !hisabRaw || !hisabRaw.ready;
+  const financeLoading =
+    !hisabRaw || !hisabRaw.ready || members.length === 0 || !planLeave.ready;
 
   const monthBazarEntries = useMemo<BazarEntry[]>(() => {
     if (!hisabRaw) return [];
@@ -693,7 +710,9 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
   );
 
   const liveHisab = useMemo(() => {
-    if (!hisabRaw) return null;
+    if (!hisabRaw || !hisabRaw.ready || members.length === 0 || !planLeave.ready) {
+      return null;
+    }
     return computeHisab({
       members,
       monthRange: currentMonthRange,
@@ -1436,6 +1455,12 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
         icon: Search,
         to: '/find-seat',
         bg: 'bg-[#FFF7ED] text-[#F97316]',
+      },
+      {
+        label: bi('জরুরি সাহায্য', 'Emergency'),
+        icon: Siren,
+        to: `/app/emergency${messQuery}`,
+        bg: 'bg-[#FEF2F2] text-[#DC2626]',
       },
       {
         label: t('more.settings'),
@@ -2644,6 +2669,23 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
         {renderUpcomingMeetingCard}
         {renderInviteCard}
         {renderFeedCard}
+        {!isDesktop && !isLeft && hisabRaw?.ready && (
+          <BestMemberCard
+            messId={mess.id}
+            monthKey={currentMonthRange.monthKey}
+            monthStart={currentMonthRange.startDate}
+            monthEnd={currentMonthRange.endDate}
+            isMonthClosed={isCurrentMonthClosed}
+            isManager={isActiveManager}
+            members={members}
+            deposits={hisabRaw.depositsUpToMonth}
+            bazarEntries={hisabRaw.bazarUpToMonth}
+            bookings={bookings}
+            fines={planLeave.fines}
+            leaves={planLeave.leaves}
+          />
+        )}
+        {!isDesktop && <PrayerTimesCard messId={mess.id} messArea={mess.area} compact />}
         {renderQuickLinks}
       </div>
 
@@ -2657,6 +2699,23 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
             {renderTodayMealCard}
             {renderTodayMenuCard}
             {renderMyHisabCard}
+            {isDesktop && !isLeft && hisabRaw?.ready && (
+              <BestMemberCard
+                messId={mess.id}
+                monthKey={currentMonthRange.monthKey}
+                monthStart={currentMonthRange.startDate}
+                monthEnd={currentMonthRange.endDate}
+                isMonthClosed={isCurrentMonthClosed}
+                isManager={isActiveManager}
+                members={members}
+                deposits={hisabRaw.depositsUpToMonth}
+                bazarEntries={hisabRaw.bazarUpToMonth}
+                bookings={bookings}
+                fines={planLeave.fines}
+                leaves={planLeave.leaves}
+              />
+            )}
+            {isDesktop && <PrayerTimesCard messId={mess.id} messArea={mess.area} compact />}
             {renderQuickLinks}
           </div>
 

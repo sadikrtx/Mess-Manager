@@ -53,6 +53,8 @@ import {
   swapDutyDays,
   updateMessDutySettings,
 } from '../lib/dutyService';
+import { isDateInClosure, type MessClosure } from '../lib/prayerHolidayEngine';
+import { subscribeMessClosures } from '../lib/prayerHolidayService';
 
 function getInitials(name: string): string {
   const trimmed = name.trim();
@@ -75,6 +77,7 @@ export const DutyRosterPage: React.FC = () => {
   const [overrides, setOverrides] = useState<DutyOverride[]>([]);
   const [loadingOverrides, setLoadingOverrides] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [messClosures, setMessClosures] = useState<MessClosure[]>([]);
 
   // Action states
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -151,7 +154,16 @@ export const DutyRosterPage: React.FC = () => {
       }
     );
 
-    return () => unsub();
+    const unsubClosures = subscribeMessClosures({
+      messId: selectedMess.id,
+      onData: (list) => setMessClosures(list),
+      onError: () => {},
+    });
+
+    return () => {
+      unsub();
+      unsubClosures();
+    };
   }, [selectedMess?.id, user?.uid, isLeftMember]);
 
   // If member is viewing cleaning tab and manager disables cleaning, bounce back to bazar
@@ -839,7 +851,10 @@ export const DutyRosterPage: React.FC = () => {
               <div className="divide-y divide-[#E3E9E4]">
                 {nextSevenDays.map((day) => {
                   const isMine = isMyMemberId(day.memberId);
+                  const closureForDay = isDateInClosure(day.date, messClosures);
+                  const dutySkippedByClosure = Boolean(closureForDay?.skipBazarDuty);
                   const canSkip =
+                    !dutySkippedByClosure &&
                     !day.done &&
                     !day.allSkipped &&
                     !day.beforeStart &&
@@ -850,7 +865,7 @@ export const DutyRosterPage: React.FC = () => {
                     <div
                       key={day.date}
                       className={`px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 ${
-                        isMine ? 'bg-[#EAF4EE]/45' : ''
+                        dutySkippedByClosure ? 'bg-[#FFF7ED]/70' : isMine ? 'bg-[#EAF4EE]/45' : ''
                       }`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
@@ -863,7 +878,14 @@ export const DutyRosterPage: React.FC = () => {
                           </div>
                         </div>
 
-                        {day.beforeStart ? (
+                        {dutySkippedByClosure ? (
+                          <span className="text-xs font-bold text-[#C2410C]">
+                            {bi(
+                              `মেস বন্ধ (${closureForDay?.title}) — ডিউটি বাদ`,
+                              `Mess closed (${closureForDay?.title}) — skipped`
+                            )}
+                          </span>
+                        ) : day.beforeStart ? (
                           <span className="text-xs text-[#5B6B62]">{bi('শুরু হয়নি', 'Not started')}</span>
                         ) : day.allSkipped ? (
                           <span className="text-xs font-semibold text-[#B45309]">

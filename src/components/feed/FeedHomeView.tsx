@@ -17,6 +17,7 @@ import {
   Home,
   MapPin,
   Megaphone,
+  MessageCircle,
   Plus,
   QrCode,
   RefreshCw,
@@ -33,6 +34,7 @@ import { useMess } from '../../contexts/MessContext';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useToast } from '../../contexts/ToastContext';
 import { formatDisplayDate } from '../../lib/dateUtils';
+import { trackPostEvent } from '../../lib/feedAnalyticsService';
 import {
   buildUnifiedFeedItems,
   DEFAULT_FEED_FILTER,
@@ -66,10 +68,12 @@ import {
   toggleSavedFeedPost,
 } from '../../lib/feedService';
 import {
+  formatEnquiryStatusLabel,
   formatPreferredLabel,
   formatToLetTypeLabel,
   TOLET_AREAS,
   TOLET_PREFERRED_OPTIONS,
+  type ToLetEnquiry,
   type ToLetPost,
   type ToLetPreferredType,
 } from '../../lib/toLetEngine';
@@ -78,19 +82,37 @@ import {
   pauseExpiredToLetPosts,
   renewToLetPost,
   setToLetPostStatus,
+  submitLookingPostEnquiry,
+  subscribeAllUserEnquiries,
   subscribeMessToLetPosts,
-  subscribeMyToLetEnquiries,
   subscribePublishedToLetPosts,
 } from '../../lib/toLetService';
+import { ToLetEnquiryChatModal } from '../ToLetEnquiryChatModal';
 import { FeedCommentsSection } from './FeedCommentsSection';
 import {
   FeedEnquiryModal,
   FeedPostComposerModal,
   FeedReportModal,
-  SeatAlertModal,
   ToLetFeedComposerModal,
   type FeedReportTarget,
 } from './FeedComposerModals';
+import {
+  BellOff,
+  Pause,
+  Play,
+} from 'lucide-react';
+import {
+  getFriendlyMatchError,
+  getMatchedPostsForPref,
+  type SeatMatchPref,
+} from '../../lib/seatMatchingEngine';
+import {
+  setSeatMatchOptOut,
+  setSeatMatchPaused,
+  subscribeMySeatMatchPref,
+  syncSeekerMatchesAndAlerts,
+} from '../../lib/seatMatchingService';
+import { SeatMatchPrefModal } from './SeatMatchPrefModal';
 import { FeedPostCard } from './FeedPostCard';
 
 const AREA_PREF_KEY = 'mm_feed_area_pref';
@@ -159,7 +181,9 @@ export const FeedHomeView: React.FC = () => {
   const [feedPosts, setFeedPosts] = useState<FeedPost[]>([]);
   const [toLetLoading, setToLetLoading] = useState(true);
   const [postsLoading, setPostsLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [toLetError, setToLetError] = useState<string | null>(null);
+  const [postsError, setPostsError] = useState<string | null>(null);
+  const loadError = toLetError || postsError;
 
   const [savedKeys, setSavedKeys] = useState<Set<string>>(new Set());
   const [interestCounts, setInterestCounts] = useState<Record<string, number>>({});
@@ -167,6 +191,9 @@ export const FeedHomeView: React.FC = () => {
   const [commentCounts, setCommentCounts] = useState<Record<string, number>>({});
   const [myEnquiredPostIds, setMyEnquiredPostIds] = useState<Set<string>>(new Set());
   const [seatAlerts, setSeatAlerts] = useState<SeatAlertPref[]>([]);
+  const [matchPref, setMatchPref] = useState<SeatMatchPref | null>(null);
+  const [matchToggleBusy, setMatchToggleBusy] = useState(false);
+  const lastMatchSyncSigRef = React.useRef<string>('');
 
   // Filter & Sort state
   const [filter, setFilter] = useState<FeedFilterState>(() => ({
@@ -192,7 +219,14 @@ export const FeedHomeView: React.FC = () => {
 
   const [alertModalOpen, setAlertModalOpen] = useState(false);
   const [enquiryPost, setEnquiryPost] = useState<ToLetPost | null>(null);
+  const [lookingOutreachPost, setLookingOutreachPost] = useState<FeedPost | null>(null);
+  const [lookingOutreachMsg, setLookingOutreachMsg] = useState('');
+  const [lookingOutreachBusy, setLookingOutreachBusy] = useState(false);
+  const [myEnquiries, setMyEnquiries] = useState<ToLetEnquiry[]>([]);
+  const [showEnquiryInbox, setShowEnquiryInbox] = useState(false);
+  const [activeChatEnquiry, setActiveChatEnquiry] = useState<ToLetEnquiry | null>(null);
   const [reportTarget, setReportTarget] = useState<FeedReportTarget | null>(null);
+  const isFeedBanned = profile?.feedBanned === true;
 
   // Subscriptions
   useEffect(() => {
@@ -200,11 +234,12 @@ export const FeedHomeView: React.FC = () => {
     const unsub = subscribePublishedToLetPosts(
       (list) => {
         setPublicToLets(list);
+        setToLetError(null);
         setToLetLoading(false);
       },
       () => {
         setToLetLoading(false);
-        setLoadError(
+        setToLetError(
           bi('টু-লেট তালিকা লোড করতে সমস্যা হয়েছে।', 'Could not load To-Let listings.')
         );
       }
@@ -227,21 +262,28 @@ export const FeedHomeView: React.FC = () => {
   }, [isActiveManager, selectedMess?.id, user?.uid]);
 
   useEffect(() => {
+    if (!user?.uid) {
+      setFeedPosts([]);
+      setPostsError(null);
+      setPostsLoading(false);
+      return;
+    }
     setPostsLoading(true);
     const unsub = subscribeFeedPosts(
       (list) => {
         setFeedPosts(list);
+        setPostsError(null);
         setPostsLoading(false);
       },
       () => {
         setPostsLoading(false);
-        setLoadError(
+        setPostsError(
           bi('ফিড পোস্ট লোড করা যায়নি।', 'Could not load feed posts.')
         );
       }
     );
     return () => unsub();
-  }, [bi]);
+  }, [user?.uid, bi]);
 
   useEffect(() => {
     fetchCommentCountsByKey().then(setCommentCounts).catch(() => {});
@@ -262,19 +304,32 @@ export const FeedHomeView: React.FC = () => {
     if (!user?.uid) {
       setSavedKeys(new Set());
       setMyEnquiredPostIds(new Set());
+      setMyEnquiries([]);
       setSeatAlerts([]);
+      setMatchPref(null);
       return;
     }
     const u1 = subscribeMySavedPosts(user.uid, setSavedKeys);
-    const u2 = subscribeMyToLetEnquiries(user.uid, true, (list) => {
-      setMyEnquiredPostIds(new Set(list.map((e) => e.postId)));
+    const u2 = subscribeAllUserEnquiries(user.uid, true, (list) => {
+      setMyEnquiries(list);
+      setMyEnquiredPostIds(new Set(list.filter((e) => e.targetType !== 'looking').map((e) => e.postId)));
     });
+    const u3 = subscribeMySeatMatchPref(user.uid, setMatchPref);
     fetchMySeatAlerts(user.uid).then(setSeatAlerts).catch(() => {});
     return () => {
       u1();
       u2();
+      u3();
     };
   }, [user?.uid]);
+
+  const totalUnreadEnquiries = useMemo(() => {
+    if (!user?.uid) return 0;
+    return myEnquiries.reduce((sum, e) => {
+      const unread = e.managerUid === user.uid ? e.unreadByManager : e.unreadBySeeker;
+      return sum + (unread > 0 ? unread : 0);
+    }, 0);
+  }, [myEnquiries, user?.uid]);
 
   // Merge own mess To-Let posts + public To-Let posts without duplicates
   const mergedToLets = useMemo(() => {
@@ -325,6 +380,71 @@ export const FeedHomeView: React.FC = () => {
     () => partitionFeedSections(filteredItems, savedArea),
     [filteredItems, savedArea]
   );
+
+  // Genuine matched posts for seeker's private preference (never fake, excludes expired/filled)
+  const matchedResults = useMemo(() => {
+    if (!user?.uid || !matchPref || !matchPref.active || matchPref.optedOut) return [];
+    return getMatchedPostsForPref(publicToLets, matchPref, { viewerUid: user.uid });
+  }, [user?.uid, matchPref, publicToLets]);
+
+  // Sync anonymous manager match counts + capped/quiet-hour in-app alerts
+  useEffect(() => {
+    if (!user?.uid || toLetLoading) return;
+    if (!matchPref && publicToLets.length === 0) return;
+    const prefSig = matchPref
+      ? `${matchPref.updatedAtMs}:${matchPref.active ? 1 : 0}:${matchPref.optedOut ? 1 : 0}:${matchPref.areas.join(',')}:${matchPref.budgetMax ?? ''}:${matchPref.type}:${matchPref.preferredMemberType}:${matchPref.moveInDate ?? ''}:${matchPref.facilities.join(',')}`
+      : 'none';
+    const postSig = matchedResults.map((m) => m.alertKey).join('|');
+    const sig = `${user.uid}::${prefSig}::${postSig}`;
+    if (lastMatchSyncSigRef.current === sig) return;
+    lastMatchSyncSigRef.current = sig;
+
+    const timer = window.setTimeout(() => {
+      void syncSeekerMatchesAndAlerts({
+        uid: user.uid,
+        pref: matchPref,
+        posts: publicToLets,
+        lang: lang === 'en' ? 'en' : 'bn',
+      });
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [user?.uid, matchPref, matchedResults, publicToLets, toLetLoading, lang]);
+
+  const handleQuickPauseMatch = async () => {
+    if (!user?.uid || !matchPref || matchToggleBusy) return;
+    setMatchToggleBusy(true);
+    try {
+      const nextPaused = matchPref.active && !matchPref.optedOut;
+      await setSeatMatchPaused(user.uid, nextPaused);
+      showToast(
+        nextPaused
+          ? bi('ম্যাচিং অ্যালার্ট পজ করা হয়েছে', 'Matching alerts paused')
+          : bi('ম্যাচিং অ্যালার্ট চালু করা হয়েছে', 'Matching alerts resumed')
+      );
+    } catch (err) {
+      showToast(getFriendlyMatchError(err, lang), 'error');
+    } finally {
+      setMatchToggleBusy(false);
+    }
+  };
+
+  const handleQuickOptOutMatch = async () => {
+    if (!user?.uid || !matchPref || matchToggleBusy) return;
+    setMatchToggleBusy(true);
+    try {
+      const nextOptOut = !matchPref.optedOut;
+      await setSeatMatchOptOut(user.uid, nextOptOut);
+      showToast(
+        nextOptOut
+          ? bi('অ্যালার্ট থেকে অপ্ট-আউট করা হয়েছে', 'Opted out of alerts')
+          : bi('অ্যালার্ট পুনরায় চালু হয়েছে', 'Alerts re-enabled')
+      );
+    } catch (err) {
+      showToast(getFriendlyMatchError(err, lang), 'error');
+    } finally {
+      setMatchToggleBusy(false);
+    }
+  };
 
   const isDefaultBrowse =
     filter.chip === 'all' &&
@@ -383,6 +503,14 @@ export const FeedHomeView: React.FC = () => {
         targetId: item.id,
         currentlySaved,
       });
+      if (!currentlySaved && item.kind === 'tolet') {
+        void trackPostEvent({
+          messId: item.tolet.messId,
+          postId: item.id,
+          event: 'saves',
+          actorUid: user.uid,
+        });
+      }
       showToast(
         currentlySaved
           ? bi('সেভ তালিকা থেকে সরানো হয়েছে', 'Removed from saved')
@@ -406,6 +534,14 @@ export const FeedHomeView: React.FC = () => {
         targetId: item.id,
         currentlyInterested,
       });
+      if (!currentlyInterested && item.kind === 'tolet') {
+        void trackPostEvent({
+          messId: item.tolet.messId,
+          postId: item.id,
+          event: 'interests',
+          actorUid: user.uid,
+        });
+      }
     } catch {
       showToast(bi('আপডেট করা যায়নি।', 'Could not update interest.'), 'error');
     }
@@ -421,6 +557,15 @@ export const FeedHomeView: React.FC = () => {
       item.kind === 'tolet'
         ? `${item.tolet.messName} (${item.tolet.area}) — ৳${item.tolet.monthlyRent}`
         : item.post.title;
+
+    if (item.kind === 'tolet' && user?.uid) {
+      void trackPostEvent({
+        messId: item.tolet.messId,
+        postId: item.id,
+        event: 'shares',
+        actorUid: user.uid,
+      });
+    }
 
     try {
       if (navigator.share) {
@@ -512,6 +657,14 @@ export const FeedHomeView: React.FC = () => {
   const openItemDetail = (item: UnifiedFeedItem) => {
     setDetailItem(item);
     setDetailPhotoIdx(0);
+    if (item.kind === 'tolet' && user?.uid) {
+      void trackPostEvent({
+        messId: item.tolet.messId,
+        postId: item.id,
+        event: 'views',
+        actorUid: user.uid,
+      });
+    }
     const next = new URLSearchParams(searchParams);
     next.set('item', item.key);
     setSearchParams(next, { replace: true });
@@ -531,6 +684,10 @@ export const FeedHomeView: React.FC = () => {
       navigate('/login');
       return;
     }
+    if (isFeedBanned) {
+      showToast(bi('ফিডে পোস্ট করার অনুমতি সাময়িকভাবে বন্ধ আছে।', 'Feed posting is restricted.'), 'error');
+      return;
+    }
     setEditingFeedPost(null);
     setPostComposerInitialType('looking');
     setPostComposerOpen(true);
@@ -541,6 +698,10 @@ export const FeedHomeView: React.FC = () => {
       navigate('/login');
       return;
     }
+    if (isFeedBanned) {
+      showToast(bi('ফিডে পোস্ট করার অনুমতি সাময়িকভাবে বন্ধ আছে।', 'Feed posting is restricted.'), 'error');
+      return;
+    }
     setEditingFeedPost(null);
     setPostComposerInitialType('tips');
     setPostComposerOpen(true);
@@ -548,8 +709,48 @@ export const FeedHomeView: React.FC = () => {
 
   const openToLetComposer = (postToEdit: ToLetPost | null = null) => {
     if (!user || !selectedMess || !isActiveManager) return;
+    if (isFeedBanned) {
+      showToast(bi('ফিডে পোস্ট করার অনুমতি সাময়িকভাবে বন্ধ আছে।', 'Feed posting is restricted.'), 'error');
+      return;
+    }
     setEditingToLet(postToEdit);
     setToLetComposerOpen(true);
+  };
+
+  const handleSubmitLookingOutreach = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !selectedMess || !isActiveManager || !lookingOutreachPost) return;
+    const msg = lookingOutreachMsg.trim();
+    if (!msg) return;
+    setLookingOutreachBusy(true);
+    try {
+      const id = await submitLookingPostEnquiry({
+        postId: lookingOutreachPost.id,
+        postTitle: lookingOutreachPost.title,
+        postArea: lookingOutreachPost.area,
+        seekerUid: lookingOutreachPost.authorUid,
+        seekerName: lookingOutreachPost.authorName,
+        messId: selectedMess.id,
+        messName: selectedMess.name,
+        managerUid: user.uid,
+        managerName: myDisplayName,
+        message: msg,
+      });
+      setLookingOutreachPost(null);
+      setLookingOutreachMsg('');
+      const match = myEnquiries.find((x) => x.id === id);
+      if (match) setActiveChatEnquiry(match);
+      showToast(bi('১:১ চ্যাট চালু হয়েছে!', '1:1 chat opened!'));
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : bi('যোগাযোগ করা যায়নি।', 'Could not start chat.'),
+        'error'
+      );
+    } finally {
+      setLookingOutreachBusy(false);
+    }
   };
 
   const renderCard = (item: UnifiedFeedItem, compact = false) => (
@@ -601,7 +802,28 @@ export const FeedHomeView: React.FC = () => {
                 navigate('/login');
                 return;
               }
+              if (isFeedBanned) {
+                showToast(bi('ফিডে এনকোয়ারি পাঠানো সাময়িকভাবে বন্ধ আছে।', 'Enquiries are restricted.'), 'error');
+                return;
+              }
               setEnquiryPost(post);
+            }
+          : undefined
+      }
+      onEnquireLooking={
+        item.kind === 'post' && item.post.type === 'looking' && isActiveManager
+          ? (post) => {
+              if (isFeedBanned) {
+                showToast(bi('ফিডে যোগাযোগ সাময়িকভাবে বন্ধ আছে।', 'Feed outreach is restricted.'), 'error');
+                return;
+              }
+              setLookingOutreachMsg(
+                bi(
+                  `আসসালামু আলাইকুম, আমাদের ${selectedMess?.name ?? 'মেস'}-এ সিট খালি আছে। আপনি আগ্রহী হলে কথা বলতে পারি।`,
+                  `Hello, we have a vacant seat at ${selectedMess?.name ?? 'our mess'}. Let us know if interested.`
+                )
+              );
+              setLookingOutreachPost(post);
             }
           : undefined
       }
@@ -736,6 +958,22 @@ export const FeedHomeView: React.FC = () => {
             </>
           )}
 
+          {user && (
+            <button
+              type="button"
+              onClick={() => setShowEnquiryInbox(true)}
+              className="min-h-[40px] px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/25 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer tabular-nums"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>{bi('এনকোয়ারি চ্যাট', 'Enquiry Chat')}</span>
+              {totalUnreadEnquiries > 0 && (
+                <span className="rounded-md bg-[#F97316] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                  {totalUnreadEnquiries}
+                </span>
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -750,7 +988,11 @@ export const FeedHomeView: React.FC = () => {
             <Bell className="w-3.5 h-3.5" />
             <span>
               {bi('অ্যালার্ট', 'Alerts')}
-              {seatAlerts.length > 0 ? ` (${seatAlerts.length})` : ''}
+              {matchedResults.length > 0
+                ? ` (${matchedResults.length})`
+                : seatAlerts.length > 0
+                  ? ` (${seatAlerts.length})`
+                  : ''}
             </span>
           </button>
         </div>
@@ -1105,7 +1347,7 @@ export const FeedHomeView: React.FC = () => {
               className="min-h-[44px] px-5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-bold text-sm inline-flex items-center gap-2 cursor-pointer"
             >
               <UserSearch className="w-4 h-4" />
-              <span>{bi('সিট খুঁজছি post দিন', 'Post looking for seat')}</span>
+              <span>{bi('সিট খুঁজছি পোস্ট দিন', 'Post looking for seat')}</span>
             </button>
             <button
               type="button"
@@ -1134,6 +1376,122 @@ export const FeedHomeView: React.FC = () => {
         </section>
       ) : (
         <div className="space-y-6">
+          {/* Curated Section 0: আপনার জন্য মিলেছে (Prompt 42 real seat matching) */}
+          {isDefaultBrowse && user && matchPref && (
+            <section className="space-y-3 rounded-2xl border border-[#0B5D3B]/25 bg-[#EAF4EE]/45 p-3.5 sm:p-4 dark:border-emerald-800/60 dark:bg-emerald-950/25">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Sparkles className="h-4.5 w-4.5 shrink-0 text-[#F97316]" />
+                  <h2 className="truncate text-base sm:text-lg font-extrabold text-[#14201A] dark:text-white">
+                    {bi('আপনার জন্য মিলেছে', 'Matched for you')}
+                    {matchPref.active && !matchPref.optedOut && (
+                      <span className="ml-1.5 text-xs font-bold tabular-nums text-[#0B5D3B] dark:text-emerald-400">
+                        ({matchedResults.length})
+                      </span>
+                    )}
+                  </h2>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {!matchPref.optedOut && (
+                    <button
+                      type="button"
+                      disabled={matchToggleBusy}
+                      onClick={() => void handleQuickPauseMatch()}
+                      className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#E3E9E4] bg-white px-2.5 text-[11px] font-bold text-[#14201A] dark:border-slate-700 dark:bg-slate-800 dark:text-white cursor-pointer disabled:opacity-50"
+                    >
+                      {matchPref.active ? (
+                        <>
+                          <Pause className="h-3 w-3 text-[#F97316]" />
+                          <span>{bi('পজ', 'Pause')}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Play className="h-3 w-3 text-[#0B5D3B]" />
+                          <span>{bi('চালু', 'Resume')}</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={matchToggleBusy}
+                    onClick={() => void handleQuickOptOutMatch()}
+                    className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#E3E9E4] bg-white px-2.5 text-[11px] font-bold text-[#5B6B62] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 cursor-pointer disabled:opacity-50"
+                  >
+                    <BellOff className="h-3 w-3" />
+                    <span>
+                      {matchPref.optedOut
+                        ? bi('আবার চালু', 'Re-enable')
+                        : bi('অপ্ট-আউট', 'Opt out')}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAlertModalOpen(true)}
+                    className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-[#0B5D3B] px-2.5 text-[11px] font-bold text-white cursor-pointer"
+                  >
+                    <span>{bi('পছন্দ এডিট', 'Edit')}</span>
+                  </button>
+                </div>
+              </div>
+
+              {matchPref.optedOut ? (
+                <p className="rounded-xl bg-white/80 px-3 py-2.5 text-xs text-[#5B6B62] dark:bg-slate-900/70 dark:text-slate-300">
+                  {bi(
+                    'আপনি সিট ম্যাচিং অ্যালার্ট বন্ধ (অপ্ট-আউট) রেখেছেন। নতুন কোনো অ্যালার্ট পাঠানো হবে না।',
+                    'Seat matching alerts are opted out. No alerts will be sent.'
+                  )}
+                </p>
+              ) : !matchPref.active ? (
+                <p className="rounded-xl bg-white/80 px-3 py-2.5 text-xs text-[#5B6B62] dark:bg-slate-900/70 dark:text-slate-300">
+                  {bi(
+                    'আপনার ম্যাচিং পছন্দ সাময়িক বন্ধ (পজ) আছে। আবার চালু করলে উপযুক্ত সিট এখানে দেখাবে।',
+                    'Matching is paused. Resume anytime to see matching seats.'
+                  )}
+                </p>
+              ) : matchedResults.length === 0 ? (
+                <p className="rounded-xl bg-white/80 px-3 py-2.5 text-xs text-[#5B6B62] dark:bg-slate-900/70 dark:text-slate-300">
+                  {bi(
+                    'এই মুহূর্তে আপনার পছন্দের সাথে মিল থাকা কোনো খালি সিট নেই। নতুন পোস্ট এলে এখানে দেখাবে ও জানানো হবে।',
+                    'No open seats currently match your preference. New matches will appear here and alert you.'
+                  )}
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {matchedResults.slice(0, 6).map((m) => {
+                    const feedItem: UnifiedFeedItem = {
+                      kind: 'tolet',
+                      key: makeFeedItemKey('tolet', m.post.id),
+                      id: m.post.id,
+                      area: m.post.area,
+                      rentValue: m.post.monthlyRent,
+                      availableDate: m.post.availableFrom,
+                      createdAtMs:
+                        m.post.publishedAtMs || m.post.createdAtMs || m.post.updatedAtMs,
+                      preferredMemberType: m.post.preferredMemberType,
+                      tolet: m.post,
+                    };
+                    return (
+                      <div key={`match_${m.post.id}`} className="space-y-1.5">
+                        <div className="flex flex-wrap gap-1 px-0.5">
+                          {m.reasons.map((r) => (
+                            <span
+                              key={r.key}
+                              className="inline-flex items-center rounded-md bg-white px-2 py-0.5 text-[10px] font-bold text-[#0B5D3B] border border-[#0B5D3B]/20 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-800"
+                            >
+                              {lang === 'en' ? r.en : r.bn}
+                            </span>
+                          ))}
+                        </div>
+                        {renderCard(feedItem, true)}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+
           {/* Curated Section 1: আপনার এলাকায় খালি সিট */}
           {isDefaultBrowse && savedArea && sections.nearbySeats.length > 0 && (
             <section className="space-y-3">
@@ -1172,7 +1530,7 @@ export const FeedHomeView: React.FC = () => {
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base sm:text-lg font-extrabold text-[#14201A] tabular-nums">
                 {isDefaultBrowse
-                  ? bi('নতুন post', 'Latest posts')
+                  ? bi('নতুন পোস্ট', 'Latest posts')
                   : bi(`ফলাফল (${filteredItems.length})`, `Results (${filteredItems.length})`)}
               </h2>
               <span className="text-xs font-semibold text-[#5B6B62] tabular-nums">
@@ -1506,13 +1864,20 @@ export const FeedHomeView: React.FC = () => {
               setPostComposerOpen(false);
               setEditingFeedPost(null);
             }}
-            onSaved={() => {}}
+            onSaved={(_postId, savedType) => {
+              setFilter((prev) => ({
+                ...prev,
+                chip: prev.chip === 'all' || prev.chip === savedType ? prev.chip : 'all',
+              }));
+              setSavedOnly(false);
+            }}
           />
 
           {selectedMess && isActiveManager && (
             <ToLetFeedComposerModal
               open={toLetComposerOpen}
               editingPost={editingToLet}
+              existingPosts={ownMessToLets}
               messId={selectedMess.id}
               messName={selectedMess.name}
               messArea={selectedMess.area || ''}
@@ -1525,13 +1890,15 @@ export const FeedHomeView: React.FC = () => {
             />
           )}
 
-          <SeatAlertModal
+          <SeatMatchPrefModal
             open={alertModalOpen}
             uid={user.uid}
+            lang={lang}
             initialArea={savedArea || filter.area}
-            alerts={seatAlerts}
+            pref={matchPref}
+            legacyAlerts={seatAlerts}
             onClose={() => setAlertModalOpen(false)}
-            onChanged={() => {
+            onLegacyChanged={() => {
               fetchMySeatAlerts(user.uid).then(setSeatAlerts).catch(() => {});
             }}
           />
@@ -1552,7 +1919,163 @@ export const FeedHomeView: React.FC = () => {
             userName={myDisplayName}
             onClose={() => setReportTarget(null)}
           />
+
+          {/* Manager outreach modal for looking-for-seat post */}
+          {lookingOutreachPost && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#14201A]/50 p-0 sm:p-4"
+              onClick={() => setLookingOutreachPost(null)}
+            >
+              <form
+                onSubmit={(e) => void handleSubmitLookingOutreach(e)}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full sm:max-w-[440px] rounded-t-3xl sm:rounded-3xl bg-white border border-[#E3E9E4] p-5 space-y-3 shadow-xl"
+              >
+                <h3 className="text-base font-bold text-[#14201A]">
+                  {bi('প্রার্থীর সাথে ১:১ যোগাযোগ', 'Contact seeker privately')}
+                </h3>
+                <p className="text-xs text-[#5B6B62]">
+                  {lookingOutreachPost.authorName} • {lookingOutreachPost.area}
+                </p>
+                <textarea
+                  rows={3}
+                  value={lookingOutreachMsg}
+                  maxLength={500}
+                  onChange={(e) => setLookingOutreachMsg(e.target.value)}
+                  className="w-full rounded-xl border border-[#E3E9E4] bg-[#F7F8F5] px-3 py-2 text-sm"
+                />
+                <p className="text-[11px] text-[#5B6B62]">
+                  {bi(
+                    'নিরাপত্তা নোট: চ্যাটের ভেতরে আপনি "ঠিকানা/নম্বর শেয়ার করুন" না চাপা পর্যন্ত মেসের ঠিকানা ও ফোন গোপন থাকবে।',
+                    'Privacy: exact address & phone stay hidden until you explicitly share them inside the thread.'
+                  )}
+                </p>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setLookingOutreachPost(null)}
+                    className="min-h-[42px] px-4 rounded-xl border border-[#E3E9E4] text-xs font-bold text-[#5B6B62]"
+                  >
+                    {bi('বাতিল', 'Cancel')}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={lookingOutreachBusy || !lookingOutreachMsg.trim()}
+                    className="min-h-[42px] px-4 rounded-xl bg-[#0B5D3B] text-white text-xs font-bold disabled:opacity-50"
+                  >
+                    {bi('চ্যাট শুরু করুন', 'Start 1:1 chat')}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* Enquiry Inbox Drawer */}
+          {showEnquiryInbox && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#14201A]/50 p-0 sm:p-4"
+              onClick={() => setShowEnquiryInbox(false)}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="flex max-h-[85vh] w-full sm:max-w-lg flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl bg-[#F7F8F5] shadow-2xl"
+              >
+                <div className="flex items-center justify-between bg-[#0B5D3B] px-4 py-3 text-white">
+                  <h2 className="text-base font-bold">
+                    {bi('এনকোয়ারি চ্যাট ইনবক্স', 'Enquiry Chat Inbox')}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setShowEnquiryInbox(false)}
+                    className="h-9 w-9 rounded-xl hover:bg-white/15 flex items-center justify-center"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+                <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+                  {myEnquiries.length === 0 ? (
+                    <p className="py-10 text-center text-sm text-[#5B6B62]">
+                      {bi('এখনো কোনো ১:১ এনকোয়ারি থ্রেড নেই।', 'No enquiry threads yet.')}
+                    </p>
+                  ) : (
+                    myEnquiries.map((enq) => {
+                      const isMgrSide = enq.managerUid === user.uid;
+                      const unread = isMgrSide ? enq.unreadByManager : enq.unreadBySeeker;
+                      return (
+                        <button
+                          key={enq.id}
+                          type="button"
+                          onClick={() => {
+                            setShowEnquiryInbox(false);
+                            setActiveChatEnquiry(enq);
+                          }}
+                          className="w-full text-left rounded-2xl border border-[#E3E9E4] bg-white p-3.5 shadow-sm hover:border-[#0B5D3B] transition cursor-pointer"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-bold text-[#14201A]">
+                                {isMgrSide ? enq.enquirerName : enq.messName}
+                              </p>
+                              <p className="text-xs text-[#5B6B62]">
+                                {enq.postArea} • {formatToLetTypeLabel(enq.postType, lang)}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {unread > 0 && (
+                                <span className="rounded-md bg-[#F97316] px-1.5 py-0.5 text-[10px] font-bold text-white tabular-nums">
+                                  {unread}
+                                </span>
+                              )}
+                              <span className="rounded-md bg-[#EAF4EE] text-[#0B5D3B] px-2 py-0.5 text-[10px] font-bold">
+                                {formatEnquiryStatusLabel(enq.status, lang)}
+                              </span>
+                            </div>
+                          </div>
+                          <p className="mt-1.5 truncate text-xs text-[#5B6B62]">
+                            {enq.lastMessageText || enq.message}
+                          </p>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeChatEnquiry && (
+            <ToLetEnquiryChatModal
+              enquiry={activeChatEnquiry}
+              viewerUid={user.uid}
+              viewerName={myDisplayName}
+              viewerPhotoURL={user.photoURL}
+              isManagerViewer={activeChatEnquiry.managerUid === user.uid}
+              managerInviteCode={
+                activeChatEnquiry.messId === selectedMess?.id
+                  ? selectedMess?.inviteCode ?? null
+                  : null
+              }
+              onClose={() => setActiveChatEnquiry(null)}
+            />
+          )}
         </>
+      )}
+
+      {/* Feed Ban Notice Banner */}
+      {isFeedBanned && (
+        <div className="fixed bottom-20 left-4 right-4 z-40 rounded-2xl border border-red-200 bg-red-50 p-3 text-xs font-semibold text-red-800 shadow-lg flex items-start gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>
+            {bi(
+              `ফিডে আপনার পোস্ট, মন্তব্য ও এনকোয়ারি সাময়িকভাবে বন্ধ আছে${profile?.feedBanReason ? ` (কারণ: ${profile.feedBanReason})` : ''}। আপনার মেসের হিসাব সম্পূর্ণ স্বাভাবিকভাবে চলবে।`,
+              `Your feed posting, commenting, and enquiries are restricted${profile?.feedBanReason ? ` (${profile.feedBanReason})` : ''}. Your mess accounts remain unaffected.`
+            )}
+          </span>
+        </div>
       )}
     </div>
   );

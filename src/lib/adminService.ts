@@ -29,6 +29,7 @@ import {
 } from './adminConfig';
 import {
   buildLast30DaysGrowth,
+  evaluateMessVerificationCriteria,
   isAdminSessionValid,
   isSameDhakaCalendarMonth,
   isSafeHttpsUrl,
@@ -36,9 +37,23 @@ import {
   isWithinLastNDays,
   type AdminSessionRecord,
   type DailyGrowthBucket,
+  type MessVerificationChecklist,
   type PlatformAuditAction,
   type PlatformAuditTargetType,
 } from './adminEngine';
+import {
+  aggregateVacantSeatsByArea,
+  classifyMessStatus,
+  computeMessHealthFlags,
+  computeUserActiveWindows,
+  filterMessesForBroadcastSegment,
+  type AreaSeatStat,
+  type BroadcastSegment,
+  type MessHealthFlag,
+  type MessLifecycleBucket,
+} from './adminIntelligenceEngine';
+import { isToLetPostExpired, type ToLetPost } from './toLetEngine';
+import { notifyToLetEvent } from './notificationService';
 import {
   getMessMonthRange,
   getTodayDhakaYMD,
@@ -330,6 +345,7 @@ export interface AdminUserSummary {
   uid: string;
   name: string;
   email: string;
+  phone?: string;
   photoURL?: string;
   createdAtMs: number | null;
   createdYMD: string | null;
@@ -338,6 +354,12 @@ export interface AdminUserSummary {
   deactivatedReason: string | null;
   deactivatedBy: string | null;
   deactivatedAtMs: number | null;
+  feedBanned?: boolean;
+  feedBanReason?: string | null;
+  activeMessId?: string | null;
+  currentMessName?: string | null;
+  currentMessRole?: MessRole | null;
+  messesLivedCount?: number | null;
 }
 
 export interface AdminUserMembershipItem {
@@ -366,8 +388,14 @@ export interface AdminMessSummary {
   closed?: boolean;
   closedAtMs?: number | null;
   closedReason?: string | null;
+  verified?: boolean;
+  verifiedReason?: string | null;
   managerName: string;
   managerEmail: string;
+  managerLastActiveAtMs?: number | null;
+  vacantSeats?: number;
+  activityStatus?: MessLifecycleBucket;
+  healthFlags?: MessHealthFlag[];
   mealSettings: MealSettings;
   bazarSettings: BazarSettings;
   dutySettings: DutySettings;
@@ -376,11 +404,19 @@ export interface AdminMessSummary {
 export interface AdminDashboardData {
   totalUsers: number;
   totalMesses: number;
+  activeToday: number;
+  active7d: number;
+  active30d: number;
   activeMessesLast30d: number;
   totalMembersIncludingOffline: number;
   newUsersThisMonth: number;
   newMessesThisMonth: number;
-  closedMonthsCount: number;
+  feedPostsCount: number | null;
+  toLetPostsCount: number | null;
+  enquiriesAggregateCount: number | null;
+  vacantSeatsTotal: number;
+  vacantSeatsByArea: AreaSeatStat[];
+  closedMonthsCount: number | null;
   growth30d: {
     buckets: DailyGrowthBucket[];
     maxUsers: number;
@@ -400,7 +436,7 @@ export interface AdminMessDetail {
     uid: string | null;
     name: string;
     email: string;
-    mobile: string;
+    mobile: string; // Always masked or empty — never raw phone
   };
   members: MessMember[];
   activeMemberCount: number;
@@ -408,9 +444,14 @@ export interface AdminMessDetail {
   offlineMemberCount: number;
   roomsCount: number;
   rooms: MessRoom[];
+  vacantSeats: number;
+  publishedPostCount: number;
+  enquiriesAggregate: number | null;
+  healthFlags: MessHealthFlag[];
   currentMonthRangeLabel: string;
   currentMonthKey: string;
-  currentMonthHisab: HisabComputationResult;
+  /** Strictly null in Prompt 39 — admin never reads member হিসাব/meals/bazar/deposits */
+  currentMonthHisab: HisabComputationResult | null;
   closedMonths: Array<{
     monthKey: string;
     version: number;
@@ -420,6 +461,18 @@ export interface AdminMessDetail {
     totalMeals: number;
     mealRate: number | null;
   }>;
+}
+
+export interface AdminSystemInfo {
+  appVersion: string;
+  environment: string;
+  firestoreConnected: boolean;
+  pwaInstalls: number | null;
+  openReportsCount: number | null;
+  totalReportsCount: number | null;
+  storageUsedBytes: number | null;
+  storageQuotaBytes: number | null;
+  checkedAtMs: number;
 }
 
 export interface PlatformStaffMember {
@@ -483,6 +536,12 @@ function mapUserDoc(uid: string, raw: Record<string, unknown>): AdminUserSummary
     uid,
     name: typeof raw.name === 'string' && raw.name.trim() ? raw.name : 'ইউজার',
     email: typeof raw.email === 'string' ? raw.email : '',
+    phone:
+      typeof raw.phone === 'string'
+        ? raw.phone
+        : typeof raw.mobile === 'string'
+          ? raw.mobile
+          : '',
     photoURL: typeof raw.photoURL === 'string' ? raw.photoURL : undefined,
     createdAtMs: tsToMs(raw.createdAt),
     createdYMD: createdAt ? timestampToDhakaYMD(createdAt) : null,
@@ -493,6 +552,15 @@ function mapUserDoc(uid: string, raw: Record<string, unknown>): AdminUserSummary
     deactivatedBy:
       typeof raw.deactivatedBy === 'string' ? raw.deactivatedBy : null,
     deactivatedAtMs: tsToMs(raw.deactivatedAt),
+    feedBanned: raw.feedBanned === true,
+    feedBanReason:
+      typeof raw.feedBanReason === 'string' ? raw.feedBanReason : null,
+    activeMessId:
+      typeof raw.activeMessId === 'string'
+        ? raw.activeMessId
+        : typeof raw.lastMessId === 'string'
+          ? raw.lastMessId
+          : null,
   };
 }
 
@@ -506,8 +574,13 @@ function mapMessDoc(
   const createdAt = raw.createdAt instanceof Timestamp ? raw.createdAt : null;
   const createdAtMs = tsToMs(raw.createdAt);
   const lastActivityAtMs = tsToMs(raw.lastActivityAt) ?? createdAtMs;
+  const deactivated = raw.deactivated === true;
+  const closed = raw.closed === true;
+  const managerLastActiveAtMs = creator?.lastActiveAtMs ?? null;
+  const negativeFundDays =
+    typeof raw.negativeFundDays === 'number' ? raw.negativeFundDays : null;
 
-  return {
+  const summary: AdminMessSummary = {
     id,
     name: typeof raw.name === 'string' && raw.name.trim() ? raw.name : 'মেস',
     area: typeof raw.area === 'string' ? raw.area : '',
@@ -522,22 +595,42 @@ function mapMessDoc(
     createdYMD: createdAt ? timestampToDhakaYMD(createdAt) : null,
     lastActivityAtMs,
     memberCount: typeof raw.memberCount === 'number' ? raw.memberCount : 1,
-    deactivated: raw.deactivated === true,
+    deactivated,
     deactivatedReason:
       typeof raw.deactivatedReason === 'string' ? raw.deactivatedReason : null,
     deactivatedBy:
       typeof raw.deactivatedBy === 'string' ? raw.deactivatedBy : null,
     deactivatedAtMs: tsToMs(raw.deactivatedAt),
-    closed: raw.closed === true,
+    closed,
     closedAtMs: tsToMs(raw.closedAt),
     closedReason:
       typeof raw.closedReason === 'string' ? raw.closedReason : null,
+    verified: raw.verified === true,
+    verifiedReason:
+      typeof raw.verifiedReason === 'string' ? raw.verifiedReason : null,
     managerName: creator?.name ?? 'ম্যানেজার',
     managerEmail: creator?.email ?? '',
+    managerLastActiveAtMs,
+    vacantSeats: 0,
+    activityStatus: classifyMessStatus({
+      deactivated,
+      closed,
+      lastActivityAtMs,
+      createdAtMs,
+    }),
+    healthFlags: computeMessHealthFlags({
+      deactivated,
+      closed,
+      lastActivityAtMs,
+      createdAtMs,
+      managerLastActiveAtMs,
+      negativeFundDays,
+    }),
     mealSettings: normalizeMealSettings(raw.mealSettings),
     bazarSettings: normalizeBazarSettings(raw.bazarSettings),
     dutySettings: normalizeDutySettings(raw.dutySettings),
   };
+  return summary;
 }
 
 function mapMemberDoc(id: string, raw: Record<string, unknown>): MessMember {
@@ -592,10 +685,18 @@ export async function fetchAllAdminUsersAndMesses(): Promise<{
   users: AdminUserSummary[];
   usersById: Map<string, AdminUserSummary>;
   messes: AdminMessSummary[];
+  publishedPosts: Array<Pick<ToLetPost, 'id' | 'messId' | 'area' | 'status' | 'seatsRemaining' | 'expiresAtMs'>>;
 }> {
-  const [usersSnap, messesSnap] = await Promise.all([
+  const [usersSnap, messesSnap, postsSnap] = await Promise.all([
     getDocs(query(collection(db, 'users'), limit(500))),
     getDocs(query(collection(db, 'messes'), limit(500))),
+    getDocs(
+      query(
+        collection(db, 'toLetPosts'),
+        where('status', '==', 'published'),
+        limit(300)
+      )
+    ).catch(() => null),
   ]);
 
   const users = usersSnap.docs.map((d) =>
@@ -608,61 +709,117 @@ export async function fetchAllAdminUsersAndMesses(): Promise<{
     usersById.set(u.uid, u);
   }
 
-  const messes = messesSnap.docs.map((d) =>
-    mapMessDoc(d.id, d.data() as Record<string, unknown>, usersById)
-  );
+  const nowMs = Date.now();
+  const vacantByMess = new Map<string, number>();
+  const publishedPosts: Array<
+    Pick<ToLetPost, 'id' | 'messId' | 'area' | 'status' | 'seatsRemaining' | 'expiresAtMs'>
+  > = [];
+
+  if (postsSnap) {
+    for (const d of postsSnap.docs) {
+      const r = d.data() as Record<string, unknown>;
+      const expMs = tsToMs(r.expiresAt) ?? 0;
+      const seats = typeof r.seatsRemaining === 'number' ? Math.max(0, Math.floor(r.seatsRemaining)) : 0;
+      const messId = String(r.messId ?? '');
+      const item = {
+        id: d.id,
+        messId,
+        area: String(r.area ?? ''),
+        status: 'published' as const,
+        seatsRemaining: seats,
+        expiresAtMs: expMs,
+      };
+      publishedPosts.push(item);
+      if (messId && seats >= 1 && !isToLetPostExpired(item, nowMs)) {
+        vacantByMess.set(messId, (vacantByMess.get(messId) ?? 0) + seats);
+      }
+    }
+  }
+
+  const messes = messesSnap.docs.map((d) => {
+    const m = mapMessDoc(d.id, d.data() as Record<string, unknown>, usersById);
+    m.vacantSeats = vacantByMess.get(m.id) ?? 0;
+    return m;
+  });
   messes.sort((a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0));
 
-  return { users, usersById, messes };
+  const messesById = new Map<string, AdminMessSummary>();
+  for (const m of messes) messesById.set(m.id, m);
+
+  for (const u of users) {
+    if (u.activeMessId && messesById.has(u.activeMessId)) {
+      const m = messesById.get(u.activeMessId)!;
+      u.currentMessName = m.name;
+      u.currentMessRole = m.createdBy === u.uid ? 'manager' : 'member';
+    }
+  }
+
+  return { users, usersById, messes, publishedPosts };
 }
 
 /**
- * Fetches real Overview totals using bounded collection reads + Firestore
- * getCountFromServer on each mess's members & closed months subcollections.
- * Never fabricates or guesses numbers.
+ * Fetches real Overview totals using ONLY metadata & aggregate counts.
+ * NEVER reads private chat, হিসাব details, phones, or exact addresses.
  */
 export async function fetchAdminDashboardData(): Promise<AdminDashboardData> {
   const nowMs = Date.now();
   const todayYMD = getTodayDhakaYMD();
 
-  const [{ users, messes }, firestoreConnected] = await Promise.all([
-    fetchAllAdminUsersAndMesses(),
-    checkFirestoreConnectivity(),
-  ]);
+  const [{ users, messes, publishedPosts }, firestoreConnected, feedPostsCount] =
+    await Promise.all([
+      fetchAllAdminUsersAndMesses(),
+      checkFirestoreConnectivity(),
+      getCountFromServer(collection(db, 'feedPosts'))
+        .then((s) => s.data().count)
+        .catch(() => null),
+    ]);
 
-  // Real total members (including offline & left) + real closed months count via server aggregation
+  // Real member counts + aggregate toLetStats enquiries count (NO ledger docs, NO private chat!)
   let totalMembersIncludingOffline = 0;
-  let closedMonthsCount = 0;
+  let enquiriesSum = 0;
+  let enquiriesReadable = false;
 
   const perMessCounts = await Promise.all(
-    messes.map(async (m) => {
+    messes.slice(0, 120).map(async (m) => {
+      let memberCount = m.memberCount;
+      let enqCount = 0;
+      let readStats = false;
       try {
-        const [membersCountSnap, closedMonthsSnap] = await Promise.all([
-          getCountFromServer(collection(db, 'messes', m.id, 'members')),
-          getCountFromServer(
-            query(
-              collection(db, 'messes', m.id, 'months'),
-              where('status', '==', 'closed')
-            )
-          ),
-        ]);
-        return {
-          members: membersCountSnap.data().count,
-          closedMonths: closedMonthsSnap.data().count,
-        };
+        const membersCountSnap = await getCountFromServer(
+          collection(db, 'messes', m.id, 'members')
+        );
+        memberCount = membersCountSnap.data().count;
       } catch {
-        return {
-          members: m.memberCount,
-          closedMonths: 0,
-        };
+        memberCount = m.memberCount;
       }
+      try {
+        const statsSnap = await getDocs(
+          query(collection(db, 'messes', m.id, 'toLetStats'), limit(20))
+        );
+        readStats = true;
+        statsSnap.docs.forEach((docSnap) => {
+          const r = docSnap.data() as Record<string, unknown>;
+          if (typeof r.enquiries === 'number' && Number.isFinite(r.enquiries)) {
+            enqCount += r.enquiries;
+          }
+        });
+      } catch {
+        // leave null/uncounted if inaccessible
+      }
+      return { memberCount, enqCount, readStats };
     })
   );
 
   for (const c of perMessCounts) {
-    totalMembersIncludingOffline += c.members;
-    closedMonthsCount += c.closedMonths;
+    totalMembersIncludingOffline += c.memberCount;
+    if (c.readStats) {
+      enquiriesReadable = true;
+      enquiriesSum += c.enqCount;
+    }
   }
+
+  const activeWindows = computeUserActiveWindows(users, nowMs);
+  const vacantAgg = aggregateVacantSeatsByArea(publishedPosts, nowMs);
 
   const activeMessesLast30d = messes.filter(
     (m) => !m.deactivated && isWithinLastNDays(m.lastActivityAtMs, 30, nowMs)
@@ -685,11 +842,19 @@ export async function fetchAdminDashboardData(): Promise<AdminDashboardData> {
   return {
     totalUsers: users.length,
     totalMesses: messes.length,
+    activeToday: activeWindows.activeToday,
+    active7d: activeWindows.active7d,
+    active30d: activeWindows.active30d,
     activeMessesLast30d,
     totalMembersIncludingOffline,
     newUsersThisMonth,
     newMessesThisMonth,
-    closedMonthsCount,
+    feedPostsCount,
+    toLetPostsCount: vacantAgg.totalPosts,
+    enquiriesAggregateCount: enquiriesReadable ? enquiriesSum : null,
+    vacantSeatsTotal: vacantAgg.totalVacantSeats,
+    vacantSeatsByArea: vacantAgg.byArea,
+    closedMonthsCount: null, // Privacy rule: admin never reads member months/ledger
     growth30d,
     recentMesses: messes.slice(0, 6),
     recentUsers: users.slice(0, 6),
@@ -702,6 +867,11 @@ export async function fetchAdminDashboardData(): Promise<AdminDashboardData> {
 // Tab 2: Messes — Read-only Detail, Deactivate/Reactivate, Manager Transfer
 // ============================================================================
 
+/**
+ * STRICT PRIVACY: Fetches ONLY metadata + aggregate counts for a mess.
+ * NEVER reads meals, bazar, deposits, depositRequests, fixedCosts, months,
+ * private chat, phone numbers, or exact address.
+ */
 export async function fetchAdminMessDetail(
   mess: AdminMessSummary,
   usersById: Map<string, AdminUserSummary>
@@ -709,225 +879,67 @@ export async function fetchAdminMessDetail(
   const todayYMD = getTodayDhakaYMD();
   const currentRange = getMessMonthRange(todayYMD, mess.monthStartDay);
 
-  const [
-    membersSnap,
-    roomsSnap,
-    mealsSnap,
-    bazarSnap,
-    depositsSnap,
-    depositReqsSnap,
-    fixedCostsSnap,
-    monthsSnap,
-  ] = await Promise.all([
+  const [membersSnap, roomsSnap, postsSnap, statsSnap] = await Promise.all([
     getDocs(collection(db, 'messes', mess.id, 'members')),
-    getDocs(collection(db, 'messes', mess.id, 'rooms')),
+    getDocs(collection(db, 'messes', mess.id, 'rooms')).catch(() => null),
     getDocs(
       query(
-        collection(db, 'messes', mess.id, 'meals'),
-        where('date', '>=', currentRange.startDate),
-        where('date', '<=', currentRange.endDate)
+        collection(db, 'toLetPosts'),
+        where('messId', '==', mess.id),
+        where('status', '==', 'published'),
+        limit(30)
       )
-    ),
+    ).catch(() => null),
     getDocs(
-      query(
-        collection(db, 'messes', mess.id, 'bazar'),
-        where('date', '<=', currentRange.endDate)
-      )
-    ),
-    getDocs(
-      query(
-        collection(db, 'messes', mess.id, 'deposits'),
-        where('date', '<=', currentRange.endDate)
-      )
-    ),
-    getDocs(collection(db, 'messes', mess.id, 'depositRequests')),
-    getDocs(
-      query(
-        collection(db, 'messes', mess.id, 'fixedCosts'),
-        where('monthKey', '<=', currentRange.monthKey)
-      )
-    ),
-    getDocs(collection(db, 'messes', mess.id, 'months')),
+      query(collection(db, 'messes', mess.id, 'toLetStats'), limit(30))
+    ).catch(() => null),
   ]);
 
-  const members = membersSnap.docs.map((d) =>
-    mapMemberDoc(d.id, d.data() as Record<string, unknown>)
-  );
-
-  const rooms: MessRoom[] = roomsSnap.docs.map((d) => {
-    const raw = d.data();
-    return {
-      id: d.id,
-      name: typeof raw.name === 'string' ? raw.name : 'রুম',
-      bedCount: typeof raw.bedCount === 'number' ? raw.bedCount : 1,
-      createdAt: raw.createdAt as Timestamp | undefined,
-      updatedAt: raw.updatedAt as Timestamp | undefined,
-    };
+  // Strip phone/mobile fields so admin never inspects personal contact numbers
+  const members = membersSnap.docs.map((d) => {
+    const m = mapMemberDoc(d.id, d.data() as Record<string, unknown>);
+    m.mobile = '';
+    return m;
   });
 
-  const mealEntriesByKey = new Map<string, MealEntry>();
-  for (const d of mealsSnap.docs) {
-    const normalized = normalizeMealEntryDoc(
-      d.id,
-      d.data() as Record<string, unknown>,
-      mess.mealSettings
-    );
-    if (!normalized) continue;
-    mealEntriesByKey.set(`${normalized.date}_${normalized.memberId}`, normalized);
-  }
+  const rooms: MessRoom[] = roomsSnap
+    ? roomsSnap.docs.map((d) => {
+        const raw = d.data();
+        return {
+          id: d.id,
+          name: typeof raw.name === 'string' ? raw.name : 'রুম',
+          bedCount: typeof raw.bedCount === 'number' ? raw.bedCount : 1,
+          createdAt: raw.createdAt as Timestamp | undefined,
+          updatedAt: raw.updatedAt as Timestamp | undefined,
+        };
+      })
+    : [];
 
-  const bazarUpToMonth: BazarEntry[] = bazarSnap.docs.map((d) => {
-    const raw = d.data();
-    return {
-      id: d.id,
-      date: String(raw.date ?? ''),
-      memberId: String(raw.memberId ?? ''),
-      amount: typeof raw.amount === 'number' ? raw.amount : 0,
-      items: String(raw.items ?? ''),
-      source: raw.source === 'own' ? 'own' : 'fund',
-      note: typeof raw.note === 'string' ? raw.note : '',
-      receiptUrl: typeof raw.receiptUrl === 'string' ? raw.receiptUrl : null,
-      status:
-        raw.status === 'pending' ||
-        raw.status === 'rejected' ||
-        raw.status === 'void'
-          ? raw.status
-          : 'approved',
-      voidReason: typeof raw.voidReason === 'string' ? raw.voidReason : null,
-      approvedBy: typeof raw.approvedBy === 'string' ? raw.approvedBy : null,
-      createdBy: String(raw.createdBy ?? ''),
-      createdAt: raw.createdAt as Timestamp | undefined,
-      updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy : null,
-      updatedAt: raw.updatedAt as Timestamp | undefined,
-    };
-  });
-
-  const depositsUpToMonth: DepositEntry[] = depositsSnap.docs.map((d) => {
-    const raw = d.data();
-    return {
-      id: d.id,
-      memberId: String(raw.memberId ?? ''),
-      amount: typeof raw.amount === 'number' ? raw.amount : 0,
-      date: String(raw.date ?? ''),
-      method:
-        raw.method === 'bkash' || raw.method === 'nagad' || raw.method === 'bank'
-          ? raw.method
-          : 'cash',
-      note: typeof raw.note === 'string' ? raw.note : '',
-      status: raw.status === 'void' ? 'void' : 'confirmed',
-      voidReason: typeof raw.voidReason === 'string' ? raw.voidReason : null,
-      createdBy: String(raw.createdBy ?? ''),
-      createdAt: raw.createdAt as Timestamp | undefined,
-      updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy : null,
-      updatedAt: raw.updatedAt as Timestamp | undefined,
-    };
-  });
-
-  const depositRequests: DepositRequestEntry[] = depositReqsSnap.docs.map((d) => {
-    const raw = d.data();
-    return {
-      id: d.id,
-      memberId: String(raw.memberId ?? ''),
-      amount: typeof raw.amount === 'number' ? raw.amount : 0,
-      date: String(raw.date ?? ''),
-      method:
-        raw.method === 'bkash' || raw.method === 'nagad' || raw.method === 'bank'
-          ? raw.method
-          : 'cash',
-      note: typeof raw.note === 'string' ? raw.note : '',
-      status:
-        raw.status === 'confirmed' || raw.status === 'rejected'
-          ? raw.status
-          : 'pending',
-      createdBy: String(raw.createdBy ?? ''),
-      createdAt: raw.createdAt as Timestamp | undefined,
-      decidedBy: typeof raw.decidedBy === 'string' ? raw.decidedBy : null,
-      decidedAt: raw.decidedAt as Timestamp | undefined,
-      depositId: typeof raw.depositId === 'string' ? raw.depositId : null,
-    };
-  });
-
-  const fixedCostsUpToMonth: FixedCostEntry[] = fixedCostsSnap.docs.map((d) => {
-    const raw = d.data();
-    return {
-      id: d.id,
-      category: (raw.category ?? 'other') as FixedCostEntry['category'],
-      customName: typeof raw.customName === 'string' ? raw.customName : null,
-      amount: typeof raw.amount === 'number' ? raw.amount : 0,
-      monthKey: String(raw.monthKey ?? ''),
-      paidFrom:
-        raw.paidFrom === 'member' || raw.paidFrom === 'manager'
-          ? raw.paidFrom
-          : 'fund',
-      paidByMemberId:
-        typeof raw.paidByMemberId === 'string' ? raw.paidByMemberId : null,
-      splitRule: (raw.splitRule ?? 'equal') as FixedCostEntry['splitRule'],
-      shares: Array.isArray(raw.shares) ? raw.shares : [],
-      roomAmounts: Array.isArray(raw.roomAmounts)
-        ? (raw.roomAmounts as FixedCostRoomAmount[])
-        : null,
-      recurring: raw.recurring === true,
-      status:
-        raw.status === 'draft' || raw.status === 'void'
-          ? raw.status
-          : 'confirmed',
-      voidReason: typeof raw.voidReason === 'string' ? raw.voidReason : null,
-      paidDate: typeof raw.paidDate === 'string' ? raw.paidDate : null,
-      note: typeof raw.note === 'string' ? raw.note : null,
-      createdBy: String(raw.createdBy ?? ''),
-      createdAt: raw.createdAt as Timestamp | undefined,
-      updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy : null,
-      updatedAt: raw.updatedAt as Timestamp | undefined,
-    };
-  });
-
-  const monthsByKey = new Map<string, MonthRecord>();
-  const closedMonths: AdminMessDetail['closedMonths'] = [];
-  for (const d of monthsSnap.docs) {
-    const raw = d.data();
-    const record = {
-      monthKey: String(raw.monthKey ?? d.id),
-      status: raw.status === 'closed' ? 'closed' : 'open',
-      version: typeof raw.version === 'number' ? raw.version : 1,
-      closedAt: raw.closedAt as Timestamp | undefined,
-      closedBy: typeof raw.closedBy === 'string' ? raw.closedBy : null,
-      closedByName:
-        typeof raw.closedByName === 'string' ? raw.closedByName : null,
-      snapshot: (raw.snapshot ?? null) as MonthRecord['snapshot'],
-      reopenReason:
-        typeof raw.reopenReason === 'string' ? raw.reopenReason : null,
-      reopenedAt: raw.reopenedAt as Timestamp | undefined,
-      reopenedBy: typeof raw.reopenedBy === 'string' ? raw.reopenedBy : null,
-      history: Array.isArray(raw.history) ? raw.history : [],
-      updatedAt: raw.updatedAt as Timestamp | undefined,
-    } as MonthRecord;
-    monthsByKey.set(record.monthKey, record);
-
-    if (record.status === 'closed' && record.snapshot) {
-      closedMonths.push({
-        monthKey: record.monthKey,
-        version: record.version,
-        closedAtMs: tsToMs(record.closedAt),
-        closedByName: record.closedByName ?? 'ম্যানেজার',
-        totalBazar: record.snapshot.totalBazar,
-        totalMeals: record.snapshot.totalMeals,
-        mealRate: record.snapshot.mealRate,
-      });
+  let vacantSeats = 0;
+  let publishedPostCount = 0;
+  if (postsSnap) {
+    const nowMs = Date.now();
+    for (const d of postsSnap.docs) {
+      const r = d.data() as Record<string, unknown>;
+      const seats = typeof r.seatsRemaining === 'number' ? Math.max(0, Math.floor(r.seatsRemaining)) : 0;
+      const expMs = tsToMs(r.expiresAt) ?? 0;
+      if (seats >= 1 && !isToLetPostExpired({ status: 'published', expiresAtMs: expMs }, nowMs)) {
+        publishedPostCount += 1;
+        vacantSeats += seats;
+      }
     }
   }
-  closedMonths.sort((a, b) => b.monthKey.localeCompare(a.monthKey));
 
-  const currentMonthHisab = computeHisab({
-    members,
-    monthRange: currentRange,
-    mealSettings: mess.mealSettings,
-    mealEntriesByKey,
-    bazarUpToMonth,
-    depositsUpToMonth,
-    fixedCostsUpToMonth,
-    depositRequests,
-    monthsByKey,
-  });
+  let enquiriesAggregate: number | null = null;
+  if (statsSnap) {
+    enquiriesAggregate = 0;
+    for (const d of statsSnap.docs) {
+      const r = d.data() as Record<string, unknown>;
+      if (typeof r.enquiries === 'number' && Number.isFinite(r.enquiries)) {
+        enquiriesAggregate += r.enquiries;
+      }
+    }
+  }
 
   const managerMember = members.find(
     (m) => m.role === 'manager' && m.status === 'active'
@@ -940,17 +952,27 @@ export async function fetchAdminMessDetail(
   const leftMemberCount = members.filter((m) => m.status === 'left').length;
   const offlineMemberCount = members.filter((m) => m.isOffline).length;
 
+  const healthFlags = computeMessHealthFlags({
+    deactivated: mess.deactivated,
+    closed: mess.closed,
+    lastActivityAtMs: mess.lastActivityAtMs,
+    createdAtMs: mess.createdAtMs,
+    managerLastActiveAtMs: managerUser?.lastActiveAtMs ?? mess.managerLastActiveAtMs ?? null,
+  });
+
   return {
     mess: {
       ...mess,
       managerName: managerMember?.name ?? mess.managerName,
       managerEmail: managerUser?.email ?? mess.managerEmail,
+      vacantSeats,
+      healthFlags,
     },
     manager: {
       uid: managerMember?.uid ?? null,
       name: managerMember?.name ?? mess.managerName,
       email: managerUser?.email ?? mess.managerEmail,
-      mobile: managerMember?.mobile ?? '',
+      mobile: '', // Privacy rule: phone numbers never displayed in admin
     },
     members,
     activeMemberCount,
@@ -958,10 +980,14 @@ export async function fetchAdminMessDetail(
     offlineMemberCount,
     roomsCount: rooms.length,
     rooms,
+    vacantSeats,
+    publishedPostCount,
+    enquiriesAggregate,
+    healthFlags,
     currentMonthRangeLabel: currentRange.label,
     currentMonthKey: currentRange.monthKey,
-    currentMonthHisab,
-    closedMonths,
+    currentMonthHisab: null,
+    closedMonths: [],
   };
 }
 
@@ -1210,12 +1236,20 @@ export async function sendPlatformBroadcast(params: {
   body: string;
   expiresAt: string | null;
   targetMode: 'all' | 'single';
+  segment?: BroadcastSegment;
+  segmentArea?: string;
   targetMess?: AdminMessSummary | null;
   allMesses: AdminMessSummary[];
   actorUid: string;
   actorEmail: string;
-}): Promise<string> {
-  const title = params.title.trim();
+}): Promise<{ broadcastId: string; deliveredCount: number }> {
+  const segment: BroadcastSegment =
+    params.segment ?? (params.targetMode === 'single' ? 'single' : 'all');
+  const rawTitle = params.title.trim();
+  const title =
+    segment === 'managers_only' && !rawTitle.startsWith('[ম্যানেজার]')
+      ? `[ম্যানেজার] ${rawTitle}`.slice(0, 150)
+      : rawTitle;
   const body = params.body.trim();
   if (!title || title.length > 150) {
     throw new Error('শিরোনাম ১ থেকে ১৫০ অক্ষরের মধ্যে হতে হবে।');
@@ -1226,16 +1260,27 @@ export async function sendPlatformBroadcast(params: {
   const expiresAt =
     params.expiresAt && isValidYMD(params.expiresAt) ? params.expiresAt : null;
 
-  const targetMessIds =
-    params.targetMode === 'single'
-      ? params.targetMess
-        ? [params.targetMess.id]
-        : []
-      : params.allMesses.filter((m) => !m.deactivated).map((m) => m.id);
+  const targetedMesses = filterMessesForBroadcastSegment(params.allMesses, segment, {
+    area: params.segmentArea,
+    singleMessId: params.targetMess?.id,
+  });
+  const targetMessIds = targetedMesses.map((m) => m.id).slice(0, 500);
 
-  if (params.targetMode === 'single' && targetMessIds.length === 0) {
-    throw new Error('একটি মেস নির্বাচন করুন।');
+  if (targetMessIds.length === 0) {
+    throw new Error('এই সেগমেন্টে কোনো সক্রিয় মেস পাওয়া যায়নি।');
   }
+
+  const ruleTargetMode: 'all' | 'single' = segment === 'all' ? 'all' : 'single';
+  const segmentLabel =
+    segment === 'all'
+      ? null
+      : segment === 'area'
+        ? `এলাকা: ${(params.segmentArea ?? '').trim()}`
+        : segment === 'managers_only'
+          ? 'শুধু ম্যানেজার'
+          : segment === 'inactive'
+            ? 'ধীর/বন্ধপ্রায় মেস (8d+)'
+            : params.targetMess?.name ?? 'নির্দিষ্ট মেস';
 
   const actorEmail = normalizeAdminEmail(params.actorEmail);
   const broadcastRef = doc(collection(db, 'platformBroadcasts'));
@@ -1246,12 +1291,11 @@ export async function sendPlatformBroadcast(params: {
     title,
     body,
     expiresAt,
-    targetMode: params.targetMode,
+    targetMode: ruleTargetMode,
     targetMessId:
-      params.targetMode === 'single' ? (params.targetMess?.id ?? null) : null,
-    targetMessName:
-      params.targetMode === 'single' ? (params.targetMess?.name ?? null) : null,
-    targetMessIds: targetMessIds.slice(0, 500),
+      segment === 'single' ? (params.targetMess?.id ?? null) : null,
+    targetMessName: segmentLabel ? segmentLabel.slice(0, 150) : null,
+    targetMessIds,
     createdByEmail: actorEmail,
     createdAt: serverTimestamp(),
     active: true,
@@ -1260,6 +1304,7 @@ export async function sendPlatformBroadcast(params: {
   });
 
   // Deliver to target messes' notice boards in chunks of 400
+  let deliveredCount = 0;
   for (let i = 0; i < targetMessIds.length; i += 400) {
     const chunk = targetMessIds.slice(i, i + 400);
     const batch = writeBatch(db);
@@ -1270,7 +1315,10 @@ export async function sendPlatformBroadcast(params: {
         pinned: true,
         expiresAt,
         source: 'platform',
-        senderName: 'Mess Manager টিম',
+        senderName:
+          segment === 'managers_only'
+            ? 'Mess Manager টিম (ম্যানেজার)'
+            : 'Mess Manager টিম',
         broadcastId,
         createdBy: params.actorUid,
         createdByName: 'Mess Manager টিম',
@@ -1281,6 +1329,7 @@ export async function sendPlatformBroadcast(params: {
       });
     }
     await batch.commit();
+    deliveredCount += chunk.length;
   }
 
   await appendPlatformAudit({
@@ -1288,13 +1337,10 @@ export async function sendPlatformBroadcast(params: {
     action: 'broadcast_send',
     targetType: 'broadcast',
     targetId: broadcastId,
-    details:
-      params.targetMode === 'all'
-        ? `সকল মেসে ঘোষণা (${targetMessIds.length}টি): ${title}`
-        : `একক মেসে ঘোষণা (${params.targetMess?.name ?? ''}): ${title}`,
+    details: `${segmentLabel ?? 'সকল মেস'} (${deliveredCount}টি): ${title}`,
   });
 
-  return broadcastId;
+  return { broadcastId, deliveredCount };
 }
 
 export async function cancelPlatformBroadcast(params: {
@@ -1522,3 +1568,334 @@ export async function fetchPlatformAuditLogs(
     };
   });
 }
+
+// ============================================================================
+// Prompt 37: Feed Moderation, Warn/Ban, & Mess Verification (ZERO PII/ledger read)
+// ============================================================================
+
+export interface AdminFeedPostItem {
+  id: string;
+  type: 'looking' | 'tips';
+  authorUid: string;
+  authorName: string;
+  authorMessId: string | null;
+  authorMessName: string | null;
+  area: string;
+  title: string;
+  body: string;
+  status: string;
+  moderatedReason: string | null;
+  createdAtMs: number;
+}
+
+export interface AdminFeedCommentItem {
+  id: string;
+  targetKey: string;
+  authorUid: string;
+  authorName: string;
+  text: string;
+  hidden: boolean;
+  moderatedReason: string | null;
+  createdAtMs: number;
+}
+
+export async function fetchAllFeedPostsForAdmin(): Promise<AdminFeedPostItem[]> {
+  const snap = await getDocs(query(collection(db, 'feedPosts'), limit(200)));
+  return snap.docs
+    .map((d) => {
+      const r = d.data() as Record<string, unknown>;
+      return {
+        id: d.id,
+        type: r.type === 'tips' ? 'tips' : 'looking',
+        authorUid: String(r.authorUid ?? ''),
+        authorName: String(r.authorName ?? ''),
+        authorMessId: typeof r.authorMessId === 'string' ? r.authorMessId : null,
+        authorMessName: typeof r.authorMessName === 'string' ? r.authorMessName : null,
+        area: String(r.area ?? ''),
+        title: String(r.title ?? ''),
+        body: String(r.body ?? ''),
+        status: String(r.status ?? 'active'),
+        moderatedReason: typeof r.moderatedReason === 'string' ? r.moderatedReason : null,
+        createdAtMs: tsToMs(r.createdAt) ?? 0,
+      } as AdminFeedPostItem;
+    })
+    .sort((a, b) => b.createdAtMs - a.createdAtMs);
+}
+
+export async function fetchAllFeedCommentsForAdmin(): Promise<AdminFeedCommentItem[]> {
+  const snap = await getDocs(query(collection(db, 'feedComments'), limit(200)));
+  return snap.docs
+    .map((d) => {
+      const r = d.data() as Record<string, unknown>;
+      return {
+        id: d.id,
+        targetKey: String(r.targetKey ?? ''),
+        authorUid: String(r.authorUid ?? ''),
+        authorName: String(r.authorName ?? ''),
+        text: String(r.text ?? ''),
+        hidden: r.hidden === true,
+        moderatedReason: typeof r.moderatedReason === 'string' ? r.moderatedReason : null,
+        createdAtMs: tsToMs(r.createdAt) ?? 0,
+      };
+    })
+    .sort((a, b) => b.createdAtMs - a.createdAtMs);
+}
+
+export async function adminModerateFeedPost(params: {
+  post: AdminFeedPostItem;
+  mode: 'hide' | 'remove' | 'restore';
+  reason: string;
+  adminEmail: string;
+  adminUid: string;
+}): Promise<void> {
+  const emailLower = normalizeAdminEmail(params.adminEmail);
+  const cleanReason = params.reason.trim().slice(0, 300);
+  if (params.mode !== 'restore' && cleanReason.length < 3) {
+    throw new Error('মডারেশনের কারণ কমপক্ষে ৩ অক্ষরে লিখুন।');
+  }
+  const nextStatus =
+    params.mode === 'hide' ? 'hidden' : params.mode === 'remove' ? 'removed' : 'active';
+  await updateDoc(doc(db, 'feedPosts', params.post.id), {
+    status: nextStatus,
+    moderatedReason: params.mode === 'restore' ? null : cleanReason,
+    moderatedByEmail: emailLower,
+    moderatedAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  await appendPlatformAudit({
+    actorEmail: emailLower,
+    action:
+      params.mode === 'hide'
+        ? 'feed_hide'
+        : params.mode === 'remove'
+          ? 'feed_remove'
+          : 'feed_restore',
+    targetType: 'feed',
+    targetId: params.post.id,
+    reason: params.mode === 'restore' ? null : cleanReason,
+    details: `${params.post.title} (${params.post.area})`,
+  });
+  if (params.mode !== 'restore' && params.post.authorUid && params.post.authorUid !== params.adminUid) {
+    await notifyToLetEvent({
+      recipientUid: params.post.authorUid,
+      actorUid: params.adminUid,
+      messId: null,
+      titleKey: params.mode === 'hide' ? 'feed_post_hidden_admin' : 'feed_post_removed_admin',
+      body: `"${params.post.title.slice(0, 60)}" পোস্টটি ${params.mode === 'hide' ? 'লুকানো' : 'সরানো'} হয়েছে। কারণ: ${cleanReason}`,
+      entryId: params.post.id,
+      route: '/app/feed',
+    });
+  }
+}
+
+export async function adminModerateFeedComment(params: {
+  comment: AdminFeedCommentItem;
+  hidden: boolean;
+  reason: string;
+  adminEmail: string;
+}): Promise<void> {
+  const emailLower = normalizeAdminEmail(params.adminEmail);
+  const cleanReason = params.reason.trim().slice(0, 300);
+  if (params.hidden && cleanReason.length < 3) {
+    throw new Error('মন্তব্য লুকানোর কারণ কমপক্ষে ৩ অক্ষরে লিখুন।');
+  }
+  await updateDoc(doc(db, 'feedComments', params.comment.id), {
+    hidden: params.hidden,
+    moderatedReason: params.hidden ? cleanReason : null,
+    moderatedByEmail: emailLower,
+    moderatedAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  await appendPlatformAudit({
+    actorEmail: emailLower,
+    action: params.hidden ? 'feed_comment_hide' : 'feed_comment_restore',
+    targetType: 'feed',
+    targetId: params.comment.id,
+    reason: params.hidden ? cleanReason : null,
+    details: params.comment.authorName,
+  });
+}
+
+export async function adminWarnFeedUser(params: {
+  targetUid: string;
+  targetName: string;
+  reason: string;
+  adminEmail: string;
+  adminUid: string;
+}): Promise<void> {
+  const emailLower = normalizeAdminEmail(params.adminEmail);
+  const cleanReason = params.reason.trim().slice(0, 300);
+  if (cleanReason.length < 3) {
+    throw new Error('সতর্কবার্তার কারণ কমপক্ষে ৩ অক্ষরে লিখুন।');
+  }
+  await appendPlatformAudit({
+    actorEmail: emailLower,
+    action: 'feed_user_warn',
+    targetType: 'user',
+    targetId: params.targetUid,
+    reason: cleanReason,
+    details: params.targetName,
+  });
+  if (params.targetUid !== params.adminUid) {
+    await notifyToLetEvent({
+      recipientUid: params.targetUid,
+      actorUid: params.adminUid,
+      messId: null,
+      titleKey: 'feed_warning',
+      body: `ফিড নীতিমালা সতর্কবার্তা: ${cleanReason}`,
+      entryId: params.targetUid,
+      route: '/app/feed',
+    });
+  }
+}
+
+export async function adminSetFeedBanUser(params: {
+  targetUid: string;
+  targetName: string;
+  banned: boolean;
+  reason: string;
+  adminEmail: string;
+  adminUid: string;
+}): Promise<void> {
+  const emailLower = normalizeAdminEmail(params.adminEmail);
+  const cleanReason = params.reason.trim().slice(0, 300);
+  if (params.banned && cleanReason.length < 3) {
+    throw new Error('নিষিদ্ধ করার কারণ কমপক্ষে ৩ অক্ষরে লিখুন।');
+  }
+  await updateDoc(doc(db, 'users', params.targetUid), {
+    feedBanned: params.banned,
+    feedBanReason: params.banned ? cleanReason : null,
+    feedBannedAt: params.banned ? serverTimestamp() : null,
+    feedBannedBy: params.banned ? emailLower : null,
+  });
+  await appendPlatformAudit({
+    actorEmail: emailLower,
+    action: params.banned ? 'feed_user_ban' : 'feed_user_unban',
+    targetType: 'user',
+    targetId: params.targetUid,
+    reason: params.banned ? cleanReason : null,
+    details: params.targetName,
+  });
+  if (params.targetUid !== params.adminUid) {
+    await notifyToLetEvent({
+      recipientUid: params.targetUid,
+      actorUid: params.adminUid,
+      messId: null,
+      titleKey: params.banned ? 'feed_user_banned' : 'feed_user_unbanned',
+      body: params.banned
+        ? `ফিডে আপনার পোস্ট/মন্তব্য সাময়িকভাবে বন্ধ করা হয়েছে। কারণ: ${cleanReason}। আপনার মেসের হিসাব স্বাভাবিক থাকবে।`
+        : 'ফিডে আপনার প্রবেশাধিকার পুনরায় চালু করা হয়েছে।',
+      entryId: params.targetUid,
+      route: '/app/feed',
+    });
+  }
+}
+
+/**
+ * Checks verification eligibility safely using metadata ONLY (ZERO ledger/hisab docs read).
+ */
+export async function fetchMessVerificationCriteria(mess: {
+  id: string;
+  deactivated: boolean;
+  memberCount: number;
+  lastActivityAtMs?: number | null;
+}): Promise<MessVerificationChecklist> {
+  const recentActive = isWithinLastNDays(mess.lastActivityAtMs, 30);
+  return evaluateMessVerificationCriteria({
+    deactivated: mess.deactivated,
+    memberCount: mess.memberCount,
+    hasMealsActivity: recentActive,
+    hasBazarActivity: recentActive,
+  });
+}
+
+/**
+ * Fetches real system diagnostics; returns null honestly where browser/backend data is unavailable.
+ */
+export async function fetchAdminSystemInfo(envLabel: string): Promise<AdminSystemInfo> {
+  const [firestoreConnected, openReportsCount, totalReportsCount] = await Promise.all([
+    checkFirestoreConnectivity(),
+    getCountFromServer(
+      query(collection(db, 'toLetReports'), where('status', '==', 'open'))
+    )
+      .then((s) => s.data().count)
+      .catch(() => null),
+    getCountFromServer(collection(db, 'toLetReports'))
+      .then((s) => s.data().count)
+      .catch(() => null),
+  ]);
+
+  let storageUsedBytes: number | null = null;
+  let storageQuotaBytes: number | null = null;
+  try {
+    if (typeof navigator !== 'undefined' && navigator.storage?.estimate) {
+      const est = await navigator.storage.estimate();
+      if (typeof est.usage === 'number') storageUsedBytes = est.usage;
+      if (typeof est.quota === 'number') storageQuotaBytes = est.quota;
+    }
+  } catch {
+    storageUsedBytes = null;
+    storageQuotaBytes = null;
+  }
+
+  return {
+    appVersion: APP_VERSION,
+    environment: envLabel,
+    firestoreConnected,
+    pwaInstalls: null, // No backend install-telemetry store exists — show honestly as "তথ্য নেই"
+    openReportsCount,
+    totalReportsCount,
+    storageUsedBytes,
+    storageQuotaBytes,
+    checkedAtMs: Date.now(),
+  };
+}
+
+export async function adminToggleMessVerified(params: {
+  mess: Pick<AdminMessSummary, 'id' | 'name' | 'area'>;
+  verified: boolean;
+  reason: string;
+  adminEmail: string;
+}): Promise<void> {
+  const emailLower = normalizeAdminEmail(params.adminEmail);
+  const cleanReason = params.reason.trim().slice(0, 300);
+  if (cleanReason.length < 3) {
+    throw new Error('কারণ কমপক্ষে ৩ অক্ষরে লিখুন।');
+  }
+
+  await updateDoc(doc(db, 'messes', params.mess.id), {
+    verified: params.verified,
+    verifiedReason: cleanReason,
+    verifiedAt: serverTimestamp(),
+    verifiedByEmail: emailLower,
+  });
+
+  // Sync verified badge to mess's active/published toLetPosts best-effort
+  try {
+    const postsSnap = await getDocs(
+      query(collection(db, 'toLetPosts'), where('messId', '==', params.mess.id), limit(50))
+    );
+    const batch = writeBatch(db);
+    postsSnap.docs.forEach((d) => {
+      batch.update(d.ref, {
+        verified: params.verified,
+        verifiedByEmail: emailLower,
+        verifiedAt: params.verified ? serverTimestamp() : null,
+        updatedAt: serverTimestamp(),
+      });
+    });
+    if (!postsSnap.empty) await batch.commit();
+  } catch {
+    // Non-blocking sync
+  }
+
+  await appendPlatformAudit({
+    actorEmail: emailLower,
+    action: params.verified ? 'mess_verify' : 'mess_verify_revoke',
+    targetType: 'mess',
+    targetId: params.mess.id,
+    reason: cleanReason,
+    details: `${params.mess.name} (${params.mess.area})`,
+  });
+}
+

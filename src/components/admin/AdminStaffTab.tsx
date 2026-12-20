@@ -10,9 +10,10 @@ import {
   Trash2,
   UserCheck,
 } from 'lucide-react';
+import { usePreferences } from '../../contexts/PreferencesContext';
 import { useToast } from '../../contexts/ToastContext';
 import {
-  ADMIN_ROLE_LABELS,
+  getAdminRoleLabel,
   maskEmailForDisplay,
   SUPER_ADMIN_EMAILS,
   type PlatformStaffRole,
@@ -54,6 +55,8 @@ function formatMsDateTime(ms: number | null): string {
 }
 
 export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({ actorEmail }) => {
+  const { lang } = usePreferences();
+  const bn = lang !== 'en';
   const { showToast } = useToast();
 
   const [staff, setStaff] = useState<PlatformStaffMember[]>([]);
@@ -190,10 +193,12 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({ actorEmail }) => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-[#14201A]">
-            স্টাফ ও নিরাপত্তা
+            {bn ? 'স্টাফ ও নিরাপত্তা' : 'Staff & Audit Log'}
           </h1>
           <p className="text-xs sm:text-sm text-[#5B6B62] mt-0.5">
-            শুধুমাত্র সুপার অ্যাডমিনের জন্য · স্টাফ অ্যাক্সেস ও প্ল্যাটফর্ম নিরাপত্তা লগ
+            {bn
+              ? 'শুধুমাত্র সুপার অ্যাডমিনের জন্য · স্কোপড স্টাফ রোল ও প্ল্যাটফর্ম নিরাপত্তা লগ'
+              : 'Super Admin only · Scoped staff roles and platform audit log'}
           </p>
         </div>
 
@@ -297,10 +302,14 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({ actorEmail }) => {
                 className="w-full min-h-[44px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-sm font-semibold text-[#14201A] focus:outline-none focus:border-[#0B5D3B]"
               >
                 <option value="support">
-                  সহায়ক (শুধু ড্যাশবোর্ড, মেস ও ইউজার দেখবে)
+                  {bn
+                    ? 'সাপোর্ট (Support) — শুধু ড্যাশবোর্ড, মেস, ইউজার ও সিস্টেম দেখবে'
+                    : 'Support — read-only overview, messes, users & system'}
                 </option>
                 <option value="manager">
-                  ব্যবস্থাপক (নিষ্ক্রিয়/বদল/ঘোষণা/আপডেট করতে পারবে)
+                  {bn
+                    ? 'মডারেটর (Moderator) — মডারেশন, নিষ্ক্রিয়, বদল, ঘোষণা ও আপডেট'
+                    : 'Moderator — moderation, disable/ban, transfer, broadcast & updates'}
                 </option>
               </select>
             </div>
@@ -355,7 +364,7 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({ actorEmail }) => {
                         {m.email}
                       </span>
                       <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-2.5 py-0.5 text-[11px] font-bold">
-                        {ADMIN_ROLE_LABELS[m.role]}
+                        {getAdminRoleLabel(m.role, lang)}
                       </span>
                       {!m.active && (
                         <span className="rounded-full bg-[#FEF2F2] text-[#DC2626] px-2.5 py-0.5 text-[11px] font-bold">
@@ -422,13 +431,15 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({ actorEmail }) => {
             }
             className="min-h-[38px] px-3 rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] text-xs sm:text-sm font-semibold text-[#14201A] focus:outline-none focus:border-[#0B5D3B]"
           >
-            <option value="all">সব ধরন</option>
-            <option value="auth">লগইন ও প্রবেশ</option>
-            <option value="mess">মেস</option>
-            <option value="user">ইউজার</option>
-            <option value="broadcast">ঘোষণা</option>
-            <option value="settings">অ্যাপ আপডেট</option>
-            <option value="staff">স্টাফ</option>
+            <option value="all">{bn ? 'সব ধরন' : 'All types'}</option>
+            <option value="auth">{bn ? 'লগইন ও প্রবেশ' : 'Auth & login'}</option>
+            <option value="mess">{bn ? 'মেস' : 'Mess'}</option>
+            <option value="user">{bn ? 'ইউজার' : 'User'}</option>
+            <option value="tolet">{bn ? 'সিট পোস্ট' : 'To-Let'}</option>
+            <option value="feed">{bn ? 'ফিড মডারেশন' : 'Feed moderation'}</option>
+            <option value="broadcast">{bn ? 'ঘোষণা' : 'Broadcast'}</option>
+            <option value="settings">{bn ? 'অ্যাপ আপডেট' : 'App update'}</option>
+            <option value="staff">{bn ? 'স্টাফ' : 'Staff'}</option>
           </select>
         </div>
 

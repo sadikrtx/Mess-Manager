@@ -153,13 +153,25 @@ const NOTIFICATION_TITLES: Record<string, { bn: string; en: string }> = {
   exit_undone: { bn: 'মেস ছাড়ার হিসাব বাতিল করা হয়েছে', en: 'Exit settlement undone' },
   tolet_enquiry_new: { bn: 'সিট/রুম নিয়ে নতুন জিজ্ঞাসা', en: 'New seat/room enquiry' },
   tolet_enquiry_accepted: { bn: 'আপনার জিজ্ঞাসা গৃহীত হয়েছে', en: 'Your enquiry was accepted' },
-  tolet_enquiry_declined: { bn: 'আপনার জিজ্ঞাসা প্রত্যাখ্যাত হয়েছে', en: 'Your enquiry was declined' },
+  tolet_enquiry_declined: { bn: 'জিজ্ঞাসা বন্ধ / প্রত্যাখ্যাত হয়েছে', en: 'Enquiry closed / declined' },
+  tolet_enquiry_withdrawn: { bn: 'জিজ্ঞাসা প্রত্যাহার করা হয়েছে', en: 'Enquiry withdrawn' },
   tolet_enquiry_reply: { bn: 'সিট জিজ্ঞাসায় নতুন মেসেজ', en: 'New message on seat enquiry' },
+  tolet_contact_shared: { bn: 'ঠিকানা ও ফোন নম্বর শেয়ার করা হয়েছে', en: 'Address & phone shared' },
+  tolet_join_offered: { bn: 'মেসে যোগদানের অনুমতি দেওয়া হয়েছে', en: 'Join permission granted' },
   tolet_expired_paused: { bn: 'সিট পোস্টের মেয়াদ শেষ হয়েছে', en: 'To-Let post expired & paused' },
   tolet_post_hidden_admin: { bn: 'আপনার সিট পোস্ট লুকানো হয়েছে', en: 'Your To-Let post was hidden' },
   tolet_post_removed_admin: { bn: 'আপনার সিট পোস্ট সরানো হয়েছে', en: 'Your To-Let post was removed' },
+  tolet_seat_match: { bn: 'আপনার পছন্দের সাথে মিলেছে নতুন সিট', en: 'New seat matched your preference' },
+  feed_warning: { bn: 'ফিড নীতিমালা সতর্কবার্তা', en: 'Feed policy warning' },
+  feed_post_hidden_admin: { bn: 'আপনার ফিড পোস্ট লুকানো হয়েছে', en: 'Your feed post was hidden' },
+  feed_post_removed_admin: { bn: 'আপনার ফিড পোস্ট সরানো হয়েছে', en: 'Your feed post was removed' },
+  feed_user_banned: { bn: 'ফিডে পোস্ট/মন্তব্য সাময়িক বন্ধ', en: 'Feed posting restricted' },
+  feed_user_unbanned: { bn: 'ফিড ব্যবহার পুনরায় চালু হয়েছে', en: 'Feed access restored' },
   expense_comment_new: { bn: 'খরচের এন্ট্রিতে নতুন মন্তব্য', en: 'New comment on expense' },
   expense_comment_reply: { bn: 'আপনার মন্তব্যে উত্তর এসেছে', en: 'Reply to your comment' },
+  emergency_help_alert: { bn: 'জরুরি সাহায্য প্রয়োজন!', en: 'Emergency help requested!' },
+  emergency_help_resolved: { bn: 'জরুরি সাহায্য সমাধান হয়েছে', en: 'Emergency alert resolved' },
+  sick_leave_meal_off: { bn: 'সদস্য আজ অসুস্থ — মিল বন্ধ', en: 'Member sick today — meals off' },
 };
 
 export function getNotificationDisplayTitle(
@@ -2210,10 +2222,18 @@ export type ToLetNotificationKey =
   | 'tolet_enquiry_new'
   | 'tolet_enquiry_accepted'
   | 'tolet_enquiry_declined'
+  | 'tolet_enquiry_withdrawn'
   | 'tolet_enquiry_reply'
+  | 'tolet_contact_shared'
+  | 'tolet_join_offered'
   | 'tolet_expired_paused'
   | 'tolet_post_hidden_admin'
-  | 'tolet_post_removed_admin';
+  | 'tolet_post_removed_admin'
+  | 'feed_warning'
+  | 'feed_post_hidden_admin'
+  | 'feed_post_removed_admin'
+  | 'feed_user_banned'
+  | 'feed_user_unbanned';
 
 export async function notifyToLetEvent(params: {
   recipientUid: string;
@@ -2316,4 +2336,124 @@ export async function notifyExpenseComment(params: {
     }))
   );
 }
+
+export async function notifyEmergencyHelpTriggered(params: {
+  messId: string;
+  alertId: string;
+  actorUid: string;
+  actorName: string;
+  note: string;
+  members: ReadonlyArray<MessMember>;
+}): Promise<void> {
+  if (!params.messId || !params.actorUid) return;
+  const recipients = new Set<string>();
+  for (const m of params.members) {
+    if (m.status !== 'left' && !m.isOffline && m.uid && m.uid !== params.actorUid) {
+      recipients.add(m.uid);
+    }
+  }
+  if (recipients.size === 0) return;
+
+  const noteText = params.note.trim();
+  const body = noteText
+    ? `${params.actorName}: ${noteText}`.slice(0, 380)
+    : `${params.actorName} জরুরি সাহায্য চেয়েছেন। এখনই যোগাযোগ করুন।`;
+
+  await dispatchNotifications(
+    Array.from(recipients).map((userId) => ({
+      userId,
+      messId: params.messId,
+      type: 'notice',
+      category: 'notice',
+      titleKey: 'emergency_help_alert',
+      title: NOTIFICATION_TITLES.emergency_help_alert.bn,
+      body,
+      link: {
+        tab: 'more',
+        route: `/app/emergency?mess=${params.messId}`,
+        entryId: params.alertId,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    }))
+  );
+}
+
+export async function notifyEmergencyHelpResolved(params: {
+  messId: string;
+  alertId: string;
+  senderUid: string;
+  managerUid: string;
+  managerName: string;
+  resolvedNote?: string;
+}): Promise<void> {
+  if (!params.messId || !params.senderUid || params.senderUid === params.managerUid) return;
+  const note = (params.resolvedNote ?? '').trim();
+  const body = note
+    ? `${params.managerName}: ${note}`.slice(0, 380)
+    : `${params.managerName} আপনার জরুরি সতর্কবার্তা সমাধান হিসেবে চিহ্নিত করেছেন।`;
+
+  await dispatchNotifications([
+    {
+      userId: params.senderUid,
+      messId: params.messId,
+      type: 'notice',
+      category: 'notice',
+      titleKey: 'emergency_help_resolved',
+      title: NOTIFICATION_TITLES.emergency_help_resolved.bn,
+      body,
+      link: {
+        tab: 'more',
+        route: `/app/emergency?mess=${params.messId}`,
+        entryId: params.alertId,
+        messId: params.messId,
+      },
+      actorId: params.managerUid,
+    },
+  ]);
+}
+
+export async function notifySickLeaveMealOff(params: {
+  messId: string;
+  actorUid: string;
+  actorName: string;
+  dateYMD: string;
+  turnedOffLabel: string;
+  lockedLabel?: string;
+  members: ReadonlyArray<MessMember>;
+}): Promise<void> {
+  if (!params.messId || !params.actorUid) return;
+  const managers = new Set<string>();
+  for (const m of params.members) {
+    if (m.role === 'manager' && m.status !== 'left' && !m.isOffline && m.uid && m.uid !== params.actorUid) {
+      managers.add(m.uid);
+    }
+  }
+  if (managers.size === 0) return;
+
+  const extra = params.lockedLabel ? ` (লকড: ${params.lockedLabel})` : '';
+  const body = `${params.actorName} আজ (${params.dateYMD}) অসুস্থ। বন্ধ করা হয়েছে: ${params.turnedOffLabel}${extra}`.slice(
+    0,
+    380
+  );
+
+  await dispatchNotifications(
+    Array.from(managers).map((userId) => ({
+      userId,
+      messId: params.messId,
+      type: 'meal',
+      category: 'notice',
+      titleKey: 'sick_leave_meal_off',
+      title: NOTIFICATION_TITLES.sick_leave_meal_off.bn,
+      body,
+      link: {
+        tab: 'meal',
+        route: `/app/meal?mess=${params.messId}`,
+        messId: params.messId,
+      },
+      actorId: params.actorUid,
+    }))
+  );
+}
+
 

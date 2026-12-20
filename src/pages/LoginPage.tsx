@@ -95,6 +95,7 @@ export const LoginPage: React.FC = () => {
       candidate &&
         (candidate.startsWith('/app') ||
           candidate.startsWith('/join/') ||
+          candidate.startsWith('/area/') ||
           candidate.startsWith('/find-seat')) &&
         !candidate.startsWith('//')
     );

@@ -62,6 +62,9 @@ import {
   MealPlanSheet,
 } from '../components/PlanLeaveFineSheets';
 import { MemberAdvanceSection } from '../components/MemberAdvanceSection';
+import { DigitalAgreementCard } from '../components/DigitalAgreementCard';
+import { EmergencyContactCard } from '../components/EmergencyContactCard';
+import { MemberBadgeHistoryCard } from '../components/BestMemberCard';
 import { ExitSettlementSheet } from '../components/ExitSettlementSheet';
 import { SettlementSlipModal } from '../components/SettlementSlipModal';
 import { formatTaka } from '../lib/bazarEngine';
@@ -949,6 +952,25 @@ export const MemberDetailPage: React.FC = () => {
           isManager={isActiveManager}
           viewerUid={user.uid}
           viewerName={profile?.name || user.displayName || 'ম্যানেজার'}
+        />
+
+        {/* Prompt 43: Digital Agreement (Manager or Self only, strictly outside Hisab) */}
+        <DigitalAgreementCard
+          mess={selectedMess}
+          member={member}
+          rooms={rooms}
+        />
+
+        {/* Prompt 44: Private Emergency Contact (Manager or Self only) */}
+        <EmergencyContactCard
+          messId={selectedMess.id}
+          memberUid={member.uid}
+          isManager={isActiveManager}
+          isSelf={member.uid === user.uid && member.status === 'active'}
+        />
+        <MemberBadgeHistoryCard
+          messId={selectedMess.id}
+          memberId={member.id}
         />
 
         {/* Info Rows OR Manager Edit Form */}

@@ -32,7 +32,13 @@ export interface UserProfile {
   fcmTokens?: FcmTokenRecord[];
   deactivated?: boolean;
   deactivatedReason?: string | null;
+  feedBanned?: boolean;
+  feedBanReason?: string | null;
   lastActiveAt?: Timestamp | null;
+  phoneVerified?: boolean;
+  phoneVerifiedAt?: Timestamp | null;
+  phoneLast4?: string | null;
+  phoneRevokedReason?: string | null;
 }
 
 // Validation constants synchronized verbatim with firebase-blueprint.json
@@ -196,7 +202,15 @@ export async function ensureUserProfile(
       deactivated: data.deactivated === true,
       deactivatedReason:
         typeof data.deactivatedReason === 'string' ? data.deactivatedReason : null,
+      feedBanned: data.feedBanned === true,
+      feedBanReason:
+        typeof data.feedBanReason === 'string' ? data.feedBanReason : null,
       lastActiveAt: (data.lastActiveAt as Timestamp | null | undefined) ?? null,
+      phoneVerified: data.phoneVerified === true,
+      phoneVerifiedAt: (data.phoneVerifiedAt as Timestamp | null | undefined) ?? null,
+      phoneLast4: typeof data.phoneLast4 === 'string' ? data.phoneLast4.slice(-4) : null,
+      phoneRevokedReason:
+        typeof data.phoneRevokedReason === 'string' ? data.phoneRevokedReason : null,
     };
   }
 

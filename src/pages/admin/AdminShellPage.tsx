@@ -16,6 +16,7 @@ import {
 } from '../../components/admin/AdminLayout';
 import { AdminMessesTab } from '../../components/admin/AdminMessesTab';
 import { AdminStaffTab } from '../../components/admin/AdminStaffTab';
+import { AdminSystemTab } from '../../components/admin/AdminSystemTab';
 import { AdminToLetTab } from '../../components/admin/AdminToLetTab';
 import { AdminUsersTab } from '../../components/admin/AdminUsersTab';
 import { useAdminAuth } from '../../contexts/AdminAuthContext';
@@ -44,6 +45,7 @@ const VALID_ADMIN_TABS: readonly AdminTabId[] = [
   'broadcasts',
   'app-update',
   'staff',
+  'system',
 ];
 
 function resolveAdminTab(rawTab?: string): AdminTabId {
@@ -316,6 +318,8 @@ export const AdminShellPage: React.FC = () => {
       {effectiveTab === 'staff' && canManageStaff(gate.role) && (
         <AdminStaffTab actorEmail={gate.email} />
       )}
+
+      {effectiveTab === 'system' && <AdminSystemTab />}
     </AdminLayout>
   );
 };

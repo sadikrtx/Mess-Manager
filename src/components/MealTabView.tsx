@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  HeartPulse,
   Inbox,
   Loader2,
   Lock,
@@ -62,8 +63,13 @@ import type { MessMember, MessWithRole } from '../lib/messService';
 import { appendAuditLog } from '../lib/auditService';
 import { getLockedMonthToast } from '../lib/monthCloseEngine';
 import {
+  computeSickLeaveMealPlan,
+  getFriendlyEmergencyError,
+} from '../lib/emergencyEngine';
+import {
   notifyGuestMealAdded,
   notifyManagerMealChanged,
+  notifySickLeaveMealOff,
 } from '../lib/notificationService';
 import { ClosedMonthLockBanner } from './ClosedMonthLockBanner';
 import { MealDatePickerModal } from './MealDatePickerModal';
@@ -86,6 +92,17 @@ import {
   subscribeMenuOverrides,
   subscribeWeeklyMenu,
 } from '../lib/menuService';
+import {
+  DEFAULT_RAMADAN_SETTINGS,
+  getCalendarMealSlotLabel,
+  isDateInClosure,
+  type MessClosure,
+  type RamadanSettings,
+} from '../lib/prayerHolidayEngine';
+import {
+  subscribeMessClosures,
+  subscribeRamadanSettings,
+} from '../lib/prayerHolidayService';
 
 interface MealTabViewProps {
   mess: MessWithRole;
@@ -212,6 +229,12 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
   const [weeklyMenu, setWeeklyMenu] = useState<WeeklyMenu | null>(null);
   const [menuOverrides, setMenuOverrides] = useState<MenuOverride[]>([]);
   const [foodRatings, setFoodRatings] = useState<FoodRatingAggregate[]>([]);
+  const [sickLeaveBusy, setSickLeaveBusy] = useState(false);
+  const [messClosures, setMessClosures] = useState<MessClosure[]>([]);
+  const [ramadanSettings, setRamadanSettings] = useState<RamadanSettings>({
+    ...DEFAULT_RAMADAN_SETTINGS,
+    weights: { ...DEFAULT_RAMADAN_SETTINGS.weights },
+  });
 
   const savedTimerRef = useRef<number | null>(null);
   const saveCounterRef = useRef<number>(0);
@@ -290,9 +313,21 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
       },
       () => setSurveysLoading(false)
     );
+    const unsubClosures = subscribeMessClosures({
+      messId: mess.id,
+      onData: (list) => setMessClosures(list),
+      onError: () => {},
+    });
+    const unsubRamadan = subscribeRamadanSettings({
+      messId: mess.id,
+      onData: (s) => setRamadanSettings(s),
+      onError: () => {},
+    });
     return () => {
       unsubReqs();
       unsubSurveys();
+      unsubClosures();
+      unsubRamadan();
     };
   }, [mess.id, mess.myStatus]);
 
@@ -364,12 +399,17 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
     return null;
   }, [user, myMember, surveys, tomorrowYMD, clock.todayYMD]);
 
-  // Overlay any queued offline meal toggles for this mess + selectedDate
+  const activeClosure = useMemo(
+    () => isDateInClosure(selectedDate, messClosures),
+    [selectedDate, messClosures]
+  );
+
+  // Overlay any queued offline meal toggles + default-OFF for mess closure dates (member overrides win!)
   const effectiveEntriesByKey = useMemo(() => {
     const queuedForDay = outboxItems.filter(
       (q) => q.kind === 'meal_upsert' && q.messId === mess.id && q.date === selectedDate
     );
-    if (queuedForDay.length === 0) return entriesByKey;
+    if (queuedForDay.length === 0 && !activeClosure) return entriesByKey;
     const merged = new Map(entriesByKey);
     for (const q of queuedForDay) {
       if (q.kind !== 'meal_upsert') continue;
@@ -394,8 +434,30 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
         updatedBy: q.actorUid,
       });
     }
+    if (activeClosure) {
+      for (const m of members) {
+        const key = mealEntryKey(selectedDate, m.id);
+        const prevKey = m.previousMemberId
+          ? mealEntryKey(selectedDate, m.previousMemberId)
+          : null;
+        if (!merged.has(key) && !(prevKey && merged.has(prevKey))) {
+          merged.set(key, {
+            id: key,
+            date: selectedDate,
+            memberId: m.id,
+            breakfast: false,
+            lunch: false,
+            dinner: false,
+            guests: { breakfast: 0, lunch: 0, dinner: 0 },
+            weightsUsed: { ...settings.weights },
+            totalWeight: 0,
+            updatedBy: 'mess-closure-default',
+          });
+        }
+      }
+    }
     return merged;
-  }, [entriesByKey, outboxItems, mess.id, selectedDate]);
+  }, [entriesByKey, outboxItems, mess.id, selectedDate, activeClosure, members, settings.weights]);
 
   // Compute day summary from the single shared engine
   const daySummary = useMemo(
@@ -674,6 +736,87 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
     );
   };
 
+  const handleSickLeaveToday = async () => {
+    if (!user || !myMember || !isToday || isMonthClosed) return;
+    setSickLeaveBusy(true);
+    try {
+      const key = mealEntryKey(selectedDate, myMember.id);
+      const existing = entriesByKey.get(key) ?? null;
+      const plan = computeSickLeaveMealPlan({
+        member: myMember,
+        existingEntry: existing,
+        settings,
+        todayYMD: clock.todayYMD,
+        nowHHMM: clock.nowHHMM,
+        isMonthClosed,
+        isManager: canManageMeals,
+      });
+
+      if (!plan.canChange) {
+        if (plan.reason === 'all_locked') {
+          showToast(
+            bi(
+              'আজকের সব মিলের শেষ সময় পেরিয়ে গেছে। সরাসরি ম্যানেজারকে জানান।',
+              'All meal cutoffs for today have passed. Please notify the manager.'
+            )
+          );
+        } else if (plan.reason === 'already_off') {
+          showToast(
+            bi('আজকের আনলক করা মিলগুলো আগেই বন্ধ আছে।', 'Unlocked meals for today are already OFF.')
+          );
+        } else {
+          showToast(bi('আজকের মিল পরিবর্তন করা যায়নি।', 'Cannot change today’s meals.'));
+        }
+        return;
+      }
+
+      const saved = await saveMealEntry({
+        messId: mess.id,
+        date: selectedDate,
+        memberId: myMember.id,
+        breakfast: plan.nextBreakfast,
+        lunch: plan.nextLunch,
+        dinner: plan.nextDinner,
+        guests: plan.guests,
+        settings,
+        actorUid: user.uid,
+      });
+
+      setEntriesByKey((prev) => {
+        const next = new Map(prev);
+        next.set(key, saved);
+        return next;
+      });
+
+      void notifySickLeaveMealOff({
+        messId: mess.id,
+        actorUid: user.uid,
+        actorName: profile?.name || user.displayName || myMember.name,
+        dateYMD: selectedDate,
+        turnedOffLabel: plan.turnedOffMeals.map((m) => MEAL_LABELS[m].full).join(', '),
+        lockedLabel:
+          plan.lockedMeals.length > 0
+            ? plan.lockedMeals.map((m) => MEAL_LABELS[m].full).join(', ')
+            : undefined,
+        members,
+      }).catch(() => {});
+
+      const offNames = plan.turnedOffMeals
+        .map((m) => (lang === 'en' ? m : MEAL_LABELS[m].full))
+        .join(', ');
+      showToast(
+        bi(
+          `আজকের ${offNames} মিল বন্ধ হয়েছে ও ম্যানেজারকে জানানো হয়েছে।`,
+          `Turned off ${offNames} for today and notified manager.`
+        )
+      );
+    } catch (err) {
+      showToast(getFriendlyEmergencyError(err, lang), 'error');
+    } finally {
+      setSickLeaveBusy(false);
+    }
+  };
+
   const handleStepGuest = (member: MessMember, meal: MealType, delta: number) => {
     if (isMonthClosed) {
       showToast(getLockedMonthToast(lang));
@@ -784,19 +927,11 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
     return '';
   };
 
-  const mealLabelFull = (meal: MealType) => {
-    if (lang === 'en') {
-      return meal === 'breakfast' ? 'Breakfast' : meal === 'lunch' ? 'Lunch' : 'Dinner';
-    }
-    return MEAL_LABELS[meal].full;
-  };
+  const mealLabelFull = (meal: MealType) =>
+    getCalendarMealSlotLabel(meal, ramadanSettings, selectedDate, lang).full;
 
-  const mealLabelShort = (meal: MealType) => {
-    if (lang === 'en') {
-      return meal === 'breakfast' ? 'B' : meal === 'lunch' ? 'L' : 'D';
-    }
-    return MEAL_LABELS[meal].short;
-  };
+  const mealLabelShort = (meal: MealType) =>
+    getCalendarMealSlotLabel(meal, ramadanSettings, selectedDate, lang).short;
 
   const actorDisplayName =
     profile?.name || user?.displayName || myMember?.name || bi('সদস্য', 'Member');
@@ -899,6 +1034,29 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                 </span>
               )}
           </button>
+        </div>
+      )}
+
+      {activeClosure && (
+        <div className="rounded-2xl bg-[#FFF7ED] border border-[#F97316]/35 px-4 py-3 flex items-start gap-2.5 text-xs text-[#9A3412]">
+          <Calendar className="w-4 h-4 shrink-0 mt-0.5 text-[#F97316]" />
+          <div className="min-w-0">
+            <p className="font-bold">
+              {bi(
+                `মেস বন্ধ: ${activeClosure.title} — ডিফল্ট মিল বন্ধ`,
+                `Mess Closed: ${activeClosure.title} — Meals default OFF`
+              )}
+            </p>
+            <p className="text-[11px] opacity-90 mt-0.5">
+              {bi(
+                'প্রয়োজনে নিচ থেকে নিজের মিল অন করে ওভাররাইড করতে পারবেন।',
+                'You can still override and turn your own meal ON below.'
+              )}
+              {activeClosure.skipBazarDuty
+                ? bi(' বাজার/ডিউটি এই দিন বাদ থাকবে।', ' Bazar/duty is skipped on this day.')
+                : ''}
+            </p>
+          </div>
         </div>
       )}
 
@@ -1154,10 +1312,27 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
             </div>
 
             {myResolved.eligibility === 'eligible' && (
-              <span className="text-sm font-bold text-[#0B5D3B] tabular-nums">
-                {isToday ? bi('আজ আমার মোট মিল', 'My meals today') : bi('আমার মোট মিল', 'My meals')}:{' '}
-                {formatMealNumber(myResolved.totalWeight)}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {isToday && !isMonthClosed && mess.myStatus === 'active' && !mess.deactivated && (
+                  <button
+                    type="button"
+                    disabled={sickLeaveBusy}
+                    onClick={handleSickLeaveToday}
+                    className="min-h-[34px] px-3 rounded-xl bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#F97316]/40 text-[#C2410C] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    {sickLeaveBusy ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <HeartPulse className="w-3.5 h-3.5" />
+                    )}
+                    <span>{bi('আজ অসুস্থ', 'Sick today')}</span>
+                  </button>
+                )}
+                <span className="text-sm font-bold text-[#0B5D3B] tabular-nums">
+                  {isToday ? bi('আজ আমার মোট মিল', 'My meals today') : bi('আমার মোট মিল', 'My meals')}:{' '}
+                  {formatMealNumber(myResolved.totalWeight)}
+                </span>
+              </div>
             )}
           </div>
 

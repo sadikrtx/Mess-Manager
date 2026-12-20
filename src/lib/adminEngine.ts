@@ -23,7 +23,19 @@ export type PlatformAuditAction =
   | 'tolet_unverify'
   | 'tolet_hide'
   | 'tolet_unhide'
-  | 'tolet_remove';
+  | 'tolet_remove'
+  | 'feed_hide'
+  | 'feed_restore'
+  | 'feed_remove'
+  | 'feed_comment_hide'
+  | 'feed_comment_restore'
+  | 'feed_user_warn'
+  | 'feed_user_ban'
+  | 'feed_user_unban'
+  | 'mess_verify'
+  | 'mess_verify_revoke'
+  | 'report_review'
+  | 'report_dismiss';
 
 export type PlatformAuditTargetType =
   | 'auth'
@@ -32,7 +44,8 @@ export type PlatformAuditTargetType =
   | 'broadcast'
   | 'settings'
   | 'staff'
-  | 'tolet';
+  | 'tolet'
+  | 'feed';
 
 export const PLATFORM_AUDIT_ACTION_LABELS: Record<PlatformAuditAction, string> = {
   login_success: 'অ্যাডমিন লগইন',
@@ -54,6 +67,18 @@ export const PLATFORM_AUDIT_ACTION_LABELS: Record<PlatformAuditAction, string> =
   tolet_hide: 'সিট পোস্ট লুকানো হয়েছে',
   tolet_unhide: 'সিট পোস্ট পুনরায় দেখানো হয়েছে',
   tolet_remove: 'ভুয়া সিট পোস্ট সরানো হয়েছে',
+  feed_hide: 'ফিড পোস্ট লুকানো হয়েছে',
+  feed_restore: 'ফিড পোস্ট ফিরিয়ে আনা হয়েছে',
+  feed_remove: 'ফিড পোস্ট সরানো হয়েছে',
+  feed_comment_hide: 'ফিড মন্তব্য লুকানো হয়েছে',
+  feed_comment_restore: 'ফিড মন্তব্য ফিরিয়ে আনা হয়েছে',
+  feed_user_warn: 'ব্যবহারকারীকে সতর্কবার্তা পাঠানো হয়েছে',
+  feed_user_ban: 'ফিড থেকে ব্যবহারকারী নিষিদ্ধ করা হয়েছে',
+  feed_user_unban: 'ফিড নিষেধাজ্ঞা প্রত্যাহার করা হয়েছে',
+  mess_verify: 'মেস যাচাইকৃত ব্যাজ প্রদান',
+  mess_verify_revoke: 'মেস যাচাইকৃত ব্যাজ বাতিল',
+  report_review: 'রিপোর্ট পর্যালোচনাকৃত',
+  report_dismiss: 'রিপোর্ট বাতিল করা হয়েছে',
 };
 
 export interface AdminSessionRecord {
@@ -229,3 +254,69 @@ export function buildLast30DaysGrowth(
     totalMesses30d,
   };
 }
+
+export interface RepeatOffenderSummary {
+  byTargetId: Record<string, number>;
+  byMessId: Record<string, number>;
+  repeatTargetIds: Set<string>;
+  repeatMessIds: Set<string>;
+}
+
+/**
+ * Counts report history by targetId and messId and flags repeat offenders (>= 2 reports).
+ */
+export function computeRepeatOffenderFlags(
+  reports: ReadonlyArray<{ targetId: string; messId: string }>
+): RepeatOffenderSummary {
+  const byTargetId: Record<string, number> = {};
+  const byMessId: Record<string, number> = {};
+
+  for (const rep of reports) {
+    if (rep.targetId) {
+      byTargetId[rep.targetId] = (byTargetId[rep.targetId] ?? 0) + 1;
+    }
+    if (rep.messId && rep.messId !== 'feed') {
+      byMessId[rep.messId] = (byMessId[rep.messId] ?? 0) + 1;
+    }
+  }
+
+  const repeatTargetIds = new Set<string>();
+  for (const [id, cnt] of Object.entries(byTargetId)) {
+    if (cnt >= 2) repeatTargetIds.add(id);
+  }
+  const repeatMessIds = new Set<string>();
+  for (const [id, cnt] of Object.entries(byMessId)) {
+    if (cnt >= 2) repeatMessIds.add(id);
+  }
+
+  return { byTargetId, byMessId, repeatTargetIds, repeatMessIds };
+}
+
+export interface MessVerificationChecklist {
+  eligible: boolean;
+  isActive: boolean;
+  hasMinMembers: boolean;
+  hasRecentHisabActivity: boolean;
+}
+
+/**
+ * Evaluates explicit criteria before admin may manually grant a Mess Verified badge.
+ * Never auto-grants and never involves payment.
+ */
+export function evaluateMessVerificationCriteria(params: {
+  deactivated: boolean;
+  memberCount: number;
+  hasMealsActivity: boolean;
+  hasBazarActivity: boolean;
+}): MessVerificationChecklist {
+  const isActive = !params.deactivated;
+  const hasMinMembers = params.memberCount >= 2;
+  const hasRecentHisabActivity = params.hasMealsActivity || params.hasBazarActivity;
+  return {
+    eligible: isActive && hasMinMembers && hasRecentHisabActivity,
+    isActive,
+    hasMinMembers,
+    hasRecentHisabActivity,
+  };
+}
+

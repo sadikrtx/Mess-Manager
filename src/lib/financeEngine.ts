@@ -497,7 +497,7 @@ export function findManagerMemberId(members: MessMember[]): string | null {
  * (typically the manager; falls back to the first participant if manager isn't in the group)
  * so Σ shares === amount EXACTLY.
  */
-function allocateProRataWholeTaka(
+export function allocateProRataWholeTaka(
   amount: number,
   participants: { memberId: string; daysPresent: number }[],
   remainderRecipientId: string | null

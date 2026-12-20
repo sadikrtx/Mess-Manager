@@ -3,6 +3,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
   limit,
   onSnapshot,
   query,
@@ -16,7 +17,9 @@ import {
 } from 'firebase/firestore';
 import { appendPlatformAudit } from './adminService';
 import { getTodayDhakaYMD, isValidYMD } from './dateUtils';
+import { trackPostEvent } from './feedAnalyticsService';
 import { db, handleFirestoreError, OperationType } from './firebase';
+import { checkIsBlockedFromMess } from './joinProService';
 import { notifyToLetEvent } from './notificationService';
 import {
   TOLET_DAILY_ENQUIRY_MAX,
@@ -25,9 +28,12 @@ import {
   isToLetPostExpired,
   type ToLetEnquiry,
   type ToLetEnquiryMessage,
+  type ToLetEnquiryPostType,
   type ToLetEnquiryStatus,
+  type ToLetEnquiryTargetType,
   type ToLetFacility,
   type ToLetFormInput,
+  type ToLetJoinOfferStatus,
   type ToLetPost,
   type ToLetPreferredType,
   type ToLetPrivateDetails,
@@ -130,23 +136,76 @@ function mapToLetPost(id: string, raw: Record<string, unknown>): ToLetPost {
 function mapToLetEnquiry(id: string, raw: Record<string, unknown>): ToLetEnquiry {
   const statusRaw = String(raw.status ?? 'pending');
   const status: ToLetEnquiryStatus =
-    statusRaw === 'accepted' || statusRaw === 'declined' ? statusRaw : 'pending';
+    statusRaw === 'accepted' || statusRaw === 'declined' || statusRaw === 'withdrawn'
+      ? statusRaw
+      : 'pending';
+  const targetType: ToLetEnquiryTargetType =
+    raw.targetType === 'looking' ? 'looking' : 'tolet';
+  const postTypeRaw = String(raw.postType ?? (targetType === 'looking' ? 'looking' : 'seat'));
+  const postType: ToLetEnquiryPostType =
+    postTypeRaw === 'room' || postTypeRaw === 'looking' ? postTypeRaw : 'seat';
+  const joinOfferRaw = String(raw.joinOfferStatus ?? 'none');
+  const joinOfferStatus: ToLetJoinOfferStatus =
+    joinOfferRaw === 'offered' || joinOfferRaw === 'requested' || joinOfferRaw === 'joined'
+      ? joinOfferRaw
+      : 'none';
+  const enquirerUid = String(raw.enquirerUid ?? '');
+  const postOwnerUid = String(raw.postOwnerUid ?? '');
+  const seekerUid =
+    typeof raw.seekerUid === 'string' && raw.seekerUid
+      ? raw.seekerUid
+      : targetType === 'looking'
+        ? postOwnerUid
+        : enquirerUid;
+  const managerUid =
+    typeof raw.managerUid === 'string' && raw.managerUid
+      ? raw.managerUid
+      : targetType === 'looking'
+        ? enquirerUid
+        : postOwnerUid;
+
+  // Backward compatibility: legacy accepted threads without explicit contactShared flag stay false until shared
+  const contactShared = raw.contactShared === true;
+  const unreadByManager =
+    typeof raw.unreadByManager === 'number' && Number.isFinite(raw.unreadByManager)
+      ? Math.max(0, Math.round(raw.unreadByManager))
+      : 0;
+  const unreadBySeeker =
+    typeof raw.unreadBySeeker === 'number' && Number.isFinite(raw.unreadBySeeker)
+      ? Math.max(0, Math.round(raw.unreadBySeeker))
+      : 0;
+
   return {
     id,
+    targetType,
     postId: String(raw.postId ?? ''),
+    postTitle: typeof raw.postTitle === 'string' ? raw.postTitle : null,
     messId: String(raw.messId ?? ''),
     messName: String(raw.messName ?? ''),
     postArea: String(raw.postArea ?? ''),
-    postType: raw.postType === 'room' ? 'room' : 'seat',
-    postOwnerUid: String(raw.postOwnerUid ?? ''),
-    enquirerUid: String(raw.enquirerUid ?? ''),
+    postType,
+    postOwnerUid,
+    enquirerUid,
+    seekerUid,
+    managerUid,
     enquirerName: String(raw.enquirerName ?? ''),
-    enquirerPhone: typeof raw.enquirerPhone === 'string' ? raw.enquirerPhone : null,
+    enquirerPhone: null, // Strictly hidden per Prompt 37 privacy rule
     message: String(raw.message ?? ''),
     status,
+    contactShared,
+    contactSharedAt: (raw.contactSharedAt as Timestamp | null | undefined) ?? null,
+    contactSharedAtMs: tsToMs(raw.contactSharedAt),
     revealedAddress:
-      typeof raw.revealedAddress === 'string' ? raw.revealedAddress : null,
-    revealedPhone: typeof raw.revealedPhone === 'string' ? raw.revealedPhone : null,
+      contactShared && typeof raw.revealedAddress === 'string' ? raw.revealedAddress : null,
+    revealedPhone:
+      contactShared && typeof raw.revealedPhone === 'string' ? raw.revealedPhone : null,
+    decisionReason: typeof raw.decisionReason === 'string' ? raw.decisionReason : null,
+    joinOfferStatus,
+    joinOfferInviteCode:
+      typeof raw.joinOfferInviteCode === 'string' ? raw.joinOfferInviteCode : null,
+    blockedByManager: raw.blockedByManager === true,
+    unreadByManager,
+    unreadBySeeker,
     decidedBy: typeof raw.decidedBy === 'string' ? raw.decidedBy : null,
     decidedAt: (raw.decidedAt as Timestamp | null | undefined) ?? null,
     decidedAtMs: tsToMs(raw.decidedAt),
@@ -599,12 +658,16 @@ export async function submitToLetEnquiry(params: {
   post: ToLetPost;
   enquirerUid: string;
   enquirerName: string;
-  enquirerPhone?: string;
   message: string;
 }): Promise<string> {
   const { post, enquirerUid } = params;
   if (enquirerUid === post.ownerUid) {
     throw new Error('নিজের পোস্টে জিজ্ঞাসা পাঠানো যাবে না।');
+  }
+
+  const isBlocked = await checkIsBlockedFromMess(post.messId, enquirerUid);
+  if (isBlocked) {
+    throw new Error('এই মেসটি আপনাকে ব্লক করেছে। নতুন জিজ্ঞাসা পাঠানো যাবে না।');
   }
 
   const already = await hasUserEnquiredPost(enquirerUid, post.id);
@@ -627,7 +690,6 @@ export async function submitToLetEnquiry(params: {
 
   const enquiryRef = doc(collection(db, 'toLetEnquiries'));
   const guardRef = doc(db, 'users', enquirerUid, 'toLetEnquiryGuards', post.id);
-  const cleanPhone = params.enquirerPhone?.trim().slice(0, 30) || null;
   const cleanMessage = params.message.trim().slice(0, 500);
   if (!cleanMessage) {
     throw new Error('আপনার বার্তা লিখুন।');
@@ -637,19 +699,31 @@ export async function submitToLetEnquiry(params: {
   try {
     const batch = writeBatch(db);
     batch.set(enquiryRef, {
+      targetType: 'tolet',
       postId: post.id,
+      postTitle: null,
       messId: post.messId,
       messName: post.messName.slice(0, 100),
       postArea: post.area.slice(0, 80),
       postType: post.type,
       postOwnerUid: post.ownerUid,
       enquirerUid,
+      seekerUid: enquirerUid,
+      managerUid: post.ownerUid,
       enquirerName: params.enquirerName.trim().slice(0, 100) || 'ব্যবহারকারী',
-      enquirerPhone: cleanPhone,
+      enquirerPhone: null,
       message: cleanMessage,
       status: 'pending',
+      contactShared: false,
+      contactSharedAt: null,
       revealedAddress: null,
       revealedPhone: null,
+      decisionReason: null,
+      joinOfferStatus: 'none',
+      joinOfferInviteCode: null,
+      blockedByManager: false,
+      unreadByManager: 1,
+      unreadBySeeker: 0,
       decidedBy: null,
       decidedAt: null,
       lastMessageText: null,
@@ -678,6 +752,13 @@ export async function submitToLetEnquiry(params: {
     }
     await batch.commit();
 
+    void trackPostEvent({
+      messId: post.messId,
+      postId: post.id,
+      event: 'enquiries',
+      actorUid: enquirerUid,
+    });
+
     await notifyToLetEvent({
       recipientUid: post.ownerUid,
       actorUid: enquirerUid,
@@ -686,6 +767,104 @@ export async function submitToLetEnquiry(params: {
       body: `${params.enquirerName.trim() || 'একজন ব্যবহারকারী'} ${post.area} এলাকার ${post.type === 'room' ? 'রুম' : 'সিট'} সম্পর্কে জিজ্ঞাসা করেছেন।`,
       entryId: enquiryRef.id,
       route: `/app/to-let?mess=${post.messId}&tab=enquiries&enquiry=${enquiryRef.id}`,
+    });
+
+    return enquiryRef.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+    throw error;
+  }
+}
+
+export async function submitLookingPostEnquiry(params: {
+  postId: string;
+  postTitle: string;
+  postArea: string;
+  seekerUid: string;
+  seekerName: string;
+  messId: string;
+  messName: string;
+  managerUid: string;
+  managerName: string;
+  message: string;
+}): Promise<string> {
+  if (!params.messId || !params.managerUid) {
+    throw new Error('যোগাযোগ করতে আপনার একটি সক্রিয় মেসের ম্যানেজার হতে হবে।');
+  }
+  if (params.managerUid === params.seekerUid) {
+    throw new Error('নিজের পোস্টে জিজ্ঞাসা পাঠানো যাবে না।');
+  }
+  const cleanMessage = params.message.trim().slice(0, 500);
+  if (!cleanMessage) {
+    throw new Error('আপনার বার্তা লিখুন।');
+  }
+
+  // Return existing thread if manager already contacted this looking post
+  try {
+    const existingSnap = await getDocs(
+      query(
+        collection(db, 'toLetEnquiries'),
+        where('enquirerUid', '==', params.managerUid),
+        limit(50)
+      )
+    );
+    const match = existingSnap.docs.find((d) => {
+      const r = d.data() as Record<string, unknown>;
+      return r.postId === params.postId && r.targetType === 'looking' && r.status !== 'withdrawn';
+    });
+    if (match) {
+      return match.id;
+    }
+  } catch {
+    // Proceed to create
+  }
+
+  const enquiryRef = doc(collection(db, 'toLetEnquiries'));
+  const path = `toLetEnquiries/${enquiryRef.id}`;
+  try {
+    await setDoc(enquiryRef, {
+      targetType: 'looking',
+      postId: params.postId,
+      postTitle: params.postTitle.trim().slice(0, 120) || 'সিট খুঁজছি',
+      messId: params.messId,
+      messName: params.messName.trim().slice(0, 100) || 'মেস',
+      postArea: params.postArea.trim().slice(0, 80) || 'এলাকা',
+      postType: 'looking',
+      postOwnerUid: params.seekerUid,
+      enquirerUid: params.managerUid,
+      seekerUid: params.seekerUid,
+      managerUid: params.managerUid,
+      enquirerName: params.seekerName.trim().slice(0, 100) || 'সদস্য',
+      enquirerPhone: null,
+      message: cleanMessage,
+      status: 'accepted',
+      contactShared: false,
+      contactSharedAt: null,
+      revealedAddress: null,
+      revealedPhone: null,
+      decisionReason: null,
+      joinOfferStatus: 'none',
+      joinOfferInviteCode: null,
+      blockedByManager: false,
+      unreadByManager: 0,
+      unreadBySeeker: 1,
+      decidedBy: params.managerUid,
+      decidedAt: serverTimestamp(),
+      lastMessageText: cleanMessage.slice(0, 200),
+      lastMessageAt: serverTimestamp(),
+      lastMessageSenderUid: params.managerUid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    await notifyToLetEvent({
+      recipientUid: params.seekerUid,
+      actorUid: params.managerUid,
+      messId: params.messId,
+      titleKey: 'tolet_enquiry_new',
+      body: `${params.messName} (${params.managerName}) আপনার সিট খোঁজার পোস্টে যোগাযোগ করেছেন।`,
+      entryId: enquiryRef.id,
+      route: `/app/feed`,
     });
 
     return enquiryRef.id;
@@ -753,30 +932,87 @@ export function subscribeMyToLetEnquiries(
   );
 }
 
+/**
+ * Subscribes to ALL 1:1 enquiry threads where viewer is either enquirer or post owner (covers both tolet and looking).
+ */
+export function subscribeAllUserEnquiries(
+  uid: string,
+  enabled: boolean,
+  onData: (enquiries: ToLetEnquiry[]) => void
+): Unsubscribe {
+  if (!enabled || !uid) {
+    onData([]);
+    return () => {};
+  }
+  let asEnquirer: ToLetEnquiry[] = [];
+  let asOwner: ToLetEnquiry[] = [];
+
+  const emitMerged = () => {
+    const map = new Map<string, ToLetEnquiry>();
+    for (const item of asEnquirer) map.set(item.id, item);
+    for (const item of asOwner) map.set(item.id, item);
+    const merged = Array.from(map.values()).sort(
+      (a, b) => (b.updatedAtMs || b.createdAtMs) - (a.updatedAtMs || a.createdAtMs)
+    );
+    onData(merged);
+  };
+
+  const unsub1 = onSnapshot(
+    query(collection(db, 'toLetEnquiries'), where('enquirerUid', '==', uid), limit(100)),
+    (snap) => {
+      asEnquirer = snap.docs.map((d) =>
+        mapToLetEnquiry(d.id, d.data() as Record<string, unknown>)
+      );
+      emitMerged();
+    },
+    (err) => {
+      console.warn('Enquiries as enquirer listener error:', err);
+    }
+  );
+  const unsub2 = onSnapshot(
+    query(collection(db, 'toLetEnquiries'), where('postOwnerUid', '==', uid), limit(100)),
+    (snap) => {
+      asOwner = snap.docs.map((d) =>
+        mapToLetEnquiry(d.id, d.data() as Record<string, unknown>)
+      );
+      emitMerged();
+    },
+    (err) => {
+      console.warn('Enquiries as postOwner listener error:', err);
+    }
+  );
+
+  return () => {
+    unsub1();
+    unsub2();
+  };
+}
+
+/**
+ * Accepts enquiry and unlocks 1:1 chat ONLY — does NOT auto-reveal address or phone.
+ */
 export async function acceptToLetEnquiry(params: {
   enquiry: ToLetEnquiry;
   managerUid: string;
 }): Promise<void> {
   const path = `toLetEnquiries/${params.enquiry.id}`;
-  const priv = await fetchToLetPrivateDetails(params.enquiry.postId);
-  if (!priv || !priv.exactAddress.trim() || !priv.phone.trim()) {
-    throw new Error('পোস্টের ঠিকানা ও ফোন নম্বর পাওয়া যায়নি। আগে পোস্ট সম্পাদনা করুন।');
-  }
   try {
     await updateDoc(doc(db, 'toLetEnquiries', params.enquiry.id), {
       status: 'accepted',
-      revealedAddress: priv.exactAddress.trim().slice(0, 300),
-      revealedPhone: priv.phone.trim().slice(0, 30),
+      contactShared: false,
+      revealedAddress: null,
+      revealedPhone: null,
       decidedBy: params.managerUid,
       decidedAt: serverTimestamp(),
+      unreadBySeeker: increment(1),
       updatedAt: serverTimestamp(),
     });
     await notifyToLetEvent({
-      recipientUid: params.enquiry.enquirerUid,
+      recipientUid: params.enquiry.seekerUid || params.enquiry.enquirerUid,
       actorUid: params.managerUid,
       messId: params.enquiry.messId,
       titleKey: 'tolet_enquiry_accepted',
-      body: `${params.enquiry.messName} (${params.enquiry.postArea}) আপনার জিজ্ঞাসা গ্রহণ করেছে। এখন ঠিকানা, ফোন ও ১:১ চ্যাট চালু হয়েছে।`,
+      body: `${params.enquiry.messName} (${params.enquiry.postArea}) আপনার জিজ্ঞাসা গ্রহণ করেছে। এখন ১:১ চ্যাটে কথা বলতে পারবেন।`,
       entryId: params.enquiry.id,
       route: `/find-seat/${params.enquiry.postId}?enquiries=1`,
     });
@@ -786,32 +1022,239 @@ export async function acceptToLetEnquiry(params: {
   }
 }
 
+/**
+ * Explicitly shares mess address and phone ONLY when manager taps "ঠিকানা/নম্বর শেয়ার করুন" inside thread.
+ */
+export async function shareToLetEnquiryContact(params: {
+  enquiry: ToLetEnquiry;
+  managerUid: string;
+  manualAddress?: string;
+  manualPhone?: string;
+}): Promise<{ address: string; phone: string }> {
+  const path = `toLetEnquiries/${params.enquiry.id}`;
+  let address = (params.manualAddress ?? '').trim();
+  let phone = (params.manualPhone ?? '').trim();
+
+  if ((!address || !phone) && params.enquiry.targetType !== 'looking') {
+    const priv = await fetchToLetPrivateDetails(params.enquiry.postId);
+    if (priv) {
+      if (!address) address = priv.exactAddress.trim();
+      if (!phone) phone = priv.phone.trim();
+    }
+  }
+
+  if (address.length < 3 || phone.length < 6) {
+    throw new Error('শেয়ার করার জন্য সঠিক ঠিকানা (কমপক্ষে ৩ অক্ষর) ও ফোন নম্বর (কমপক্ষে ৬ অক্ষর) দিন।');
+  }
+
+  try {
+    await updateDoc(doc(db, 'toLetEnquiries', params.enquiry.id), {
+      contactShared: true,
+      contactSharedAt: serverTimestamp(),
+      revealedAddress: address.slice(0, 300),
+      revealedPhone: phone.slice(0, 30),
+      unreadBySeeker: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+    await notifyToLetEvent({
+      recipientUid: params.enquiry.seekerUid || params.enquiry.enquirerUid,
+      actorUid: params.managerUid,
+      messId: params.enquiry.messId,
+      titleKey: 'tolet_contact_shared',
+      body: `${params.enquiry.messName} (${params.enquiry.postArea}) আপনার সাথে ঠিকানা ও ফোন নম্বর শেয়ার করেছে।`,
+      entryId: params.enquiry.id,
+      route:
+        params.enquiry.targetType === 'looking'
+          ? `/app/feed`
+          : `/find-seat/${params.enquiry.postId}?enquiries=1`,
+    });
+    return { address: address.slice(0, 300), phone: phone.slice(0, 30) };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+    throw error;
+  }
+}
+
+/**
+ * Manager offers join permission from thread using the mess's active invite code (Prompt 33/35 rules).
+ */
+export async function offerJoinFromEnquiry(params: {
+  enquiry: ToLetEnquiry;
+  managerUid: string;
+  inviteCode?: string | null;
+}): Promise<string> {
+  let code = (params.inviteCode ?? '').trim().toUpperCase();
+  if (!code) {
+    const messSnap = await getDoc(doc(db, 'messes', params.enquiry.messId));
+    if (messSnap.exists()) {
+      code = String(messSnap.data().inviteCode ?? '').trim().toUpperCase();
+    }
+  }
+  if (!code) {
+    throw new Error('মেসের ইনভাইট কোড পাওয়া যায়নি। সেটিংস থেকে কোড তৈরি করুন।');
+  }
+  const path = `toLetEnquiries/${params.enquiry.id}`;
+  try {
+    await updateDoc(doc(db, 'toLetEnquiries', params.enquiry.id), {
+      joinOfferStatus: 'offered',
+      joinOfferInviteCode: code.slice(0, 20),
+      unreadBySeeker: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+    await notifyToLetEvent({
+      recipientUid: params.enquiry.seekerUid || params.enquiry.enquirerUid,
+      actorUid: params.managerUid,
+      messId: params.enquiry.messId,
+      titleKey: 'tolet_join_offered',
+      body: `${params.enquiry.messName} আপনাকে মেসে যোগদানের অনুরোধ পাঠানোর অনুমতি দিয়েছে।`,
+      entryId: params.enquiry.id,
+      route: `/app/feed`,
+    });
+    return code;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+    throw error;
+  }
+}
+
+export async function markEnquiryJoinRequested(enquiryId: string): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'toLetEnquiries', enquiryId), {
+      joinOfferStatus: 'requested',
+      unreadByManager: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-blocking sync after join request created
+  }
+}
+
 export async function declineToLetEnquiry(params: {
   enquiry: ToLetEnquiry;
   managerUid: string;
+  reason?: string;
 }): Promise<void> {
+  const cleanReason = (params.reason ?? '').trim().slice(0, 300);
+  if (cleanReason.length < 3) {
+    throw new Error('বন্ধ বা প্রত্যাখ্যানের কারণ কমপক্ষে ৩ অক্ষরে লিখুন।');
+  }
   const path = `toLetEnquiries/${params.enquiry.id}`;
   try {
     await updateDoc(doc(db, 'toLetEnquiries', params.enquiry.id), {
       status: 'declined',
+      decisionReason: cleanReason,
+      contactShared: false,
       revealedAddress: null,
       revealedPhone: null,
       decidedBy: params.managerUid,
       decidedAt: serverTimestamp(),
+      unreadBySeeker: increment(1),
       updatedAt: serverTimestamp(),
     });
     await notifyToLetEvent({
-      recipientUid: params.enquiry.enquirerUid,
+      recipientUid: params.enquiry.seekerUid || params.enquiry.enquirerUid,
       actorUid: params.managerUid,
       messId: params.enquiry.messId,
       titleKey: 'tolet_enquiry_declined',
-      body: `${params.enquiry.postArea} এলাকার সিট/রুম পোস্টে আপনার জিজ্ঞাসাটি গ্রহণ করা হয়নি।`,
+      body: `${params.enquiry.messName} (${params.enquiry.postArea}) জিজ্ঞাসাটি বন্ধ করেছে। কারণ: ${cleanReason}`,
       entryId: params.enquiry.id,
-      route: `/find-seat`,
+      route: params.enquiry.targetType === 'looking' ? `/app/feed` : `/find-seat`,
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
     throw error;
+  }
+}
+
+export async function blockUserFromEnquiry(params: {
+  enquiry: ToLetEnquiry;
+  managerUid: string;
+  managerName: string;
+  reason: string;
+}): Promise<void> {
+  const cleanReason = params.reason.trim().slice(0, 200);
+  if (cleanReason.length < 3) {
+    throw new Error('ব্লক করার কারণ কমপক্ষে ৩ অক্ষরে লিখুন।');
+  }
+  const seekerUid = params.enquiry.seekerUid || params.enquiry.enquirerUid;
+  const seekerName = params.enquiry.enquirerName || 'ব্যবহারকারী';
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'messes', params.enquiry.messId, 'blockedJoinUsers', seekerUid), {
+    userId: seekerUid,
+    userName: seekerName.slice(0, 100),
+    reason: cleanReason,
+    blockedBy: params.managerUid,
+    blockedByName: params.managerName.trim().slice(0, 100) || 'ম্যানেজার',
+    createdAt: serverTimestamp(),
+  });
+  batch.update(doc(db, 'toLetEnquiries', params.enquiry.id), {
+    status: 'declined',
+    blockedByManager: true,
+    decisionReason: cleanReason,
+    contactShared: false,
+    revealedAddress: null,
+    revealedPhone: null,
+    decidedBy: params.managerUid,
+    decidedAt: serverTimestamp(),
+    unreadBySeeker: increment(1),
+    updatedAt: serverTimestamp(),
+  });
+  try {
+    await batch.commit();
+    await notifyToLetEvent({
+      recipientUid: seekerUid,
+      actorUid: params.managerUid,
+      messId: params.enquiry.messId,
+      titleKey: 'tolet_enquiry_declined',
+      body: `${params.enquiry.messName} আপনাকে এই মেসে যোগাযোগ থেকে ব্লক করেছে। কারণ: ${cleanReason}`,
+      entryId: params.enquiry.id,
+      route: `/app/feed`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `toLetEnquiries/${params.enquiry.id}`);
+    throw error;
+  }
+}
+
+export async function withdrawToLetEnquiry(params: {
+  enquiry: ToLetEnquiry;
+  seekerUid: string;
+}): Promise<void> {
+  const path = `toLetEnquiries/${params.enquiry.id}`;
+  try {
+    await updateDoc(doc(db, 'toLetEnquiries', params.enquiry.id), {
+      status: 'withdrawn',
+      contactShared: false,
+      revealedAddress: null,
+      revealedPhone: null,
+      unreadByManager: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+    await notifyToLetEvent({
+      recipientUid: params.enquiry.managerUid || params.enquiry.postOwnerUid,
+      actorUid: params.seekerUid,
+      messId: params.enquiry.messId,
+      titleKey: 'tolet_enquiry_withdrawn',
+      body: `${params.enquiry.enquirerName || 'একজন প্রার্থী'} (${params.enquiry.postArea}) জিজ্ঞাসাটি প্রত্যাহার করেছেন।`,
+      entryId: params.enquiry.id,
+      route: `/app/to-let?mess=${params.enquiry.messId}&tab=enquiries`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+    throw error;
+  }
+}
+
+export async function markToLetEnquiryRead(params: {
+  enquiryId: string;
+  isManagerViewer: boolean;
+}): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'toLetEnquiries', params.enquiryId), {
+      [params.isManagerViewer ? 'unreadByManager' : 'unreadBySeeker']: 0,
+    });
+  } catch {
+    // Non-blocking badge clear
   }
 }
 
@@ -877,19 +1320,28 @@ export async function sendToLetEnquiryMessage(params: {
       lastMessageText: cleanText.slice(0, 200),
       lastMessageAt: serverTimestamp(),
       lastMessageSenderUid: params.senderUid,
+      [params.isManagerSender ? 'unreadBySeeker' : 'unreadByManager']: increment(1),
       updatedAt: serverTimestamp(),
     });
     await batch.commit();
 
-    if (params.isManagerSender) {
+    const recipientUid = params.isManagerSender
+      ? params.enquiry.seekerUid || params.enquiry.enquirerUid
+      : params.enquiry.managerUid || params.enquiry.postOwnerUid;
+
+    if (recipientUid && recipientUid !== params.senderUid) {
       await notifyToLetEvent({
-        recipientUid: params.enquiry.enquirerUid,
+        recipientUid,
         actorUid: params.senderUid,
         messId: params.enquiry.messId,
         titleKey: 'tolet_enquiry_reply',
-        body: `${params.enquiry.messName}: "${cleanText.slice(0, 90)}"`,
+        body: `${params.senderName.trim() || params.enquiry.messName}: "${cleanText.slice(0, 90)}"`,
         entryId: params.enquiry.id,
-        route: `/find-seat/${params.enquiry.postId}?enquiries=1`,
+        route: params.isManagerSender
+          ? params.enquiry.targetType === 'looking'
+            ? `/app/feed`
+            : `/find-seat/${params.enquiry.postId}?enquiries=1`
+          : `/app/to-let?mess=${params.enquiry.messId}&tab=enquiries&enquiry=${params.enquiry.id}`,
       });
     }
   } catch (error) {
@@ -1134,6 +1586,13 @@ export async function adminUpdateReportStatus(params: {
       status: params.status,
       reviewedByEmail: emailLower,
       reviewedAt: serverTimestamp(),
+    });
+    await appendPlatformAudit({
+      actorEmail: emailLower,
+      action: params.status === 'reviewed' ? 'report_review' : 'report_dismiss',
+      targetType: 'feed',
+      targetId: params.reportId,
+      details: params.status,
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);

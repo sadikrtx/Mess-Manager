@@ -19,10 +19,13 @@ import {
   Plus,
   QrCode,
   RefreshCw,
+  Sparkles,
   Trash2,
+  UserSearch,
   X,
 } from 'lucide-react';
 import { SeatQrModal } from '../components/SeatQrModal';
+import { ManagerAnalyticsPanel } from '../components/feed/ManagerAnalyticsPanel';
 import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
 import { usePreferences } from '../contexts/PreferencesContext';
@@ -30,6 +33,12 @@ import { ToLetEnquiryChatModal } from '../components/ToLetEnquiryChatModal';
 import { formatDisplayDate, getTodayDhakaYMD } from '../lib/dateUtils';
 import type { ToLetDraftRecord } from '../lib/exitSettlementEngine';
 import { subscribeMessToLetDrafts } from '../lib/exitSettlementService';
+import type { ToLetPostStats } from '../lib/feedAnalyticsEngine';
+import { subscribeMessToLetStats } from '../lib/feedAnalyticsService';
+import type { FeedPost } from '../lib/feedEngine';
+import { subscribeFeedPosts } from '../lib/feedService';
+import { getSuggestedLookingPostsForManager } from '../lib/seatMatchingEngine';
+import { subscribeMessToLetMatchCounts } from '../lib/seatMatchingService';
 import {
   GAZIPUR_AREAS,
   OTHER_AREAS,
@@ -39,6 +48,8 @@ import {
   TOLET_STATUS_META,
   buildToLetDraftPrefill,
   compressToLetPhoto,
+  findPotentialDuplicateToLet,
+  formatEnquiryStatusLabel,
   formatFacilityLabel,
   formatToLetStatusLabel,
   formatToLetTypeLabel,
@@ -52,7 +63,6 @@ import {
 import {
   acceptToLetEnquiry,
   createToLetPost,
-  declineToLetEnquiry,
   deleteToLetPost,
   fetchToLetPrivateDetails,
   pauseExpiredToLetPosts,
@@ -120,6 +130,9 @@ export const ManageToLetPage: React.FC = () => {
   const [posts, setPosts] = useState<ToLetPost[]>([]);
   const [postsLoading, setPostsLoading] = useState(true);
   const [enquiries, setEnquiries] = useState<ToLetEnquiry[]>([]);
+  const [statsByPost, setStatsByPost] = useState<Record<string, ToLetPostStats>>({});
+  const [matchCountsByPost, setMatchCountsByPost] = useState<Record<string, number>>({});
+  const [feedPosts, setFeedPosts] = useState<FeedPost[]>([]);
   const [drafts, setDrafts] = useState<ToLetDraftRecord[]>([]);
   const [autoPausedCount, setAutoPausedCount] = useState(0);
   const autoPausedCheckedRef = useRef<Set<string>>(new Set());
@@ -158,6 +171,9 @@ export const ManageToLetPage: React.FC = () => {
     if (!activeMess?.id || !isManager) {
       setPosts([]);
       setEnquiries([]);
+      setStatsByPost({});
+      setMatchCountsByPost({});
+      setFeedPosts([]);
       setDrafts([]);
       setPostsLoading(false);
       return;
@@ -169,10 +185,16 @@ export const ManageToLetPage: React.FC = () => {
     });
     const u2 = subscribeMessToLetEnquiries(activeMess.id, true, setEnquiries);
     const u3 = subscribeMessToLetDrafts(activeMess.id, true, setDrafts);
+    const u4 = subscribeMessToLetStats(activeMess.id, true, setStatsByPost);
+    const u5 = subscribeMessToLetMatchCounts(activeMess.id, true, setMatchCountsByPost);
+    const u6 = subscribeFeedPosts(setFeedPosts, () => setFeedPosts([]));
     return () => {
       u1();
       u2();
       u3();
+      u4();
+      u5();
+      u6();
     };
   }, [activeMess?.id, isManager]);
 
@@ -209,6 +231,20 @@ export const ManageToLetPage: React.FC = () => {
   }, [paramDraftId, drafts, activeMess, isManager]);
 
   const allPresetAreas = useMemo(() => [...GAZIPUR_AREAS, ...OTHER_AREAS], []);
+
+  const managerAreas = useMemo(() => {
+    const raw = [activeMess?.area || '', ...posts.map((p) => p.area)];
+    return Array.from(new Set(raw.map((a) => a.trim()).filter((a) => a.length >= 2)));
+  }, [activeMess?.area, posts]);
+
+  const suggestedLookingPosts = useMemo(
+    () =>
+      getSuggestedLookingPostsForManager(feedPosts, managerAreas, {
+        managerUid: user?.uid ?? null,
+        limit: 6,
+      }),
+    [feedPosts, managerAreas, user?.uid]
+  );
 
   const openCreateNew = () => {
     const defaultArea = activeMess?.area?.trim() || '';
@@ -410,9 +446,10 @@ export const ManageToLetPage: React.FC = () => {
       await acceptToLetEnquiry({ enquiry: enq, managerUid: user.uid });
       showToast(
         bn
-          ? 'জিজ্ঞাসা গৃহীত! ঠিকানা, ফোন ও ১:১ চ্যাট চালু হয়েছে।'
-          : 'Enquiry accepted! Address, phone, and chat unlocked.'
+          ? 'চ্যাট চালু হয়েছে! ঠিকানা/নম্বর শেয়ার করতে চ্যাটের ভেতর বাটনে ট্যাপ করুন।'
+          : 'Chat unlocked! Share address/phone manually inside the thread.'
       );
+      setActiveChatEnquiry({ ...enq, status: 'accepted', contactShared: false });
     } catch (err) {
       showToast(
         err instanceof Error
@@ -420,26 +457,6 @@ export const ManageToLetPage: React.FC = () => {
           : bn
             ? 'গ্রহণ করা যায়নি।'
             : 'Could not accept enquiry.',
-        'err'
-      );
-    } finally {
-      setDecisionBusyId(null);
-    }
-  };
-
-  const handleDeclineEnquiry = async (enq: ToLetEnquiry) => {
-    if (!user?.uid) return;
-    setDecisionBusyId(enq.id);
-    try {
-      await declineToLetEnquiry({ enquiry: enq, managerUid: user.uid });
-      showToast(bn ? 'জিজ্ঞাসা প্রত্যাখ্যাত হয়েছে।' : 'Enquiry declined.');
-    } catch (err) {
-      showToast(
-        err instanceof Error
-          ? err.message
-          : bn
-            ? 'প্রত্যাখ্যান করা যায়নি।'
-            : 'Could not decline enquiry.',
         'err'
       );
     } finally {
@@ -620,6 +637,77 @@ export const ManageToLetPage: React.FC = () => {
                   {bn ? 'নতুন সিট/রুম খালি পোস্ট করুন' : 'Publish New Vacant Seat/Room'}
                 </button>
 
+                <ManagerAnalyticsPanel
+                  isManager={Boolean(isManager)}
+                  posts={posts}
+                  statsByPost={statsByPost}
+                  enquiries={enquiries}
+                  matchCountsByPost={matchCountsByPost}
+                />
+
+                {/* Area-matched Looking Posts suggested to Manager */}
+                <section className="space-y-2.5 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FFF7ED] text-[#F97316] dark:bg-orange-950/60">
+                        <UserSearch className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <h3 className="truncate text-sm font-bold text-gray-900 dark:text-white">
+                          {bn
+                            ? 'আপনার এলাকায় সিট খুঁজছেন'
+                            : 'Looking posts in your area'}
+                        </h3>
+                        <p className="text-[11px] text-gray-500 dark:text-slate-400">
+                          {managerAreas.length > 0
+                            ? `${managerAreas.slice(0, 3).join(', ')} · ${bn ? 'কেবল বাস্তব পোস্ট' : 'Real posts only'}`
+                            : bn
+                              ? 'মেসের এলাকা সেট থাকলে এখানে পরামর্শ দেখাবে'
+                              : 'Set your mess area to see matching seeker posts'}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="shrink-0 rounded-lg bg-[#F7F8F5] px-2 py-0.5 text-xs font-bold tabular-nums text-[#0B5D3B] dark:bg-slate-800 dark:text-emerald-400">
+                      {suggestedLookingPosts.length}
+                    </span>
+                  </div>
+
+                  {suggestedLookingPosts.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-gray-200 bg-[#F7F8F5] px-3 py-4 text-center text-xs text-gray-500 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400">
+                      {bn
+                        ? 'এই মুহূর্তে আপনার এলাকায় সক্রিয় কোনো “সিট খুঁজছি” পোস্ট নেই।'
+                        : 'No active looking-for-seat posts in your area right now.'}
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {suggestedLookingPosts.map((lp) => (
+                        <div
+                          key={lp.id}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-gray-100 bg-[#F7F8F5] p-3 dark:border-slate-800 dark:bg-slate-950"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-bold text-gray-900 dark:text-white">
+                              {lp.title}
+                            </p>
+                            <p className="truncate text-[11px] tabular-nums text-gray-500 dark:text-slate-400">
+                              {lp.area}
+                              {lp.budgetMax ? ` · ≤ ৳${lp.budgetMax.toLocaleString('en-US')}` : ''}
+                              {lp.moveInDate ? ` · ${lp.moveInDate}` : ''}
+                            </p>
+                          </div>
+                          <Link
+                            to={`/feed?item=post_${lp.id}`}
+                            className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg bg-[#0B5D3B] px-2.5 text-[11px] font-bold text-white"
+                          >
+                            <span>{bn ? 'দেখুন' : 'View'}</span>
+                            <ExternalLink className="h-3 w-3" />
+                          </Link>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
                 {/* Exit Settlement Drafts shortcut */}
                 {unpublishedDrafts.length > 0 && (
                   <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3.5 dark:border-amber-900 dark:bg-amber-950/40">
@@ -718,13 +806,19 @@ export const ManageToLetPage: React.FC = () => {
                                   ? `${post.seatsRemaining}/${post.seatsTotal} খালি`
                                   : `${post.seatsRemaining}/${post.seatsTotal} left`}
                               </p>
-                              {post.status === 'published' && (
+                                {post.status === 'published' && (
                                 <p className="mt-0.5 text-[11px] text-gray-500 dark:text-slate-400">
                                   {bn
                                     ? `মেয়াদ বাকি: ${daysLeft} দিন`
                                     : `${daysLeft} day(s) left`}
                                 </p>
                               )}
+                              <p className="mt-1 inline-flex items-center gap-1 rounded-lg bg-[#EAF4EE] px-2 py-0.5 text-[11px] font-bold tabular-nums text-[#0B5D3B] dark:bg-emerald-950/60 dark:text-emerald-300">
+                                <Sparkles className="h-3 w-3 text-[#F97316]" />
+                                {bn
+                                  ? `${matchCountsByPost[post.id] ?? 0} জন মিলিত খুঁজছেন`
+                                  : `${matchCountsByPost[post.id] ?? 0} matched seeker(s)`}
+                              </p>
                               {post.moderatedReason && isModerated && (
                                 <p className="mt-1 rounded-lg bg-red-50 px-2 py-1 text-[11px] text-red-700 dark:bg-red-950/60 dark:text-red-300">
                                   {bn ? 'কারণ:' : 'Reason:'} {post.moderatedReason}
@@ -916,21 +1010,18 @@ export const ManageToLetPage: React.FC = () => {
                                   ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
                                   : enq.status === 'declined'
                                     ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300'
-                                    : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                                    : enq.status === 'withdrawn'
+                                      ? 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-slate-300'
+                                      : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
                               }`}
                             >
-                              {enq.status === 'accepted'
-                                ? bn
-                                  ? 'গৃহীত'
-                                  : 'Accepted'
-                                : enq.status === 'declined'
-                                  ? bn
-                                    ? 'প্রত্যাখ্যাত'
-                                    : 'Declined'
-                                  : bn
-                                    ? 'অপেক্ষমান'
-                                    : 'Pending'}
+                              {formatEnquiryStatusLabel(enq.status, lang)}
                             </span>
+                            {enq.unreadByManager > 0 && (
+                              <span className="rounded-md bg-[#F97316] px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-white">
+                                {enq.unreadByManager}
+                              </span>
+                            )}
                             <button
                               type="button"
                               onClick={() => {
@@ -949,54 +1040,49 @@ export const ManageToLetPage: React.FC = () => {
                           {enq.message}
                         </p>
 
-                        {enq.enquirerPhone && (
-                          <a
-                            href={`tel:${enq.enquirerPhone}`}
-                            className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B5D3B] dark:text-emerald-400"
-                          >
-                            <Phone className="h-3.5 w-3.5" />
-                            {enq.enquirerPhone}
-                          </a>
+                        {enq.decisionReason && enq.status === 'declined' && (
+                          <p className="mt-1.5 text-xs text-red-600 dark:text-red-300">
+                            {bn ? 'কারণ:' : 'Reason:'} {enq.decisionReason}
+                          </p>
                         )}
 
-                        {enq.status === 'pending' && (
-                          <div className="mt-3 grid grid-cols-2 gap-2">
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => handleAcceptEnquiry(enq)}
-                              className="min-h-[44px] rounded-xl bg-[#0B5D3B] text-xs font-bold text-white hover:bg-[#063D27] disabled:opacity-50"
-                            >
-                              {bn ? 'গ্রহণ করুন' : 'Accept'}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => handleDeclineEnquiry(enq)}
-                              className="min-h-[44px] rounded-xl border border-red-200 bg-red-50 text-xs font-bold text-red-700 hover:bg-red-100 disabled:opacity-50 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300"
-                            >
-                              {bn ? 'প্রত্যাখ্যান' : 'Decline'}
-                            </button>
-                          </div>
-                        )}
-
-                        {enq.status === 'accepted' && (
-                          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-2.5 dark:border-slate-800">
-                            {enq.lastMessageText && (
-                              <p className="min-w-0 flex-1 truncate text-xs text-gray-500 dark:text-slate-400">
-                                {enq.lastMessageText}
-                              </p>
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-2.5 dark:border-slate-800">
+                          {enq.lastMessageText ? (
+                            <p className="min-w-0 flex-1 truncate text-xs text-gray-500 dark:text-slate-400">
+                              {enq.lastMessageText}
+                            </p>
+                          ) : (
+                            <span className="text-[11px] text-gray-400 dark:text-slate-500">
+                              {enq.contactShared
+                                ? bn
+                                  ? 'ঠিকানা/নম্বর শেয়ার করা হয়েছে'
+                                  : 'Contact shared'
+                                : bn
+                                  ? 'ঠিকানা/নম্বর গোপন আছে'
+                                  : 'Contact private'}
+                            </span>
+                          )}
+                          <div className="flex items-center gap-2">
+                            {enq.status === 'pending' && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleAcceptEnquiry(enq)}
+                                className="min-h-[40px] rounded-xl bg-[#0B5D3B] px-3 text-xs font-bold text-white hover:bg-[#063D27] disabled:opacity-50"
+                              >
+                                {bn ? 'চ্যাট চালু করুন' : 'Accept chat'}
+                              </button>
                             )}
                             <button
                               type="button"
                               onClick={() => setActiveChatEnquiry(enq)}
-                              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#F97316] px-3.5 text-xs font-bold text-white"
+                              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#F97316] px-3.5 text-xs font-bold text-white"
                             >
                               <MessageCircle className="h-4 w-4" />
-                              {bn ? 'চ্যাট / উত্তর' : 'Chat / Reply'}
+                              {bn ? 'থ্রেড / ব্যবস্থা' : 'Open Thread'}
                             </button>
                           </div>
-                        )}
+                        </div>
                       </div>
                     );
                   })
@@ -1035,6 +1121,26 @@ export const ManageToLetPage: React.FC = () => {
             </div>
 
             <div className="flex-1 space-y-4 overflow-y-auto p-4">
+              {(() => {
+                const dup = findPotentialDuplicateToLet(
+                  posts,
+                  {
+                    type: form.type,
+                    area: form.area,
+                    monthlyRent: form.monthlyRent,
+                    availableFrom: form.availableFrom,
+                  },
+                  editingPost?.id ?? null
+                );
+                if (!dup) return null;
+                return (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
+                    {bn
+                      ? `সতর্কতা: একই এলাকায় (${dup.area}) একই ধরনের (৳${dup.monthlyRent}) একটি পোস্ট আগে থেকেই আছে। ডুপ্লিকেট এড়াতে চাইলে আগেরটি এডিট করুন।`
+                      : `Heads up: A similar ${dup.type} post in ${dup.area} (৳${dup.monthlyRent}) already exists. Consider editing it instead.`}
+                  </div>
+                );
+              })()}
               {/* Type */}
               <div>
                 <label className="mb-1.5 block text-xs font-bold text-gray-700 dark:text-slate-300">
@@ -1476,7 +1582,9 @@ export const ManageToLetPage: React.FC = () => {
           enquiry={activeChatEnquiry}
           viewerUid={user.uid}
           viewerName={profile?.name || user.displayName || 'ম্যানেজার'}
+          viewerPhotoURL={user.photoURL}
           isManagerViewer={true}
+          managerInviteCode={activeMess?.inviteCode ?? null}
           onClose={() => setActiveChatEnquiry(null)}
           onReport={(enq) => {
             setReportTarget(enq);

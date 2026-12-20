@@ -60,6 +60,7 @@ interface FeedPostCardProps {
   onShare: (item: UnifiedFeedItem) => void;
   onReport: (item: UnifiedFeedItem) => void;
   onEnquire?: (post: ToLetPost) => void;
+  onEnquireLooking?: (post: FeedPost) => void;
   onEditToLet?: (post: ToLetPost) => void;
   onChangeToLetStatus?: (post: ToLetPost, status: 'published' | 'paused' | 'closed') => void;
   onRenewToLet?: (post: ToLetPost) => void;
@@ -107,6 +108,7 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
   onShare,
   onReport,
   onEnquire,
+  onEnquireLooking,
   onEditToLet,
   onChangeToLetStatus,
   onRenewToLet,
@@ -712,6 +714,16 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5">
+            {isLooking && !isOwner && onEnquireLooking && post.status === 'active' && (
+              <button
+                type="button"
+                onClick={() => onEnquireLooking(post)}
+                className="min-h-[38px] px-3 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>{bi('সিট আছে / যোগাযোগ', 'Contact')}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onShare(item)}

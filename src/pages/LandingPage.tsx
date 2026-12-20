@@ -1,701 +1,687 @@
-import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import {
-  ArrowDown,
   ArrowRight,
-  Briefcase,
-  Calculator,
+  Bell,
+  Building2,
+  CalendarClock,
   CheckCircle2,
-  Download,
-  Factory,
-  GraduationCap,
+  Compass,
   Home,
-  LayoutGrid,
+  MapPin,
+  MessageCircle,
   Moon,
-  Share,
-  ShoppingBasket,
-  Smartphone,
+  PlusCircle,
+  Search,
+  ShieldCheck,
+  Sparkles,
   Sun,
-  UtensilsCrossed,
+  Users,
 } from 'lucide-react';
-import { BrandLogo } from '../components/BrandLogo';
+import {
+  SeatListingCard,
+  SeatListingCardSkeleton,
+} from '../components/SeatListingCard';
+import { SeatAlertSheet } from '../components/SeatAlertSheet';
 import { useAuth } from '../contexts/AuthContext';
+import { useMess } from '../contexts/MessContext';
 import { usePreferences } from '../contexts/PreferencesContext';
-import { usePWAInstall } from '../hooks/usePWAInstall';
-import { bi, type AppLanguage } from '../lib/i18n';
-
-const getMockupMembers = (lang: AppLanguage) => [
-  { name: lang === 'en' ? 'Rakib' : 'রাকিব', amount: '+৳420', label: lang === 'en' ? 'Will get' : 'পাবে', positive: true },
-  { name: lang === 'en' ? 'Tanvir' : 'তানভীর', amount: '-৳180', label: lang === 'en' ? 'Will pay' : 'দিবে', positive: false },
-  { name: lang === 'en' ? 'Sakib' : 'সাকিব', amount: '+৳260', label: lang === 'en' ? 'Will get' : 'পাবে', positive: true },
-];
-
-const getBazarIllustration = (lang: AppLanguage) => [
-  { date: lang === 'en' ? '12 May' : '12 মে', buyer: lang === 'en' ? 'Rakib' : 'রাকিব', amount: '৳850' },
-  { date: lang === 'en' ? '11 May' : '11 মে', buyer: lang === 'en' ? 'Sakib' : 'সাকিব', amount: '৳1,120' },
-  { date: lang === 'en' ? '10 May' : '10 মে', buyer: lang === 'en' ? 'Tanvir' : 'তানভীর', amount: '৳640' },
-];
-
-const getFixedCostChips = (lang: AppLanguage) =>
-  lang === 'en'
-    ? ['Room rent', 'Gas', 'Electricity', 'WiFi', 'Cook / Bua', 'Water']
-    : ['রুম ভাড়া', 'গ্যাস', 'কারেন্ট', 'WiFi', 'বুয়া', 'পানি'];
-
-const getAudienceRows = (lang: AppLanguage) => [
-  {
-    icon: Factory,
-    title: bi(lang, 'গার্মেন্টস শ্রমিকদের মেস', 'Garments & worker messes'),
-    line: bi(
-      lang,
-      'বেতনের আগে-পরে বাজার আর মিলের স্পষ্ট হিসাব।',
-      'Clear bazar and meal tracking before and after payday.'
-    ),
-  },
-  {
-    icon: GraduationCap,
-    title: bi(lang, 'ছাত্রদের মেস', 'Student messes & hostels'),
-    line: bi(
-      lang,
-      'সবাই নিজের ফোনেই প্রতিদিনের মিল ও জমা দেখতে পারবে।',
-      'Every student sees daily meals and deposits right on their phone.'
-    ),
-  },
-  {
-    icon: Briefcase,
-    title: bi(lang, 'ব্যাচেলর ও চাকরিজীবীদের মেস', 'Bachelor & working flatmates'),
-    line: bi(
-      lang,
-      'মাস শেষে খাতা-কলম ছাড়াই এক জায়গায় পরিষ্কার হিসাব।',
-      'Clean month-end settlement in one place without paper ledgers.'
-    ),
-  },
-];
+import {
+  AREA_DIRECTORY,
+  GAZIPUR_DIRECTORY_AREAS,
+  POPULAR_PUBLIC_AREAS,
+  countVacantSeatsByAreaSlug,
+  getAreaByQuery,
+  getAreaLabel,
+  getSlugForAreaName,
+  partitionPublicHomeSections,
+} from '../lib/areaDiscoveryEngine';
+import {
+  applySeoMeta,
+  buildPublicHomeMeta,
+  resetDefaultSeoMeta,
+} from '../lib/seoMeta';
+import type { ToLetPost } from '../lib/toLetEngine';
+import { subscribePublishedToLetPosts } from '../lib/toLetService';
 
 export const LandingPage: React.FC = () => {
-  const { user, authReady } = useAuth();
-  const { lang, setLanguage, resolvedTheme, setTheme, t } = usePreferences();
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const { activeMess } = useMess();
+  const { lang, theme, setLanguage, setTheme } = usePreferences();
+  const bn = lang !== 'en';
 
-  const [meals, setMeals] = useState({
-    morning: true,
-    noon: true,
-    night: true,
-  });
+  const [posts, setPosts] = useState<ToLetPost[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [searchInput, setSearchInput] = useState('');
+  const [selectedAreaSlug, setSelectedAreaSlug] = useState<string>(
+    POPULAR_PUBLIC_AREAS[0]?.slug ?? 'gazipur-chowrasta'
+  );
+  const [showAlertSheet, setShowAlertSheet] = useState(false);
 
-  const totalMeals =
-    (meals.morning ? 0.5 : 0) + (meals.noon ? 1 : 0) + (meals.night ? 1 : 0);
+  // Sync preferred default area if signed-in member belongs to a known Gazipur/Dhaka area
+  useEffect(() => {
+    if (!activeMess?.area) return;
+    const matched = getSlugForAreaName(activeMess.area);
+    if (matched) setSelectedAreaSlug(matched);
+  }, [activeMess?.area]);
 
-  const isLoggedIn = authReady && Boolean(user);
-  const primaryDestination = isLoggedIn ? '/app' : '/login?mode=signup';
+  // Live published public to-let posts (NO login required; strictly public fields)
+  useEffect(() => {
+    setLoading(true);
+    setLoadError(null);
+    const unsub = subscribePublishedToLetPosts(
+      (list) => {
+        setPosts(list);
+        setLoading(false);
+        setLoadError(null);
+      },
+      () => {
+        setLoading(false);
+        setLoadError(
+          bn
+            ? 'এই মুহূর্তে খালি সিটের তালিকা লোড করা যায়নি। ইন্টারনেট সংযোগ দেখে পেজটি রিফ্রেশ করুন।'
+            : 'Could not load public seat listings right now. Please check your connection and refresh.'
+        );
+      }
+    );
+    return () => unsub();
+  }, [bn]);
 
-  const scrollToInstall = () => {
-    const el = document.getElementById('install');
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const sections = useMemo(
+    () => partitionPublicHomeSections(posts, selectedAreaSlug),
+    [posts, selectedAreaSlug]
+  );
+
+  const areaCounts = useMemo(
+    () => countVacantSeatsByAreaSlug(posts),
+    [posts]
+  );
+
+  const selectedAreaEntry = useMemo(
+    () => AREA_DIRECTORY.find((a) => a.slug === selectedAreaSlug) ?? POPULAR_PUBLIC_AREAS[0],
+    [selectedAreaSlug]
+  );
+
+  // Dynamic SEO metadata
+  useEffect(() => {
+    const origin =
+      typeof window !== 'undefined' && window.location.origin
+        ? window.location.origin
+        : 'https://messmanager.app';
+    applySeoMeta(
+      buildPublicHomeMeta(
+        sections.totalVacantSeats,
+        sections.totalPublishedPosts,
+        origin,
+        lang
+      )
+    );
+    return () => {
+      resetDefaultSeoMeta();
+    };
+  }, [sections.totalVacantSeats, sections.totalPublishedPosts, lang]);
+
+  const handleHeroSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = searchInput.trim();
+    if (!q) {
+      navigate('/find-seat');
+      return;
     }
-  };
-
-  const handleHeroInstallClick = async () => {
-    if (isInstallable) {
-      await install();
-    } else {
-      scrollToInstall();
+    const matchedArea = getAreaByQuery(q);
+    if (matchedArea) {
+      navigate(`/area/${matchedArea.slug}`);
+      return;
     }
+    navigate(`/find-seat?q=${encodeURIComponent(q)}`);
   };
 
-  const toggleMeal = (key: keyof typeof meals) => {
-    setMeals((prev) => ({ ...prev, [key]: !prev[key] }));
+  const handleOpenAlert = () => {
+    if (!user) {
+      navigate(`/login?redirect=${encodeURIComponent(`/area/${selectedAreaSlug}`)}`);
+      return;
+    }
+    setShowAlertSheet(true);
   };
 
-  const mockupMembers = getMockupMembers(lang);
-  const bazarIllustration = getBazarIllustration(lang);
-  const fixedCostChips = getFixedCostChips(lang);
-  const audienceRows = getAudienceRows(lang);
+  const managerCtaTo = user
+    ? '/app/to-let'
+    : `/login?redirect=${encodeURIComponent('/app/to-let')}`;
 
   return (
-    <div className="min-h-[calc(100dvh-var(--env-bar-height))] flex flex-col bg-[#F7F8F5] text-[#14201A]">
-      {/* 1. Sticky Top Bar */}
-      <header className="sticky top-[var(--env-bar-height)] z-40 bg-white/95 backdrop-blur-sm border-b border-[#E3E9E4]">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-3">
-          <Link to="/" className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5D3B] rounded-xl shrink-0">
-            <BrandLogo size="sm" />
+    <div className="min-h-screen bg-[#F7F8F5] text-[#14201A]">
+      {/* Sticky Top Bar */}
+      <header className="sticky top-0 z-30 border-b border-[#E3E9E4] bg-white/95 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-2.5 sm:px-6">
+          <Link
+            to="/"
+            className="flex shrink-0 items-center gap-2.5 whitespace-nowrap"
+          >
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0B5D3B] text-white shadow-sm">
+              <Home className="h-5 w-5" />
+            </div>
+            <div className="leading-tight">
+              <span className="block text-sm font-extrabold tracking-tight text-[#14201A] sm:text-base">
+                Mess Manager
+              </span>
+              <span className="hidden text-[11px] font-medium text-[#5B6B62] sm:block">
+                {bn ? 'ফ্রি মেস ও সিট খোঁজা' : 'Free Mess & Seat Finder'}
+              </span>
+            </div>
           </Link>
 
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-            {/* Compact Language Toggle */}
-            <div
-              role="group"
-              aria-label={t('settings.language')}
-              className="inline-flex rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] p-0.5"
+          <nav className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <Link
+              to="/find-seat"
+              className="hidden min-h-[38px] items-center rounded-xl px-3 text-xs font-semibold text-[#14201A] transition hover:bg-[#EAF4EE] whitespace-nowrap sm:inline-flex"
             >
-              <button
-                type="button"
-                onClick={() => void setLanguage('bn')}
-                className={`min-h-[34px] px-2.5 rounded-[9px] text-xs font-bold transition-colors cursor-pointer ${
-                  lang === 'bn'
-                    ? 'bg-white text-[#0B5D3B] shadow-xs'
-                    : 'text-[#5B6B62] hover:text-[#14201A]'
-                }`}
-              >
-                বাংলা
-              </button>
-              <button
-                type="button"
-                onClick={() => void setLanguage('en')}
-                className={`min-h-[34px] px-2.5 rounded-[9px] text-xs font-bold transition-colors cursor-pointer ${
-                  lang === 'en'
-                    ? 'bg-white text-[#0B5D3B] shadow-xs'
-                    : 'text-[#5B6B62] hover:text-[#14201A]'
-                }`}
-              >
-                EN
-              </button>
-            </div>
+              {bn ? 'সব সিট' : 'All Seats'}
+            </Link>
 
-            {/* Compact Theme Toggle */}
             <button
               type="button"
-              onClick={() => void setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
-              aria-label={t('settings.theme')}
-              title={resolvedTheme === 'dark' ? t('settings.themeLight') : t('settings.themeDark')}
-              className="w-9 h-9 rounded-xl border border-[#E3E9E4] bg-[#F7F8F5] hover:bg-[#EAF4EE] text-[#14201A] flex items-center justify-center transition-colors cursor-pointer"
+              onClick={() => void setLanguage(bn ? 'en' : 'bn')}
+              className="inline-flex min-h-[38px] shrink-0 items-center rounded-xl border border-[#E3E9E4] bg-[#F7F8F5] px-2.5 text-xs font-bold text-[#14201A] transition hover:border-[#0B5D3B]/40 whitespace-nowrap cursor-pointer"
+              aria-label={bn ? 'Switch to English' : 'বাংলায় পরিবর্তন করুন'}
             >
-              {resolvedTheme === 'dark' ? (
-                <Sun className="w-4 h-4 text-[#F97316]" />
+              {bn ? 'EN' : 'বাংলা'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void setTheme(theme === 'dark' ? 'light' : 'dark')}
+              className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-xl border border-[#E3E9E4] bg-[#F7F8F5] text-[#14201A] transition hover:border-[#0B5D3B]/40 cursor-pointer"
+              aria-label={bn ? 'থিম বদলান' : 'Toggle theme'}
+            >
+              {theme === 'dark' ? (
+                <Sun className="h-4 w-4 text-[#F97316]" />
               ) : (
-                <Moon className="w-4 h-4 text-[#5B6B62]" />
+                <Moon className="h-4 w-4" />
               )}
             </button>
 
             <Link
-              to="/find-seat"
-              className="hidden sm:inline-flex min-h-[40px] sm:min-h-[44px] px-3 sm:px-4 rounded-xl text-[#0B5D3B] hover:bg-[#EAF4EE]/80 text-sm sm:text-[15px] font-semibold items-center justify-center whitespace-nowrap transition-colors"
+              to={user ? '/app' : '/login'}
+              className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl bg-[#0B5D3B] px-3.5 text-xs font-bold text-white transition hover:bg-[#063D27] whitespace-nowrap"
             >
-              {bi(lang, 'সিট খুঁজুন', 'Find Seat')}
+              <span>{user ? (bn ? 'আমার মেস' : 'My Mess') : bn ? 'লগইন' : 'Log in'}</span>
+              <ArrowRight className="h-3.5 w-3.5" />
             </Link>
-
-            {isLoggedIn ? (
-              <Link
-                to="/app"
-                className="min-h-[40px] sm:min-h-[44px] px-3.5 sm:px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm sm:text-[15px] font-semibold inline-flex items-center justify-center whitespace-nowrap transition-colors"
-              >
-                {t('more.myMesses')}
-              </Link>
-            ) : (
-              <>
-                <Link
-                  to="/login"
-                  className="min-h-[40px] sm:min-h-[44px] px-2.5 sm:px-4 rounded-xl text-[#14201A] hover:text-[#0B5D3B] hover:bg-[#EAF4EE]/60 text-sm sm:text-[15px] font-semibold inline-flex items-center justify-center whitespace-nowrap transition-colors"
-                >
-                  {t('landing.login')}
-                </Link>
-                <Link
-                  to="/login?mode=signup"
-                  className="hidden sm:inline-flex min-h-[44px] px-5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-[15px] font-semibold items-center justify-center whitespace-nowrap shadow-sm transition-colors"
-                >
-                  {bi(lang, 'শুরু করুন', 'Get started')}
-                </Link>
-              </>
-            )}
-          </div>
+          </nav>
         </div>
       </header>
 
-      <main className="flex-1">
-        {/* 2. Hero Section */}
-        <section className="bg-gradient-to-br from-[#0B5D3B] via-[#094F32] to-[#063D27] text-white">
-          <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-12 sm:py-16 lg:py-20">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-              {/* Left Copy Column */}
-              <div className="lg:col-span-7 flex flex-col items-start">
-                <span className="inline-flex items-center rounded-full bg-white/15 border border-white/25 px-3.5 py-1 text-xs sm:text-sm font-semibold tracking-wide text-white mb-5">
-                  {bi(lang, 'সম্পূর্ণ ফ্রি', '100% Free')}
-                </span>
-
-                <h1 className="text-[36px] sm:text-[46px] lg:text-[54px] font-bold leading-[1.15] tracking-tight text-balance">
-                  {t('landing.heroTitle')}
-                </h1>
-
-                <p className="mt-4 text-base sm:text-lg lg:text-xl text-white/90 leading-relaxed max-w-xl">
-                  {t('landing.heroSub')}
+      <main className="mx-auto max-w-6xl space-y-10 px-4 pb-16 pt-4 sm:px-6 sm:pt-6">
+        {/* Active Member Pinned Card (NO duplicate dashboard!) */}
+        {user && activeMess && (
+          <section
+            aria-label={bn ? 'আপনার সক্রিয় মেস' : 'Your active mess'}
+            className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#0B5D3B]/25 bg-[#EAF4EE] p-4 shadow-sm sm:px-5"
+          >
+            <div className="flex min-w-0 items-center gap-3.5">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#0B5D3B] text-white">
+                <Building2 className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#0B5D3B]">
+                  {bn ? 'আপনার বর্তমান মেস' : 'Your Current Mess'}
                 </p>
-
-                <div className="mt-8 w-full sm:w-auto flex flex-col sm:flex-row gap-3">
-                  <Link
-                    to={primaryDestination}
-                    className="w-full sm:w-auto min-h-[48px] px-7 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-semibold text-base inline-flex items-center justify-center gap-2 shadow-soft transition-colors whitespace-nowrap"
-                  >
-                    {isLoggedIn ? t('more.myMesses') : t('landing.startFree')}
-                    <ArrowRight className="w-5 h-5" />
-                  </Link>
-
-                  <button
-                    type="button"
-                    onClick={handleHeroInstallClick}
-                    className="w-full sm:w-auto min-h-[48px] px-6 rounded-xl border border-white/55 hover:bg-white/10 text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
-                  >
-                    <Download className="w-5 h-5" />
-                    {t('landing.installApp')}
-                  </button>
-
-                  <Link
-                    to="/find-seat"
-                    className="w-full sm:w-auto min-h-[48px] px-6 rounded-xl bg-white/12 hover:bg-white/20 border border-white/30 text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
-                  >
-                    {bi(lang, 'সিট খুঁজুন', 'Find Seat')}
-                  </Link>
-                </div>
-              </div>
-
-              {/* Right Phone Mockup (Illustrative Marketing Mockup Only) */}
-              <div className="lg:col-span-5 flex justify-center lg:justify-end">
-                <div
-                  aria-label={bi(lang, 'অ্যাপের হিসাব স্ক্রিনের উদাহরণ', 'App Hisab screen preview')}
-                  className="w-full max-w-[310px] rounded-[36px] bg-[#14201A] p-[10px] shadow-[0_20px_50px_rgba(0,0,0,0.35)] ring-1 ring-white/15"
-                >
-                  <div className="rounded-[28px] bg-white text-[#14201A] overflow-hidden flex flex-col">
-                    {/* Mockup Status Bar + Label */}
-                    <div className="px-4 pt-3.5 pb-3 border-b border-[#E3E9E4] flex items-center justify-between">
-                      <span className="text-xs font-bold text-[#0B5D3B]">Mess Manager</span>
-                      <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-2.5 py-0.5 text-[11px] font-semibold">
-                        {bi(lang, 'উদাহরণ', 'Sample')}
-                      </span>
-                    </div>
-
-                    {/* Illustrative Meal Rate Summary */}
-                    <div className="px-4 pt-4 pb-3 bg-[#F7F8F5] border-b border-[#E3E9E4]">
-                      <div className="text-xs text-[#5B6B62] font-medium">
-                        {bi(lang, 'চলতি মিল রেট', 'Current meal rate')}
-                      </div>
-                      <div className="mt-1 flex items-baseline justify-between">
-                        <span className="text-2xl font-bold text-[#0B5D3B] tabular-nums">
-                          {bi(lang, 'চলতি মিল রেট ৳60', 'Meal rate ৳60')}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Illustrative Member Rows */}
-                    <div className="px-4 py-2 divide-y divide-[#E3E9E4]">
-                      {mockupMembers.map((member) => (
-                        <div
-                          key={member.name}
-                          className="py-3 flex items-center justify-between gap-2"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span className="w-8 h-8 rounded-full bg-[#EAF4EE] text-[#0B5D3B] text-xs font-bold flex items-center justify-center shrink-0">
-                              {member.name.slice(0, 1)}
-                            </span>
-                            <span className="text-sm font-semibold text-[#14201A] truncate">
-                              {member.name}
-                            </span>
-                          </div>
-                          <div className="text-right shrink-0">
-                            <div
-                              className={`text-sm font-bold tabular-nums ${
-                                member.positive ? 'text-[#15803D]' : 'text-[#DC2626]'
-                              }`}
-                            >
-                              {member.amount}
-                            </div>
-                            <div
-                              className={`text-[11px] font-medium ${
-                                member.positive ? 'text-[#15803D]' : 'text-[#DC2626]'
-                              }`}
-                            >
-                              {member.label}
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-
-                    {/* Illustrative Bottom Nav with 5 Icons */}
-                    <div className="px-2 py-2.5 border-t border-[#E3E9E4] bg-white grid grid-cols-5 text-center">
-                      {[
-                        { label: t('nav.home'), Icon: Home, active: false },
-                        { label: t('nav.meal'), Icon: UtensilsCrossed, active: false },
-                        { label: t('nav.bazar'), Icon: ShoppingBasket, active: false },
-                        { label: t('nav.hisab'), Icon: Calculator, active: true },
-                        { label: t('nav.more'), Icon: LayoutGrid, active: false },
-                      ].map(({ label, Icon, active }) => (
-                        <div
-                          key={label}
-                          className={`flex flex-col items-center gap-0.5 ${
-                            active ? 'text-[#0B5D3B]' : 'text-[#5B6B62]'
-                          }`}
-                        >
-                          <Icon className="w-4 h-4" strokeWidth={active ? 2.4 : 1.9} />
-                          <span className="text-[10px] font-medium leading-tight">{label}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
+                <h2 className="truncate text-base font-extrabold text-[#14201A]">
+                  {activeMess.name}
+                </h2>
+                <p className="truncate text-xs text-[#5B6B62]">
+                  {[
+                    activeMess.area || (bn ? 'বাংলাদেশ' : 'Bangladesh'),
+                    activeMess.myRole === 'manager'
+                      ? bn
+                        ? 'ম্যানেজার'
+                        : 'Manager'
+                      : bn
+                        ? 'সদস্য'
+                        : 'Member',
+                    bn
+                      ? `${activeMess.memberCount} জন সদস্য`
+                      : `${activeMess.memberCount} members`,
+                  ].join(' · ')}
+                </p>
               </div>
             </div>
-          </div>
-        </section>
-
-        {/* 3. "কী কী করা যাবে" Section — 4 Distinct Layouts */}
-        <section className="bg-white py-14 sm:py-20 border-b border-[#E3E9E4]">
-          <div className="max-w-[1200px] mx-auto px-4 sm:px-6">
-            <h2 className="text-2xl sm:text-3xl font-bold text-[#14201A] tracking-tight">
-              {bi(lang, 'কী কী করা যাবে', 'What you can do')}
-            </h2>
-
-            <div className="mt-8 sm:mt-10 space-y-8 sm:space-y-10">
-              {/* Block 1: মিল হিসাব — Interactive Toggle Demo */}
-              <div className="rounded-2xl bg-[#F7F8F5] border border-[#E3E9E4] p-5 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
-                <div className="lg:col-span-5">
-                  <div className="inline-flex items-center gap-2 text-[#0B5D3B] font-semibold text-sm mb-2">
-                    <UtensilsCrossed className="w-5 h-5" />
-                    <span>{bi(lang, 'মিল হিসাব', 'Meal tracking')}</span>
-                  </div>
-                  <h3 className="text-xl sm:text-2xl font-bold text-[#14201A]">
-                    {bi(lang, 'এক ট্যাপেই মিল চালু-বন্ধ', 'Toggle meals with a single tap')}
-                  </h3>
-                  <div className="mt-4 inline-flex items-center gap-2.5 rounded-xl bg-white border border-[#E3E9E4] px-4 py-3 shadow-soft">
-                    <span className="text-sm sm:text-base font-medium text-[#5B6B62]">
-                      {bi(lang, 'আজ মোট মিল:', "Today's total meals:")}
-                    </span>
-                    <span
-                      data-testid="demo-total-meals"
-                      className="text-xl font-bold text-[#0B5D3B] tabular-nums"
-                    >
-                      {totalMeals}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {(
-                    [
-                      { key: 'morning', label: t('home.breakfast'), value: '0.5' },
-                      { key: 'noon', label: t('home.lunch'), value: '1' },
-                      { key: 'night', label: t('home.dinner'), value: '1' },
-                    ] as const
-                  ).map((item) => {
-                    const active = meals[item.key];
-                    return (
-                      <button
-                        key={item.key}
-                        type="button"
-                        role="switch"
-                        aria-checked={active}
-                        onClick={() => toggleMeal(item.key)}
-                        className={`min-h-[64px] rounded-2xl border p-4 flex sm:flex-col items-center justify-between sm:items-start gap-3 text-left transition-all cursor-pointer ${
-                          active
-                            ? 'bg-white border-[#0B5D3B] shadow-soft'
-                            : 'bg-white/60 border-[#E3E9E4]'
-                        }`}
-                      >
-                        <div className="flex sm:w-full items-center justify-between gap-2">
-                          <span className="text-base font-bold text-[#14201A]">{item.label}</span>
-                          <span className="text-xs font-semibold text-[#5B6B62] tabular-nums">
-                            {item.value}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
-                              active ? 'bg-[#0B5D3B]' : 'bg-[#CBD5CE]'
-                            }`}
-                          >
-                            <span
-                              className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
-                                active ? 'translate-x-6' : 'translate-x-1'
-                              }`}
-                            />
-                          </span>
-                          <span
-                            className={`text-xs font-semibold ${
-                              active ? 'text-[#0B5D3B]' : 'text-[#5B6B62]'
-                            }`}
-                          >
-                            {active ? bi(lang, 'চালু', 'On') : bi(lang, 'বন্ধ', 'Off')}
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Block 2 & Block 4 asymmetric pairing on desktop */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-                {/* Block 2: বাজার খরচ — Ledger List Style */}
-                <div className="lg:col-span-7 border-t-2 border-[#0B5D3B] pt-5">
-                  <div className="flex items-center justify-between gap-3 mb-4">
-                    <div className="flex items-center gap-2 text-[#0B5D3B]">
-                      <ShoppingBasket className="w-5 h-5" />
-                      <h3 className="text-xl font-bold text-[#14201A]">
-                        {bi(lang, 'বাজার খরচ', 'Bazar expenses')}
-                      </h3>
-                    </div>
-                    <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-3 py-0.5 text-xs font-semibold">
-                      {bi(lang, 'উদাহরণ', 'Sample')}
-                    </span>
-                  </div>
-
-                  <div className="rounded-2xl bg-white border border-[#E3E9E4] overflow-hidden">
-                    <div className="grid grid-cols-3 px-4 py-2.5 bg-[#F7F8F5] text-xs font-semibold text-[#5B6B62] border-b border-[#E3E9E4]">
-                      <span>{bi(lang, 'তারিখ', 'Date')}</span>
-                      <span>{bi(lang, 'কে করল', 'Shopper')}</span>
-                      <span className="text-right">{bi(lang, 'টাকা', 'Amount')}</span>
-                    </div>
-                    <div className="divide-y divide-[#E3E9E4]">
-                      {bazarIllustration.map((entry) => (
-                        <div
-                          key={`${entry.date}-${entry.buyer}`}
-                          className="grid grid-cols-3 px-4 py-3.5 text-sm sm:text-base items-center"
-                        >
-                          <span className="text-[#5B6B62] tabular-nums">{entry.date}</span>
-                          <span className="font-semibold text-[#14201A]">{entry.buyer}</span>
-                          <span className="text-right font-bold text-[#0B5D3B] tabular-nums">
-                            {entry.amount}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Block 4: রুম ভাড়া ও ফিক্সড খরচ — Open Chip Strip */}
-                <div className="lg:col-span-5 lg:pl-4 pt-2 lg:pt-5">
-                  <div className="flex items-center gap-2 text-[#0B5D3B] mb-3">
-                    <Home className="w-5 h-5" />
-                    <h3 className="text-xl font-bold text-[#14201A]">
-                      {bi(lang, 'রুম ভাড়া ও ফিক্সড খরচ', 'Room rent & fixed costs')}
-                    </h3>
-                  </div>
-
-                  <div className="flex flex-wrap gap-2.5 mt-4">
-                    {fixedCostChips.map((chip) => (
-                      <span
-                        key={chip}
-                        className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] border border-[#0B5D3B]/15 px-4 py-2 text-sm font-semibold"
-                      >
-                        {chip}
-                      </span>
-                    ))}
-                  </div>
-
-                  <p className="mt-5 text-base text-[#5B6B62] font-medium">
-                    {bi(
-                      lang,
-                      'সবার ভাগ আপনাআপনি ভাগ হয়ে যাবে।',
-                      'Every member share splits automatically.'
-                    )}
-                  </p>
-                </div>
-              </div>
-
-              {/* Block 3: মাস শেষের হিসাব — 3-Step Formula Flow with Arrows */}
-              <div className="pt-4">
-                <div className="flex items-center gap-2 text-[#0B5D3B] mb-4">
-                  <Calculator className="w-5 h-5" />
-                  <h3 className="text-xl font-bold text-[#14201A]">
-                    {bi(lang, 'মাস শেষের হিসাব', 'Month-end Hisab')}
-                  </h3>
-                </div>
-
-                <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
-                  <div className="flex-1 rounded-2xl bg-[#0B5D3B] text-white px-5 py-4 text-center lg:text-left">
-                    <div className="text-base sm:text-[17px] font-semibold leading-snug">
-                      {bi(
-                        lang,
-                        'মোট বাজার ÷ মোট মিল = মিল রেট',
-                        'Total Bazar ÷ Total Meals = Meal Rate'
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex justify-center text-[#0B5D3B] shrink-0" aria-hidden="true">
-                    <ArrowDown className="w-5 h-5 lg:hidden" />
-                    <ArrowRight className="w-5 h-5 hidden lg:block" />
-                  </div>
-
-                  <div className="flex-1 rounded-2xl bg-[#EAF4EE] text-[#14201A] border border-[#0B5D3B]/20 px-5 py-4 text-center lg:text-left">
-                    <div className="text-base sm:text-[17px] font-semibold leading-snug">
-                      {bi(
-                        lang,
-                        'নিজের মিল × মিল রেট = নিজের খরচ',
-                        'Your Meals × Meal Rate = Your Cost'
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex justify-center text-[#0B5D3B] shrink-0" aria-hidden="true">
-                    <ArrowDown className="w-5 h-5 lg:hidden" />
-                    <ArrowRight className="w-5 h-5 hidden lg:block" />
-                  </div>
-
-                  <div className="flex-1 rounded-2xl bg-white text-[#14201A] border border-[#E3E9E4] shadow-soft px-5 py-4 text-center lg:text-left">
-                    <div className="text-base sm:text-[17px] font-semibold leading-snug">
-                      {bi(lang, 'জমা − খরচ = ', 'Deposit − Cost = ')}
-                      <span className="text-[#15803D]">{t('hisab.willGet')}</span> /{' '}
-                      <span className="text-[#DC2626]">{t('hisab.willPay')}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* 4. "কাদের জন্য" Section */}
-        <section className="bg-[#EAF4EE] py-14 sm:py-18 border-b border-[#E3E9E4]">
-          <div className="max-w-[1200px] mx-auto px-4 sm:px-6">
-            <h2 className="text-2xl sm:text-3xl font-bold text-[#14201A] tracking-tight">
-              {bi(lang, 'কাদের জন্য', 'Built for every mess')}
-            </h2>
-
-            <div className="mt-7 divide-y divide-[#0B5D3B]/12 bg-white rounded-2xl border border-[#E3E9E4] shadow-soft overflow-hidden">
-              {audienceRows.map(({ icon: Icon, title, line }) => (
-                <div
-                  key={title}
-                  className="p-5 sm:px-7 sm:py-6 flex items-start sm:items-center gap-4"
-                >
-                  <div className="w-11 h-11 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
-                    <Icon className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="text-lg font-bold text-[#14201A]">{title}</h3>
-                    <p className="mt-0.5 text-sm sm:text-base text-[#5B6B62]">{line}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* 5. Install Section (id="install") */}
-        <section id="install" className="bg-[#F7F8F5] py-14 sm:py-18 scroll-mt-24">
-          <div className="max-w-[1200px] mx-auto px-4 sm:px-6">
-            <div className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-6 sm:p-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-              <div className="flex items-start gap-4 max-w-xl">
-                <div className="w-12 h-12 rounded-2xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
-                  <Smartphone className="w-6 h-6" />
-                </div>
-                <div>
-                  <h2 className="text-2xl font-bold text-[#14201A]">
-                    {bi(lang, 'ফোনে অ্যাপের মতো রাখুন', 'Use it like an app on your phone')}
-                  </h2>
-
-                  {isInstalled ? (
-                    <p className="mt-2 inline-flex items-center gap-2 text-base font-semibold text-[#15803D]">
-                      <CheckCircle2 className="w-5 h-5" />
-                      {bi(lang, 'অ্যাপ ইনস্টল করা আছে ✓', 'App installed ✓')}
-                    </p>
-                  ) : isInstallable ? (
-                    <p className="mt-1.5 text-sm sm:text-base text-[#5B6B62]">
-                      {bi(
-                        lang,
-                        'হোম স্ক্রিনে রাখলে এক ট্যাপেই সরাসরি Mess Manager খুলবে।',
-                        'Add to your home screen to launch Mess Manager with one tap.'
-                      )}
-                    </p>
-                  ) : isIOS ? (
-                    <p className="mt-2 text-sm sm:text-base text-[#14201A] inline-flex items-start gap-2">
-                      <Share className="w-5 h-5 text-[#0B5D3B] shrink-0 mt-0.5" />
-                      <span>
-                        {bi(
-                          lang,
-                          "Safari-তে Share বাটনে চাপ দিয়ে 'Add to Home Screen' বেছে নিন।",
-                          "Tap Share in Safari and choose 'Add to Home Screen'."
-                        )}
-                      </span>
-                    </p>
-                  ) : (
-                    <div className="mt-2 space-y-1.5 text-sm sm:text-base text-[#5B6B62]">
-                      <p className="text-[#14201A]">
-                        {bi(
-                          lang,
-                          "Safari-তে Share বাটনে চাপ দিয়ে 'Add to Home Screen' বেছে নিন।",
-                          "In Safari, tap Share and choose 'Add to Home Screen'."
-                        )}
-                      </p>
-                      <p>
-                        {bi(
-                          lang,
-                          "Android Chrome-এ মেনু (⋮) থেকে 'Add to Home screen' বা 'Install app' বেছে নিন।",
-                          "In Android Chrome, open menu (⋮) and tap 'Add to Home screen' or 'Install app'."
-                        )}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {!isInstalled && isInstallable && (
-                <button
-                  type="button"
-                  onClick={() => void install()}
-                  className="w-full lg:w-auto min-h-[48px] px-7 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Download className="w-5 h-5" />
-                  {t('landing.installApp')}
-                </button>
-              )}
-            </div>
-          </div>
-        </section>
-
-        {/* 6. Final CTA Band */}
-        <section className="bg-[#0B5D3B] text-white py-14 sm:py-16">
-          <div className="max-w-[1200px] mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-6 text-center sm:text-left">
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
-              {bi(lang, 'আজ থেকেই খাতা বাদ দিন।', 'Ditch the paper notebook today.')}
-            </h2>
             <Link
-              to={primaryDestination}
-              className="w-full sm:w-auto min-h-[48px] px-8 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-semibold text-base inline-flex items-center justify-center gap-2 shadow-soft transition-colors whitespace-nowrap shrink-0"
+              to="/app"
+              className="inline-flex min-h-[42px] shrink-0 items-center gap-2 rounded-xl bg-[#0B5D3B] px-5 text-xs font-bold text-white transition hover:bg-[#063D27] whitespace-nowrap"
             >
-              {isLoggedIn ? t('more.myMesses') : t('landing.startFree')}
-              <ArrowRight className="w-5 h-5" />
+              {bn ? 'মেসে যান' : 'Go to Mess'}
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </section>
+        )}
+
+        {/* Hero Section */}
+        <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0B5D3B] via-[#084C30] to-[#063D27] px-5 py-8 text-white shadow-lg sm:px-10 sm:py-12">
+          <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-[#F97316]/15 blur-3xl" />
+          <div className="pointer-events-none absolute -bottom-20 left-10 h-56 w-56 rounded-full bg-emerald-300/10 blur-3xl" />
+
+          <div className="relative max-w-2xl space-y-5">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-emerald-100">
+              <ShieldCheck className="h-4 w-4 text-[#F97316]" />
+              <span>
+                {loading
+                  ? bn
+                    ? 'প্রকাশিত খালি সিট লোড হচ্ছে...'
+                    : 'Loading real vacant seats...'
+                  : sections.totalVacantSeats > 0
+                    ? bn
+                      ? `এখনই ${sections.totalVacantSeats}টি প্রকাশিত খালি সিট (${sections.totalPublishedPosts}টি পোস্ট) · সম্পূর্ণ ফ্রি`
+                      : `${sections.totalVacantSeats} real vacant seat${sections.totalVacantSeats === 1 ? '' : 's'} across ${sections.totalPublishedPosts} listing${sections.totalPublishedPosts === 1 ? '' : 's'} · 100% Free`
+                    : bn
+                      ? 'কোনো ভুয়া পোস্ট নেই · সম্পূর্ণ ফ্রি'
+                      : 'Zero fake listings · 100% Free'}
+              </span>
+            </div>
+
+            <h1 className="text-3xl font-extrabold leading-tight tracking-tight sm:text-5xl">
+              {bn ? 'মেসের সিট খুঁজুন' : 'Find a Mess Seat'}
+            </h1>
+
+            <p className="max-w-xl text-sm leading-relaxed text-emerald-50/90 sm:text-base">
+              {bn
+                ? 'এলাকা অনুযায়ী আসল খালি সিট ও রুম দেখুন, ভাড়া তুলনা করুন এবং নিরাপদে ম্যানেজারের সাথে কথা বলুন — ফোন ও ঠিকানা অনুমোদনের আগে গোপন থাকে।'
+                : 'Browse real vacant mess seats and rooms by area, compare monthly rent, and message managers securely — phone and exact address stay private until shared.'}
+            </p>
+
+            {/* Big Area Search Form */}
+            <form
+              onSubmit={handleHeroSearch}
+              className="flex flex-col gap-2 rounded-2xl bg-white p-2 shadow-xl sm:flex-row sm:items-center"
+            >
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-[#5B6B62]" />
+                <input
+                  type="text"
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  list="mm-public-area-options"
+                  placeholder={
+                    bn
+                      ? 'এলাকা লিখুন (যেমন: গাজীপুর চৌরাস্তা, সালনা, ভোগড়া)'
+                      : 'Search area (e.g. Gazipur Chowrasta, Salna, Bhogra)'
+                  }
+                  className="min-h-[46px] w-full rounded-xl bg-transparent pl-10 pr-3 text-sm font-medium text-[#14201A] placeholder:text-[#5B6B62] focus:outline-none"
+                />
+                <datalist id="mm-public-area-options">
+                  {AREA_DIRECTORY.map((a) => (
+                    <option key={a.slug} value={getAreaLabel(a, lang)} />
+                  ))}
+                </datalist>
+              </div>
+              <button
+                type="submit"
+                className="inline-flex min-h-[46px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[#F97316] px-6 text-sm font-bold text-white transition hover:bg-orange-600 whitespace-nowrap cursor-pointer"
+              >
+                <Search className="h-4 w-4" />
+                {bn ? 'সিট খুঁজুন' : 'Search Seats'}
+              </button>
+            </form>
+
+            {/* Popular Area Chips */}
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <span className="text-xs font-medium text-emerald-100/80">
+                {bn ? 'জনপ্রিয় এলাকা:' : 'Popular:'}
+              </span>
+              {POPULAR_PUBLIC_AREAS.map((area) => {
+                const count = areaCounts[area.slug] ?? 0;
+                return (
+                  <Link
+                    key={area.slug}
+                    to={`/area/${area.slug}`}
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 text-xs font-semibold text-white transition hover:bg-white/20 whitespace-nowrap"
+                  >
+                    <MapPin className="h-3.5 w-3.5 text-[#F97316]" />
+                    <span>{getAreaLabel(area, lang)}</span>
+                    {!loading && count > 0 && (
+                      <span className="tabular-nums text-emerald-200">
+                        ({count})
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* Honest Error Banner */}
+        {loadError && (
+          <div
+            role="alert"
+            className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"
+          >
+            {loadError}
+          </div>
+        )}
+
+        {/* Section 1: আপনার এলাকায় খালি সিট */}
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-xl font-extrabold text-[#14201A] sm:text-2xl">
+                <Compass className="h-5 w-5 text-[#0B5D3B]" />
+                {bn ? 'আপনার এলাকায় খালি সিট' : 'Vacant Seats in Your Area'}
+              </h2>
+              <p className="mt-0.5 text-xs text-[#5B6B62] sm:text-sm">
+                {bn
+                  ? 'এলাকা বেছে এখনকার প্রকাশিত আসল খালি সিটগুলো দেখুন।'
+                  : 'Pick an area to inspect real published vacant seats.'}
+              </p>
+            </div>
+            <Link
+              to={`/area/${selectedAreaSlug}`}
+              className="inline-flex min-h-[38px] items-center gap-1 text-xs font-bold text-[#0B5D3B] hover:underline whitespace-nowrap"
+            >
+              {bn
+                ? `${getAreaLabel(selectedAreaEntry, lang)} পেজ দেখুন`
+                : `Open ${getAreaLabel(selectedAreaEntry, lang)} page`}
+              <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
+
+          {/* Interactive Area Switcher */}
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {GAZIPUR_DIRECTORY_AREAS.map((area) => {
+              const active = area.slug === selectedAreaSlug;
+              const count = areaCounts[area.slug] ?? 0;
+              return (
+                <button
+                  key={area.slug}
+                  type="button"
+                  onClick={() => setSelectedAreaSlug(area.slug)}
+                  className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
+                    active
+                      ? 'border-[#0B5D3B] bg-[#0B5D3B] text-white'
+                      : 'border-[#E3E9E4] bg-white text-[#14201A] hover:border-[#0B5D3B]/40'
+                  }`}
+                >
+                  <span>{getAreaLabel(area, lang)}</span>
+                  {!loading && count > 0 && (
+                    <span
+                      className={`tabular-nums text-[11px] ${
+                        active ? 'text-emerald-200' : 'text-[#5B6B62]'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {loading ? (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <SeatListingCardSkeleton />
+              <SeatListingCardSkeleton />
+              <SeatListingCardSkeleton />
+            </div>
+          ) : sections.nearbySeats.length === 0 ? (
+            <div className="flex flex-col items-center justify-between gap-4 rounded-2xl border border-dashed border-[#E3E9E4] bg-white px-6 py-8 text-center sm:flex-row sm:text-left">
+              <div className="space-y-1">
+                <p className="text-sm font-bold text-[#14201A]">
+                  {bn
+                    ? `${getAreaLabel(selectedAreaEntry, lang)} এলাকায় এই মুহূর্তে প্রকাশিত খালি সিট নেই`
+                    : `No published vacant seats in ${getAreaLabel(selectedAreaEntry, lang)} right now`}
+                </p>
+                <p className="text-xs text-[#5B6B62]">
+                  {bn
+                    ? 'আমরা কোনো ভুয়া পোস্ট দেখাই না। নতুন সিট এলে অ্যালার্ট পেতে চালু রাখুন।'
+                    : 'We never show fake listings. Turn on an alert to hear when a seat opens.'}
+                </p>
+              </div>
+              <div className="flex shrink-0 flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleOpenAlert}
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#F97316] px-4 text-xs font-bold text-white transition hover:bg-orange-600 whitespace-nowrap cursor-pointer"
+                >
+                  <Bell className="h-4 w-4" />
+                  {bn ? 'সিট অ্যালার্ট চালু করুন' : 'Set Seat Alert'}
+                </button>
+                <Link
+                  to="/find-seat"
+                  className="inline-flex min-h-[42px] items-center rounded-xl border border-[#E3E9E4] bg-[#F7F8F5] px-4 text-xs font-semibold text-[#14201A] hover:border-[#0B5D3B]/40 whitespace-nowrap"
+                >
+                  {bn ? 'সব এলাকা দেখুন' : 'Browse All'}
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {sections.nearbySeats.map((post) => (
+                <SeatListingCard key={post.id} post={post} lang={lang} />
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Section 2: নতুন post */}
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <h2 className="flex items-center gap-2 text-xl font-extrabold text-[#14201A] sm:text-2xl">
+                <Sparkles className="h-5 w-5 text-[#F97316]" />
+                {bn ? 'নতুন post' : 'New Posts'}
+              </h2>
+              <p className="mt-0.5 text-xs text-[#5B6B62] sm:text-sm">
+                {bn
+                  ? 'ম্যানেজারদের সর্বশেষ প্রকাশিত টু-লেট পোস্টগুলো।'
+                  : 'Latest verified to-let listings published by mess managers.'}
+              </p>
+            </div>
+            <Link
+              to="/find-seat"
+              className="inline-flex min-h-[38px] items-center gap-1 text-xs font-bold text-[#0B5D3B] hover:underline whitespace-nowrap"
+            >
+              {bn ? 'সব পোস্ট দেখুন' : 'View all posts'}
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+
+          {loading ? (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <SeatListingCardSkeleton />
+              <SeatListingCardSkeleton />
+              <SeatListingCardSkeleton />
+            </div>
+          ) : sections.newPosts.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[#E3E9E4] bg-white px-6 py-10 text-center">
+              <Home className="mx-auto mb-2.5 h-8 w-8 text-[#5B6B62] opacity-60" />
+              <p className="text-sm font-bold text-[#14201A]">
+                {bn
+                  ? 'এখনো কোনো প্রকাশিত টু-লেট পোস্ট নেই'
+                  : 'No published to-let posts yet'}
+              </p>
+              <p className="mx-auto mt-1 max-w-md text-xs text-[#5B6B62]">
+                {bn
+                  ? 'আপনার মেসে সিট খালি থাকলে প্রথম পোস্টটি দিন — সম্পূর্ণ ফ্রি।'
+                  : 'If your mess has a vacant seat, publish the first listing for free.'}
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {sections.newPosts.map((post) => (
+                <SeatListingCard key={post.id} post={post} lang={lang} />
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Section 3: শীঘ্রই খালি হবে */}
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <h2 className="flex items-center gap-2 text-xl font-extrabold text-[#14201A] sm:text-2xl">
+                <CalendarClock className="h-5 w-5 text-[#0B5D3B]" />
+                {bn ? 'শীঘ্রই খালি হবে' : 'Available Soon'}
+              </h2>
+              <p className="mt-0.5 text-xs text-[#5B6B62] sm:text-sm">
+                {bn
+                  ? 'আসন্ন তারিখ অনুযায়ী আগে থেকে সিট বুকিংয়ের জন্য কথা বলুন।'
+                  : 'Upcoming availability dates so you can reach out early.'}
+              </p>
+            </div>
+          </div>
+
+          {loading ? (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <SeatListingCardSkeleton compact />
+              <SeatListingCardSkeleton compact />
+              <SeatListingCardSkeleton compact />
+            </div>
+          ) : sections.soonAvailable.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[#E3E9E4] bg-white px-6 py-8 text-center">
+              <p className="text-sm font-bold text-[#14201A]">
+                {bn
+                  ? 'আসন্ন তারিখে খালি হবে এমন কোনো পোস্ট এখনো পাওয়া যায়নি'
+                  : 'No upcoming availability posts right now'}
+              </p>
+              <p className="mt-1 text-xs text-[#5B6B62]">
+                {bn
+                  ? 'নতুন সিট ছাড়লে এই অংশে স্বয়ংক্রিয়ভাবে দেখা যাবে।'
+                  : 'New upcoming openings will appear here automatically.'}
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {sections.soonAvailable.map((post) => (
+                <SeatListingCard key={post.id} post={post} lang={lang} compact />
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Section 4: মেস কীভাবে কাজ করে (3 Steps) */}
+        <section className="space-y-5">
+          <div className="max-w-xl">
+            <h2 className="text-xl font-extrabold text-[#14201A] sm:text-2xl">
+              {bn ? 'মেস কীভাবে কাজ করে' : 'How Mess Manager Works'}
+            </h2>
+            <p className="mt-1 text-xs text-[#5B6B62] sm:text-sm">
+              {bn
+                ? 'সিট খোঁজা থেকে শুরু করে প্রতিদিনের মিল ও বাজারের হিসাব — সব এক জায়গায়।'
+                : 'From finding a seat to daily meals and bazar accounts — all in one place.'}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            {[
+              {
+                step: '1',
+                icon: MapPin,
+                title: bn ? 'এলাকা বাছুন ও সিট দেখুন' : 'Pick Area & Compare',
+                desc: bn
+                  ? 'গাজীপুর বা ঢাকার এলাকা অনুযায়ী আসল ভাড়া, অগ্রিম, সুবিধা ও খালি হওয়ার তারিখ দেখুন।'
+                  : 'Compare real monthly rent, advance, facilities, and move-in dates by area.',
+              },
+              {
+                step: '2',
+                icon: MessageCircle,
+                title: bn ? 'জিজ্ঞাসা ও নিরাপদ চ্যাট' : 'Enquire & Chat Safely',
+                desc: bn
+                  ? 'লগইন করে ম্যানেজারের সাথে ১:১ চ্যাট করুন। অনুমোদনের আগে ফোন ও ঠিকানা গোপন থাকে।'
+                  : 'Start a private 1:1 chat after login. Phone and exact address stay hidden until shared.',
+              },
+              {
+                step: '3',
+                icon: CheckCircle2,
+                title: bn ? 'যোগ দিন ও হিসাব রাখুন' : 'Join & Track Easily',
+                desc: bn
+                  ? 'QR বা ইনভাইট কোডে মেসে যোগ দিন এবং মিল, বাজার ও মাসিক হিসাব ঝামেলামুক্তভাবে দেখুন।'
+                  : 'Join via QR or invite code and track meals, bazar expenses, and monthly settlements.',
+              },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <div
+                  key={item.step}
+                  className="rounded-2xl border border-[#E3E9E4] bg-white p-5 transition hover:border-[#0B5D3B]/30"
+                >
+                  <div className="mb-3 flex items-center gap-3">
+                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#EAF4EE] text-[#0B5D3B]">
+                      <Icon className="h-5 w-5" />
+                    </span>
+                    <span className="text-xs font-extrabold tabular-nums text-[#F97316]">
+                      {bn ? `ধাপ ${item.step}` : `Step ${item.step}`}
+                    </span>
+                  </div>
+                  <h3 className="text-base font-extrabold text-[#14201A]">
+                    {item.title}
+                  </h3>
+                  <p className="mt-1.5 text-xs leading-relaxed text-[#5B6B62] sm:text-sm">
+                    {item.desc}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Section 5: Manager CTA */}
+        <section className="flex flex-col items-start justify-between gap-5 rounded-3xl border border-[#0B5D3B]/20 bg-[#EAF4EE] p-6 sm:flex-row sm:items-center sm:p-8">
+          <div className="max-w-xl space-y-1.5">
+            <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0B5D3B]">
+              <Users className="h-4 w-4" />
+              <span>{bn ? 'মেস ম্যানেজারদের জন্য' : 'For Mess Managers'}</span>
+            </div>
+            <h2 className="text-xl font-extrabold text-[#14201A] sm:text-2xl">
+              {bn
+                ? 'আপনার মেসের খালি সিট দিন'
+                : 'Post Your Mess Vacant Seat'}
+            </h2>
+            <p className="text-xs leading-relaxed text-[#5B6B62] sm:text-sm">
+              {bn
+                ? 'সম্পূর্ণ ফ্রিতে খালি সিট বা রুম প্রকাশ করুন। আপনার ফোন ও পূর্ণ ঠিকানা গোপন রেখে আগ্রহী সদস্যদের সাথে সরাসরি চ্যাট করুন।'
+                : 'Publish vacant seats or rooms completely free. Keep your phone and exact address private while chatting with interested seekers.'}
+            </p>
+          </div>
+          <Link
+            to={managerCtaTo}
+            className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[#0B5D3B] px-6 text-sm font-bold text-white shadow-sm transition hover:bg-[#063D27] whitespace-nowrap"
+          >
+            <PlusCircle className="h-4 w-4" />
+            {bn ? 'আপনার মেসের খালি সিট দিন' : 'List a Vacant Seat'}
+          </Link>
         </section>
       </main>
 
-      {/* 7. Footer */}
-      <footer className="bg-[#063D27] text-white">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-10">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 pb-8 border-b border-white/15">
-            <div>
-              <BrandLogo variant="dark" size="sm" />
-              <p className="mt-2.5 text-sm text-white/80">{t('brand.tagline')}</p>
-            </div>
-
-            <nav aria-label="Footer navigation" className="flex flex-wrap items-center gap-5 text-sm font-medium">
-              <Link to="/login" className="text-white/90 hover:text-white transition-colors">
-                {t('landing.login')}
-              </Link>
-              <Link to="/find-seat" className="text-white/90 hover:text-white transition-colors">
-                {bi(lang, 'সিট খুঁজুন', 'Find Seat')}
-              </Link>
-              <Link
-                to="/login?mode=signup"
-                className="text-white/90 hover:text-white transition-colors"
-              >
-                {bi(lang, 'শুরু করুন', 'Get started')}
-              </Link>
-              <button
-                type="button"
-                onClick={scrollToInstall}
-                className="text-white/90 hover:text-white transition-colors cursor-pointer"
-              >
-                {t('common.install')}
-              </button>
-            </nav>
-          </div>
-
-          <div className="pt-6 text-xs text-white/70">
-            © Mess Manager · {t('landing.footerFree')}
+      {/* Footer */}
+      <footer className="border-t border-[#E3E9E4] bg-white">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 py-6 text-center text-xs text-[#5B6B62] sm:flex-row sm:px-6 sm:text-left">
+          <p className="font-semibold text-[#14201A]">
+            Mess Manager · {bn ? 'বাংলাদেশের মেস সদস্যদের জন্য সম্পূর্ণ ফ্রি' : '100% Free for Bangladesh'}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-4">
+            <Link to="/find-seat" className="hover:text-[#0B5D3B]">
+              {bn ? 'সব সিট খুঁজুন' : 'Find Seats'}
+            </Link>
+            <Link to="/area/gazipur-chowrasta" className="hover:text-[#0B5D3B]">
+              {bn ? 'গাজীপুর চৌরাস্তা' : 'Gazipur Chowrasta'}
+            </Link>
+            <Link to={user ? '/app' : '/login'} className="hover:text-[#0B5D3B]">
+              {user ? (bn ? 'আমার মেস' : 'My Mess') : bn ? 'লগইন' : 'Log in'}
+            </Link>
           </div>
         </div>
       </footer>
+
+      {showAlertSheet && user && (
+        <SeatAlertSheet
+          uid={user.uid}
+          lang={lang}
+          defaultArea={selectedAreaEntry.nameBn}
+          onClose={() => setShowAlertSheet(false)}
+        />
+      )}
     </div>
   );
 };

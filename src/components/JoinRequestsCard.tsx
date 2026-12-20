@@ -25,6 +25,12 @@ import {
   unblockJoinUser,
 } from '../lib/joinProService';
 import type { Mess } from '../lib/messService';
+import { UserPerformanceReportCard } from './PerformanceReportCard';
+import type { PerformanceShareRecord } from '../lib/performanceReportEngine';
+import {
+  expirePerformanceShareOnDecision,
+  fetchActivePerformanceShareForManager,
+} from '../lib/performanceReportService';
 
 interface JoinRequestsCardProps {
   mess: Mess;
@@ -55,6 +61,7 @@ export const JoinRequestsCard: React.FC<JoinRequestsCardProps> = ({
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [showBlocked, setShowBlocked] = useState(false);
+  const [sharesByUid, setSharesByUid] = useState<Record<string, PerformanceShareRecord>>({});
 
   useEffect(() => {
     if (!canManageRequests) return;
@@ -65,6 +72,32 @@ export const JoinRequestsCard: React.FC<JoinRequestsCardProps> = ({
     if (!isManager) return;
     return subscribeBlockedJoinUsers(mess.id, true, setBlockedUsers);
   }, [mess.id, isManager]);
+
+  useEffect(() => {
+    if (!isManager) return;
+    const pendingUids = requests.filter((r) => r.status === 'pending').map((r) => r.userId);
+    if (pendingUids.length === 0) {
+      setSharesByUid({});
+      return;
+    }
+    let active = true;
+    Promise.all(
+      pendingUids.map(async (uid) => {
+        const share = await fetchActivePerformanceShareForManager(mess.id, uid);
+        return [uid, share] as const;
+      })
+    ).then((pairs) => {
+      if (!active) return;
+      const next: Record<string, PerformanceShareRecord> = {};
+      for (const [uid, share] of pairs) {
+        if (share) next[uid] = share;
+      }
+      setSharesByUid(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, [mess.id, isManager, requests]);
 
   if (!canManageRequests) return null;
 
@@ -82,6 +115,16 @@ export const JoinRequestsCard: React.FC<JoinRequestsCardProps> = ({
         request: req,
         actorUid,
         actorName,
+      });
+      await expirePerformanceShareOnDecision({
+        messId: mess.id,
+        applicantUid: req.userId,
+        decision: 'approved',
+      });
+      setSharesByUid((prev) => {
+        const next = { ...prev };
+        delete next[req.userId];
+        return next;
       });
       showToast(
         bi(
@@ -116,6 +159,26 @@ export const JoinRequestsCard: React.FC<JoinRequestsCardProps> = ({
         reason: rejectReason,
         actorUid,
         actorName,
+      });
+      await expirePerformanceShareOnDecision({
+        messId: mess.id,
+        applicantUid: req.userId,
+        decision: 'rejected',
+      });
+      setSharesByUid((prev) => {
+        const next = { ...prev };
+        delete next[req.userId];
+        return next;
+      });
+      await expirePerformanceShareOnDecision({
+        messId: mess.id,
+        applicantUid: req.userId,
+        decision: 'rejected',
+      });
+      setSharesByUid((prev) => {
+        const next = { ...prev };
+        delete next[req.userId];
+        return next;
       });
       setRejectingId(null);
       setRejectReason('');
@@ -226,6 +289,17 @@ export const JoinRequestsCard: React.FC<JoinRequestsCardProps> = ({
                   <p className="rounded-xl bg-[#F7F8F5] dark:bg-slate-800 px-3 py-2 text-xs text-[#14201A] dark:text-slate-200 leading-relaxed">
                     {req.note}
                   </p>
+                )}
+
+                {isManager && sharesByUid[req.userId] && (
+                  <UserPerformanceReportCard
+                    report={sharesByUid[req.userId].snapshot}
+                    mode="manager_application"
+                    expiresNote={bi(
+                      'সিদ্ধান্ত (অনুমোদন/প্রত্যাখ্যান) হলেই এই রিপোর্ট দেখার অনুমতি শেষ হবে।',
+                      'Access automatically expires after approve/reject decision.'
+                    )}
+                  />
                 )}
 
                 {isRejectOpen ? (

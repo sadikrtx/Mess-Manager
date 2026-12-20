@@ -15,6 +15,7 @@ import { AddOfflineMemberPage } from './pages/AddOfflineMemberPage';
 import { AdminLoginPage } from './pages/admin/AdminLoginPage';
 import { AdminShellPage } from './pages/admin/AdminShellPage';
 import { AppShellPage } from './pages/AppShellPage';
+import { AreaDiscoveryPage } from './pages/AreaDiscoveryPage';
 import { BazarBookingPage } from './pages/BazarBookingPage';
 import { BazarSettingsPage } from './pages/BazarSettingsPage';
 import { ComparisonPage } from './pages/ComparisonPage';
@@ -22,6 +23,7 @@ import { ComplaintsPage } from './pages/ComplaintsPage';
 import { CreateMessPage } from './pages/CreateMessPage';
 import { DepositsPage } from './pages/DepositsPage';
 import { DutyRosterPage } from './pages/DutyRosterPage';
+import { EmergencyPage } from './pages/EmergencyPage';
 import { FeedPage } from './pages/FeedPage';
 import { FixedCostsPage } from './pages/FixedCostsPage';
 import { HistoryPage } from './pages/HistoryPage';
@@ -48,6 +50,11 @@ import { SettingsPage } from './pages/SettingsPage';
 import { SettleUpPage } from './pages/SettleUpPage';
 import { ShoppingListPage } from './pages/ShoppingListPage';
 import { ToLetSearchPage } from './pages/ToLetSearchPage';
+import { UtilityMetersPage } from './pages/UtilityMetersPage';
+import { CookSalaryPage } from './pages/CookSalaryPage';
+import { WaterWifiKeysPage } from './pages/WaterWifiKeysPage';
+import { PriceComparePage } from './pages/PriceComparePage';
+import { CalendarPage } from './pages/CalendarPage';
 import { VisitorLogPage } from './pages/VisitorLogPage';
 
 export default function App() {
@@ -68,6 +75,7 @@ export default function App() {
                     <Routes>
                       <Route path="/" element={<LandingPage />} />
                       <Route path="/login" element={<LoginPage />} />
+                      <Route path="/area/:slug" element={<AreaDiscoveryPage />} />
                       <Route path="/find-seat" element={<ToLetSearchPage />} />
                       <Route path="/find-seat/:postId" element={<ToLetSearchPage />} />
                 <Route
@@ -183,6 +191,46 @@ export default function App() {
                   }
                 />
                 <Route
+                  path="/app/utility-meters"
+                  element={
+                    <UserAccountGuard>
+                      <UtilityMetersPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/cook-salary"
+                  element={
+                    <UserAccountGuard>
+                      <CookSalaryPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/water-wifi-keys"
+                  element={
+                    <UserAccountGuard>
+                      <WaterWifiKeysPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/price-compare"
+                  element={
+                    <UserAccountGuard>
+                      <PriceComparePage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/calendar"
+                  element={
+                    <UserAccountGuard>
+                      <CalendarPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
                   path="/app/history"
                   element={
                     <UserAccountGuard>
@@ -291,6 +339,14 @@ export default function App() {
                   element={
                     <UserAccountGuard>
                       <ComplaintsPage />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/emergency"
+                  element={
+                    <UserAccountGuard>
+                      <EmergencyPage />
                     </UserAccountGuard>
                   }
                 />

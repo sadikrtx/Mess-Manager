@@ -42,6 +42,7 @@ interface AuthContextValue {
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   updateLocalLastMessId: (messId: string | undefined) => void;
   updateLocalActiveMessId: (messId: string | null | undefined) => void;
+  refreshProfile: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -166,6 +167,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setProfile((prev) => (prev ? { ...prev, activeMessId: messId ?? undefined } : prev));
   }, []);
 
+  const refreshProfile = useCallback(async () => {
+    const current = auth?.currentUser;
+    if (!current) return;
+    try {
+      const loaded = await ensureUserProfile(current);
+      setProfile(loaded);
+      setProfileLoaded(true);
+      setProviderFlags(computeProviders(current));
+    } catch {
+      // Keep existing profile on transient error
+    }
+  }, []);
+
   const signInWithGoogle = useCallback(async (loginHint?: string): Promise<User> => {
     const provider = createGoogleProvider(loginHint);
     const cred = await signInWithPopup(auth, provider);
@@ -280,6 +294,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       changePassword,
       updateLocalLastMessId,
       updateLocalActiveMessId,
+      refreshProfile,
       logout,
     }),
     [
@@ -298,6 +313,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       changePassword,
       updateLocalLastMessId,
       updateLocalActiveMessId,
+      refreshProfile,
       logout,
     ]
   );

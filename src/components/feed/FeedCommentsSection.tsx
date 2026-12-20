@@ -114,17 +114,32 @@ export const FeedCommentsSection: React.FC<FeedCommentsSectionProps> = ({
     setBusy(true);
     setErrorMsg(null);
     try {
-      await createFeedComment({
-        targetType,
-        targetId,
-        postOwnerUid,
-        parentId,
-        authorUid: currentUser.uid,
-        authorName: currentUser.name,
-        authorRole: currentUser.role,
-        authorMessName:
-          currentUser.role === 'manager' ? currentUser.messName : null,
-        text,
+      await new Promise<void>((resolve, reject) => {
+        const timer = window.setTimeout(
+          () => reject(new Error('REQUEST_TIMEOUT')),
+          15000
+        );
+        createFeedComment({
+          targetType,
+          targetId,
+          postOwnerUid,
+          parentId,
+          authorUid: currentUser.uid,
+          authorName: currentUser.name,
+          authorRole: currentUser.role,
+          authorMessName:
+            currentUser.role === 'manager' ? currentUser.messName : null,
+          text,
+        }).then(
+          () => {
+            window.clearTimeout(timer);
+            resolve();
+          },
+          (err) => {
+            window.clearTimeout(timer);
+            reject(err);
+          }
+        );
       });
       if (parentId) {
         setReplyTo(null);
@@ -135,8 +150,17 @@ export const FeedCommentsSection: React.FC<FeedCommentsSectionProps> = ({
       showToast(bi('মন্তব্য যুক্ত হয়েছে', 'Comment posted'));
     } catch (err) {
       console.error('Create comment failed:', err);
+      const isTimeout = err instanceof Error && err.message === 'REQUEST_TIMEOUT';
       setErrorMsg(
-        bi('মন্তব্য পাঠানো যায়নি। আবার চেষ্টা করুন।', 'Could not post comment. Try again.')
+        isTimeout
+          ? bi(
+              'সার্ভার সাড়া দিতে দেরি করছে। আবার চেষ্টা করুন।',
+              'Server took too long. Please try again.'
+            )
+          : bi(
+              'মন্তব্য পাঠানো যায়নি। আবার চেষ্টা করুন।',
+              'Could not post comment. Try again.'
+            )
       );
     } finally {
       setBusy(false);

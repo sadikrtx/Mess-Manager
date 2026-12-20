@@ -7,9 +7,6 @@ import {
   type Auth,
 } from 'firebase/auth';
 import {
-  doc,
-  enableNetwork,
-  getDocFromServer,
   getFirestore,
   initializeFirestore,
   persistentLocalCache,
@@ -33,8 +30,12 @@ export const app: FirebaseApp = IS_FIREBASE_CONFIGURED
   ? initializeApp(firebaseConfig)
   : (null as unknown as FirebaseApp);
 
-// Explicitly pass firestoreDatabaseId when configured (preserving named AI-Studio DB ID)
-// and enable IndexedDB multi-tab offline persistence with safe fallback.
+/**
+ * Explicitly pass firestoreDatabaseId when configured and enable IndexedDB
+ * multi-tab offline persistence with safe fallback.
+ * Note: Avoid `experimentalAutoDetectLongPolling` + boot `enableNetwork()` probes,
+ * which can trigger duplicate watch-target responses (Firestore 13.x assertion ca9/b815).
+ */
 function createPersistentDb(): Firestore {
   if (!IS_FIREBASE_CONFIGURED) {
     return null as unknown as Firestore;
@@ -48,7 +49,6 @@ function createPersistentDb(): Firestore {
 
   try {
     return initWithSettings({
-      experimentalAutoDetectLongPolling: true,
       localCache: persistentLocalCache({
         tabManager: persistentMultipleTabManager(),
       }),
@@ -56,7 +56,6 @@ function createPersistentDb(): Firestore {
   } catch {
     try {
       return initWithSettings({
-        experimentalAutoDetectLongPolling: true,
         localCache: persistentLocalCache({
           tabManager: persistentSingleTabManager(undefined),
         }),
@@ -155,6 +154,19 @@ export interface FirestoreErrorInfo {
   };
 }
 
+export function isFirestoreInternalAssertionError(err: unknown): boolean {
+  const msg =
+    err instanceof Error
+      ? err.message
+      : typeof err === 'string'
+        ? err
+        : String(err ?? '');
+  return (
+    msg.includes('INTERNAL ASSERTION FAILED') &&
+    (msg.includes('FIRESTORE') || msg.includes('b815') || msg.includes('ca9'))
+  );
+}
+
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
@@ -180,35 +192,3 @@ export function handleFirestoreError(
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
 }
-
-async function testConnection() {
-  if (!IS_FIREBASE_CONFIGURED) {
-    return;
-  }
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    return;
-  }
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      try {
-        await enableNetwork(db).catch(() => {});
-        await new Promise((resolve) => setTimeout(resolve, 2000));
-        if (typeof navigator !== 'undefined' && !navigator.onLine) {
-          return;
-        }
-        await getDocFromServer(doc(db, 'test', 'connection'));
-      } catch (retryError) {
-        if (
-          retryError instanceof Error &&
-          retryError.message.includes('the client is offline')
-        ) {
-          console.error('Please check your Firebase configuration.');
-        }
-      }
-    }
-  }
-}
-
-void testConnection();

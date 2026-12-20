@@ -33,6 +33,7 @@ import {
 } from '../../lib/feedService';
 import {
   compressToLetPhoto,
+  findPotentialDuplicateToLet,
   GAZIPUR_AREAS,
   OTHER_AREAS,
   TOLET_DAILY_ENQUIRY_MAX,
@@ -159,39 +160,61 @@ export const FeedPostComposerModal: React.FC<FeedPostComposerModalProps> = ({
       return;
     }
 
+    const withTimeout = <T,>(promise: Promise<T>, ms = 15000): Promise<T> =>
+      new Promise<T>((resolve, reject) => {
+        const timer = window.setTimeout(
+          () => reject(new Error('REQUEST_TIMEOUT')),
+          ms
+        );
+        promise.then(
+          (val) => {
+            window.clearTimeout(timer);
+            resolve(val);
+          },
+          (err) => {
+            window.clearTimeout(timer);
+            reject(err);
+          }
+        );
+      });
+
     setBusy(true);
     setError(null);
     try {
       if (editingPost) {
-        await updateFeedPost({
-          postId: editingPost.id,
-          type,
-          area,
-          title,
-          body,
-          budgetMin: isLooking ? minVal : null,
-          budgetMax: isLooking ? maxVal : null,
-          moveInDate: isLooking ? moveInDate : null,
-          preferredMemberType,
-        });
+        await withTimeout(
+          updateFeedPost({
+            postId: editingPost.id,
+            type,
+            area,
+            title,
+            body,
+            budgetMin: isLooking ? minVal : null,
+            budgetMax: isLooking ? maxVal : null,
+            moveInDate: isLooking ? moveInDate : null,
+            preferredMemberType,
+          })
+        );
         showToast(bi('পোস্ট আপডেট হয়েছে', 'Post updated'));
         onSaved(editingPost.id, type);
       } else {
-        const postId = await createFeedPost({
-          type,
-          authorUid,
-          authorName,
-          authorRole,
-          authorMessId: type === 'tips' ? activeMessId : null,
-          authorMessName: type === 'tips' ? activeMessName : null,
-          area,
-          title,
-          body,
-          budgetMin: isLooking ? minVal : null,
-          budgetMax: isLooking ? maxVal : null,
-          moveInDate: isLooking ? moveInDate : null,
-          preferredMemberType,
-        });
+        const postId = await withTimeout(
+          createFeedPost({
+            type,
+            authorUid,
+            authorName,
+            authorRole,
+            authorMessId: type === 'tips' ? activeMessId : null,
+            authorMessName: type === 'tips' ? activeMessName : null,
+            area,
+            title,
+            body,
+            budgetMin: isLooking ? minVal : null,
+            budgetMax: isLooking ? maxVal : null,
+            moveInDate: isLooking ? moveInDate : null,
+            preferredMemberType,
+          })
+        );
         showToast(
           isLooking
             ? bi('সিট খুঁজছি পোস্ট প্রকাশিত হয়েছে', 'Looking post published')
@@ -202,8 +225,17 @@ export const FeedPostComposerModal: React.FC<FeedPostComposerModalProps> = ({
       onClose();
     } catch (err) {
       console.error('Save feed post failed:', err);
+      const isTimeout = err instanceof Error && err.message === 'REQUEST_TIMEOUT';
       setError(
-        bi('পোস্ট সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।', 'Could not save post. Try again.')
+        isTimeout
+          ? bi(
+              'সার্ভার সাড়া দিতে দেরি করছে। সংযোগ দেখে আবার চেষ্টা করুন।',
+              'The server is taking too long to respond. Check your connection and try again.'
+            )
+          : bi(
+              'পোস্ট সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।',
+              'Could not save post. Try again.'
+            )
       );
     } finally {
       setBusy(false);
@@ -455,6 +487,7 @@ export const FeedPostComposerModal: React.FC<FeedPostComposerModalProps> = ({
 interface ToLetFeedComposerModalProps {
   open: boolean;
   editingPost?: ToLetPost | null;
+  existingPosts?: ReadonlyArray<ToLetPost>;
   messId: string;
   messName: string;
   messArea: string;
@@ -466,6 +499,7 @@ interface ToLetFeedComposerModalProps {
 export const ToLetFeedComposerModal: React.FC<ToLetFeedComposerModalProps> = ({
   open,
   editingPost,
+  existingPosts = [],
   messId,
   messName,
   messArea,
@@ -712,6 +746,31 @@ export const ToLetFeedComposerModal: React.FC<ToLetFeedComposerModalProps> = ({
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {(() => {
+          const dupMatch = findPotentialDuplicateToLet(
+            existingPosts,
+            {
+              type,
+              area,
+              monthlyRent: Number(monthlyRent || 0),
+              availableFrom,
+            },
+            editingPost?.id ?? null
+          );
+          if (!dupMatch) return null;
+          return (
+            <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+              <span>
+                {bi(
+                  `সতর্কতা: একই এলাকায় (${dupMatch.area}) একই ধরনের (৳${dupMatch.monthlyRent}) একটি পোস্ট আগে থেকেই আছে। ডুপ্লিকেট পোস্ট এড়াতে চাইলে আগেরটি এডিট করুন।`,
+                  `Heads up: A similar ${dupMatch.type} listing in ${dupMatch.area} (৳${dupMatch.monthlyRent}) already exists. Consider editing it to avoid duplicates.`
+                )}
+              </span>
+            </div>
+          );
+        })()}
 
         {error && (
           <div
@@ -1255,7 +1314,6 @@ export const FeedEnquiryModal: React.FC<FeedEnquiryModalProps> = ({
   const { showToast } = useToast();
 
   const [message, setMessage] = useState('');
-  const [phone, setPhone] = useState('');
   const [already, setAlready] = useState(false);
   const [dailyCount, setDailyCount] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -1264,7 +1322,6 @@ export const FeedEnquiryModal: React.FC<FeedEnquiryModalProps> = ({
   useEffect(() => {
     if (!post || !uid) return;
     setMessage('');
-    setPhone('');
     setErr(null);
     hasUserEnquiredPost(uid, post.id).then(setAlready).catch(() => {});
     fetchMyToLetDailyCount(uid).then(setDailyCount).catch(() => {});
@@ -1286,7 +1343,6 @@ export const FeedEnquiryModal: React.FC<FeedEnquiryModalProps> = ({
         post,
         enquirerUid: uid,
         enquirerName: userName,
-        enquirerPhone: phone,
         message,
       });
       showToast(bi('জিজ্ঞাসা পাঠানো হয়েছে!', 'Enquiry sent!'));
@@ -1334,8 +1390,8 @@ export const FeedEnquiryModal: React.FC<FeedEnquiryModalProps> = ({
 
         <p className="rounded-xl bg-[#EAF4EE] text-[#0B5D3B] p-3 text-xs font-medium">
           {bi(
-            `আজকের কোটা: ${dailyCount}/${TOLET_DAILY_ENQUIRY_MAX}। ম্যানেজার অনুমোদন দিলে সঠিক ঠিকানা ও ফোন নম্বর দেখতে পাবেন।`,
-            `Daily quota: ${dailyCount}/${TOLET_DAILY_ENQUIRY_MAX}. Exact address & phone unlock when accepted.`
+            `আজকের কোটা: ${dailyCount}/${TOLET_DAILY_ENQUIRY_MAX}। নিরাপত্তার জন্য আপনার ফোন নম্বর এখন চাওয়া হচ্ছে না; ম্যানেজার চ্যাটে শেয়ার করলে তবেই ঠিকানা/নম্বর দেখতে পাবেন।`,
+            `Daily quota: ${dailyCount}/${TOLET_DAILY_ENQUIRY_MAX}. Phone numbers stay private; address/phone reveal only when manager shares inside chat.`
           )}
         </p>
 
@@ -1368,20 +1424,6 @@ export const FeedEnquiryModal: React.FC<FeedEnquiryModalProps> = ({
                   'Interested in this seat, when can I visit?'
                 )}
                 className="w-full rounded-xl border border-[#E3E9E4] bg-[#F7F8F5] px-3 py-2 text-sm"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-[#14201A] mb-1">
-                {bi('ফোন নম্বর (ঐচ্ছিক, শুধু ম্যানেজার দেখবেন)', 'Phone (optional, private)')}
-              </label>
-              <input
-                type="tel"
-                value={phone}
-                maxLength={30}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="01XXXXXXXXX"
-                className="w-full min-h-[42px] rounded-xl border border-[#E3E9E4] bg-[#F7F8F5] px-3 text-sm tabular-nums"
               />
             </div>
 
