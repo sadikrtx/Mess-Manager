@@ -3,12 +3,15 @@ import {
   browserLocalPersistence,
   getAuth,
   GoogleAuthProvider,
+  indexedDBLocalPersistence,
+  initializeAuth,
   setPersistence,
   type Auth,
 } from 'firebase/auth';
 import {
   getFirestore,
   initializeFirestore,
+  memoryLocalCache,
   persistentLocalCache,
   persistentMultipleTabManager,
   persistentSingleTabManager,
@@ -29,6 +32,27 @@ const effectiveDatabaseId =
 export const app: FirebaseApp = IS_FIREBASE_CONFIGURED
   ? initializeApp(firebaseConfig)
   : (null as unknown as FirebaseApp);
+
+/**
+ * Initialize Firebase Auth with synchronous persistence ordering so reloads
+ * never flash a null user before IndexedDB/localStorage restores the session.
+ */
+function createPersistentAuth(targetApp: FirebaseApp): Auth {
+  if (!IS_FIREBASE_CONFIGURED) {
+    return null as unknown as Auth;
+  }
+  try {
+    return initializeAuth(targetApp, {
+      persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+    });
+  } catch {
+    const existing = getAuth(targetApp);
+    setPersistence(existing, browserLocalPersistence).catch(() => {
+      // Fallback silently if browser storage is restricted
+    });
+    return existing;
+  }
+}
 
 /**
  * Explicitly pass firestoreDatabaseId when configured and enable IndexedDB
@@ -69,16 +93,7 @@ function createPersistentDb(): Firestore {
 }
 
 export const db: Firestore = createPersistentDb();
-export const auth: Auth = IS_FIREBASE_CONFIGURED
-  ? getAuth(app)
-  : (null as unknown as Auth);
-
-// Keep sessions persistent across browser/PWA restarts
-if (IS_FIREBASE_CONFIGURED) {
-  setPersistence(auth, browserLocalPersistence).catch(() => {
-    // Fallback silently if browser storage is restricted
-  });
-}
+export const auth: Auth = createPersistentAuth(app);
 
 const adminAppName = 'mm_admin_auth_app';
 const existingAdminApp = getApps().find((a) => a.name === adminAppName);
@@ -86,13 +101,30 @@ export const adminApp: FirebaseApp = IS_FIREBASE_CONFIGURED
   ? (existingAdminApp || initializeApp(firebaseConfig, adminAppName))
   : (null as unknown as FirebaseApp);
 
-export const adminAuth: Auth = IS_FIREBASE_CONFIGURED
-  ? getAuth(adminApp)
-  : (null as unknown as Auth);
+export const adminAuth: Auth = createPersistentAuth(adminApp);
 
-if (IS_FIREBASE_CONFIGURED) {
-  setPersistence(adminAuth, browserLocalPersistence).catch(() => {});
+/**
+ * Isolated Firestore instance bound to adminApp with memory-only cache so
+ * admin queries never use the main user's credentials and never contend with
+ * the main app's IndexedDB cache (avoiding cross-session drops and ca9/b815).
+ */
+function createAdminDb(): Firestore {
+  if (!IS_FIREBASE_CONFIGURED) {
+    return null as unknown as Firestore;
+  }
+  const settings = { localCache: memoryLocalCache() };
+  try {
+    return effectiveDatabaseId
+      ? initializeFirestore(adminApp, settings, effectiveDatabaseId)
+      : initializeFirestore(adminApp, settings);
+  } catch {
+    return effectiveDatabaseId
+      ? getFirestore(adminApp, effectiveDatabaseId)
+      : getFirestore(adminApp);
+  }
 }
+
+export const adminDb: Firestore = createAdminDb();
 
 // Keep Google Analytics OFF in test environment so test traffic never pollutes analytics.
 // Only initialize when running in production with a non-empty measurementId.

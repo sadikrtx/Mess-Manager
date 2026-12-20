@@ -127,32 +127,58 @@ export async function fetchMySeatMatchPref(uid: string): Promise<SeatMatchPref |
   return normalizePref(snap.data() as Record<string, unknown>);
 }
 
+const SEAT_MATCH_WRITE_TIMEOUT_MS = 15000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      const err = new Error(`Operation timed out: ${label}`) as Error & { code?: string };
+      err.code = 'timeout';
+      reject(err);
+    }, ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
+}
+
 export async function saveSeatMatchPref(
   uid: string,
   input: SeatMatchPrefInput
 ): Promise<void> {
   const ref = doc(db, 'users', uid, 'seatMatchPrefs', 'default');
-  await setDoc(ref, {
-    areas: sanitizeAreas(input.areas),
-    budgetMax:
-      input.budgetMax !== null && Number.isFinite(input.budgetMax) && input.budgetMax > 0
-        ? Math.round(input.budgetMax)
-        : null,
-    type: input.type,
-    preferredMemberType: input.preferredMemberType,
-    moveInDate: input.moveInDate && input.moveInDate.trim() ? input.moveInDate.trim() : null,
-    facilities: sanitizeFacilities(input.facilities),
-    active: Boolean(input.active),
-    optedOut: Boolean(input.optedOut),
-    quietHoursEnabled: Boolean(input.quietHoursEnabled),
-    quietStartHour: Math.max(0, Math.min(23, Math.floor(input.quietStartHour))),
-    quietEndHour: Math.max(0, Math.min(23, Math.floor(input.quietEndHour))),
-    dailyCap: Math.max(
-      SEAT_MATCH_CONSTRAINTS.MIN_DAILY_CAP,
-      Math.min(SEAT_MATCH_CONSTRAINTS.MAX_DAILY_CAP, Math.floor(input.dailyCap))
-    ),
-    updatedAt: serverTimestamp(),
-  });
+  await withTimeout(
+    setDoc(ref, {
+      areas: sanitizeAreas(input.areas),
+      budgetMax:
+        input.budgetMax !== null && Number.isFinite(input.budgetMax) && input.budgetMax > 0
+          ? Math.round(input.budgetMax)
+          : null,
+      type: input.type,
+      preferredMemberType: input.preferredMemberType,
+      moveInDate: input.moveInDate && input.moveInDate.trim() ? input.moveInDate.trim() : null,
+      facilities: sanitizeFacilities(input.facilities),
+      active: Boolean(input.active),
+      optedOut: Boolean(input.optedOut),
+      quietHoursEnabled: Boolean(input.quietHoursEnabled),
+      quietStartHour: Math.max(0, Math.min(23, Math.floor(input.quietStartHour))),
+      quietEndHour: Math.max(0, Math.min(23, Math.floor(input.quietEndHour))),
+      dailyCap: Math.max(
+        SEAT_MATCH_CONSTRAINTS.MIN_DAILY_CAP,
+        Math.min(SEAT_MATCH_CONSTRAINTS.MAX_DAILY_CAP, Math.floor(input.dailyCap))
+      ),
+      updatedAt: serverTimestamp(),
+    }),
+    SEAT_MATCH_WRITE_TIMEOUT_MS,
+    'saveSeatMatchPref'
+  );
 }
 
 export async function setSeatMatchPaused(
@@ -160,10 +186,14 @@ export async function setSeatMatchPaused(
   paused: boolean
 ): Promise<void> {
   const ref = doc(db, 'users', uid, 'seatMatchPrefs', 'default');
-  await updateDoc(ref, {
-    active: !paused,
-    updatedAt: serverTimestamp(),
-  });
+  await withTimeout(
+    updateDoc(ref, {
+      active: !paused,
+      updatedAt: serverTimestamp(),
+    }),
+    SEAT_MATCH_WRITE_TIMEOUT_MS,
+    'setSeatMatchPaused'
+  );
 }
 
 export async function setSeatMatchOptOut(
@@ -171,15 +201,23 @@ export async function setSeatMatchOptOut(
   optedOut: boolean
 ): Promise<void> {
   const ref = doc(db, 'users', uid, 'seatMatchPrefs', 'default');
-  await updateDoc(ref, {
-    optedOut,
-    active: optedOut ? false : true,
-    updatedAt: serverTimestamp(),
-  });
+  await withTimeout(
+    updateDoc(ref, {
+      optedOut,
+      active: optedOut ? false : true,
+      updatedAt: serverTimestamp(),
+    }),
+    SEAT_MATCH_WRITE_TIMEOUT_MS,
+    'setSeatMatchOptOut'
+  );
 }
 
 export async function deleteSeatMatchPref(uid: string): Promise<void> {
-  await deleteDoc(doc(db, 'users', uid, 'seatMatchPrefs', 'default'));
+  await withTimeout(
+    deleteDoc(doc(db, 'users', uid, 'seatMatchPrefs', 'default')),
+    SEAT_MATCH_WRITE_TIMEOUT_MS,
+    'deleteSeatMatchPref'
+  );
 }
 
 async function fetchSeatMatchState(uid: string): Promise<SeatMatchState> {

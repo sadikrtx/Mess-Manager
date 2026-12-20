@@ -19,7 +19,7 @@ import {
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { db } from './firebase';
+import { adminDb as db, db as mainDb } from './firebase';
 import {
   APP_VERSION,
   isSuperAdminEmail,
@@ -1393,7 +1393,7 @@ export async function cancelPlatformBroadcast(params: {
 // ============================================================================
 
 export async function fetchAppUpdateSettings(): Promise<AppUpdateSettingsDoc | null> {
-  const snap = await getDoc(doc(db, 'platformSettings', 'appUpdate'));
+  const snap = await getDoc(doc(mainDb, 'platformSettings', 'appUpdate'));
   if (!snap.exists()) return null;
   const raw = snap.data();
   return {

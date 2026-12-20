@@ -878,62 +878,135 @@ export async function fetchUserMesses(
   const membershipsPath = `users/${uid}/memberships`;
   const membershipIdSet = new Set<string>();
   let listError: unknown = null;
+  let membershipsCount = 0;
+  let periodsCount = 0;
+  let userPtrCount = 0;
   const errCode = (e: unknown) =>
     (e as { code?: string })?.code ?? String(e);
 
+  const SERVER_READ_TIMEOUT_MS = 8000;
+  const withTimeout = <T,>(promise: Promise<T>, label: string): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const err = new Error(`Timeout: ${label}`) as Error & { code?: string };
+        err.code = 'timeout';
+        reject(err);
+      }, SERVER_READ_TIMEOUT_MS);
+      promise.then(
+        (v) => {
+          clearTimeout(timer);
+          resolve(v);
+        },
+        (e) => {
+          clearTimeout(timer);
+          reject(e);
+        }
+      );
+    });
+
   const collectIds = (docs: ReadonlyArray<{ id: string; data: () => Record<string, unknown> }>) => {
+    let found = 0;
     for (const d of docs) {
-      if (d.id) membershipIdSet.add(d.id);
+      if (d.id) {
+        membershipIdSet.add(d.id);
+        found += 1;
+      }
       const docMessId = d.data()?.messId;
       if (typeof docMessId === 'string' && docMessId.trim()) {
         membershipIdSet.add(docMessId.trim());
       }
     }
+    return found;
   };
 
+  console.info('[mess-loader] start uid=', uid, 'fallbackIds=', fallbackMessIds.filter(Boolean).length);
+
   try {
-    const snap = await getDocsFromServer(
-      query(collection(db, 'users', uid, 'memberships'), limit(50))
+    const snap = await withTimeout(
+      getDocsFromServer(query(collection(db, 'users', uid, 'memberships'), limit(50))),
+      'memberships-server'
     );
-    collectIds(snap.docs);
+    membershipsCount = collectIds(snap.docs);
+    console.info('[mess-loader] memberships (server)=', membershipsCount);
   } catch (error) {
-    console.error('[mess-loader] memberships list (server) failed:', errCode(error), error);
+    console.warn('[mess-loader] memberships list (server) failed, trying cache:', errCode(error));
     try {
       const snap = await getDocs(
         query(collection(db, 'users', uid, 'memberships'), limit(50))
       );
-      collectIds(snap.docs);
+      membershipsCount = collectIds(snap.docs);
+      console.info('[mess-loader] memberships (cache)=', membershipsCount);
     } catch (cacheError) {
       listError = cacheError;
       console.error('[mess-loader] memberships list (cache) failed:', errCode(cacheError), cacheError);
     }
   }
 
-  // Discovery fallbacks: membershipPeriods + the user doc pointers.
+  // Discovery fallbacks: membershipPeriods + the user doc pointers (server-first, cache fallback).
   // Tolerates legacy accounts whose memberships pointer docs are missing
   // or were archived by a partially-completed primary-mess switch.
   try {
-    const periodsSnap = await getDocsFromServer(
-      query(collection(db, 'users', uid, 'membershipPeriods'), limit(100))
+    const periodsSnap = await withTimeout(
+      getDocsFromServer(query(collection(db, 'users', uid, 'membershipPeriods'), limit(100))),
+      'periods-server'
     );
     for (const d of periodsSnap.docs) {
       const mid = d.data()?.messId;
-      if (typeof mid === 'string' && mid.trim()) membershipIdSet.add(mid.trim());
-    }
-  } catch (error) {
-    console.warn('[mess-loader] membershipPeriods discovery failed:', errCode(error));
-  }
-  try {
-    const userSnap = await getDocFromServer(doc(db, 'users', uid));
-    if (userSnap.exists()) {
-      const data = userSnap.data() as Record<string, unknown>;
-      for (const key of ['activeMessId', 'lastMessId']) {
-        const v = data[key];
-        if (typeof v === 'string' && v.trim()) membershipIdSet.add(v.trim());
+      if (typeof mid === 'string' && mid.trim()) {
+        membershipIdSet.add(mid.trim());
+        periodsCount += 1;
       }
     }
+    console.info('[mess-loader] membershipPeriods (server)=', periodsCount);
   } catch (error) {
-    console.warn('[mess-loader] user doc discovery failed:', errCode(error));
+    console.warn('[mess-loader] membershipPeriods (server) failed, trying cache:', errCode(error));
+    try {
+      const periodsSnap = await getDocs(
+        query(collection(db, 'users', uid, 'membershipPeriods'), limit(100))
+      );
+      for (const d of periodsSnap.docs) {
+        const mid = d.data()?.messId;
+        if (typeof mid === 'string' && mid.trim()) {
+          membershipIdSet.add(mid.trim());
+          periodsCount += 1;
+        }
+      }
+      console.info('[mess-loader] membershipPeriods (cache)=', periodsCount);
+    } catch (cacheError) {
+      console.warn('[mess-loader] membershipPeriods (cache) failed:', errCode(cacheError));
+    }
+  }
+
+  const collectUserDocPointers = (data: Record<string, unknown>) => {
+    for (const key of ['activeMessId', 'lastMessId']) {
+      const v = data[key];
+      if (typeof v === 'string' && v.trim()) {
+        membershipIdSet.add(v.trim());
+        userPtrCount += 1;
+      }
+    }
+  };
+
+  try {
+    const userSnap = await withTimeout(
+      getDocFromServer(doc(db, 'users', uid)),
+      'user-doc-server'
+    );
+    if (userSnap.exists()) {
+      collectUserDocPointers(userSnap.data() as Record<string, unknown>);
+    }
+    console.info('[mess-loader] userDoc pointers (server)=', userPtrCount);
+  } catch (error) {
+    console.warn('[mess-loader] user doc (server) failed, trying cache:', errCode(error));
+    try {
+      const userSnap = await getDoc(doc(db, 'users', uid));
+      if (userSnap.exists()) {
+        collectUserDocPointers(userSnap.data() as Record<string, unknown>);
+      }
+      console.info('[mess-loader] userDoc pointers (cache)=', userPtrCount);
+    } catch (cacheError) {
+      console.warn('[mess-loader] user doc (cache) failed:', errCode(cacheError));
+    }
   }
 
   const candidateIds = new Set<string>(membershipIdSet);
@@ -942,6 +1015,8 @@ export async function fetchUserMesses(
       candidateIds.add(rawId.trim());
     }
   }
+
+  console.info('[mess-loader] candidates=', candidateIds.size, Array.from(candidateIds));
 
   if (candidateIds.size === 0) {
     if (listError) {
@@ -953,7 +1028,7 @@ export async function fetchUserMesses(
   let readErrors = 0;
   const readDocServerFirst = async (ref: ReturnType<typeof doc>) => {
     try {
-      return await getDocFromServer(ref);
+      return await withTimeout(getDocFromServer(ref), ref.path);
     } catch (error) {
       console.warn('[mess-loader] server read failed, trying cache:', ref.path, errCode(error));
       return getDoc(ref);

@@ -404,6 +404,8 @@ service cloud.firestore {
     function mSelf(m) { return memData(m, uid()); }
     function moIn(m) { return isMonthOpen(m, inc().monthKey); }
     function moEx(m) { return isMonthOpen(m, exc().monthKey); }
+    function dmoIn(m) { return isDateMonthOpen(m, inD()); }
+    function dmoEx(m) { return isDateMonthOpen(m, exD()); }
     function vmkIn() { return validMonthKey(inc().monthKey); }
     function pfIn() { return iIn('paidFrom', ['fund', 'manager', 'member']); }
     function n200In() { return smIn('note', 200); }
@@ -1007,11 +1009,11 @@ service cloud.firestore {
         && inc().preferredMemberType in mtypes() && onYmd(inc(), 'moveInDate')
         && iL('facilities') && inc().facilities.size() <= 8 && bl3(inc(), 'active', 'optedOut', 'quietHoursEnabled')
         && irIn('quietStartHour', 0, 23) && irIn('quietEndHour', 0, 23)
-        && irIn('dailyCap', 1, 10) && tUp(inc()));
+        && irIn('dailyCap', 1, 10) && nUp());
       }
       match /seatMatchMeta/{mid} {
         allow read, delete: if isOwner(userId);
-        allow create, update: if isOwner(userId) && mid == 'default' && (iSz(4) && vyIn('dailyYmd') && irIn('dailyCount', 0, 10) && mapMax(inc().alertedKeys, 100) && tUp(inc()));
+        allow create, update: if isOwner(userId) && mid == 'default' && (iSz(4) && vyIn('dailyYmd') && irIn('dailyCount', 0, 10) && mapMax(inc().alertedKeys, 100) && nUp());
       }
       match /seatMatchLogs/{postId} {
         allow read, delete: if isOwner(userId);

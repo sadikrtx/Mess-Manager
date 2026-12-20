@@ -18,7 +18,7 @@ import {
 import { appendPlatformAudit } from './adminService';
 import { getTodayDhakaYMD, isValidYMD } from './dateUtils';
 import { trackPostEvent } from './feedAnalyticsService';
-import { db, handleFirestoreError, OperationType } from './firebase';
+import { adminDb, db, handleFirestoreError, OperationType } from './firebase';
 import { checkIsBlockedFromMess } from './joinProService';
 import { notifyToLetEvent } from './notificationService';
 import {
@@ -1433,7 +1433,7 @@ export async function submitToLetReport(params: {
 
 export async function fetchAllToLetPostsForAdmin(): Promise<ToLetPost[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'toLetPosts'), limit(200)));
+    const snap = await getDocs(query(collection(adminDb, 'toLetPosts'), limit(200)));
     return snap.docs
       .map((d) => mapToLetPost(d.id, d.data() as Record<string, unknown>))
       .sort((a, b) => (b.updatedAtMs || b.createdAtMs) - (a.updatedAtMs || a.createdAtMs));
@@ -1445,7 +1445,7 @@ export async function fetchAllToLetPostsForAdmin(): Promise<ToLetPost[]> {
 
 export async function fetchToLetReportsForAdmin(): Promise<ToLetReport[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'toLetReports'), limit(200)));
+    const snap = await getDocs(query(collection(adminDb, 'toLetReports'), limit(200)));
     return snap.docs
       .map((d) => mapToLetReport(d.id, d.data() as Record<string, unknown>))
       .sort((a, b) => b.createdAtMs - a.createdAtMs);
@@ -1463,7 +1463,7 @@ export async function adminToggleToLetVerified(params: {
   const emailLower = params.adminEmail.trim().toLowerCase();
   const path = `toLetPosts/${params.post.id}`;
   try {
-    await updateDoc(doc(db, 'toLetPosts', params.post.id), {
+    await updateDoc(doc(adminDb, 'toLetPosts', params.post.id), {
       verified: params.verified,
       verifiedByEmail: emailLower,
       verifiedAt: params.verified ? serverTimestamp() : null,
@@ -1497,7 +1497,7 @@ export async function adminSetToLetHidden(params: {
   const nextStatus: ToLetStatus = params.hidden ? 'hidden' : 'published';
   const path = `toLetPosts/${params.post.id}`;
   try {
-    await updateDoc(doc(db, 'toLetPosts', params.post.id), {
+    await updateDoc(doc(adminDb, 'toLetPosts', params.post.id), {
       status: nextStatus,
       moderatedReason: params.hidden ? cleanReason : null,
       moderatedByEmail: emailLower,
@@ -1542,7 +1542,7 @@ export async function adminRemoveToLetPost(params: {
   }
   const path = `toLetPosts/${params.post.id}`;
   try {
-    await updateDoc(doc(db, 'toLetPosts', params.post.id), {
+    await updateDoc(doc(adminDb, 'toLetPosts', params.post.id), {
       status: 'removed',
       moderatedReason: cleanReason,
       moderatedByEmail: emailLower,
@@ -1582,7 +1582,7 @@ export async function adminUpdateReportStatus(params: {
   const emailLower = params.adminEmail.trim().toLowerCase();
   const path = `toLetReports/${params.reportId}`;
   try {
-    await updateDoc(doc(db, 'toLetReports', params.reportId), {
+    await updateDoc(doc(adminDb, 'toLetReports', params.reportId), {
       status: params.status,
       reviewedByEmail: emailLower,
       reviewedAt: serverTimestamp(),

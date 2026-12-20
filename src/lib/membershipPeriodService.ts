@@ -329,9 +329,11 @@ export async function syncLegacyMembershipsOnLogin(params: {
   );
 
   if (classified.mode === 'multiple') {
-    // If activeMessId already matches one active mess? Even then, prompt user once if >1 are genuinely active!
+    const alreadyHasValidPrimary =
+      Boolean(currentProfileActiveMessId) &&
+      classified.activeMesses.some((m) => m.id === currentProfileActiveMessId);
     return {
-      needsPrimarySelection: true,
+      needsPrimarySelection: !alreadyHasValidPrimary,
       periods: existingPeriods,
     };
   }

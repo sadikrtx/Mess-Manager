@@ -502,15 +502,26 @@ export function getFriendlyMatchError(err: unknown, lang: AppLanguage = 'bn'): s
     typeof err === 'object' && err !== null && 'code' in err
       ? String((err as { code: unknown }).code)
       : '';
+  const msg = err instanceof Error ? err.message : String(err ?? '');
   if (code === 'permission-denied' || code === 'PERMISSION_DENIED') {
     return bn
       ? 'অনুমতির কারণে এই কাজটি সম্পন্ন করা যায়নি। পুনরায় লগইন করে চেষ্টা করুন।'
       : 'Permission denied. Please sign in again and retry.';
   }
+  if (code === 'timeout' || code === 'deadline-exceeded' || msg.includes('timed out')) {
+    return bn
+      ? 'সংরক্ষণে বেশি সময় লাগছে। নেটওয়ার্ক সংযোগ দেখে আবার চেষ্টা করুন।'
+      : 'Saving took too long. Please check your connection and try again.';
+  }
   if (code === 'unavailable' || (typeof navigator !== 'undefined' && !navigator.onLine)) {
     return bn
       ? 'ইন্টারনেট সংযোগ নেই। সংযোগ ফিরে এলে আবার চেষ্টা করুন।'
       : 'You appear to be offline. Please try again when connected.';
+  }
+  if (msg.includes('INTERNAL ASSERTION FAILED')) {
+    return bn
+      ? 'ডাটা সিঙ্ক সাময়িকভাবে আটকে গেছে। পেজটি রিলোড করে আবার চেষ্টা করুন।'
+      : 'Data sync paused temporarily. Please reload the page and try again.';
   }
   return bn
     ? 'ম্যাচিং পছন্দ সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।'
