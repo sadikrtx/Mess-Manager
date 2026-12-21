@@ -526,7 +526,7 @@ export const ComplaintsPage: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#F7F8F5] text-[#14201A] pb-10">
       {/* Header */}
-      <header className="sticky top-[var(--env-bar-height)] z-30 bg-white border-b border-[#E3E9E4] px-4 py-3 flex items-center justify-between gap-2">
+      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 bg-white border-b border-[#E3E9E4] px-4 py-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
@@ -560,7 +560,7 @@ export const ComplaintsPage: React.FC = () => {
         )}
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 pt-4 space-y-4">
+      <main className="max-w-[1280px] mx-auto px-4 pt-4 space-y-4">
         <OfflineBanner />
 
         {messesLoading || loading ? (

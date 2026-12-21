@@ -304,7 +304,7 @@ export const InventoryPage: React.FC = () => {
   if (!authReady || messesLoading) {
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
-        <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
+        <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
           <div className="h-6 w-40 rounded-lg bg-[#EAF4EE] animate-pulse" />
         </header>
       </div>
@@ -730,7 +730,7 @@ export const InventoryPage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
       {/* Sticky Header */}
-      <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4] px-4 sm:px-6 flex items-center justify-between gap-2">
+      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 sm:px-6 flex items-center justify-between gap-2">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -764,7 +764,7 @@ export const InventoryPage: React.FC = () => {
 
       <OfflineBanner />
 
-      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-5 space-y-4">
+      <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6 py-5 space-y-4">
         {/* Segmented Switcher */}
         <div
           role="tablist"

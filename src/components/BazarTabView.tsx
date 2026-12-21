@@ -563,9 +563,12 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
         <ClosedMonthLockBanner record={closedMonthRecord} />
       )}
 
+      {/* Two-Column Desktop Layout: Left summary/actions | Right ledger */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div className="lg:col-span-4 space-y-5 min-w-0 lg:sticky lg:top-[calc(var(--env-bar-height)+84px)]">
       {/* 2. Split Deep-Green Summary Band (Never altered by filter chips) */}
       <section className="rounded-2xl bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white shadow-soft overflow-hidden">
-        <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="p-5 sm:p-6 flex flex-col sm:flex-row lg:flex-col sm:items-center lg:items-stretch justify-between gap-4">
           <div>
             <div className="text-xs sm:text-sm font-semibold text-white/80">
               {isCurrentMonth
@@ -577,14 +580,14 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
             </div>
           </div>
 
-          <div className="sm:text-right border-t sm:border-t-0 sm:border-l border-white/15 pt-3.5 sm:pt-0 sm:pl-5 space-y-1.5 text-sm font-semibold tabular-nums">
-            <div className="flex sm:justify-end items-center justify-between gap-4">
+          <div className="sm:text-right lg:text-left border-t sm:border-t-0 lg:border-t sm:border-l lg:border-l-0 border-white/15 pt-3.5 sm:pt-0 lg:pt-3.5 sm:pl-5 lg:pl-0 space-y-1.5 text-sm font-semibold tabular-nums">
+            <div className="flex sm:justify-end lg:justify-between items-center justify-between gap-4">
               <span className="text-white/75">{bi('ফান্ড থেকে:', 'From Fund:')}</span>
               <span className="text-white font-bold">
                 {loading && entries.length === 0 ? '—' : formatTaka(summary.fundAmount)}
               </span>
             </div>
-            <div className="flex sm:justify-end items-center justify-between gap-4">
+            <div className="flex sm:justify-end lg:justify-between items-center justify-between gap-4">
               <span className="text-white/75">{bi('নিজের পকেট থেকে:', 'Own pocket:')}</span>
               <span className="text-[#FDBA74] font-bold">
                 {loading && entries.length === 0 ? '—' : formatTaka(summary.ownAmount)}
@@ -978,6 +981,10 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
         </section>
       )}
 
+        </div>
+
+        {/* Right Column: Filter Chips + Ledger */}
+        <div className="lg:col-span-8 space-y-4 min-w-0">
       {/* 5. Filter Chips */}
       <div
         role="tablist"
@@ -1244,6 +1251,8 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
           </span>
           <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
         </button>
+      </div>
+        </div>
       </div>
 
       {/* Add / Edit Bazar Sheet */}

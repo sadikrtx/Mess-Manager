@@ -328,10 +328,10 @@ export const NoticesPage: React.FC = () => {
   if (!authReady || messesLoading) {
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
-        <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
+        <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
           <div className="h-6 w-32 rounded-lg bg-[#EAF4EE] animate-pulse" />
         </header>
-        <main className="max-w-[760px] w-full mx-auto px-4 py-6 space-y-3">
+        <main className="max-w-[1280px] w-full mx-auto px-4 py-6 space-y-3">
           <div className="h-28 rounded-2xl bg-white border border-[#E3E9E4] animate-pulse" />
           <div className="h-28 rounded-2xl bg-white border border-[#E3E9E4] animate-pulse" />
         </main>
@@ -554,8 +554,8 @@ export const NoticesPage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
       {/* Sticky Header */}
-      <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4]">
-        <div className="max-w-[760px] h-full mx-auto px-4 flex items-center justify-between gap-3">
+      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4]">
+        <div className="max-w-[1280px] h-full mx-auto px-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -592,7 +592,7 @@ export const NoticesPage: React.FC = () => {
 
       <OfflineBanner />
 
-      <main className="max-w-[760px] w-full mx-auto px-4 py-5 pb-12 space-y-4">
+      <main className="max-w-[1280px] w-full mx-auto px-4 py-5 pb-12 space-y-4">
         {loading && (
           <div className="rounded-2xl bg-white border border-[#E3E9E4] p-8 flex flex-col items-center justify-center gap-3 text-[#5B6B62]">
             <Loader2 className="w-6 h-6 animate-spin text-[#0B5D3B]" />

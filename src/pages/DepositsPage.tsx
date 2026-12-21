@@ -299,7 +299,7 @@ export const DepositsPage: React.FC = () => {
   if (!authReady || messesLoading) {
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
-        <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
+        <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
           <div className="h-6 w-32 rounded-lg bg-[#EAF4EE] animate-pulse" />
         </header>
         <p className="py-8 text-center text-xs font-medium text-[#5B6B62]">
@@ -473,8 +473,8 @@ export const DepositsPage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
       {/* Top Sticky Header */}
-      <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4]">
-        <div className="max-w-2xl mx-auto h-full px-4 flex items-center gap-3">
+      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4]">
+        <div className="max-w-[1280px] mx-auto h-full px-4 flex items-center gap-3">
           <button
             type="button"
             onClick={() => navigate(`/app${messQuery}`)}
@@ -496,7 +496,7 @@ export const DepositsPage: React.FC = () => {
 
       <OfflineBanner />
 
-      <main className="flex-1 max-w-2xl w-full mx-auto px-4 py-5 pb-12 space-y-5">
+      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 py-5 pb-12 space-y-5">
         {/* 1. Month Header Bar */}
         <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft px-3 py-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1 min-w-0">

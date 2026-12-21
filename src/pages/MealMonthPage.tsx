@@ -141,10 +141,10 @@ export const MealMonthPage: React.FC = () => {
   if (!authReady || messesLoading) {
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
-        <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
+        <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
           <div className="h-6 w-32 rounded-lg bg-[#EAF4EE] animate-pulse" />
         </header>
-        <main className="max-w-5xl w-full mx-auto px-4 py-6 space-y-4 animate-pulse">
+        <main className="max-w-[1280px] w-full mx-auto px-4 py-6 space-y-4 animate-pulse">
           <div className="h-28 rounded-2xl bg-white border border-[#E3E9E4]" />
           <div className="h-64 rounded-2xl bg-white border border-[#E3E9E4]" />
         </main>
@@ -165,8 +165,8 @@ export const MealMonthPage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
       {/* Top Sticky Header */}
-      <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4]">
-        <div className="max-w-5xl mx-auto h-full px-4 flex items-center gap-3">
+      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4]">
+        <div className="max-w-[1280px] mx-auto h-full px-4 flex items-center gap-3">
           <button
             type="button"
             onClick={() => navigate(`/app/meal${messQuery}`)}
@@ -187,7 +187,7 @@ export const MealMonthPage: React.FC = () => {
       </header>
       <OfflineBanner />
 
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-5 sm:py-7 space-y-5">
+      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 py-5 sm:py-7 space-y-5">
         {/* Month Selector Bar (Respects monthStartDay) */}
         <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft px-3 py-2.5 flex items-center justify-between gap-2">
           <button

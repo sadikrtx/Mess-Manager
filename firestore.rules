@@ -365,7 +365,6 @@ service cloud.firestore {
     function inDft() { return inSt('draft'); }
     function inDcl() { return inSt('declined'); }
     function inVd() { return inSt('void'); }
-    function inPub() { return inSt('published'); }
     function exSch() { return exSt('scheduled'); }
     function exAcc() { return exSt('accepted'); }
     function dmInc(m) { return dataMess(inc(), m); }
@@ -466,7 +465,6 @@ service cloud.firestore {
     function nEA() { return nowTs('editedAt'); }
     function nVA() { return nowTs('votedAt'); }
     function exApp() { return exSt('approved'); }
-    function exOpn() { return exSt('open'); }
     function exCnf() { return exSt('confirmed'); }
     function inOpn() { return inSt('open'); }
     function inApp() { return inSt('approved'); }
@@ -528,7 +526,6 @@ service cloud.firestore {
     function on4(a, b, c, d) { return on3(a, b, c) && optNull(inc(), d); }
     function on5(a, b, c, d, e) { return on4(a, b, c, d) && optNull(inc(), e); }
     function on6(a, b, c, d, e, f) { return on5(a, b, c, d, e) && optNull(inc(), f); }
-    function on7(a, b, c, d, e, f, g) { return on6(a, b, c, d, e, f) && optNull(inc(), g); }
     function onTs(data, key) {
       return data.get(key, null) == null || data[key] is timestamp;
     }
@@ -545,7 +542,8 @@ service cloud.firestore {
       return data.get(key, null) == null || validHttpsUrl(data[key]);
     }
     function mediaUrl(val) {
-      return strRange(val, 8, 140000) && val.matches('^(https://|data:image/).*');
+      return val is string && val.size() >= 8 && val.size() <= 140000
+        && (val[0:8] == 'https://' || (val.size() >= 11 && val[0:11] == 'data:image/'));
     }
     function onPos(d, k, mx) {
       return d.get(k, null) == null || numPos(d, k, mx);
@@ -1429,33 +1427,66 @@ service cloud.firestore {
           ));
     }
     function pck() { return ['status', 'quorumMet', 'winnerOptionId', 'winnerUid', 'runnerUpUid', 'isTie', 'closedAt', 'closedBy']; }
-    function canWritePoll(mid, pollId) {
+    function pollKeysOk() {
+      return inc().keys().hasOnly([
+        'messId', 'type', 'templateKey', 'question', 'options', 'optionCounts',
+        'totalVotes', 'multi', 'secret', 'resultVisibility', 'allowVoteChange',
+        'status', 'deadlineAt', 'quorum', 'effectiveFrom', 'quorumMet',
+        'winnerOptionId', 'winnerUid', 'runnerUpUid', 'isTie', 'cancelReason',
+        'lastReminderAt', 'lastReminderBy', 'inactiveTriggered',
+        'createdBy', 'createdByName', 'createdAt', 'closedAt', 'closedBy', 'updatedAt'
+      ]);
+    }
+    function validPollCreate(mid) {
+      let d = inc();
       let isMgr = roleMgr(mid);
-      let off = offlineMember(mid, uid());
+      return dmInc(mid) && pollKeysOk() && mCB() && nmC(d) && tsCU()
+        && d.type in ['general', 'election']
+        && (d.templateKey == null || d.templateKey in ['next_manager', 'special_meal', 'bazar_budget', 'meeting_time'])
+        && srIn('question', 1, 200) && iL('options') && d.options.size() >= 2 && d.options.size() <= 6
+        && d.options[0] is map && d.options[0].keys().hasAll(['id', 'label']) && strRange(d.options[0].label, 1, 80)
+        && iM('optionCounts') && d.totalVotes == 0 && bl5(d, 'multi', 'secret', 'allowVoteChange', 'isTie', 'inactiveTriggered')
+        && !d.isTie && (d.type != 'election' || !d.multi)
+        && d.resultVisibility in ['live', 'after_close'] && tfIn('deadlineAt')
+        && onIntR(d, 'quorum', 1, 500) && onYmd(d, 'effectiveFrom')
+        && on6('quorumMet', 'winnerOptionId', 'winnerUid', 'runnerUpUid', 'cancelReason', 'lastReminderAt')
+        && on3('lastReminderBy', 'closedAt', 'closedBy')
+        && ((isMgr && d.status in ['open', 'draft'])
+          || (inOpn() && d.type == 'general' && messData(mid).get('pollMemberCreate', false) == true)
+          || (inOpn() && d.type == 'election' && d.inactiveTriggered && exists(messSubP(mid, 'inactiveRequests', uid())) && messManagerInactive30d(mid)));
+    }
+    function validPollUpdate(mid, pollId) {
+      let d = inc();
+      let e = exc();
+      let isMgr = roleMgr(mid);
       let vr = messSub2P(mid, 'polls', pollId, 'voteReceipts', uid());
-      let md = messData(mid);
-      return isNew()
-        ? (mCB() && tsCU() && inc().totalVotes == 0 && iF('isTie')
-            && on7('quorumMet', 'winnerOptionId', 'winnerUid', 'runnerUpUid', 'cancelReason', 'lastReminderAt', 'lastReminderBy') && on2('closedAt', 'closedBy')
-            && ((isMgr && (inOpn() || inDft()))
-              || (inOpn() && iE('type', 'general') && md.get('pollMemberCreate', false) == true)
-              || (inOpn() && iE('type', 'election') && iT('inactiveTriggered') && exists(messSubP(mid, 'inactiveRequests', uid())) && messManagerInactive30d(mid))))
-        : (nUp() && (
-            (exOpn() && request.time < exc().deadlineAt && !off && (inc().optionCounts.size() == exc().optionCounts.size()
-        && pollCountDeltaOk(exc().optionCounts, inc().optionCounts, exc().options, 0)
-        && pollCountDeltaOk(exc().optionCounts, inc().optionCounts, exc().options, 1)
-        && pollCountDeltaOk(exc().optionCounts, inc().optionCounts, exc().options, 2)
-        && pollCountDeltaOk(exc().optionCounts, inc().optionCounts, exc().options, 3)
-        && pollCountDeltaOk(exc().optionCounts, inc().optionCounts, exc().options, 4)
-        && pollCountDeltaOk(exc().optionCounts, inc().optionCounts, exc().options, 5))
-              && ((!exists(vr) && inc1('totalVotes')) || (exists(vr) && exc().allowVoteChange == true && sameField('totalVotes')))
-              && existsAfter(vr) && onlyChgU(['optionCounts', 'totalVotes']))
-            || (isMgr && trans('draft', 'open') && ocUS([]))
-            || (trans('open', 'closed') && nCA() && mine('closedBy') && (isMgr || (request.time >= exc().deadlineAt && !off)) && onlyChgU(pck()))
-            || (isMgr && exS() in ['open', 'closed'] && inOpn() && inc().deadlineAt > request.time && on4('quorumMet', 'winnerOptionId', 'winnerUid', 'runnerUpUid') && iF('isTie') && on2('closedAt', 'closedBy') && onlyChgU(pck().concat(['deadlineAt'])))
-            || (isMgr && exS() in ['draft', 'open'] && inC() && inc().cancelReason is string && inc().cancelReason.size() >= 3 && nCA() && mine('closedBy') && ocUS(['cancelReason', 'closedAt', 'closedBy']))
-            || (exOpn() && mineTs('lastReminderBy', 'lastReminderAt') && (isMgr || (request.time >= exc().deadlineAt - duration.value(3, 'h') && request.time < exc().deadlineAt && !off)) && (exc().lastReminderAt == null || request.time >= exc().lastReminderAt + duration.value(119, 'm')) && onlyChgU(lrK()))
-          ));
+      let off = offlineMember(mid, uid());
+      return nUp() && (
+        (e.status == 'open' && request.time < e.deadlineAt && !off
+          && iM('optionCounts') && d.optionCounts.size() == e.optionCounts.size()
+          && pollCountDeltaOk(e.optionCounts, d.optionCounts, e.options, 0)
+          && pollCountDeltaOk(e.optionCounts, d.optionCounts, e.options, 1)
+          && pollCountDeltaOk(e.optionCounts, d.optionCounts, e.options, 2)
+          && pollCountDeltaOk(e.optionCounts, d.optionCounts, e.options, 3)
+          && pollCountDeltaOk(e.optionCounts, d.optionCounts, e.options, 4)
+          && pollCountDeltaOk(e.optionCounts, d.optionCounts, e.options, 5)
+          && ((!exists(vr) && inc1('totalVotes')) || (exists(vr) && e.allowVoteChange == true && sameField('totalVotes')))
+          && existsAfter(vr) && onlyChgU(['optionCounts', 'totalVotes']))
+        || (isMgr && trans('draft', 'open') && ocUS([]))
+        || (trans('open', 'closed') && nCA() && mine('closedBy')
+          && onBoolN(d, 'quorumMet') && osIn('winnerOptionId', 64) && ni2(d, 'winnerUid', 'runnerUpUid') && iB('isTie')
+          && (isMgr || (request.time >= e.deadlineAt && !off)) && onlyChgU(pck()))
+        || (isMgr && e.status in ['open', 'closed'] && inOpn()
+          && tfIn('deadlineAt') && d.deadlineAt > request.time && !d.isTie
+          && on6('quorumMet', 'winnerOptionId', 'winnerUid', 'runnerUpUid', 'closedAt', 'closedBy')
+          && onlyChgU(pck().concat(['deadlineAt'])))
+        || (isMgr && e.status in ['draft', 'open'] && inC()
+          && srIn('cancelReason', 3, 200) && nCA() && mine('closedBy') && ocUS(['cancelReason', 'closedAt', 'closedBy']))
+        || (e.status == 'open' && mineTs('lastReminderBy', 'lastReminderAt')
+          && (isMgr || (request.time >= e.deadlineAt - duration.value(3, 'h') && request.time < e.deadlineAt && !off))
+          && (e.lastReminderAt == null || request.time >= e.lastReminderAt + duration.value(119, 'm'))
+          && onlyChgU(lrK()))
+      );
     }
     function canWriteMealPlan(mid) {
       let td = todayYMD();
@@ -1995,32 +2026,9 @@ service cloud.firestore {
       }
       match /polls/{pollId} {
         allow read: if activeMember(mid);
-        allow write: if canAccess(mid) && (request.method == 'delete'
-          ? (exc().totalVotes == 0 && (roleMgr(mid) || exCB()))
-          : ((koMCUSN(inc(), ['type', 'question', 'options', 'optionCounts', 'totalVotes', 'multi', 'secret', 'resultVisibility', 'allowVoteChange', 'deadlineAt', 'isTie', 'inactiveTriggered', 'templateKey', 'quorum', 'effectiveFrom', 'quorumMet', 'winnerOptionId', 'winnerUid', 'runnerUpUid', 'cancelReason', 'lastReminderAt', 'lastReminderBy', 'closedAt', 'closedBy'])
-        && dmInc(mid)
-        && iIn('type', ['general', 'election'])
-        && (onIn('templateKey') || iIn('templateKey', ['next_manager', 'special_meal', 'bazar_budget', 'meeting_time']))
-        && srIn('question', 1, 200)
-        && iL('options') && inc().options.size() >= 2 && inc().options.size() <= 6
-        && inc().options[0] is map && inc().options[0].keys().hasAll(['id', 'label'])
-        && strRange(inc().options[0].label, 1, 80)
-        && iM('optionCounts')
-        && irIn('totalVotes', 0, 500)
-        && bl5(inc(), 'multi', 'secret', 'allowVoteChange', 'isTie', 'inactiveTriggered')
-        && (inc().type != 'election' || iF('multi'))
-        && iIn('resultVisibility', ['live', 'after_close'])
-        && inS() in ['draft', 'open', 'closed', 'cancelled']
-        && ts3(inc(), 'deadlineAt', 'createdAt', 'updatedAt')
-        && onIntR(inc(), 'quorum', 1, 500)
-        && onYmd(inc(), 'effectiveFrom')
-        && onBoolN(inc(), 'quorumMet')
-        && osIn('winnerOptionId', 64)
-        && ni4(inc(), 'winnerUid', 'runnerUpUid', 'lastReminderBy', 'closedBy')
-        && o2('cancelReason')
-        && ot2(inc(), 'lastReminderAt', 'closedAt')
-        && iCr(inc())
-        && nmC(inc())) && canWritePoll(mid, pollId)));
+        allow create: if canAccess(mid) && validPollCreate(mid);
+        allow update: if canAccess(mid) && validPollUpdate(mid, pollId);
+        allow delete: if canAccess(mid) && exc().totalVotes == 0 && (roleMgr(mid) || exCB());
         match /voteReceipts/{uid} {
           allow read: if activeMember(mid);
           allow create, update: if selfUid(uid)
@@ -2352,57 +2360,62 @@ service cloud.firestore {
             && mineTs('actorUid', 'createdAt');
         }
       }
-    function validComplaintFields(mid) {
-      return koMCU(inc(), ['title', 'description', 'category', 'urgency', 'status', 'raisedByMemberId', 'raisedByName', 'enteredByUid', 'enteredForOffline', 'raiserConfirmed', 'linkedFixedCostVoided', 'photoUrl', 'raisedByUid', 'assignedToType', 'assignedToMemberId', 'assignedToUid', 'assignedToName', 'expectedDate', 'resolutionNote', 'resolvedByUid', 'resolvedByName', 'resolvedAt', 'raiserConfirmedBy', 'raiserConfirmedAt', 'repairCost', 'linkedFixedCostId', 'linkedFixedCostMonthKey', 'linkedFixedCostVoidReason'])
-        && dmInc(mid)
-        && srIn('title', 1, 120)
-        && smIn('description', 1000)
+    function complaintKeysOk() {
+      return inc().keys().hasOnly([
+        'messId', 'title', 'description', 'category', 'urgency', 'status',
+        'raisedByMemberId', 'raisedByName', 'enteredByUid', 'enteredForOffline',
+        'raiserConfirmed', 'linkedFixedCostVoided', 'photoUrl', 'raisedByUid',
+        'assignedToType', 'assignedToMemberId', 'assignedToUid', 'assignedToName',
+        'expectedDate', 'resolutionNote', 'resolvedByUid', 'resolvedByName',
+        'resolvedAt', 'raiserConfirmedBy', 'raiserConfirmedAt', 'repairCost',
+        'linkedFixedCostId', 'linkedFixedCostMonthKey', 'linkedFixedCostVoidReason',
+        'createdAt', 'updatedAt'
+      ]);
+    }
+    function validRepairCost(rc) {
+      return rc == null || (rc is map && keysOnly(rc, ['amount', 'payer', 'fixedCostCreated', 'payerMemberId', 'payerMemberName'])
+        && numPos(rc, 'amount', 10000000) && rc.payer in ['fund', 'member', 'landlord']
+        && rc.fixedCostCreated is bool && onId(rc, 'payerMemberId') && onStr(rc, 'payerMemberName', 100)
+        && (rc.payer != 'member' || (rc.payerMemberId is string && validId(rc.payerMemberId))));
+    }
+    function validComplaintCreate(mid) {
+      let d = inc();
+      return dmInc(mid) && complaintKeysOk() && srIn('title', 1, 120) && smIn('description', 1000)
         && iIn('category', ['water', 'electricity', 'wifi', 'cleaning', 'cooking', 'room', 'other'])
-        && iIn('urgency', ['normal', 'urgent']) && inS() in ['open', 'in_progress', 'resolved']
-        && onUrl(inc(), 'photoUrl') && id2(inc(), 'raisedByMemberId', 'enteredByUid')
-        && ni5(inc(), 'raisedByUid', 'assignedToMemberId', 'assignedToUid', 'resolvedByUid', 'raiserConfirmedBy') && oiIn('linkedFixedCostId')
-        && name100(inc(), 'raisedByName') && bl3(inc(), 'enteredForOffline', 'raiserConfirmed', 'linkedFixedCostVoided')
-        && (onIn('repairCost') || (iM('repairCost') && keysOnly(inc().repairCost, ['amount', 'payer', 'fixedCostCreated', 'payerMemberId', 'payerMemberName'])
-        && numPos(inc().repairCost, 'amount', 10000000) && inc().repairCost.payer in ['fund', 'member', 'landlord']
-        && onId(inc().repairCost, 'payerMemberId') && onStr(inc().repairCost, 'payerMemberName', 100) && inc().repairCost.fixedCostCreated is bool
-        && (inc().repairCost.payer != 'member' || (inc().repairCost.payerMemberId is string && validId(inc().repairCost.payerMemberId)))));
+        && iIn('urgency', ['normal', 'urgent']) && inOpn() && onUrl(d, 'photoUrl')
+        && idIn('raisedByMemberId') && name100(d, 'raisedByName') && mine('enteredByUid')
+        && iB('enteredForOffline') && tsCU() && !d.raiserConfirmed && !d.linkedFixedCostVoided
+        && on6('assignedToType', 'assignedToMemberId', 'assignedToUid', 'assignedToName', 'expectedDate', 'resolutionNote')
+        && on6('resolvedByUid', 'resolvedByName', 'resolvedAt', 'raiserConfirmedBy', 'raiserConfirmedAt', 'repairCost')
+        && on3('linkedFixedCostId', 'linkedFixedCostMonthKey', 'linkedFixedCostVoidReason')
+        && ((!d.enteredForOffline && mine('raisedByUid') && (d.raisedByMemberId == uid()
+            || (memExists(mid, d.raisedByMemberId) && memData(mid, d.raisedByMemberId).get('uid', null) == uid())))
+          || (roleMgrOrHelper(mid) && d.enteredForOffline && iN('raisedByUid') && offlineMember(mid, d.raisedByMemberId)));
     }
-    function canCreateComplaint(mid) {
-      let isMH = roleMgrOrHelper(mid);
-      return mine('enteredByUid') && tsCU() && inOpn()
-        && on7('assignedToType', 'assignedToMemberId', 'assignedToUid', 'assignedToName', 'expectedDate', 'resolutionNote', 'resolvedByUid') && on2('resolvedByName', 'resolvedAt')
-        && iF('raiserConfirmed')
-        && on5('raiserConfirmedBy', 'raiserConfirmedAt', 'repairCost', 'linkedFixedCostId', 'linkedFixedCostMonthKey')
-        && iF('linkedFixedCostVoided') && onIn('linkedFixedCostVoidReason')
-        && memExists(mid, inc().raisedByMemberId)
-        && ((iF('enteredForOffline') && mine('raisedByUid') && (inc().raisedByMemberId == uid() || memData(mid, inc().raisedByMemberId).get('uid', null) == uid()))
-          || (isMH && iT('enteredForOffline') && onIn('raisedByUid') && offlineMember(mid, inc().raisedByMemberId)));
-    }
-    function canUpdateComplaint(mid) {
+    function validComplaintUpdate(mid) {
+      let d = inc();
+      let e = exc();
       let isMH = roleMgrOrHelper(mid);
       let isMgr = roleMgr(mid);
-      return nUp() && (
+      return nUp() && dmInc(mid) && inS() in ['open', 'in_progress', 'resolved'] && (
         (isMH && ocUS(['assignedToType', 'assignedToMemberId', 'assignedToUid', 'assignedToName', 'expectedDate', 'resolutionNote', 'resolvedByUid', 'resolvedByName', 'resolvedAt', 'repairCost', 'linkedFixedCostId', 'linkedFixedCostMonthKey', 'linkedFixedCostVoided', 'linkedFixedCostVoidReason'])
-          && (smSt() || (exOpn() && (inSt('in_progress') || inSt('resolved'))) || trans('in_progress', 'resolved') || trans('resolved', 'in_progress') || trans('in_progress', 'open') || trans('resolved', 'open'))
+          && (iN('assignedToType') || iIn('assignedToType', ['member', 'external']))
+          && ns2(d, 100, 'assignedToName', 'resolvedByName') && onYmd(d, 'expectedDate')
+          && osIn('resolutionNote', 500) && otIn('resolvedAt') && onMk(d, 'linkedFixedCostMonthKey')
+          && o2('linkedFixedCostVoidReason') && validRepairCost(d.repairCost)
           && (inS() != 'resolved' || (tfIn('resolvedAt') && idIn('resolvedByUid')))
-          && (!('linkedFixedCostId' in inc()) || iN('linkedFixedCostId') || isMgr)
-          && (!inc().linkedFixedCostVoided || exc().linkedFixedCostVoided == true || isMgr))
-        || (exSt('resolved') && exc().raiserConfirmed == false && iT('raiserConfirmed')
+          && (d.get('linkedFixedCostId', null) == null || isMgr)
+          && (!d.linkedFixedCostVoided || e.linkedFixedCostVoided == true || isMgr))
+        || (e.status == 'resolved' && e.raiserConfirmed == false && iT('raiserConfirmed')
           && mineTs('raiserConfirmedBy', 'raiserConfirmedAt')
           && onlyChgU(['raiserConfirmed', 'raiserConfirmedBy', 'raiserConfirmedAt'])
-          && (exMine('raisedByUid') || (exc().enteredForOffline == true && isMH)))
+          && (e.raisedByUid == uid() || (e.enteredForOffline == true && isMH)))
       );
     }
       match /complaints/{complaintId} {
         allow read: if canReadActive(mid);
-        allow create, update: if canAccess(mid) && dmInc(mid)
-          && inS() in ['open', 'in_progress', 'resolved']
-          && (onIn('assignedToType') || iIn('assignedToType', ['member', 'external']))
-          && ns2(inc(), 100, 'assignedToName', 'resolvedByName') && onYmd(inc(), 'expectedDate')
-          && osIn('resolutionNote', 500) && ot2(inc(), 'resolvedAt', 'raiserConfirmedAt')
-          && onMk(inc(), 'linkedFixedCostMonthKey') && o2('linkedFixedCostVoidReason')
-          && tcu()
-          && (isNew() ? (validComplaintFields(mid) && canCreateComplaint(mid)) : canUpdateComplaint(mid));
+        allow create: if canAccess(mid) && validComplaintCreate(mid);
+        allow update: if canAccess(mid) && validComplaintUpdate(mid);
         match /notes/{noteId} {
           allow read: if canReadActive(mid);
           allow create: if canAccess(mid)
@@ -2815,68 +2828,53 @@ service cloud.firestore {
           )
         ) : (exUI() && onlyChg(['read']))))) ;
     }
+    function toLetCommonOk(d) {
+      return id2(d, 'messId', 'ownerUid') && name100(d, 'messName')
+        && d.type in ['seat', 'room'] && strRange(d.area, 1, 80)
+        && ((d.status == 'draft' && numR(d, 'monthlyRent', 0, 500000)) || numPos(d, 'monthlyRent', 500000))
+        && numR(d, 'advance', 0, 1000000) && validYMD(d.availableFrom)
+        && listMax(d.facilities, 8) && (d.facilities.size() == 0 || d.facilities[0] in ['wifi', 'meal_included', 'no_meal', 'attached_bath', 'balcony', 'lift', 'gas', 'water_24h'])
+        && d.preferredMemberType in mtypes() && strMax(d.description, 1000)
+        && listMax(d.photos, 4) && (d.photos.size() == 0 || mediaUrl(d.photos[0]))
+        && intR(d, 'seatsTotal', 1, 20) && intR(d, 'seatsRemaining', 0, d.seatsTotal)
+        && d.status in ['draft', 'published', 'paused', 'closed', 'hidden', 'removed']
+        && (d.status != 'published' || (d.seatsRemaining >= 1 && ts2(d, 'publishedAt', 'expiresAt') && d.expiresAt <= request.time + duration.value(35, 'd')))
+        && tsU(d);
+    }
+    function toLetPrivOk(postId, d) {
+      let np = existsAfter(topP('toLetPosts', postId)) && getAfter(topP('toLetPosts', postId)).data.status != 'published';
+      return d.size() == 6 && id2(d, 'messId', 'ownerUid') && tCU(d)
+        && (np ? (strMax(d.exactAddress, 300) && strMax(d.phone, 30))
+          : (strRange(d.exactAddress, 3, 300) && strRange(d.phone, 6, 30)));
+    }
     match /toLetPosts/{postId} {
-      allow read: if exSt('published')
-        || (signedIn() && (isMember(exM()) || exMine('ownerUid') || platformAdmin()));
+      allow read: if exSt('published') || (signedIn() && (isMember(exM()) || exMine('ownerUid') || platformAdmin()));
       allow delete: if resource == null || mgrActive(exM());
-      allow create, update: if validId(postId)
-        && (!isNew() || koMCU(inc(), ['messName', 'ownerUid', 'type', 'area', 'monthlyRent', 'advance', 'availableFrom', 'facilities', 'preferredMemberType', 'description', 'photos', 'seatsTotal', 'seatsRemaining', 'status', 'verified', 'verifiedByEmail', 'verifiedAt', 'moderatedReason', 'moderatedByEmail', 'moderatedAt', 'sourceDraftId', 'publishedAt', 'expiresAt', 'lastRenewedAt']))
-        && id2(inc(), 'messId', 'ownerUid') && name100(inc(), 'messName')
-        && iIn('type', ['seat', 'room']) && s18('area')
-        && ((inDft() && nrIn('monthlyRent', 0, 500000)) || numPos(inc(), 'monthlyRent', 500000)) && nrIn('advance', 0, 1000000)
-        && vyIn('availableFrom') && listMax(inc().facilities, 8)
-        && (inc().facilities.size() == 0 || inc().facilities[0] in ['wifi', 'meal_included', 'no_meal', 'attached_bath', 'balcony', 'lift', 'gas', 'water_24h'])
-        && iIn('preferredMemberType', ['working', 'student', 'all']) && smIn('description', 1000)
-        && listMax(inc().photos, 4) && (inc().photos.size() == 0 || mediaUrl(inc().photos[0]))
-        && irIn('seatsTotal', 1, 20) && irIn('seatsRemaining', 0, 20)
-        && inc().seatsRemaining <= inc().seatsTotal
-        && inS() in ['draft', 'published', 'paused', 'closed', 'hidden', 'removed']
-        && iB('verified') && ns2(inc(), 254, 'verifiedByEmail', 'moderatedByEmail')
-        && o3('moderatedReason') && oiIn('sourceDraftId')
-        && ot3(inc(), 'verifiedAt', 'moderatedAt', 'lastRenewedAt') && ot2(inc(), 'publishedAt', 'expiresAt')
-        && (inS() != 'published' || (inc().seatsRemaining >= 1 && ts2(inc(), 'publishedAt', 'expiresAt') && inc().expiresAt <= request.time + duration.value(35, 'd')))
-        && tcu()
-        && (isNew()
-          ? (inS() in ['draft', 'published']
-            && iF('verified')
-            && on6('verifiedByEmail', 'verifiedAt', 'moderatedReason', 'moderatedByEmail', 'moderatedAt', 'lastRenewedAt')
-            && (inS() != 'published' || (nowTs('publishedAt') && inc().expiresAt > request.time))
-            && (inS() != 'draft' || on2('publishedAt', 'expiresAt'))
-            && tsCU()
-            && mgrActive(inM())
-            && notFeedBanned()
-            && mine('ownerUid'))
-          : (nUp() && (
-            (mgrActive(exM())
-              && !(exS() in ['hidden', 'removed'])
-              && inS() in ['draft', 'published', 'paused', 'closed']
-              && ocUS(['messName', 'type', 'area', 'monthlyRent', 'advance', 'availableFrom', 'facilities', 'preferredMemberType', 'description', 'photos', 'seatsTotal', 'seatsRemaining', 'sourceDraftId', 'publishedAt', 'expiresAt', 'lastRenewedAt']))
-            || (signedIn()
-              && !isMember(exM())
-              && isUserActive(uid())
-              && messActive(exM())
-              && becameMemberAfter(exM())
-              && exSt('published')
-              && exc().seatsRemaining >= 1
-              && dec1('seatsRemaining')
-              && (inc().seatsRemaining == 0 ? inSt('closed') : inPub())
-              && ocUS(['seatsRemaining']))
-            || (platformMgrOrSuper() && (
-              (onlyChgU(['verified', 'verifiedByEmail', 'verifiedAt']) && iB('verified') && inc().verifiedByEmail == authEmailLower() && (iT('verified') ? nowTs('verifiedAt') : iN('verifiedAt')))
-              || (onlyChgU(modKeys()) && inS() in ['published', 'hidden', 'removed'] && inc().moderatedByEmail == authEmailLower() && nowTs('moderatedAt') && (inPub() || s33('moderatedReason')))
-            ))
-          )));
+      allow create: if validId(postId)
+        && koMCU(inc(), ['messName', 'ownerUid', 'type', 'area', 'monthlyRent', 'advance', 'availableFrom', 'facilities', 'preferredMemberType', 'description', 'photos', 'seatsTotal', 'seatsRemaining', 'status', 'verified', 'verifiedByEmail', 'verifiedAt', 'moderatedReason', 'moderatedByEmail', 'moderatedAt', 'sourceDraftId', 'publishedAt', 'expiresAt', 'lastRenewedAt'])
+        && toLetCommonOk(inc()) && inS() in ['draft', 'published'] && iF('verified')
+        && on6('verifiedByEmail', 'verifiedAt', 'moderatedReason', 'moderatedByEmail', 'moderatedAt', 'lastRenewedAt')
+        && oiIn('sourceDraftId') && tsCU() && mine('ownerUid')
+        && (inS() != 'published' || (nowTs('publishedAt') && inc().expiresAt > request.time))
+        && (inS() != 'draft' || on2('publishedAt', 'expiresAt'))
+        && mgrActive(inM()) && notFeedBanned();
+      allow update: if validId(postId) && nUp() && toLetCommonOk(inc()) && (
+        (mgrActive(exM()) && !(exS() in ['hidden', 'removed']) && inS() in ['draft', 'published', 'paused', 'closed']
+          && ocUS(['messName', 'type', 'area', 'monthlyRent', 'advance', 'availableFrom', 'facilities', 'preferredMemberType', 'description', 'photos', 'seatsTotal', 'seatsRemaining', 'sourceDraftId', 'publishedAt', 'expiresAt', 'lastRenewedAt']))
+        || (signedIn() && !isMember(exM()) && isUserActive(uid()) && messActive(exM()) && becameMemberAfter(exM())
+          && exSt('published') && exc().seatsRemaining >= 1 && dec1('seatsRemaining')
+          && (inc().seatsRemaining == 0 ? inSt('closed') : inSt('published')) && ocUS(['seatsRemaining']))
+        || (platformMgrOrSuper() && (
+          (onlyChgU(['verified', 'verifiedByEmail', 'verifiedAt']) && iB('verified') && inc().verifiedByEmail == authEmailLower() && (iT('verified') ? nowTs('verifiedAt') : iN('verifiedAt')))
+          || (onlyChgU(modKeys()) && inS() in ['published', 'hidden', 'removed'] && inc().moderatedByEmail == authEmailLower() && nowTs('moderatedAt') && (inSt('published') || s33('moderatedReason')))
+        )));
     }
     match /toLetPrivate/{postId} {
-      allow get: if isManager(exM());
+      allow get: if (resource != null && (isManager(exM()) || exMine('ownerUid') || platformAdmin()))
+        || (resource == null && exists(topP('toLetPosts', postId)) && isManager(tlPub(postId).messId));
       allow delete: if resource == null || mgrActive(exM());
-      allow create, update: if validId(postId) && (iSz(6)
-        && id2(inc(), 'messId', 'ownerUid')
-        && ((existsAfter(topP('toLetPosts', postId)) && getAfter(topP('toLetPosts', postId)).data.status != 'published')
-          ? (m30('exactAddress') && smIn('phone', 30))
-          : (s33('exactAddress') && srIn('phone', 6, 30)))
-        && tcu()) && mgrActive(inM())
-          && (isNew() ? (mine('ownerUid') && tsCU()) : (same3('messId', 'ownerUid', 'createdAt') && nUp()));
+      allow create: if validId(postId) && toLetPrivOk(postId, inc()) && mine('ownerUid') && tsCU() && mgrActive(inM());
+      allow update: if validId(postId) && toLetPrivOk(postId, inc()) && same3('messId', 'ownerUid', 'createdAt') && nUp() && mgrActive(exM());
     }
     match /toLetEnquiries/{enquiryId} {
       allow read: if signedIn() && isEnqPart(exc());

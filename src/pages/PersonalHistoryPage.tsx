@@ -326,9 +326,9 @@ export const PersonalHistoryPage: React.FC = () => {
 
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] dark:bg-[#0B120E] text-[#14201A] dark:text-[#F0F5F2] flex flex-col">
-      {/* Header */}
-      <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white dark:bg-[#131F19] border-b border-[#E3E9E4] dark:border-[#24372D] print:hidden">
-        <div className="max-w-5xl mx-auto h-full px-4 flex items-center justify-between gap-2">
+      {/* Header (mobile/tablet only — desktop uses DesktopSidebarShell header) */}
+      <header className="lg:hidden sticky top-[var(--env-bar-height)] z-40 h-16 bg-white dark:bg-[#131F19] border-b border-[#E3E9E4] dark:border-[#24372D] print:hidden">
+        <div className="max-w-[1280px] mx-auto h-full px-4 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -366,7 +366,35 @@ export const PersonalHistoryPage: React.FC = () => {
         </div>
       </header>
 
-      <main className="flex-1 max-w-[1160px] w-full mx-auto px-4 sm:px-6 py-5 pb-12 space-y-6">
+      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 xl:px-8 py-5 lg:py-6 pb-12 space-y-6">
+        {analytics && analytics.hasAnyHistory && (
+          <div className="hidden lg:flex items-center justify-between gap-3 print:hidden">
+            <p className="text-sm font-medium text-[#5B6B62] dark:text-[#9CB0A5]">
+              {bi(
+                'পারফরম্যান্স রিপোর্ট, পূর্বের মেস টাইমলাইন ও মাসওয়ারি তুলনা',
+                'Performance report, past mess timeline, and monthly comparisons'
+              )}
+            </p>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="min-h-[38px] px-3.5 rounded-xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] text-xs font-bold inline-flex items-center gap-1.5 hover:bg-[#EAF4EE] whitespace-nowrap cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-[#0B5D3B]" />
+                <span>CSV</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="min-h-[38px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>PDF</span>
+              </button>
+            </div>
+          </div>
+        )}
         {loading && (
           <div className="rounded-3xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] p-12 flex flex-col items-center gap-2">
             <Loader2 className="w-6 h-6 animate-spin text-[#0B5D3B]" />
@@ -432,6 +460,9 @@ export const PersonalHistoryPage: React.FC = () => {
                 )}
               </div>
             )}
+            {/* Two-column Desktop Layout: Detail & Analytics (Left 7 cols) + Timeline (Right 5 cols) */}
+            <div className="space-y-6 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-5 lg:items-start">
+              <div className="space-y-6 lg:col-span-7">
             {/* Distinct Personal Journey Hero Banner */}
             <section className="rounded-3xl bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white p-6 shadow-soft space-y-4">
               <div className="flex items-start justify-between gap-3">
@@ -495,9 +526,10 @@ export const PersonalHistoryPage: React.FC = () => {
                 </div>
               </div>
             </section>
+              </div>
 
             {/* Vertical Timeline of Every Membership Period (Rejoin = separate card!) */}
-            <section className="space-y-3">
+            <section className="space-y-3 lg:col-span-5">
               <div className="flex items-center justify-between">
                 <h2 className="text-base sm:text-lg font-bold">
                   {bi('সদস্যপদের টাইমলাইন', 'Membership Timeline')}
@@ -617,6 +649,7 @@ export const PersonalHistoryPage: React.FC = () => {
                 })}
               </div>
             </section>
+            </div>
 
             {/* Side-by-side Previous Mess vs Current Mess Comparison */}
             {prevVsCurrentRows && latestPastPeriod && activeMess && (

@@ -318,8 +318,8 @@ export const AppShellPage: React.FC = () => {
 
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
-      {/* Top Sticky Header */}
-      <header className="sticky top-[var(--env-bar-height)] z-40 h-14 sm:h-16 bg-white dark:bg-[#131F19] border-b border-[#E3E9E4] dark:border-[#24372D]">
+      {/* Top Sticky Header (Mobile only — Desktop uses unified DesktopSidebarShell header) */}
+      <header className="lg:hidden sticky top-[var(--env-bar-height)] z-40 h-14 sm:h-16 bg-white dark:bg-[#131F19] border-b border-[#E3E9E4] dark:border-[#24372D]">
         <div className="h-full px-4 sm:px-6 flex items-center justify-between gap-3">
           <button
             type="button"
@@ -475,42 +475,10 @@ export const AppShellPage: React.FC = () => {
       {/* Slim Offline Bar (below header, never covers content) */}
       <OfflineBanner />
 
-      {/* Main Shell Body: Desktop Left Sidebar + Content */}
+      {/* Main Shell Body */}
       <div className="flex-1 flex min-h-0">
-        {/* Desktop Sidebar */}
-        <aside className="hidden lg:flex lg:flex-col w-60 xl:w-64 shrink-0 bg-white dark:bg-[#131F19] border-r border-[#E3E9E4] dark:border-[#24372D] p-3.5">
-          <nav
-            aria-label={bi('প্রধান মেনু', 'Main menu')}
-            className="space-y-1.5 sticky top-[calc(var(--env-bar-height)+80px)]"
-          >
-            {NAV_ITEMS.map(({ id, labelKey, icon: Icon }) => {
-              const active = activeTab === id;
-              const label = t(labelKey);
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => handleSelectTab(id)}
-                  aria-current={active ? 'page' : undefined}
-                  className={`w-full min-h-[44px] px-3.5 rounded-xl flex items-center justify-between text-[15px] font-semibold transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-[#EAF4EE] dark:bg-[#1C3A2C] text-[#0B5D3B] dark:text-[#6EE7B7]'
-                      : 'text-[#5B6B62] dark:text-[#9CB0A5] hover:bg-[#F7F8F5] dark:hover:bg-[#1B2B23] hover:text-[#14201A] dark:hover:text-white'
-                  }`}
-                >
-                  <span className="flex items-center gap-3">
-                    <Icon className="w-5 h-5" strokeWidth={active ? 2.4 : 1.9} />
-                    <span>{label}</span>
-                  </span>
-                  {active && <span className="w-2 h-2 rounded-full bg-[#0B5D3B] dark:bg-[#34D399]" />}
-                </button>
-              );
-            })}
-          </nav>
-        </aside>
-
         {/* Main Content Canvas */}
-        <main className="flex-1 min-w-0 px-3.5 sm:px-6 lg:px-8 py-4 sm:py-5 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] lg:pb-10">
+        <main className="flex-1 min-w-0 px-3.5 sm:px-6 lg:px-6 xl:px-8 py-4 sm:py-5 lg:py-6 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] lg:pb-10">
           <div className="max-w-[1280px] mx-auto w-full">
             {/* App Update Banner (when APP_VERSION < platformSettings/appUpdate.latestVersion) */}
             <AppUpdateBanner />
@@ -520,9 +488,9 @@ export const AppShellPage: React.FC = () => {
               <DeactivatedMessBanner reason={selectedMess.deactivatedReason} />
             )}
 
-            {/* Dismissible In-App PWA Install Banner */}
+            {/* Dismissible In-App PWA Install Banner (compact on desktop) */}
             {showInstallBanner && (
-              <div className="mb-6 rounded-2xl bg-[#EAF4EE] border border-[#0B5D3B]/20 px-4 py-3 flex items-center justify-between gap-3">
+              <div className="mb-4 lg:mb-5 rounded-2xl bg-[#EAF4EE] dark:bg-[#0B3D2A] border border-[#0B5D3B]/20 px-4 py-2.5 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <Download className="w-5 h-5 text-[#0B5D3B] shrink-0" />
                   <span className="text-sm font-semibold text-[#14201A] truncate">

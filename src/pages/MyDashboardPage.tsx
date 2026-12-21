@@ -561,10 +561,10 @@ export const MyDashboardPage: React.FC = () => {
   if (!authReady || messesLoading) {
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
-        <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
+        <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
           <div className="h-6 w-36 rounded-lg bg-[#EAF4EE] animate-pulse" />
         </header>
-        <div className="max-w-5xl w-full mx-auto px-4 py-6 space-y-4 animate-pulse">
+        <div className="max-w-[1280px] w-full mx-auto px-4 py-6 space-y-4 animate-pulse">
           <div className="h-36 rounded-2xl bg-white border border-[#E3E9E4]" />
           <div className="h-44 rounded-2xl bg-white border border-[#E3E9E4]" />
         </div>
@@ -867,8 +867,8 @@ export const MyDashboardPage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
       {/* Top Sticky Header */}
-      <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4]">
-        <div className="max-w-5xl mx-auto h-full px-4 flex items-center justify-between gap-3">
+      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4]">
+        <div className="max-w-[1280px] mx-auto h-full px-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -912,7 +912,7 @@ export const MyDashboardPage: React.FC = () => {
 
       <OfflineBanner />
 
-      <main className="flex-1 max-w-5xl w-full mx-auto px-3.5 sm:px-6 py-4 sm:py-5 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] lg:pb-12 space-y-5">
+      <main className="flex-1 max-w-[1280px] w-full mx-auto px-3.5 sm:px-6 py-4 sm:py-5 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] lg:pb-12 space-y-5">
         <AppUpdateBanner />
         {selectedMess.deactivated === true && (
           <DeactivatedMessBanner reason={selectedMess.deactivatedReason} />

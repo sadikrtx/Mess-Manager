@@ -202,7 +202,7 @@ export const CalendarPage: React.FC = () => {
 
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] pb-16">
-      <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center gap-3">
+      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center gap-3">
         <button
           type="button"
           onClick={() => navigate(`/app/more${messQuery}`)}
@@ -221,7 +221,7 @@ export const CalendarPage: React.FC = () => {
         </div>
       </header>
 
-      <main className="max-w-2xl mx-auto p-4 space-y-5">
+      <main className="max-w-[1280px] mx-auto p-4 space-y-5">
         {/* 1. Area-based honest Prayer Times */}
         <PrayerTimesCard messId={messId} messArea={selectedMess?.area} />
 

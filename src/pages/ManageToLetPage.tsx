@@ -522,7 +522,7 @@ export const ManageToLetPage: React.FC = () => {
   if (messesLoading) {
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] p-4 dark:bg-slate-950">
-        <div className="mx-auto max-w-5xl space-y-3">
+        <div className="mx-auto max-w-[1280px] space-y-3">
           <div className="h-14 animate-pulse rounded-2xl bg-emerald-900/20" />
           <div className="h-36 animate-pulse rounded-2xl bg-white dark:bg-slate-900" />
           <p className="text-center text-xs font-medium text-[#5B6B62]">
@@ -536,8 +536,8 @@ export const ManageToLetPage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] overflow-x-hidden bg-[#F7F8F5] text-gray-900 dark:bg-slate-950 dark:text-slate-100">
       {/* Header */}
-      <header className="sticky top-[var(--env-bar-height)] z-30 bg-[#0B5D3B] text-white shadow-sm">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-3 py-2.5 sm:px-4">
+      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 bg-[#0B5D3B] text-white shadow-sm">
+        <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-2 px-3 py-2.5 sm:px-4">
           <div className="flex min-w-0 items-center gap-2">
             <Link
               to="/app"
@@ -567,7 +567,7 @@ export const ManageToLetPage: React.FC = () => {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl space-y-4 px-3 pb-24 pt-4 sm:px-4">
+      <main className="mx-auto max-w-[1280px] space-y-4 px-3 pb-24 pt-4 sm:px-4">
         {toast && (
           <div
             className={`rounded-2xl px-4 py-2.5 text-sm font-medium shadow-sm ${

@@ -592,8 +592,13 @@ export async function updateToLetPost(params: {
     }
     batch.update(postRef, updatePayload);
 
-    const privSnap = await getDoc(privRef);
-    const shouldUpdatePriv = privSnap.exists();
+    let shouldUpdatePriv = params.hasExistingPrivate;
+    try {
+      const privSnap = await getDoc(privRef);
+      shouldUpdatePriv = privSnap.exists();
+    } catch {
+      // Fallback to caller hint when private doc is absent for legacy/draft posts
+    }
 
     if (shouldUpdatePriv) {
       batch.update(privRef, {

@@ -67,9 +67,8 @@ import type { ToLetDraftRecord } from '../lib/exitSettlementEngine';
 import { subscribeMessToLetDrafts } from '../lib/exitSettlementService';
 import {
   getMembershipRoleLabel,
-  resolveEffectivePeriodRole,
-  type MembershipPeriodRole,
 } from '../lib/membershipPeriodEngine';
+import { dedupePastMesses, type GroupedPastMess } from '../lib/pastMessDedupe';
 import { MESS_CONSTRAINTS, updateMessInfo } from '../lib/messService';
 import { ExitRequestsInboxCard } from './ExitRequestsInboxCard';
 import { InviteCard } from './InviteCard';
@@ -94,16 +93,6 @@ interface MoreTile {
   badgeTone?: 'orange' | 'green' | 'red';
   badgePulse?: boolean;
   iconDot?: boolean;
-}
-
-interface GroupedPastMess {
-  messId: string;
-  messName: string;
-  periodId?: string;
-  joinDate: string;
-  leaveDate: string;
-  role: MembershipPeriodRole;
-  count: number;
 }
 
 const TONE_CLASSES: Record<TileTone, string> = {
@@ -443,76 +432,16 @@ export const MoreTabView: React.FC = () => {
     [complaintTickets]
   );
 
-  // Deduplicate old messes cleanly once per mess (by messId and normalized name+role) with accurate stay counts (Prompt 51, 54, 56 & 58)
-  const groupedPastMesses = useMemo<GroupedPastMess[]>(() => {
-    const byKey = new Map<string, GroupedPastMess>();
-    const messIdToKey = new Map<string, string>();
-    const rawPeriods = membershipPeriods.filter((p) => p.status === 'left');
-    const seenExact = new Set<string>();
-
-    const normalizeNameKey = (name: string, role: string) =>
-      `name:${name.trim().toLowerCase().replace(/\s+/g, ' ')}|${role}`;
-
-    const uniquePeriods = rawPeriods.filter((p) => {
-      const key = `${p.messId}|${p.joinDate || ''}|${p.leaveDate || ''}`;
-      if (seenExact.has(key)) return false;
-      seenExact.add(key);
-      return true;
-    });
-
-    const sortedPeriods = [...uniquePeriods].sort((a, b) =>
-      (b.leaveDate || b.joinDate || '').localeCompare(a.leaveDate || a.joinDate || '')
-    );
-
-    for (const period of sortedPeriods) {
-      const matchingArchived = archivedMesses.find((m) => m.id === period.messId);
-      const displayName =
-        period.messName || matchingArchived?.name || bi('পুরনো মেস', 'Old mess');
-      const existingKey =
-        messIdToKey.get(period.messId) || normalizeNameKey(displayName, period.role);
-      const existing = byKey.get(existingKey);
-      if (existing) {
-        existing.count += 1;
-        messIdToKey.set(period.messId, existingKey);
-        continue;
-      }
-      messIdToKey.set(period.messId, existingKey);
-      byKey.set(existingKey, {
-        messId: period.messId,
-        messName: displayName,
-        periodId: period.id,
-        joinDate: period.joinDate || '',
-        leaveDate: period.leaveDate || '',
-        role: period.role,
-        count: 1,
-      });
-    }
-
-    // Merge any archived messes that had no separate left membershipPeriod doc
-    for (const mess of archivedMesses) {
-      if (messIdToKey.has(mess.id)) continue;
-      const role = resolveEffectivePeriodRole(mess.myRole, mess.myIsHelper);
-      const displayName = mess.name || bi('পুরনো মেস', 'Old mess');
-      const nameKey = normalizeNameKey(displayName, role);
-      const existing = byKey.get(nameKey);
-      if (existing) {
-        existing.count += 1;
-        messIdToKey.set(mess.id, nameKey);
-        continue;
-      }
-      messIdToKey.set(mess.id, nameKey);
-      byKey.set(nameKey, {
-        messId: mess.id,
-        messName: displayName,
-        joinDate: mess.myJoinDate || '',
-        leaveDate: mess.myLeaveDate || '',
-        role,
-        count: 1,
-      });
-    }
-
-    return Array.from(byKey.values());
-  }, [membershipPeriods, archivedMesses, bi]);
+  // Deduplicate old messes cleanly once per mess with strictly non-overlapping stay counts (Prompts 51, 54, 56, 58 & 60)
+  const groupedPastMesses = useMemo<GroupedPastMess[]>(
+    () =>
+      dedupePastMesses({
+        membershipPeriods,
+        archivedMesses,
+        fallbackName: bi('পুরনো মেস', 'Old mess'),
+      }),
+    [membershipPeriods, archivedMesses, bi]
+  );
 
   const activePeriod = useMemo(
     () =>
@@ -1162,114 +1091,116 @@ export const MoreTabView: React.FC = () => {
 
   return (
     <div className="space-y-5 pb-4">
-      {/* 1. Compact Profile / Active Mess Hero Card */}
-      <section className="rounded-2xl bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white p-4 shadow-soft overflow-hidden">
-        {selectedMess ? (
-          <div className="space-y-2.5">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-11 h-11 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
-                  <Home className="w-5 h-5 text-white" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <h1 className="text-[17px] font-bold leading-snug truncate max-w-[200px] sm:max-w-[340px]">
-                      {selectedMess.name}
-                    </h1>
-                    {selectedMess.verified && (
-                      <span
-                        title={bi('অ্যাডমিন যাচাইকৃত মেস', 'Admin Verified Mess')}
-                        className="inline-flex items-center gap-0.5 rounded-md bg-white/20 px-1.5 py-0.5 text-[10px] font-bold text-[#BBF7D0] shrink-0"
-                      >
-                        <BadgeCheck className="w-3 h-3" />
-                        <span>{bi('যাচাইকৃত', 'Verified')}</span>
-                      </span>
-                    )}
+      {/* 1 & 2. Compact Profile / Active Mess Hero Card + Instant Search (side-by-side on desktop) */}
+      <div className="space-y-5 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-4 lg:items-center">
+        <section className="lg:col-span-7 rounded-2xl bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white p-4 shadow-soft overflow-hidden">
+          {selectedMess ? (
+            <div className="space-y-2.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-11 h-11 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+                    <Home className="w-5 h-5 text-white" />
                   </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-white/85 tabular-nums">
-                    {roleLabel && (
-                      <span
-                        className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
-                          selectedMess.myRole === 'manager'
-                            ? 'bg-[#F97316] text-white'
-                            : 'bg-white/15 text-white'
-                        }`}
-                      >
-                        {roleLabel}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h1 className="text-[17px] font-bold leading-snug truncate max-w-[200px] sm:max-w-[340px]">
+                        {selectedMess.name}
+                      </h1>
+                      {selectedMess.verified && (
+                        <span
+                          title={bi('অ্যাডমিন যাচাইকৃত মেস', 'Admin Verified Mess')}
+                          className="inline-flex items-center gap-0.5 rounded-md bg-white/20 px-1.5 py-0.5 text-[10px] font-bold text-[#BBF7D0] shrink-0"
+                        >
+                          <BadgeCheck className="w-3 h-3" />
+                          <span>{bi('যাচাইকৃত', 'Verified')}</span>
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-white/85 tabular-nums">
+                      {roleLabel && (
+                        <span
+                          className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                            selectedMess.myRole === 'manager'
+                              ? 'bg-[#F97316] text-white'
+                              : 'bg-white/15 text-white'
+                          }`}
+                        >
+                          {roleLabel}
+                        </span>
+                      )}
+                      <span>
+                        {bi(`${activeMemberCount} জন সদস্য`, `${activeMemberCount} members`)}
                       </span>
-                    )}
-                    <span>
-                      {bi(`${activeMemberCount} জন সদস্য`, `${activeMemberCount} members`)}
-                    </span>
-                    {currentJoinDate && (
-                      <span className="text-white/75">
-                        • {bi('যোগ:', 'Joined:')} {formatDisplayDate(currentJoinDate, lang)}
-                      </span>
-                    )}
+                      {currentJoinDate && (
+                        <span className="text-white/75">
+                          • {bi('যোগ:', 'Joined:')} {formatDisplayDate(currentJoinDate, lang)}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              {selectedMess.myStatus === 'active' && (
-                <span className="rounded-md bg-white/15 border border-white/20 px-2 py-0.5 text-[10px] font-bold text-[#D1FAE5] shrink-0">
-                  {bi('সক্রিয়', 'Active')}
-                </span>
-              )}
-            </div>
-
-            {!selectedMess.verified && selectedMess.verifiedReason && isActiveManager && (
-              <div className="rounded-xl bg-[#FFF7ED] text-[#9A3412] px-3 py-2 flex items-start gap-2 text-xs">
-                <AlertCircle className="w-4 h-4 text-[#F97316] shrink-0 mt-0.5" />
-                <span>
-                  <strong>{bi('যাচাইকৃত ব্যাজ বাতিল:', 'Verified badge revoked:')}</strong>{' '}
-                  {selectedMess.verifiedReason}
-                </span>
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
-              <User className="w-5 h-5 text-white" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <h1 className="text-[17px] font-bold leading-snug truncate">
-                  {profile?.name || user?.displayName || bi('আমার অ্যাকাউন্ট', 'My Account')}
-                </h1>
-                {profile?.phoneVerified && (
-                  <BadgeCheck className="w-4 h-4 text-[#BBF7D0] shrink-0" />
+                {selectedMess.myStatus === 'active' && (
+                  <span className="rounded-md bg-white/15 border border-white/20 px-2 py-0.5 text-[10px] font-bold text-[#D1FAE5] shrink-0">
+                    {bi('সক্রিয়', 'Active')}
+                  </span>
                 )}
               </div>
-              <p className="text-xs text-white/80 mt-0.5">
-                {bi('বর্তমানে কোনো সক্রিয় মেস নেই', 'No active mess right now')}
-              </p>
-            </div>
-          </div>
-        )}
-      </section>
 
-      {/* 2. Instant Search Box */}
-      <div className="relative">
-        <Search className="w-4 h-4 text-[#5B6B62] dark:text-[#8DA297] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-        <input
-          type="search"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder={bi('খুঁজুন... (যেমন: রিপোর্ট, WiFi, বাজার)', 'Search... (e.g. Report, WiFi, Bazar)')}
-          aria-label={bi('অপশন খুঁজুন', 'Search options')}
-          className="w-full min-h-[46px] pl-10 pr-10 rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] text-[14px] text-[#14201A] dark:text-[#F0F5F2] placeholder:text-[#7A8A81] dark:placeholder:text-[#6E8278] focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15 shadow-[0_1px_2px_rgba(11,93,59,0.03)]"
-        />
-        {isSearching && (
-          <button
-            type="button"
-            onClick={() => setSearchQuery('')}
-            aria-label={bi('সার্চ মুছুন', 'Clear search')}
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full hover:bg-[#EAF4EE] dark:hover:bg-[#1D3027] text-[#5B6B62] dark:text-[#9CB0A5] flex items-center justify-center cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        )}
+              {!selectedMess.verified && selectedMess.verifiedReason && isActiveManager && (
+                <div className="rounded-xl bg-[#FFF7ED] text-[#9A3412] px-3 py-2 flex items-start gap-2 text-xs">
+                  <AlertCircle className="w-4 h-4 text-[#F97316] shrink-0 mt-0.5" />
+                  <span>
+                    <strong>{bi('যাচাইকৃত ব্যাজ বাতিল:', 'Verified badge revoked:')}</strong>{' '}
+                    {selectedMess.verifiedReason}
+                  </span>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+                <User className="w-5 h-5 text-white" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <h1 className="text-[17px] font-bold leading-snug truncate">
+                    {profile?.name || user?.displayName || bi('আমার অ্যাকাউন্ট', 'My Account')}
+                  </h1>
+                  {profile?.phoneVerified && (
+                    <BadgeCheck className="w-4 h-4 text-[#BBF7D0] shrink-0" />
+                  )}
+                </div>
+                <p className="text-xs text-white/80 mt-0.5">
+                  {bi('বর্তমানে কোনো সক্রিয় মেস নেই', 'No active mess right now')}
+                </p>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* 2. Instant Search Box */}
+        <div className="relative lg:col-span-5">
+          <Search className="w-4 h-4 text-[#5B6B62] dark:text-[#8DA297] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={bi('খুঁজুন... (যেমন: রিপোর্ট, WiFi, বাজার)', 'Search... (e.g. Report, WiFi, Bazar)')}
+            aria-label={bi('অপশন খুঁজুন', 'Search options')}
+            className="w-full min-h-[46px] lg:min-h-[52px] pl-10 pr-10 rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] text-[14px] text-[#14201A] dark:text-[#F0F5F2] placeholder:text-[#7A8A81] dark:placeholder:text-[#6E8278] focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15 shadow-[0_1px_2px_rgba(11,93,59,0.03)]"
+          />
+          {isSearching && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label={bi('সার্চ মুছুন', 'Clear search')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full hover:bg-[#EAF4EE] dark:hover:bg-[#1D3027] text-[#5B6B62] dark:text-[#9CB0A5] flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Filtered Search Results View */}

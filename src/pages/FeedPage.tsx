@@ -42,8 +42,8 @@ export const FeedPage: React.FC = () => {
 
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] dark:bg-[#0D1612] text-[#14201A] dark:text-[#F0F5F2] flex flex-col">
-      {/* Top Sticky Header */}
-      <header className="sticky top-[var(--env-bar-height)] z-40 h-14 sm:h-16 bg-white dark:bg-[#131F19] border-b border-[#E3E9E4] dark:border-[#24372D]">
+      {/* Top Sticky Header (mobile/tablet only — desktop uses DesktopSidebarShell header) */}
+      <header className="lg:hidden sticky top-[var(--env-bar-height)] z-40 h-14 sm:h-16 bg-white dark:bg-[#131F19] border-b border-[#E3E9E4] dark:border-[#24372D]">
         <div className="h-full max-w-[1280px] mx-auto px-3.5 sm:px-6 flex items-center justify-between gap-2.5 sm:gap-3">
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
             <button
@@ -57,13 +57,10 @@ export const FeedPage: React.FC = () => {
             <button
               type="button"
               onClick={() => goTab('home')}
-              className="cursor-pointer shrink-0 lg:hidden"
+              className="cursor-pointer shrink-0"
             >
               <BrandLogo size="sm" />
             </button>
-            <span className="hidden lg:inline text-base font-extrabold tracking-tight text-[#14201A] dark:text-[#F0F5F2]">
-              {bi('মেস ফিড ও সিট মার্কেট', 'Mess Feed & Seat Finder')}
-            </span>
           </div>
 
           <div className="flex items-center gap-2">
@@ -81,7 +78,22 @@ export const FeedPage: React.FC = () => {
 
       <OfflineBanner />
 
-      <main className="flex-1 w-full max-w-[1280px] mx-auto px-3.5 sm:px-6 pt-4 sm:pt-5 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] lg:pb-12">
+      <main className="flex-1 w-full max-w-[1280px] mx-auto px-3.5 sm:px-6 xl:px-8 pt-4 sm:pt-5 lg:pt-6 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] lg:pb-12">
+        <div className="hidden lg:flex items-center justify-between gap-3 mb-4">
+          <p className="text-sm font-medium text-[#5B6B62] dark:text-[#9CB0A5]">
+            {bi(
+              'ভেরিফায়েড সিট পোস্ট, খালি সিট ও মেস কমিউনিটি আপডেট',
+              'Verified vacant seats, mess posts, and community updates'
+            )}
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate('/find-seat')}
+            className="min-h-[38px] px-3.5 rounded-xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] hover:border-[#0B5D3B]/45 text-[#0B5D3B] dark:text-[#6EE7B7] text-xs font-bold inline-flex items-center whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+          >
+            {bi('পাবলিক সিট পেজ', 'Public Find Seat')}
+          </button>
+        </div>
         <FeedHomeView />
       </main>
 

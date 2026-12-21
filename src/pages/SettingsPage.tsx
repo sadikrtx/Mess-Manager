@@ -175,7 +175,7 @@ export const SettingsPage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A]">
       {/* Top Bar */}
-      <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4] px-4 sm:px-6 flex items-center gap-3">
+      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 sm:px-6 flex items-center gap-3">
         <button
           type="button"
           onClick={() => navigate(`/app/more${messQuery}`)}
@@ -187,7 +187,7 @@ export const SettingsPage: React.FC = () => {
         <h1 className="text-lg font-bold text-[#14201A] truncate">{t('settings.title')}</h1>
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+      <main className="max-w-[1280px] mx-auto px-4 sm:px-6 py-6 space-y-5">
         {/* Section 1: ভাষা & থিম */}
         <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft divide-y divide-[#E3E9E4] overflow-hidden">
           {/* Language */}

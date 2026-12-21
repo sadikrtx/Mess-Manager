@@ -1,23 +1,48 @@
-import React from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
-  Building2,
+  BedDouble,
   Calculator,
+  CalendarClock,
+  ChevronDown,
+  ChevronRight,
+  CloudUpload,
   Compass,
   FileText,
+  History,
   Home,
+  KeyRound,
   LayoutGrid,
+  LogOut,
+  Megaphone,
   MessageCircle,
   MessageSquareWarning,
+  Package,
+  Scale,
+  Search,
   Settings,
   ShoppingBasket,
+  User,
   Users,
   UtensilsCrossed,
   Vote,
+  X,
 } from 'lucide-react';
+import { BrandLogo } from './BrandLogo';
+import { LogoutPendingModal } from './LogoutPendingModal';
+import { NotificationBell } from './NotificationCentre';
+import { PasswordModal } from './PasswordModal';
+import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
+import { useOfflineSync } from '../contexts/OfflineSyncContext';
 import { usePreferences } from '../contexts/PreferencesContext';
+import { formatDisplayDate } from '../lib/dateUtils';
+import {
+  getMembershipRoleLabel,
+  resolveEffectivePeriodRole,
+} from '../lib/membershipPeriodEngine';
+import { dedupePastMesses } from '../lib/pastMessDedupe';
 
 interface SidebarItem {
   id: string;
@@ -27,237 +52,845 @@ interface SidebarItem {
   matchPrefixes: string[];
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
   requiresMess?: boolean;
+  keywords?: string;
+}
+
+interface SidebarGroup {
+  id: string;
+  labelBn: string;
+  labelEn: string;
+  items: SidebarItem[];
 }
 
 interface DesktopSidebarShellProps {
   children: React.ReactNode;
 }
 
+function getPageTitle(pathname: string, bi: (bn: string, en: string) => string): string {
+  if (pathname === '/app' || pathname === '/app/home') return bi('হোম ড্যাশবোর্ড', 'Home Dashboard');
+  if (pathname.startsWith('/app/meal-settings')) return bi('মিল সেটিংস', 'Meal Settings');
+  if (pathname.startsWith('/app/meal')) return bi('দৈনিক মিল', 'Daily Meals');
+  if (pathname.startsWith('/app/bazar-settings')) return bi('বাজার সেটিংস', 'Bazar Settings');
+  if (pathname.startsWith('/app/bazar-booking')) return bi('বাজার বুকিং', 'Bazar Booking');
+  if (pathname.startsWith('/app/bazar')) return bi('বাজার হিসাব', 'Bazar Ledger');
+  if (pathname.startsWith('/app/shopping-list')) return bi('বাজারের তালিকা', 'Shopping List');
+  if (pathname.startsWith('/app/hisab')) return bi('মাসিক হিসাব', 'Monthly Hisab');
+  if (pathname.startsWith('/app/more')) return bi('সব ফিচার ও সেবা', 'All Features & Services');
+  if (pathname.startsWith('/app/feed')) return bi('মেস ফিড ও সিট মার্কেট', 'Mess Feed & Seat Market');
+  if (pathname.startsWith('/app/members/add')) return bi('অফলাইন সদস্য যোগ', 'Add Offline Member');
+  if (pathname.startsWith('/app/members/')) return bi('সদস্যের বিবরণ', 'Member Details');
+  if (pathname.startsWith('/app/members')) return bi('মেস সদস্য', 'Mess Members');
+  if (pathname.startsWith('/app/rooms')) return bi('রুম ও সিট', 'Rooms & Beds');
+  if (pathname.startsWith('/app/chat')) return bi('মেস চ্যাট', 'Mess Chat');
+  if (pathname.startsWith('/app/polls')) return bi('ভোট ও নির্বাচন', 'Polls & Elections');
+  if (pathname.startsWith('/app/complaints')) return bi('অভিযোগ ও সমস্যা', 'Complaints');
+  if (pathname.startsWith('/app/notices')) return bi('নোটিশ বোর্ড', 'Notice Board');
+  if (pathname.startsWith('/app/duty')) return bi('ডিউটি রোস্টার', 'Duty Roster');
+  if (pathname.startsWith('/app/inventory')) return bi('ইনভেন্টরি ও স্টক', 'Inventory & Stock');
+  if (pathname.startsWith('/app/meetings')) return bi('মিটিং', 'Meetings');
+  if (pathname.startsWith('/app/menu')) return bi('সাপ্তাহিক মেনু', 'Menu Planner');
+  if (pathname.startsWith('/app/deposits')) return bi('জমা ও ফান্ড', 'Deposits & Fund');
+  if (pathname.startsWith('/app/fixed-costs')) return bi('ফিক্সড খরচ', 'Fixed Costs');
+  if (pathname.startsWith('/app/cook')) return bi('বুয়ার বেতন', 'Cook Salary');
+  if (pathname.startsWith('/app/meters')) return bi('ইউটিলিটি মিটার', 'Utility Meters');
+  if (pathname.startsWith('/app/visitors')) return bi('ভিজিটর লগ', 'Visitor Log');
+  if (pathname.startsWith('/app/water-wifi-keys') || pathname.startsWith('/app/services')) {
+    return bi('পানি, WiFi ও চাবি', 'Water, WiFi & Keys');
+  }
+  if (pathname.startsWith('/app/price-compare')) return bi('বাজারদর তুলনা', 'Price Compare');
+  if (pathname.startsWith('/app/emergency')) return bi('জরুরি যোগাযোগ', 'Emergency');
+  if (pathname.startsWith('/app/calendar')) return bi('মেস ক্যালেন্ডার', 'Mess Calendar');
+  if (pathname.startsWith('/app/agreements')) return bi('ডিজিটাল চুক্তিপত্র', 'Digital Agreements');
+  if (pathname.startsWith('/app/to-let')) return bi('টু-লেট পরিচালনা', 'Manage To-Let');
+  if (pathname.startsWith('/app/report')) return bi('মাসিক রিপোর্ট', 'Monthly Report');
+  if (pathname.startsWith('/app/comparison')) return bi('মাসের তুলনা', 'Month Comparison');
+  if (pathname.startsWith('/app/settle-up')) return bi('মিটমাট ও বাকি', 'Settle Up');
+  if (pathname.startsWith('/app/my-history')) return bi('পারফরম্যান্স ও ইতিহাস', 'Performance & History');
+  if (pathname.startsWith('/app/history')) return bi('হিসাবের ইতিহাস', 'Account History');
+  if (pathname.startsWith('/app/archive')) return bi('পূর্বের মেসের ইতিহাস', 'Past Mess Archive');
+  if (pathname.startsWith('/app/my')) return bi('আমার ড্যাশবোর্ড', 'My Dashboard');
+  if (pathname.startsWith('/app/settings')) return bi('সেটিংস', 'Settings');
+  return bi('মেস ম্যানেজার', 'Mess Manager');
+}
+
 export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
   children,
 }) => {
-  const { selectedMess } = useMess();
-  const { lang, bi } = usePreferences();
+  const { user, profile, hasPasswordProvider, logout } = useAuth();
+  const { selectedMess, members, archivedMesses, membershipPeriods } = useMess();
+  const { pendingCount, syncing } = useOfflineSync();
+  const { lang, t, bi } = usePreferences();
   const location = useLocation();
   const navigate = useNavigate();
+
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [searchText, setSearchText] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+  const [logoutWarnOpen, setLogoutWarnOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [avatarLoadError, setAvatarLoadError] = useState(false);
+
+  const switcherRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   const messQuery = selectedMess ? `?mess=${selectedMess.id}` : '';
   const path = location.pathname;
 
-  const primaryItems: SidebarItem[] = [
-    {
-      id: 'home',
-      labelBn: 'হোম',
-      labelEn: 'Home',
-      to: `/app${messQuery}`,
-      matchPrefixes: ['/app/home'],
-      icon: Home,
-    },
-    {
-      id: 'meal',
-      labelBn: 'মিল',
-      labelEn: 'Meals',
-      to: `/app/meal${messQuery}`,
-      matchPrefixes: ['/app/meal', '/app/meals'],
-      icon: UtensilsCrossed,
-    },
-    {
-      id: 'bazar',
-      labelBn: 'বাজার',
-      labelEn: 'Bazar',
-      to: `/app/bazar${messQuery}`,
-      matchPrefixes: ['/app/bazar', '/app/shopping-list'],
-      icon: ShoppingBasket,
-    },
-    {
-      id: 'hisab',
-      labelBn: 'হিসাব',
-      labelEn: 'Hisab',
-      to: `/app/hisab${messQuery}`,
-      matchPrefixes: ['/app/hisab'],
-      icon: Calculator,
-    },
-    {
-      id: 'more',
-      labelBn: 'আরও',
-      labelEn: 'More',
-      to: `/app/more${messQuery}`,
-      matchPrefixes: ['/app/more'],
-      icon: LayoutGrid,
-    },
-  ];
+  const activeMemberCount = useMemo(
+    () => members.filter((m) => m.status === 'active').length,
+    [members]
+  );
 
-  const sectionItems: SidebarItem[] = [
-    {
-      id: 'feed',
-      labelBn: 'মেস ফিড',
-      labelEn: 'Feed',
-      to: `/app/feed${messQuery}`,
-      matchPrefixes: ['/app/feed'],
-      icon: Compass,
-    },
-    {
-      id: 'members',
-      labelBn: 'সদস্য',
-      labelEn: 'Members',
-      to: `/app/members${messQuery}`,
-      matchPrefixes: ['/app/members', '/app/rooms'],
-      icon: Users,
-      requiresMess: true,
-    },
-    {
-      id: 'chat',
-      labelBn: 'চ্যাট',
-      labelEn: 'Chat',
-      to: `/app/chat${messQuery}`,
-      matchPrefixes: ['/app/chat'],
-      icon: MessageCircle,
-      requiresMess: true,
-    },
-    {
-      id: 'polls',
-      labelBn: 'ভোট',
-      labelEn: 'Polls',
-      to: `/app/polls${messQuery}`,
-      matchPrefixes: ['/app/polls'],
-      icon: Vote,
-      requiresMess: true,
-    },
-    {
-      id: 'complaints',
-      labelBn: 'অভিযোগ',
-      labelEn: 'Complaints',
-      to: `/app/complaints${messQuery}`,
-      matchPrefixes: ['/app/complaints'],
-      icon: MessageSquareWarning,
-      requiresMess: true,
-    },
-    {
-      id: 'report',
-      labelBn: 'রিপোর্ট',
-      labelEn: 'Report',
-      to: `/app/report${messQuery}`,
-      matchPrefixes: ['/app/report', '/app/history', '/app/my-history', '/app/archive'],
-      icon: FileText,
-    },
-    {
-      id: 'comparison',
-      labelBn: 'তুলনা',
-      labelEn: 'Compare',
-      to: `/app/comparison${messQuery}`,
-      matchPrefixes: ['/app/comparison'],
-      icon: BarChart3,
-      requiresMess: true,
-    },
-    {
-      id: 'settings',
-      labelBn: 'সেটিংস',
-      labelEn: 'Settings',
-      to: `/app/settings${messQuery}`,
-      matchPrefixes: ['/app/settings', '/app/meal-settings', '/app/bazar-settings'],
-      icon: Settings,
-    },
-  ];
+  // Deduplicated history-only past messes (Prompts 51, 58 & 60 rule)
+  const pastMesses = useMemo(
+    () =>
+      dedupePastMesses({
+        membershipPeriods,
+        archivedMesses,
+        excludeMessId: selectedMess?.id ?? null,
+      }),
+    [archivedMesses, membershipPeriods, selectedMess]
+  );
+
+  const groups: SidebarGroup[] = useMemo(
+    () => [
+      {
+        id: 'main',
+        labelBn: 'প্রধান',
+        labelEn: 'Main',
+        items: [
+          {
+            id: 'home',
+            labelBn: 'হোম',
+            labelEn: 'Home',
+            to: `/app${messQuery}`,
+            matchPrefixes: ['/app/home'],
+            icon: Home,
+            keywords: 'home dashboard overview হোম ড্যাশবোর্ড',
+          },
+          {
+            id: 'meal',
+            labelBn: 'মিল',
+            labelEn: 'Meals',
+            to: `/app/meal${messQuery}`,
+            matchPrefixes: ['/app/meal', '/app/meals'],
+            icon: UtensilsCrossed,
+            keywords: 'meal lunch dinner breakfast মিল খাবার',
+          },
+          {
+            id: 'bazar',
+            labelBn: 'বাজার',
+            labelEn: 'Bazar',
+            to: `/app/bazar${messQuery}`,
+            matchPrefixes: ['/app/bazar', '/app/shopping-list'],
+            icon: ShoppingBasket,
+            keywords: 'bazar market expense shopping বাজার খরচ',
+          },
+          {
+            id: 'hisab',
+            labelBn: 'হিসাব',
+            labelEn: 'Hisab',
+            to: `/app/hisab${messQuery}`,
+            matchPrefixes: ['/app/hisab'],
+            icon: Calculator,
+            keywords: 'hisab rate balance calculation হিসাব রেট জমা',
+          },
+          {
+            id: 'more',
+            labelBn: 'আরও',
+            labelEn: 'More',
+            to: `/app/more${messQuery}`,
+            matchPrefixes: ['/app/more'],
+            icon: LayoutGrid,
+            keywords: 'more all tools services আরও সেবা মেনু',
+          },
+        ],
+      },
+      {
+        id: 'manage',
+        labelBn: 'মেস পরিচালনা',
+        labelEn: 'Management',
+        items: [
+          {
+            id: 'members',
+            labelBn: 'সদস্য',
+            labelEn: 'Members',
+            to: `/app/members${messQuery}`,
+            matchPrefixes: ['/app/members'],
+            icon: Users,
+            requiresMess: true,
+            keywords: 'members people join exit সদস্য মেম্বার',
+          },
+          {
+            id: 'rooms',
+            labelBn: 'রুম ও সিট',
+            labelEn: 'Rooms & Beds',
+            to: `/app/rooms${messQuery}`,
+            matchPrefixes: ['/app/rooms'],
+            icon: BedDouble,
+            requiresMess: true,
+            keywords: 'room bed seat রুম সিট',
+          },
+          {
+            id: 'duty',
+            labelBn: 'ডিউটি রোস্টার',
+            labelEn: 'Duty Roster',
+            to: `/app/duty${messQuery}`,
+            matchPrefixes: ['/app/duty'],
+            icon: CalendarClock,
+            requiresMess: true,
+            keywords: 'duty roster turn বুকিং ডিউটি',
+          },
+          {
+            id: 'inventory',
+            labelBn: 'ইনভেন্টরি',
+            labelEn: 'Inventory',
+            to: `/app/inventory${messQuery}`,
+            matchPrefixes: ['/app/inventory'],
+            icon: Package,
+            requiresMess: true,
+            keywords: 'inventory stock rice oil ইনভেন্টরি স্টক',
+          },
+          {
+            id: 'settings',
+            labelBn: 'সেটিংস',
+            labelEn: 'Settings',
+            to: `/app/settings${messQuery}`,
+            matchPrefixes: ['/app/settings', '/app/meal-settings', '/app/bazar-settings'],
+            icon: Settings,
+            keywords: 'settings theme language সেটিংস ভাষা ডার্ক',
+          },
+        ],
+      },
+      {
+        id: 'community',
+        labelBn: 'কমিউনিটি',
+        labelEn: 'Community',
+        items: [
+          {
+            id: 'feed',
+            labelBn: 'মেস ফিড',
+            labelEn: 'Feed',
+            to: `/app/feed${messQuery}`,
+            matchPrefixes: ['/app/feed'],
+            icon: Compass,
+            keywords: 'feed seat post community ফিড সিট পোস্ট',
+          },
+          {
+            id: 'chat',
+            labelBn: 'চ্যাট',
+            labelEn: 'Chat',
+            to: `/app/chat${messQuery}`,
+            matchPrefixes: ['/app/chat'],
+            icon: MessageCircle,
+            requiresMess: true,
+            keywords: 'chat message group চ্যাট মেসেজ',
+          },
+          {
+            id: 'polls',
+            labelBn: 'ভোট',
+            labelEn: 'Polls',
+            to: `/app/polls${messQuery}`,
+            matchPrefixes: ['/app/polls'],
+            icon: Vote,
+            requiresMess: true,
+            keywords: 'poll vote election ভোট নির্বাচন',
+          },
+          {
+            id: 'complaints',
+            labelBn: 'অভিযোগ',
+            labelEn: 'Complaints',
+            to: `/app/complaints${messQuery}`,
+            matchPrefixes: ['/app/complaints'],
+            icon: MessageSquareWarning,
+            requiresMess: true,
+            keywords: 'complaint issue repair অভিযোগ সমস্যা',
+          },
+          {
+            id: 'notices',
+            labelBn: 'নোটিশ',
+            labelEn: 'Notices',
+            to: `/app/notices${messQuery}`,
+            matchPrefixes: ['/app/notices'],
+            icon: Megaphone,
+            requiresMess: true,
+            keywords: 'notice announcement নোটিশ ঘোষণা',
+          },
+        ],
+      },
+      {
+        id: 'reports',
+        labelBn: 'রিপোর্ট ও ইতিহাস',
+        labelEn: 'Reports & History',
+        items: [
+          {
+            id: 'report',
+            labelBn: 'রিপোর্ট',
+            labelEn: 'Report',
+            to: `/app/report${messQuery}`,
+            matchPrefixes: ['/app/report'],
+            icon: FileText,
+            requiresMess: true,
+            keywords: 'report pdf share রিপোর্ট পিডিএফ',
+          },
+          {
+            id: 'comparison',
+            labelBn: 'তুলনা',
+            labelEn: 'Compare',
+            to: `/app/comparison${messQuery}`,
+            matchPrefixes: ['/app/comparison'],
+            icon: BarChart3,
+            requiresMess: true,
+            keywords: 'compare month analytics তুলনা',
+          },
+          {
+            id: 'settle',
+            labelBn: 'মিটমাট',
+            labelEn: 'Settle Up',
+            to: `/app/settle-up${messQuery}`,
+            matchPrefixes: ['/app/settle-up'],
+            icon: Scale,
+            requiresMess: true,
+            keywords: 'settle due balance মিটমাট বাকি',
+          },
+          {
+            id: 'history',
+            labelBn: 'পারফরম্যান্স ও ইতিহাস',
+            labelEn: 'Performance & History',
+            to: `/app/my-history`,
+            matchPrefixes: ['/app/my-history', '/app/history', '/app/archive'],
+            icon: History,
+            keywords: 'history performance past mess ইতিহাস পারফরম্যান্স',
+          },
+        ],
+      },
+    ],
+    [messQuery]
+  );
+
+  const flatSearchItems = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    const visible = groups.flatMap((g) =>
+      g.items
+        .filter((i) => !i.requiresMess || Boolean(selectedMess))
+        .map((i) => ({ ...i, groupLabel: lang === 'en' ? g.labelEn : g.labelBn }))
+    );
+    if (!q) return visible.slice(0, 8);
+    return visible.filter((item) =>
+      `${item.labelBn} ${item.labelEn} ${item.keywords ?? ''} ${item.groupLabel}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [groups, searchText, selectedMess, lang]);
+
+  // Close popovers on outside click or Escape
+  useEffect(() => {
+    if (!switcherOpen && !menuOpen && !searchFocused) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (switcherRef.current && !switcherRef.current.contains(target)) setSwitcherOpen(false);
+      if (menuRef.current && !menuRef.current.contains(target)) setMenuOpen(false);
+      if (searchRef.current && !searchRef.current.contains(target)) setSearchFocused(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSwitcherOpen(false);
+        setMenuOpen(false);
+        setSearchFocused(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [switcherOpen, menuOpen, searchFocused]);
 
   const isActiveItem = (item: SidebarItem) => {
     if (item.id === 'home') return path === '/app' || path === '/app/home';
     return item.matchPrefixes.some((p) => path === p || path.startsWith(`${p}/`));
   };
 
+  const displayName =
+    profile?.name ||
+    user?.displayName ||
+    user?.email?.split('@')[0] ||
+    bi('বন্ধু', 'Friend');
+  const displayEmail = profile?.email || user?.email || '';
+  const photoURL = !avatarLoadError
+    ? profile?.photoURL || user?.photoURL || undefined
+    : undefined;
+  const initialLetter = displayName.trim().slice(0, 1).toUpperCase() || 'M';
+  const pageTitle = getPageTitle(path, bi);
+
+  const executeLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    setMenuOpen(false);
+    setLogoutWarnOpen(false);
+    try {
+      await logout();
+      navigate('/login', { replace: true });
+    } finally {
+      setLoggingOut(false);
+    }
+  };
+
+  const handleLogoutClick = () => {
+    setMenuOpen(false);
+    if (pendingCount > 0) {
+      setLogoutWarnOpen(true);
+      return;
+    }
+    void executeLogout();
+  };
+
   return (
-    <div className="lg:flex lg:min-h-screen w-full bg-[#F7F8F5] dark:bg-[#0D1612]">
-      {/* Unified Desktop Left Sidebar (hidden on mobile <lg so mobile pages keep native layout) */}
+    <div className="lg:flex lg:min-h-[calc(100dvh-var(--env-bar-height))] w-full bg-[#F7F8F5] dark:bg-[#0E1512] text-[#14201A] dark:text-[#EDF3EF]">
+      {/* Unified Desktop Left Sidebar */}
       <aside
         aria-label={bi('সাইডবার মেনু', 'Sidebar navigation')}
-        className="hidden lg:flex lg:flex-col w-60 xl:w-64 shrink-0 bg-white dark:bg-[#131F19] border-r border-[#E3E9E4] dark:border-[#24372D]"
+        className="hidden lg:flex lg:flex-col w-[252px] xl:w-[264px] shrink-0 bg-white dark:bg-[#131F19] border-r border-[#E3E9E4] dark:border-[#24372D]"
       >
-        <div className="sticky top-[var(--env-bar-height)] flex flex-col max-h-[calc(100vh-var(--env-bar-height))] overflow-y-auto p-3.5 gap-4">
-          {/* Brand + Active Mess (plain, never old-mess switcher) */}
-          <div className="space-y-2.5 pb-3 border-b border-[#E3E9E4] dark:border-[#24372D]">
+        <div className="sticky top-[var(--env-bar-height)] flex flex-col h-[calc(100dvh-var(--env-bar-height))] overflow-hidden">
+          {/* 1. Brand Logo */}
+          <div className="h-16 px-4 border-b border-[#E3E9E4] dark:border-[#24372D] flex items-center shrink-0">
             <button
               type="button"
               onClick={() => navigate(`/app${messQuery}`)}
-              className="w-full flex items-center gap-2.5 text-left px-1.5 py-1 rounded-xl hover:bg-[#F7F8F5] dark:hover:bg-[#1B2B23] transition-colors cursor-pointer"
+              className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5D3B] rounded-xl cursor-pointer"
             >
-              <span className="w-9 h-9 rounded-xl bg-[#0B5D3B] text-white flex items-center justify-center shadow-sm shrink-0">
-                <Building2 className="w-4.5 h-4.5" strokeWidth={2.2} />
-              </span>
-              <div className="min-w-0">
-                <div className="text-sm font-extrabold text-[#14201A] dark:text-[#F0F5F2] leading-tight truncate">
-                  {bi('মেস ম্যানেজার', 'Mess Manager')}
-                </div>
-                <div className="text-[11px] font-medium text-[#5B6B62] dark:text-[#9CB0A5] truncate">
-                  {selectedMess
-                    ? selectedMess.name
-                    : bi('স্বচ্ছ হিসাব', 'Clear accounts')}
-                </div>
-              </div>
+              <BrandLogo size="sm" />
             </button>
           </div>
 
-          {/* Primary Tabs */}
-          <nav className="space-y-1">
-            {primaryItems.map((item) => {
-              const Icon = item.icon;
-              const active = isActiveItem(item);
+          {/* 2. Mess Switcher (Active Mess + History-Only Past Messes) */}
+          <div ref={switcherRef} className="relative px-3 pt-3 pb-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSwitcherOpen((prev) => !prev)}
+              aria-expanded={switcherOpen}
+              className="w-full px-3 py-2.5 rounded-xl bg-[#F7F8F5] dark:bg-[#1B2B23] hover:bg-[#EAF4EE] dark:hover:bg-[#1C3A2C] border border-[#E3E9E4] dark:border-[#24372D] flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+            >
+              <div className="min-w-0">
+                <div className="text-[13px] font-bold text-[#14201A] dark:text-[#EDF3EF] truncate">
+                  {selectedMess ? selectedMess.name : bi('কোনো সক্রিয় মেস নেই', 'No active mess')}
+                </div>
+                <div className="text-[11px] font-medium text-[#5B6B62] dark:text-[#9CB0A5] truncate tabular-nums">
+                  {selectedMess
+                    ? `${getMembershipRoleLabel(
+                        resolveEffectivePeriodRole(selectedMess.myRole, selectedMess.myIsHelper),
+                        lang
+                      )} · ${bi(`${activeMemberCount} জন`, `${activeMemberCount} members`)}`
+                    : bi('মেস তৈরি বা আমন্ত্রণে যোগ দিন', 'Create or join via invite')}
+                </div>
+              </div>
+              <ChevronDown
+                className={`w-4 h-4 text-[#5B6B62] shrink-0 transition-transform ${
+                  switcherOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {switcherOpen && (
+              <div className="absolute left-3 right-3 top-full mt-1.5 rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft overflow-hidden z-50">
+                {selectedMess && (
+                  <div className="p-2 border-b border-[#E3E9E4] dark:border-[#2A3830]">
+                    <div className="px-2 pb-1 text-[11px] font-semibold text-[#5B6B62] dark:text-[#9CB0A5]">
+                      {bi('বর্তমান সক্রিয় মেস', 'Active mess')}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSwitcherOpen(false);
+                        navigate(`/app${messQuery}`);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl bg-[#EAF4EE] dark:bg-[#0B3D2A] text-left flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <span className="text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7] truncate">
+                        {selectedMess.name}
+                      </span>
+                      <span className="text-[11px] font-semibold text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0">
+                        {bi('সক্রিয়', 'Active')}
+                      </span>
+                    </button>
+                  </div>
+                )}
+
+                <div className="p-2 max-h-56 overflow-y-auto no-scrollbar">
+                  <div className="px-2 pb-1 text-[11px] font-semibold text-[#5B6B62] dark:text-[#9CB0A5]">
+                    {bi('পূর্বের মেস (শুধু ইতিহাস)', 'Past messes (History only)')}
+                  </div>
+                  {pastMesses.length > 0 ? (
+                    <div className="space-y-1">
+                      {pastMesses.map((pm) => (
+                        <button
+                          key={pm.messId}
+                          type="button"
+                          onClick={() => {
+                            setSwitcherOpen(false);
+                            navigate(
+                              pm.periodId
+                                ? `/app/archive/${pm.messId}?period=${pm.periodId}`
+                                : `/app/archive/${pm.messId}`
+                            );
+                          }}
+                          className="w-full px-2.5 py-2 rounded-xl hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23] text-left flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[#14201A] dark:text-[#EDF3EF] truncate">
+                              {pm.messName}
+                            </div>
+                            <div className="text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] tabular-nums">
+                              {bi('শুধু ইতিহাস', 'History only')}
+                              {pm.count > 1 ? ` · ${bi(`${pm.count} মেয়াদ`, `${pm.count} stays`)}` : ''}
+                            </div>
+                          </div>
+                          <ChevronRight className="w-3.5 h-3.5 text-[#5B6B62] shrink-0" />
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="px-2 py-2 text-xs text-[#5B6B62] dark:text-[#9CB0A5]">
+                      {bi('কোনো পূর্বের মেস নেই', 'No past messes')}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 3. Grouped Nav (scrollable, scrollbar hidden) */}
+          <nav className="flex-1 overflow-y-auto no-scrollbar px-3 py-2 space-y-4">
+            {groups.map((group) => {
+              const visibleItems = group.items.filter(
+                (item) => !item.requiresMess || Boolean(selectedMess)
+              );
+              if (visibleItems.length === 0) return null;
               return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => navigate(item.to)}
-                  aria-current={active ? 'page' : undefined}
-                  className={`w-full min-h-[42px] px-3 rounded-xl flex items-center justify-between text-sm font-semibold transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-[#EAF4EE] dark:bg-[#1C3A2C] text-[#0B5D3B] dark:text-[#6EE7B7]'
-                      : 'text-[#5B6B62] dark:text-[#9CB0A5] hover:bg-[#F7F8F5] dark:hover:bg-[#1B2B23] hover:text-[#14201A] dark:hover:text-white'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <Icon className="w-4.5 h-4.5 shrink-0" strokeWidth={active ? 2.3 : 1.9} />
-                    <span className="truncate">{lang === 'en' ? item.labelEn : item.labelBn}</span>
-                  </span>
-                  {active && <span className="w-1.5 h-1.5 rounded-full bg-[#0B5D3B] dark:bg-[#34D399]" />}
-                </button>
+                <div key={group.id} className="space-y-1">
+                  <div className="px-3 pb-0.5 text-[11px] font-semibold text-[#5B6B62] dark:text-[#8DA297]">
+                    {lang === 'en' ? group.labelEn : group.labelBn}
+                  </div>
+                  {visibleItems.map((item) => {
+                    const Icon = item.icon;
+                    const active = isActiveItem(item);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => navigate(item.to)}
+                        aria-current={active ? 'page' : undefined}
+                        className={`w-full min-h-[38px] px-3 rounded-xl flex items-center gap-2.5 text-[13.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                          active
+                            ? 'bg-[#EAF4EE] dark:bg-[#0B3D2A] text-[#0B5D3B] dark:text-[#6EE7B7]'
+                            : 'text-[#5B6B62] dark:text-[#A7B8AE] hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23] hover:text-[#14201A] dark:hover:text-[#EDF3EF]'
+                        }`}
+                      >
+                        <Icon className="w-[18px] h-[18px] shrink-0" strokeWidth={active ? 2.2 : 1.85} />
+                        <span className="truncate">{lang === 'en' ? item.labelEn : item.labelBn}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               );
             })}
           </nav>
 
-          {/* Secondary App Shortcuts */}
-          <div className="pt-3 border-t border-[#E3E9E4] dark:border-[#24372D] space-y-1">
-            <div className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#5B6B62]/80 dark:text-[#9CB0A5]/80">
-              {bi('দ্রুত নেভিগেশন', 'Quick access')}
-            </div>
-            {sectionItems
-              .filter((item) => !item.requiresMess || Boolean(selectedMess))
-              .map((item) => {
-                const Icon = item.icon;
-                const active = isActiveItem(item);
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => navigate(item.to)}
-                    aria-current={active ? 'page' : undefined}
-                    className={`w-full min-h-[38px] px-3 rounded-xl flex items-center justify-between text-[13px] font-semibold transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-[#EAF4EE] dark:bg-[#1C3A2C] text-[#0B5D3B] dark:text-[#6EE7B7]'
-                        : 'text-[#5B6B62] dark:text-[#9CB0A5] hover:bg-[#F7F8F5] dark:hover:bg-[#1B2B23] hover:text-[#14201A] dark:hover:text-white'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <Icon className="w-4 h-4 shrink-0" strokeWidth={active ? 2.2 : 1.85} />
-                      <span className="truncate">{lang === 'en' ? item.labelEn : item.labelBn}</span>
-                    </span>
-                    {active && <span className="w-1.5 h-1.5 rounded-full bg-[#0B5D3B] dark:bg-[#34D399]" />}
-                  </button>
-                );
-              })}
+          {/* 4. User Card at Bottom */}
+          <div className="p-3 border-t border-[#E3E9E4] dark:border-[#24372D] shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                navigate(selectedMess ? `/app/my?mess=${selectedMess.id}` : '/app/settings')
+              }
+              className="w-full p-2 rounded-xl hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23] flex items-center gap-2.5 text-left transition-colors cursor-pointer"
+            >
+              {photoURL ? (
+                <img
+                  src={photoURL}
+                  alt={displayName}
+                  referrerPolicy="no-referrer"
+                  onError={() => setAvatarLoadError(true)}
+                  className="w-9 h-9 rounded-full object-cover border border-[#E3E9E4] dark:border-[#2A3830] shrink-0"
+                />
+              ) : (
+                <span className="w-9 h-9 rounded-full bg-[#0B5D3B] text-white font-bold text-sm flex items-center justify-center shrink-0">
+                  {initialLetter}
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="text-[13px] font-bold text-[#14201A] dark:text-[#EDF3EF] truncate">
+                  {displayName}
+                </div>
+                <div className="text-[11px] font-medium text-[#5B6B62] dark:text-[#9CB0A5] truncate">
+                  {displayEmail || bi('প্রোফাইল ও সেটিংস', 'Profile & settings')}
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-[#5B6B62] shrink-0" />
+            </button>
           </div>
         </div>
       </aside>
 
-      {/* Main Page Area */}
-      <div className="flex-1 min-w-0 w-full">{children}</div>
+      {/* Right Workspace Column: Unified Desktop Header + Main Content */}
+      <div className="flex-1 min-w-0 w-full flex flex-col">
+        {/* Unified Desktop Top Header */}
+        <header className="hidden lg:flex sticky top-[var(--env-bar-height)] z-40 h-16 bg-white/95 dark:bg-[#131F19]/95 backdrop-blur-sm border-b border-[#E3E9E4] dark:border-[#24372D] items-center">
+          <div className="w-full max-w-[1280px] mx-auto px-6 xl:px-8 flex items-center justify-between gap-6">
+            {/* Left: Page Title + Mess Context */}
+            <div className="min-w-0 shrink-0 max-w-[300px]">
+              <div className="text-[16px] font-bold text-[#14201A] dark:text-[#EDF3EF] leading-tight truncate">
+                {pageTitle}
+              </div>
+              {selectedMess && (
+                <div className="text-[11.5px] font-medium text-[#5B6B62] dark:text-[#9CB0A5] truncate">
+                  {selectedMess.name}
+                  {selectedMess.area ? ` · ${selectedMess.area}` : ''}
+                </div>
+              )}
+            </div>
+
+            {/* Center: Working Quick Search */}
+            <div ref={searchRef} className="relative flex-1 max-w-md">
+              <Search className="w-4 h-4 text-[#5B6B62] dark:text-[#9CB0A5] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={searchText}
+                onFocus={() => setSearchFocused(true)}
+                onChange={(e) => {
+                  setSearchText(e.target.value);
+                  setSearchFocused(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && flatSearchItems.length > 0) {
+                    navigate(flatSearchItems[0].to);
+                    setSearchText('');
+                    setSearchFocused(false);
+                  }
+                }}
+                placeholder={bi('পেজ বা ফিচার খুঁজুন…', 'Search pages or tools…')}
+                aria-label={bi('পেজ বা ফিচার খুঁজুন', 'Search pages or tools')}
+                className="w-full h-10 pl-10 pr-8 rounded-xl bg-[#F7F8F5] dark:bg-[#1E2A23] border border-[#E3E9E4] dark:border-[#2A3830] text-sm text-[#14201A] dark:text-[#EDF3EF] placeholder:text-[#5B6B62]/80 focus:outline-none focus:border-[#0B5D3B] focus:bg-white dark:focus:bg-[#17211C] transition-colors"
+              />
+              {searchText && (
+                <button
+                  type="button"
+                  onClick={() => setSearchText('')}
+                  aria-label={bi('মুছুন', 'Clear')}
+                  className="w-6 h-6 rounded-full hover:bg-[#E3E9E4] dark:hover:bg-[#2A3830] text-[#5B6B62] flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              {searchFocused && (
+                <div className="absolute left-0 right-0 top-full mt-1.5 rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft overflow-hidden z-50 p-1.5 max-h-80 overflow-y-auto no-scrollbar">
+                  {flatSearchItems.length > 0 ? (
+                    flatSearchItems.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <button
+                          key={`${item.id}-${item.to}`}
+                          type="button"
+                          onClick={() => {
+                            navigate(item.to);
+                            setSearchText('');
+                            setSearchFocused(false);
+                          }}
+                          className="w-full px-3 py-2 rounded-xl hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23] flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2.5 min-w-0">
+                            <Icon className="w-4 h-4 text-[#0B5D3B] dark:text-[#2FA36B] shrink-0" />
+                            <span className="text-sm font-semibold text-[#14201A] dark:text-[#EDF3EF] truncate">
+                              {lang === 'en' ? item.labelEn : item.labelBn}
+                            </span>
+                          </span>
+                          <span className="text-[11px] font-medium text-[#5B6B62] dark:text-[#9CB0A5] whitespace-nowrap shrink-0">
+                            {item.groupLabel}
+                          </span>
+                        </button>
+                      );
+                    })
+                  ) : (
+                    <div className="px-3 py-4 text-center text-xs font-medium text-[#5B6B62] dark:text-[#9CB0A5]">
+                      {bi('কোনো মিল পাওয়া যায়নি', 'No matching page found')}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Right: Pending Sync, Notice, Notifications, Profile Menu */}
+            <div className="flex items-center gap-2 shrink-0">
+              {pendingCount > 0 && (
+                <span
+                  title={bi(
+                    `${pendingCount}টি এন্ট্রি sync বাকি`,
+                    `${pendingCount} entries pending sync`
+                  )}
+                  className="inline-flex items-center gap-1 rounded-xl bg-[#FFF7ED] border border-[#F97316]/30 text-[#C2410C] px-2.5 py-1.5 text-xs font-bold tabular-nums whitespace-nowrap shrink-0"
+                >
+                  <CloudUpload className={`w-3.5 h-3.5 ${syncing ? 'animate-pulse' : ''}`} />
+                  <span>{pendingCount}</span>
+                </span>
+              )}
+
+              {selectedMess && (
+                <button
+                  type="button"
+                  onClick={() => navigate(`/app/notices${messQuery}`)}
+                  title={bi('নোটিশ বোর্ড', 'Notice board')}
+                  aria-label={bi('নোটিশ বোর্ড', 'Notice board')}
+                  className="w-10 h-10 rounded-xl border border-[#E3E9E4] dark:border-[#2A3830] hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A] text-[#5B6B62] hover:text-[#0B5D3B] dark:text-[#A7B8AE] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                >
+                  <Megaphone className="w-4.5 h-4.5" />
+                </button>
+              )}
+
+              <NotificationBell />
+
+              {/* Profile Avatar Dropdown */}
+              <div ref={menuRef} className="relative">
+                <button
+                  type="button"
+                  aria-label={bi('প্রোফাইল মেনু', 'Profile menu')}
+                  aria-expanded={menuOpen}
+                  aria-haspopup="menu"
+                  onClick={() => setMenuOpen((prev) => !prev)}
+                  className="min-h-[40px] pl-1 pr-2.5 rounded-full hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23] flex items-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5D3B]"
+                >
+                  {photoURL ? (
+                    <img
+                      src={photoURL}
+                      alt={displayName}
+                      referrerPolicy="no-referrer"
+                      onError={() => setAvatarLoadError(true)}
+                      className="w-8 h-8 rounded-full object-cover border border-[#E3E9E4] dark:border-[#2A3830] shrink-0"
+                    />
+                  ) : (
+                    <span className="w-8 h-8 rounded-full bg-[#0B5D3B] text-white font-bold text-xs flex items-center justify-center shrink-0">
+                      {initialLetter}
+                    </span>
+                  )}
+                  <ChevronDown className="w-3.5 h-3.5 text-[#5B6B62] shrink-0" />
+                </button>
+
+                {menuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 mt-2 w-72 rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft overflow-hidden z-50"
+                  >
+                    <div className="px-4 py-3.5 bg-[#F7F8F5] dark:bg-[#1E2A23] border-b border-[#E3E9E4] dark:border-[#2A3830]">
+                      <div className="text-sm font-bold text-[#14201A] dark:text-[#EDF3EF] truncate">
+                        {displayName}
+                      </div>
+                      {displayEmail && (
+                        <div className="text-xs text-[#5B6B62] dark:text-[#9CB0A5] truncate mt-0.5">
+                          {displayEmail}
+                        </div>
+                      )}
+                      {selectedMess && (
+                        <div className="mt-2 pt-2 border-t border-[#E3E9E4] dark:border-[#2A3830] flex items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-[#0B5D3B] dark:text-[#6EE7B7] truncate">
+                            {selectedMess.name}
+                          </span>
+                          <span className="text-[#5B6B62] dark:text-[#9CB0A5] whitespace-nowrap shrink-0">
+                            {getMembershipRoleLabel(
+                              resolveEffectivePeriodRole(
+                                selectedMess.myRole,
+                                selectedMess.myIsHelper
+                              ),
+                              lang
+                            )}
+                          </span>
+                        </div>
+                      )}
+                      {selectedMess?.myJoinDate && (
+                        <div className="mt-1 text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] tabular-nums">
+                          {bi('যোগদান:', 'Joined:')} {formatDisplayDate(selectedMess.myJoinDate, lang)}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="p-1.5 space-y-0.5">
+                      {selectedMess && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            navigate(`/app/my?mess=${selectedMess.id}`);
+                          }}
+                          className="w-full min-h-[40px] px-3 rounded-xl text-left text-sm font-semibold text-[#14201A] dark:text-[#EDF3EF] hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A] hover:text-[#0B5D3B] flex items-center gap-2.5 transition-colors cursor-pointer"
+                        >
+                          <User className="w-4 h-4 shrink-0 text-[#0B5D3B] dark:text-[#2FA36B]" />
+                          <span>{bi('আমার স্ক্রিন', 'My Dashboard')}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          navigate(selectedMess ? `/app/settings?mess=${selectedMess.id}` : '/app/settings');
+                        }}
+                        className="w-full min-h-[40px] px-3 rounded-xl text-left text-sm font-semibold text-[#14201A] dark:text-[#EDF3EF] hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A] hover:text-[#0B5D3B] flex items-center gap-2.5 transition-colors cursor-pointer"
+                      >
+                        <Settings className="w-4 h-4 shrink-0 text-[#0B5D3B] dark:text-[#2FA36B]" />
+                        <span>{t('settings.title')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          setPasswordModalOpen(true);
+                        }}
+                        className="w-full min-h-[40px] px-3 rounded-xl text-left text-sm font-semibold text-[#14201A] dark:text-[#EDF3EF] hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A] hover:text-[#0B5D3B] flex items-center gap-2.5 transition-colors cursor-pointer"
+                      >
+                        <KeyRound className="w-4 h-4 shrink-0 text-[#0B5D3B] dark:text-[#2FA36B]" />
+                        <span>
+                          {hasPasswordProvider
+                            ? bi('পাসওয়ার্ড বদলান', 'Change password')
+                            : bi('পাসওয়ার্ড সেট করুন', 'Set password')}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={loggingOut}
+                        onClick={handleLogoutClick}
+                        className="w-full min-h-[40px] px-3 rounded-xl text-left text-sm font-semibold text-[#DC2626] hover:bg-[#FEF2F2] flex items-center gap-2.5 transition-colors cursor-pointer disabled:opacity-60"
+                      >
+                        <LogOut className="w-4 h-4 shrink-0" />
+                        <span>{bi('লগআউট', 'Log out')}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </header>
+
+        {/* Main Page Area */}
+        <div className="flex-1 min-w-0 w-full">{children}</div>
+      </div>
+
+      {/* Shared Modals for Desktop Top Bar */}
+      <PasswordModal open={passwordModalOpen} onClose={() => setPasswordModalOpen(false)} />
+      <LogoutPendingModal
+        open={logoutWarnOpen}
+        pendingCount={pendingCount}
+        loggingOut={loggingOut}
+        onStay={() => setLogoutWarnOpen(false)}
+        onConfirmLogout={() => void executeLogout()}
+      />
     </div>
   );
 };

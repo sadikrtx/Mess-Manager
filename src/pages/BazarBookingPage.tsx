@@ -530,7 +530,7 @@ export const BazarBookingPage: React.FC = () => {
   if (!authReady || messesLoading) {
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
-        <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
+        <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
           <div className="h-6 w-36 rounded-lg bg-[#EAF4EE] animate-pulse" />
         </header>
       </div>
@@ -943,8 +943,8 @@ export const BazarBookingPage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
       {/* Top Sticky Header */}
-      <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4]">
-        <div className="max-w-3xl mx-auto h-full px-4 flex items-center justify-between gap-2">
+      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4]">
+        <div className="max-w-[1280px] mx-auto h-full px-4 flex items-center justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -978,7 +978,7 @@ export const BazarBookingPage: React.FC = () => {
       </header>
       <OfflineBanner />
 
-      <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-5 space-y-4">
+      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 py-5 space-y-4">
         {/* Month Selector (Current + Next Mess-Month) + Manager Auto-Fill Action */}
         <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">

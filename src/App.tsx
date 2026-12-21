@@ -481,7 +481,9 @@ export default function App() {
                   path="/app"
                   element={
                     <UserAccountGuard>
-                      <AppShellPage />
+                      <DesktopSidebarShell>
+                        <AppShellPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -489,7 +491,9 @@ export default function App() {
                   path="/app/:tab"
                   element={
                     <UserAccountGuard>
-                      <AppShellPage />
+                      <DesktopSidebarShell>
+                        <AppShellPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />

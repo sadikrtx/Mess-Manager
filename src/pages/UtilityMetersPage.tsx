@@ -538,8 +538,8 @@ export const UtilityMetersPage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] dark:bg-[#0D1611] pb-16">
       {/* Header */}
-      <header className="sticky top-[var(--env-bar-height)] z-20 bg-[#063D27] text-white border-b border-white/10">
-        <div className="max-w-5xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
+      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-20 bg-[#063D27] text-white border-b border-white/10">
+        <div className="max-w-[1280px] mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -570,7 +570,7 @@ export const UtilityMetersPage: React.FC = () => {
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 py-5 space-y-5">
+      <main className="max-w-[1280px] mx-auto px-4 py-5 space-y-5">
         {/* Meter Type Tabs */}
         <section className="grid grid-cols-3 gap-2">
           {UTILITY_METER_TYPES.map((t) => {

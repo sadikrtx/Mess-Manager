@@ -941,101 +941,103 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* Top Segmented Tabs: মিল বোর্ড / অনুরোধ / মিল জরিপ */}
-      <nav
-        aria-label={bi('মিল বিভাগ', 'Meal sections')}
-        className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-1.5 grid grid-cols-3 gap-1"
-      >
-        <button
-          type="button"
-          onClick={() => setActiveView('board')}
-          className={`min-h-[44px] px-1.5 sm:px-2.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
-            activeView === 'board'
-              ? 'bg-[#0B5D3B] text-white'
-              : 'text-[#5B6B62] hover:bg-[#F7F8F5] hover:text-[#14201A]'
-          }`}
+      {/* Top Segmented Tabs + Standing Plan / Leave Toolbar */}
+      <div className="flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-4">
+        <nav
+          aria-label={bi('মিল বিভাগ', 'Meal sections')}
+          className="lg:flex-1 lg:max-w-md rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-1.5 grid grid-cols-3 gap-1"
         >
-          <UtensilsCrossed className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-          <span className="truncate">{bi('মিল বোর্ড', 'Board')}</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => setActiveView('board')}
+            className={`min-h-[44px] px-1.5 sm:px-2.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
+              activeView === 'board'
+                ? 'bg-[#0B5D3B] text-white'
+                : 'text-[#5B6B62] hover:bg-[#F7F8F5] hover:text-[#14201A]'
+            }`}
+          >
+            <UtensilsCrossed className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span className="truncate">{bi('মিল বোর্ড', 'Board')}</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveView('requests')}
-          className={`min-h-[44px] px-1.5 sm:px-2.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
-            activeView === 'requests'
-              ? 'bg-[#0B5D3B] text-white'
-              : 'text-[#5B6B62] hover:bg-[#F7F8F5] hover:text-[#14201A]'
-          }`}
-        >
-          <Inbox className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-          <span className="truncate">{bi('অনুরোধ', 'Requests')}</span>
-          {pendingRequestsCount > 0 && (
-            <span
-              className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums shrink-0 ${
-                activeView === 'requests'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-[#FFF7ED] text-[#F97316]'
-              }`}
+          <button
+            type="button"
+            onClick={() => setActiveView('requests')}
+            className={`min-h-[44px] px-1.5 sm:px-2.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
+              activeView === 'requests'
+                ? 'bg-[#0B5D3B] text-white'
+                : 'text-[#5B6B62] hover:bg-[#F7F8F5] hover:text-[#14201A]'
+            }`}
+          >
+            <Inbox className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span className="truncate">{bi('অনুরোধ', 'Requests')}</span>
+            {pendingRequestsCount > 0 && (
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums shrink-0 ${
+                  activeView === 'requests'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-[#FFF7ED] text-[#F97316]'
+                }`}
+              >
+                {pendingRequestsCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveView('survey')}
+            className={`min-h-[44px] px-1.5 sm:px-2.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
+              activeView === 'survey'
+                ? 'bg-[#0B5D3B] text-white'
+                : 'text-[#5B6B62] hover:bg-[#F7F8F5] hover:text-[#14201A]'
+            }`}
+          >
+            <ClipboardCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span className="truncate">{bi('মিল জরিপ', 'Survey')}</span>
+            {unansweredActiveSurvey && (
+              <span
+                aria-label={bi('উত্তর বাকি', 'Reply pending')}
+                className="w-2 h-2 rounded-full bg-[#F97316] shrink-0"
+              />
+            )}
+          </button>
+        </nav>
+
+        {/* Prompt 23: standing plan + leave entries */}
+        {myMember && myMember.status === 'active' && (
+          <div className="grid grid-cols-2 lg:flex gap-2 lg:ml-auto lg:shrink-0">
+            <button
+              type="button"
+              onClick={() => setPlanSheetMemberId(myMember.id)}
+              className="min-h-[44px] lg:min-h-[46px] px-3.5 rounded-2xl bg-white border border-[#E3E9E4] shadow-soft font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap text-[#0B5D3B] hover:border-[#0B5D3B]/40 hover:bg-[#EAF4EE]/40 cursor-pointer"
             >
-              {pendingRequestsCount}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveView('survey')}
-          className={`min-h-[44px] px-1.5 sm:px-2.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
-            activeView === 'survey'
-              ? 'bg-[#0B5D3B] text-white'
-              : 'text-[#5B6B62] hover:bg-[#F7F8F5] hover:text-[#14201A]'
-          }`}
-        >
-          <ClipboardCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-          <span className="truncate">{bi('মিল জরিপ', 'Survey')}</span>
-          {unansweredActiveSurvey && (
-            <span
-              aria-label={bi('উত্তর বাকি', 'Reply pending')}
-              className="w-2 h-2 rounded-full bg-[#F97316] shrink-0"
-            />
-          )}
-        </button>
-      </nav>
-
-      {/* Prompt 23: standing plan + leave entries */}
-      {myMember && myMember.status === 'active' && (
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => setPlanSheetMemberId(myMember.id)}
-            className="min-h-[44px] sm:min-h-[48px] px-2.5 sm:px-3 rounded-2xl bg-white border border-[#E3E9E4] shadow-soft font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap text-[#0B5D3B] hover:border-[#0B5D3B]/40 hover:bg-[#EAF4EE]/40 cursor-pointer"
-          >
-            <CalendarRange className="w-4 h-4 shrink-0" />
-            <span className="truncate">{bi('নিয়মিত প্ল্যান', 'Standing plan')}</span>
-            {mess.myRole === 'manager' &&
-              planLeave.plans.some((pl) => pl.status === 'pending') && (
-                <span className="rounded-full bg-[#FFF7ED] text-[#F97316] px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums shrink-0">
-                  {planLeave.plans.filter((pl) => pl.status === 'pending').length}
-                </span>
-              )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setLeaveSheetMemberId(myMember.id)}
-            className="min-h-[44px] sm:min-h-[48px] px-2.5 sm:px-3 rounded-2xl bg-white border border-[#E3E9E4] shadow-soft font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap text-[#C2410C] hover:border-[#F97316]/50 hover:bg-[#FFF7ED]/60 cursor-pointer"
-          >
-            <Calendar className="w-4 h-4 shrink-0" />
-            <span className="truncate">{bi('ছুটি জানান', 'Request leave')}</span>
-            {mess.myRole === 'manager' &&
-              planLeave.leaves.some((lv) => lv.status === 'pending') && (
-                <span className="rounded-full bg-[#FFF7ED] text-[#F97316] px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums shrink-0">
-                  {planLeave.leaves.filter((lv) => lv.status === 'pending').length}
-                </span>
-              )}
-          </button>
-        </div>
-      )}
+              <CalendarRange className="w-4 h-4 shrink-0" />
+              <span className="truncate">{bi('নিয়মিত প্ল্যান', 'Standing plan')}</span>
+              {mess.myRole === 'manager' &&
+                planLeave.plans.some((pl) => pl.status === 'pending') && (
+                  <span className="rounded-full bg-[#FFF7ED] text-[#F97316] px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums shrink-0">
+                    {planLeave.plans.filter((pl) => pl.status === 'pending').length}
+                  </span>
+                )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setLeaveSheetMemberId(myMember.id)}
+              className="min-h-[44px] lg:min-h-[46px] px-3.5 rounded-2xl bg-white border border-[#E3E9E4] shadow-soft font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap text-[#C2410C] hover:border-[#F97316]/50 hover:bg-[#FFF7ED]/60 cursor-pointer"
+            >
+              <Calendar className="w-4 h-4 shrink-0" />
+              <span className="truncate">{bi('ছুটি জানান', 'Request leave')}</span>
+              {mess.myRole === 'manager' &&
+                planLeave.leaves.some((lv) => lv.status === 'pending') && (
+                  <span className="rounded-full bg-[#FFF7ED] text-[#F97316] px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums shrink-0">
+                    {planLeave.leaves.filter((lv) => lv.status === 'pending').length}
+                  </span>
+                )}
+            </button>
+          </div>
+        )}
+      </div>
 
       {activeClosure && (
         <div className="rounded-2xl bg-[#FFF7ED] border border-[#F97316]/35 px-4 py-3 flex items-start gap-2.5 text-xs text-[#9A3412]">
@@ -1103,7 +1105,8 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
           />
         </>
       ) : (
-        <>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className="lg:col-span-4 space-y-4 min-w-0 lg:sticky lg:top-[calc(var(--env-bar-height)+84px)]">
           {unansweredActiveSurvey && (
             <button
               type="button"
@@ -1295,9 +1298,28 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
         </div>
       </section>
 
+      {/* Desktop Month Summary Entry inside sticky left column */}
+      <button
+        type="button"
+        onClick={() => navigate(`/app/meals/month${messQuery}`)}
+        className="hidden lg:flex w-full min-h-[60px] px-4 py-3.5 rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/40 shadow-soft items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+      >
+        <div className="min-w-0">
+          <div className="text-sm font-bold text-[#14201A]">
+            {bi('এই মাসের মিল', 'This month meals')}
+          </div>
+          <div className="mt-0.5 text-xs font-semibold text-[#5B6B62] tabular-nums">
+            {currentMonthRange.label}
+          </div>
+        </div>
+        <ChevronRight className="w-5 h-5 text-[#0B5D3B] shrink-0" />
+      </button>
+          </div>
+
+          <div className="lg:col-span-8 space-y-4 sm:space-y-5 min-w-0">
       {/* 3. My Meals Card ("আমার মিল") */}
       {myMember && myResolved && (
-        <section className="rounded-2xl bg-white border border-[#E3E9E4] border-l-4 border-l-[#0B5D3B] shadow-soft overflow-hidden">
+        <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
           <div className="px-5 py-4 border-b border-[#E3E9E4] flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <UtensilsCrossed className="w-4 h-4 text-[#0B5D3B]" />
@@ -2034,11 +2056,11 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
         )}
       </section>
 
-      {/* 6. Month Summary Entry ("এই মাসের মিল") */}
+      {/* 6. Month Summary Entry ("এই মাসের মিল") — Mobile only (desktop lives in sticky left rail) */}
       <button
         type="button"
         onClick={() => navigate(`/app/meals/month${messQuery}`)}
-        className="w-full min-h-[64px] px-5 py-4 rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/40 shadow-soft flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+        className="lg:hidden w-full min-h-[64px] px-5 py-4 rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/40 shadow-soft flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
       >
         <div className="min-w-0">
           <div className="text-base font-bold text-[#14201A]">
@@ -2050,7 +2072,8 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
         </div>
         <ChevronRight className="w-5 h-5 text-[#0B5D3B] shrink-0" />
       </button>
-        </>
+          </div>
+        </div>
       )}
 
       {/* Prompt 23 sheets */}

@@ -1088,7 +1088,7 @@ export const MessChatPage: React.FC = () => {
             <div className="h-3 w-36 rounded bg-[#F1F5F2] animate-pulse" />
           </div>
         </header>
-        <div className="flex-1 max-w-5xl w-full mx-auto px-4 py-6 space-y-4">
+        <div className="flex-1 max-w-[1280px] w-full mx-auto px-4 py-6 space-y-4">
           <div className="h-14 w-3/4 rounded-2xl bg-white border border-[#E3E9E4] animate-pulse" />
           <div className="h-14 w-2/3 ml-auto rounded-2xl bg-[#EAF4EE] animate-pulse" />
           <div className="h-16 w-4/5 rounded-2xl bg-white border border-[#E3E9E4] animate-pulse" />
@@ -1121,8 +1121,8 @@ export const MessChatPage: React.FC = () => {
   if (!isActiveMember) {
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
-        <header className="sticky top-[var(--env-bar-height)] z-40 h-14 sm:h-16 bg-white border-b border-[#E3E9E4] shrink-0">
-          <div className="max-w-5xl h-full mx-auto px-4 flex items-center justify-between gap-2">
+        <header className="lg:hidden sticky top-[var(--env-bar-height)] z-40 h-14 sm:h-16 bg-white border-b border-[#E3E9E4] shrink-0">
+          <div className="max-w-[1280px] h-full mx-auto px-4 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
@@ -1144,7 +1144,7 @@ export const MessChatPage: React.FC = () => {
             <NotificationBell />
           </div>
         </header>
-        <main className="max-w-5xl w-full mx-auto px-4 py-8">
+        <main className="max-w-[1280px] w-full mx-auto px-4 sm:px-6 xl:px-8 py-8">
           <div className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-6 sm:p-8 text-center space-y-3">
             <span className="w-12 h-12 mx-auto rounded-2xl bg-[#FFFBEB] text-[#D97706] flex items-center justify-center">
               <Lock className="w-6 h-6" />
@@ -1181,10 +1181,10 @@ export const MessChatPage: React.FC = () => {
   }
 
   return (
-    <div className="h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col overflow-hidden">
-      {/* Top Bar */}
-      <header className="z-40 h-14 sm:h-16 bg-white border-b border-[#E3E9E4] shrink-0">
-        <div className="max-w-5xl h-full mx-auto px-3 sm:px-4 flex items-center justify-between gap-2">
+    <div className="h-[calc(100dvh-var(--env-bar-height))] lg:h-[calc(100dvh-var(--env-bar-height)-64px)] bg-[#F7F8F5] dark:bg-[#0B120E] text-[#14201A] flex flex-col overflow-hidden">
+      {/* Top Bar (Mobile/Tablet only — desktop uses DesktopSidebarShell header + two-pane header) */}
+      <header className="lg:hidden z-40 h-14 sm:h-16 bg-white border-b border-[#E3E9E4] shrink-0">
+        <div className="max-w-[1280px] h-full mx-auto px-3 sm:px-4 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             <button
               type="button"
@@ -1230,35 +1230,201 @@ export const MessChatPage: React.FC = () => {
 
       <OfflineBanner />
 
-      {/* Chat Mode Status Banner (Disabled / Manager-only) */}
-      {(!chatSettings.chatEnabled || chatSettings.chatManagerOnly) && (
-        <div className="bg-[#FFFBEB] border-b border-[#D97706]/25 px-4 py-2 shrink-0">
-          <div className="max-w-5xl mx-auto flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#92400E]">
-            <ShieldAlert className="w-4 h-4 text-[#D97706] shrink-0" />
-            <span>
-              {!chatSettings.chatEnabled
-                ? bi(
-                    'ম্যানেজার চ্যাট বন্ধ রেখেছেন — শুধু আগের মেসেজ পড়া যাবে',
-                    'Manager disabled chat — read only'
-                  )
-                : isActiveManager
-                  ? bi(
-                      'ঘোষণা মোড চালু — শুধু আপনি মেসেজ পাঠাতে পারবেন',
-                      'Announcement mode — only managers can send messages'
-                    )
-                  : bi(
-                      'ঘোষণা মোড — এখন শুধু ম্যানেজার লিখতে পারবেন',
-                      'Announcement mode — only managers can write'
-                    )}
-            </span>
+      {/* Desktop Two-Pane Wrapper (List/Info + Thread) */}
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row lg:gap-4 lg:max-w-[1280px] lg:w-full lg:mx-auto lg:px-6 xl:px-8 lg:py-5 overflow-hidden">
+        {/* Desktop Left Pane: Room Info + Pinned + Members */}
+        <aside className="hidden lg:flex lg:flex-col w-80 xl:w-[340px] shrink-0 rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] shadow-soft overflow-hidden">
+          <div className="p-4 border-b border-[#E3E9E4] dark:border-[#24372D] space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-10 h-10 rounded-xl bg-[#EAF4EE] dark:bg-[#1C3A2C] text-[#0B5D3B] dark:text-[#6EE7B7] flex items-center justify-center shrink-0">
+                  <MessageCircle className="w-5 h-5" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-sm font-bold text-[#14201A] dark:text-[#F0F5F2] truncate">
+                    {selectedMess.name}
+                  </h2>
+                  <p className="text-[11px] font-medium text-[#5B6B62] dark:text-[#9CB0A5] tabular-nums truncate">
+                    {totalActiveMembersCount > activeChatCount
+                      ? bi(
+                          `${totalActiveMembersCount} জন (${activeChatCount} চ্যাটে)`,
+                          `${totalActiveMembersCount} (${activeChatCount} in chat)`
+                        )
+                      : bi(`${totalActiveMembersCount} জন সদস্য`, `${totalActiveMembersCount} members`)}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleOpenSettingsModal}
+                aria-label={bi('চ্যাট সেটিংস', 'Chat settings')}
+                title={bi('চ্যাট সেটিংস', 'Chat settings')}
+                className="w-9 h-9 rounded-xl hover:bg-[#F7F8F5] dark:hover:bg-[#1C2D24] text-[#5B6B62] hover:text-[#14201A] flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <Settings className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="rounded-xl bg-[#EAF4EE]/70 dark:bg-[#172B21] px-3 py-2 flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7] truncate">
+                {bi('# সাধারণ-মেস-চ্যাট', '# mess-general')}
+              </span>
+              <span className="text-[10px] font-bold text-[#0B5D3B] dark:text-[#6EE7B7] tabular-nums">
+                {allMessages.length}
+              </span>
+            </div>
           </div>
-        </div>
-      )}
 
-      {/* Sticky Pinned Messages Bar */}
-      {pinnedMessages.length > 0 && (
-        <div className="bg-white border-b border-[#E3E9E4] shrink-0 z-30">
-          <div className="max-w-5xl mx-auto px-3 sm:px-4 py-2">
+          <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar p-3.5 space-y-4">
+            {/* Pinned Messages Section */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between px-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#5B6B62] dark:text-[#9CB0A5] inline-flex items-center gap-1.5">
+                  <Pin className="w-3.5 h-3.5 text-[#0B5D3B]" />
+                  {bi('পিন করা মেসেজ', 'Pinned')}
+                </span>
+                <span className="text-[11px] font-bold text-[#5B6B62] tabular-nums">
+                  {pinnedMessages.length}/{CHAT_CONSTRAINTS.MAX_PINNED}
+                </span>
+              </div>
+              {pinnedMessages.length === 0 ? (
+                <p className="text-xs text-[#5B6B62] dark:text-[#9CB0A5] bg-[#F7F8F5] dark:bg-[#0D1612] rounded-xl px-3 py-2.5">
+                  {bi('এখনো কোনো মেসেজ পিন করা নেই।', 'No pinned messages yet.')}
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {pinnedMessages.map((pm) => (
+                    <button
+                      key={`desk-pin-${pm.id}`}
+                      type="button"
+                      onClick={() => void handleJumpToPinned(pm)}
+                      className="w-full text-left rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372D] hover:border-[#0B5D3B]/45 px-3 py-2 transition-colors cursor-pointer"
+                    >
+                      <div className="text-[11px] font-bold text-[#0B5D3B] truncate">
+                        {pm.senderName}
+                      </div>
+                      <p className="text-xs text-[#14201A] dark:text-[#E2EAE5] line-clamp-2 mt-0.5">
+                        {buildReplySnippet(pm)}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Active Members Directory */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between px-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#5B6B62] dark:text-[#9CB0A5]">
+                  {bi('সক্রিয় সদস্য', 'Active Members')}
+                </span>
+                <span className="text-[11px] font-bold text-[#5B6B62] tabular-nums">
+                  {totalActiveMembersCount}
+                </span>
+              </div>
+              <div className="space-y-1">
+                {members
+                  .filter((m) => m.status === 'active')
+                  .map((m) => (
+                    <div
+                      key={`desk-mem-${m.id}`}
+                      className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-xl hover:bg-[#F7F8F5] dark:hover:bg-[#192821] transition-colors"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {m.photoURL ? (
+                          <img
+                            src={m.photoURL}
+                            alt={m.name}
+                            referrerPolicy="no-referrer"
+                            className="w-8 h-8 rounded-full object-cover border border-[#E3E9E4] shrink-0"
+                          />
+                        ) : (
+                          <span className="w-8 h-8 rounded-full bg-[#EAF4EE] text-[#0B5D3B] text-xs font-bold flex items-center justify-center shrink-0">
+                            {getInitials(m.name)}
+                          </span>
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[#14201A] dark:text-[#F0F5F2] truncate">
+                            {m.name}
+                          </div>
+                          {m.isOffline && (
+                            <div className="text-[10px] text-[#5B6B62] truncate">
+                              {bi('অফলাইন সদস্য', 'Offline')}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      {m.role === 'manager' && (
+                        <span className="rounded-md bg-[#FFF7ED] text-[#C2410C] px-1.5 py-0.5 text-[10px] font-bold shrink-0">
+                          {t('role.manager')}
+                        </span>
+                      )}
+                      {m.role !== 'manager' && m.isHelper && (
+                        <span className="rounded-md bg-[#EAF4EE] text-[#0B5D3B] px-1.5 py-0.5 text-[10px] font-bold shrink-0">
+                          {t('role.helper')}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        {/* Right Pane: Thread + Composer */}
+        <section className="flex-1 min-w-0 min-h-0 flex flex-col lg:rounded-2xl lg:bg-white lg:dark:bg-[#131F19] lg:border lg:border-[#E3E9E4] lg:dark:border-[#24372D] lg:shadow-soft overflow-hidden">
+          {/* Desktop Thread Subheader */}
+          <div className="hidden lg:flex items-center justify-between gap-3 px-5 py-3 border-b border-[#E3E9E4] dark:border-[#24372D] shrink-0">
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-[#14201A] dark:text-[#F0F5F2] truncate">
+                {t('more.chat')} · {selectedMess.name}
+              </h2>
+              <p className="text-xs text-[#5B6B62] dark:text-[#9CB0A5] truncate tabular-nums">
+                {!chatSettings.chatEnabled
+                  ? bi('ম্যানেজার চ্যাট বন্ধ রেখেছেন', 'Chat disabled by manager')
+                  : chatSettings.chatManagerOnly
+                    ? bi('ঘোষণা মোড — শুধু ম্যানেজার লিখতে পারবেন', 'Announcement mode — managers only')
+                    : bi('সক্রিয় সদস্যদের গ্রুপ চ্যাট', 'Active members group chat')}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleOpenSettingsModal}
+              className="min-h-[36px] px-3 rounded-xl bg-[#F7F8F5] dark:bg-[#1B2B23] hover:bg-[#EAF4EE] text-xs font-bold text-[#14201A] dark:text-[#F0F5F2] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            >
+              <Settings className="w-3.5 h-3.5" />
+              <span>{bi('সেটিংস', 'Settings')}</span>
+            </button>
+          </div>
+
+          {/* Chat Mode Status Banner (Disabled / Manager-only) */}
+          {(!chatSettings.chatEnabled || chatSettings.chatManagerOnly) && (
+            <div className="bg-[#FFFBEB] border-b border-[#D97706]/25 px-4 py-2 shrink-0">
+              <div className="max-w-[1280px] mx-auto flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#92400E]">
+                <ShieldAlert className="w-4 h-4 text-[#D97706] shrink-0" />
+                <span>
+                  {!chatSettings.chatEnabled
+                    ? bi(
+                        'ম্যানেজার চ্যাট বন্ধ রেখেছেন — শুধু আগের মেসেজ পড়া যাবে',
+                        'Manager disabled chat — read only'
+                      )
+                    : isActiveManager
+                      ? bi(
+                          'ঘোষণা মোড চালু — শুধু আপনি মেসেজ পাঠাতে পারবেন',
+                          'Announcement mode — only managers can send messages'
+                        )
+                      : bi(
+                          'ঘোষণা মোড — এখন শুধু ম্যানেজার লিখতে পারবেন',
+                          'Announcement mode — only managers can write'
+                        )}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Sticky Pinned Messages Bar (mobile/tablet only; desktop shows in left pane) */}
+          {pinnedMessages.length > 0 && (
+            <div className="lg:hidden bg-white border-b border-[#E3E9E4] shrink-0 z-30">
+              <div className="max-w-[1280px] mx-auto px-3 sm:px-4 py-2">
             {!pinnedExpanded ? (
               <div className="flex items-center justify-between gap-2">
                 <button
@@ -1360,7 +1526,7 @@ export const MessChatPage: React.FC = () => {
           onScroll={handleFeedScroll}
           className="flex-1 overflow-y-auto px-3 sm:px-4 py-4"
         >
-          <div className="max-w-5xl mx-auto space-y-2.5">
+          <div className="max-w-3xl lg:max-w-none mx-auto space-y-2.5">
             {/* Older Messages Pagination */}
             {hasMore && (
               <div className="flex justify-center pb-2">
@@ -1817,8 +1983,8 @@ export const MessChatPage: React.FC = () => {
       </div>
 
       {/* Bottom Composer */}
-      <footer className="bg-white border-t border-[#E3E9E4] shrink-0 pb-safe">
-        <div className="max-w-5xl mx-auto px-3 sm:px-4 py-2.5 relative">
+      <footer className="bg-white dark:bg-[#131F19] border-t border-[#E3E9E4] dark:border-[#24372D] shrink-0 pb-safe lg:pb-0">
+        <div className="max-w-3xl lg:max-w-none mx-auto px-3 sm:px-4 py-2.5 relative">
           {/* @Mention Autocomplete Popover */}
           {mentionQuery !== null && filteredMentionCandidates.length > 0 && canSendNow && (
             <div
@@ -1862,7 +2028,7 @@ export const MessChatPage: React.FC = () => {
 
           {/* Reply or Edit Preview Strip */}
           {(replyTo || editingMsg) && (
-            <div className="mb-2 rounded-xl bg-[#F7F8F5] border-l-4 border-[#0B5D3B] px-3 py-2 flex items-center justify-between gap-2">
+            <div className="mb-2 rounded-xl bg-[#EAF4EE] dark:bg-[#172B21] border border-[#0B5D3B]/20 px-3 py-2 flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="text-xs font-bold text-[#0B5D3B]">
                   {editingMsg
@@ -1972,6 +2138,8 @@ export const MessChatPage: React.FC = () => {
           )}
         </div>
       </footer>
+        </section>
+      </div>
 
       {/* Message Action Bottom Sheet */}
       {actionSheetMsg && !actionSheetMsg.deleted && (

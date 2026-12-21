@@ -2666,16 +2666,230 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
         {renderQuickLinks}
       </div>
 
-      {/* Desktop Layout: clean 2-column masonry (max-w-[1200px] via AppShellPage) */}
+      {/* Desktop Layout: Hero Fund Card + 4-Col Stat Row + 2/3-1/3 Grid */}
       <div className="hidden lg:block space-y-5">
         {renderLeftBanner}
-        <div className="grid grid-cols-12 gap-6 items-start">
-          {/* Left Column: Header, আজকের মিল, আজকের মেনু, আমার হিসাব, Quick links */}
-          <div className="col-span-7 space-y-5 min-w-0">
-            {renderMessHeader}
+
+        {/* Hero Fund & Mess Overview Card */}
+        <section className="rounded-2xl bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white p-6 shadow-soft flex items-center justify-between gap-6">
+          <div className="min-w-0 space-y-2.5">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="text-2xl font-bold tracking-tight truncate">{mess.name}</h1>
+              {mess.area && (
+                <span className="inline-flex items-center gap-1 text-sm text-white/80">
+                  <MapPin className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{mess.area}</span>
+                </span>
+              )}
+              <span className="text-xs font-semibold text-white/80">
+                ·{' '}
+                {isLeft
+                  ? t('common.left')
+                  : mess.myRole === 'manager'
+                    ? t('common.manager')
+                    : t('common.member')}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-4 pt-1">
+              <div>
+                <div className="text-xs font-medium text-white/75">
+                  {bi('মেস ফান্ডে আছে', 'In Mess Fund')}
+                </div>
+                <div className="text-3xl font-extrabold tracking-tight tabular-nums leading-tight">
+                  {financeLoading && !fundSummary
+                    ? '—'
+                    : formatSignedTaka(fundSummary?.balance ?? 0)}
+                </div>
+              </div>
+
+              <div className="h-10 w-px bg-white/20 shrink-0" />
+
+              <button
+                type="button"
+                onClick={() => navigate(`/app/members${messQuery}`)}
+                className="flex items-center gap-3 hover:bg-white/10 rounded-xl px-2.5 py-1.5 transition-colors cursor-pointer"
+              >
+                <div className="flex items-center -space-x-2">
+                  {visibleMembers.map((member) => (
+                    <MemberAvatarCircle
+                      key={member.id}
+                      name={member.name}
+                      photoURL={member.photoURL}
+                      sizeClass="w-8 h-8"
+                    />
+                  ))}
+                  {overflowCount > 0 && (
+                    <span className="w-8 h-8 rounded-full bg-[#063D27] text-white border-2 border-white text-xs font-bold tabular-nums flex items-center justify-center shrink-0">
+                      +{overflowCount}
+                    </span>
+                  )}
+                </div>
+                <div className="text-left">
+                  <div className="text-xs font-bold text-white tabular-nums">
+                    {t('more.memberCount', { count: displayCount })}
+                  </div>
+                  <div className="text-[11px] text-white/75">
+                    {bi('সদস্য তালিকা দেখুন', 'View members')}
+                  </div>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => navigate(`/app/bazar${messQuery}`)}
+              className="min-h-[42px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>{bi('বাজার যোগ', 'Add bazar')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate(`/app/hisab${messQuery}`)}
+              className="min-h-[42px] px-4 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            >
+              <Calculator className="w-4 h-4 shrink-0" />
+              <span>{bi('হিসাব', 'Hisab')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate(`/app/deposits${messQuery}`)}
+              className="min-h-[42px] px-4 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            >
+              <Wallet className="w-4 h-4 shrink-0" />
+              <span>{bi('জমা', 'Deposit')}</span>
+            </button>
+          </div>
+        </section>
+
+        {/* 4-Column Stat Row */}
+        <div className="grid grid-cols-4 gap-4 items-stretch">
+          <button
+            type="button"
+            onClick={() => navigate(`/app/meal${messQuery}`)}
+            className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] hover:border-[#0B5D3B]/45 p-4 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2 shadow-soft"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#5B6B62] dark:text-[#9CB0A5]">
+                {t('home.todayMeal')}
+              </span>
+              <UtensilsCrossed className="w-4 h-4 text-[#0B5D3B] dark:text-[#2FA36B] shrink-0" />
+            </div>
+            <div>
+              <div className="text-2xl font-extrabold text-[#14201A] dark:text-[#EDF3EF] tabular-nums">
+                {todayMealsLoading ? '—' : formatMealNumber(todaySummary.totalMeals)}
+              </div>
+              <div className="mt-1 text-xs text-[#5B6B62] dark:text-[#9CB0A5] tabular-nums truncate">
+                {enabledMeals
+                  .map((m) =>
+                    todayMealsLoading
+                      ? `${mealLabel(m)} —`
+                      : `${mealLabel(m)} ${todaySummary.counts[m].total}`
+                  )
+                  .join(' · ')}
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate(`/app/bazar${messQuery}`)}
+            className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] hover:border-[#0B5D3B]/45 p-4 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2 shadow-soft"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#5B6B62] dark:text-[#9CB0A5]">
+                {bi('এই মাসের বাজার', 'This month bazar')}
+              </span>
+              <ShoppingBasket className="w-4 h-4 text-[#F97316] shrink-0" />
+            </div>
+            <div>
+              <div className="text-2xl font-extrabold text-[#14201A] dark:text-[#EDF3EF] tabular-nums">
+                {financeLoading && monthBazarEntries.length === 0
+                  ? '—'
+                  : formatTaka(monthBazarSummary.totalAmount)}
+              </div>
+              <div className="mt-1 text-xs text-[#5B6B62] dark:text-[#9CB0A5] tabular-nums truncate">
+                {bi(
+                  `ফান্ড ${formatTaka(monthBazarSummary.fundAmount)} · নিজ ${formatTaka(monthBazarSummary.ownAmount)}`,
+                  `Fund ${formatTaka(monthBazarSummary.fundAmount)} · Own ${formatTaka(monthBazarSummary.ownAmount)}`
+                )}
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate(`/app/hisab${messQuery}`)}
+            className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] hover:border-[#0B5D3B]/45 p-4 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2 shadow-soft"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#5B6B62] dark:text-[#9CB0A5]">
+                {bi('মিল রেট', 'Meal rate')}
+              </span>
+              <Calculator className="w-4 h-4 text-[#0B5D3B] dark:text-[#2FA36B] shrink-0" />
+            </div>
+            <div>
+              <div className="text-2xl font-extrabold text-[#0B5D3B] dark:text-[#6EE7B7] tabular-nums">
+                {financeLoading && !liveHisab
+                  ? '—'
+                  : liveHisab?.mealRate !== null && liveHisab?.mealRate !== undefined
+                    ? formatMealRate(liveHisab.mealRate)
+                    : '—'}
+              </div>
+              <div className="mt-1 text-xs text-[#5B6B62] dark:text-[#9CB0A5] tabular-nums truncate">
+                {currentMonthRange.label}
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate(`/app/my${messQuery}`)}
+            className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] hover:border-[#0B5D3B]/45 p-4 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2 shadow-soft"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#5B6B62] dark:text-[#9CB0A5]">
+                {bi('আমার হিসাব', 'My Hisab')}
+              </span>
+              <ChevronRight className="w-4 h-4 text-[#5B6B62] shrink-0" />
+            </div>
+            <div>
+              <div
+                className={`text-2xl font-extrabold tabular-nums truncate ${
+                  myHisabRow?.status === 'pabe'
+                    ? 'text-[#0B5D3B] dark:text-[#6EE7B7]'
+                    : myHisabRow?.status === 'dibe'
+                      ? 'text-[#DC2626]'
+                      : 'text-[#14201A] dark:text-[#EDF3EF]'
+                }`}
+              >
+                {financeLoading && !myHisabRow
+                  ? '—'
+                  : myHisabRow
+                    ? formatBalanceLabel(myHisabRow.balance, 'হিসাব মিলেছে', lang)
+                    : bi('হিসাব দেখুন', 'View Hisab')}
+              </div>
+              <div className="mt-1 text-xs text-[#5B6B62] dark:text-[#9CB0A5] tabular-nums truncate">
+                {myHisabRow
+                  ? bi(
+                      `মিল ${formatMealNumber(myHisabRow.totalMeals)} · জমা ${formatTaka(myHisabRow.deposits)}`,
+                      `Meals ${formatMealNumber(myHisabRow.totalMeals)} · Paid ${formatTaka(myHisabRow.deposits)}`
+                    )
+                  : mealRateHeadline}
+              </div>
+            </div>
+          </button>
+        </div>
+
+        {/* 2/3 - 1/3 Content Grid */}
+        <div className="grid grid-cols-12 gap-5 items-start">
+          {/* Left 2/3: Meals, Menu, Best Member, Prayer, Quick Links */}
+          <div className="col-span-8 space-y-5 min-w-0">
             {renderTodayMealCard}
             {renderTodayMenuCard}
-            {renderMyHisabCard}
             {isDesktop && !isLeft && hisabRaw?.ready && (
               <BestMemberCard
                 messId={mess.id}
@@ -2696,12 +2910,11 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
             {renderQuickLinks}
           </div>
 
-          {/* Right Column: Action strip, ফান্ড ও বাজার, আজকের ডিউটি, নোটিশ preview, চ্যাট, ভোট, মিটিং, Invite card */}
-          <div className="col-span-5 space-y-5 min-w-0">
+          {/* Right 1/3: Actions, Alerts, Duty, Notice, Chat, Poll, Meeting, Invite, Feed */}
+          <div className="col-span-4 space-y-5 min-w-0">
             {renderActionStrip}
             {renderUrgentComplaintsChip}
             {renderLowStockChip}
-            {renderFundAndBazarRow}
             {renderFinanceAlerts}
             {renderDutyCard}
             {renderNoticePreview}

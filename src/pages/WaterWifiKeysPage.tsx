@@ -616,8 +616,8 @@ export const WaterWifiKeysPage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] dark:bg-[#0D1611] pb-24">
       {/* Header */}
-      <header className="sticky top-[var(--env-bar-height)] z-20 bg-[#0B5D3B] dark:bg-[#063D27] text-white shadow-sm">
-        <div className="max-w-3xl mx-auto px-4 py-3.5 flex items-center gap-3">
+      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-20 bg-[#0B5D3B] dark:bg-[#063D27] text-white shadow-sm">
+        <div className="max-w-[1280px] mx-auto px-4 py-3.5 flex items-center gap-3">
           <button
             type="button"
             onClick={() => navigate(`/app${messQuery}`)}
@@ -634,7 +634,7 @@ export const WaterWifiKeysPage: React.FC = () => {
           </div>
         </div>
         {/* 3-tab strip */}
-        <div className="max-w-3xl mx-auto px-4 pb-2.5 grid grid-cols-3 gap-2">
+        <div className="max-w-[1280px] mx-auto px-4 pb-2.5 grid grid-cols-3 gap-2">
           {(
             [
               { id: 'water', icon: Droplets, label: bi('পানি/মোটর', 'Water') },
@@ -661,7 +661,7 @@ export const WaterWifiKeysPage: React.FC = () => {
         </div>
       </header>
 
-      <main className="max-w-3xl mx-auto px-4 py-4 space-y-4">
+      <main className="max-w-[1280px] mx-auto px-4 py-4 space-y-4">
         {loading ? (
           <div className="rounded-2xl bg-white dark:bg-[#132019] p-10 text-center">
             <Loader2 className="w-6 h-6 animate-spin mx-auto text-[#0B5D3B]" />

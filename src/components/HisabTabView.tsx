@@ -461,99 +461,104 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
 
   return (
     <div className="space-y-5">
-      {/* 1. Month Navigation Header */}
-      <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft px-3 py-2.5 flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={handlePrevMonth}
-          aria-label={bi('আগের মাস', 'Previous month')}
-          className="w-11 h-11 rounded-xl text-[#14201A] hover:bg-[#F7F8F5] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-        >
-          <ChevronLeft className="w-5 h-5" />
-        </button>
+      {/* 1. Month Navigation Header + Desktop Action Bar */}
+      <div className="flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-4">
+        <section className="flex-1 rounded-2xl bg-white border border-[#E3E9E4] shadow-soft px-3 py-2.5 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={handlePrevMonth}
+            aria-label={bi('আগের মাস', 'Previous month')}
+            className="w-11 h-11 rounded-xl text-[#14201A] hover:bg-[#F7F8F5] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
 
-        <div className="flex flex-col items-center justify-center gap-1 min-w-0 text-center">
-          <h1 className="text-base sm:text-lg font-bold text-[#14201A] tabular-nums truncate max-w-full">
-            {monthRange.label}
-          </h1>
-          <div className="flex items-center justify-center gap-1.5 flex-wrap">
-            {isClosedMonth ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#14201A] text-white px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap shrink-0">
-                <Lock className="w-3 h-3 shrink-0" />
-                <span>{t('hisab.closed')}</span>
+          <div className="flex flex-col items-center justify-center gap-1 min-w-0 text-center">
+            <h1 className="text-base sm:text-lg font-bold text-[#14201A] tabular-nums truncate max-w-full">
+              {monthRange.label}
+            </h1>
+            <div className="flex items-center justify-center gap-1.5 flex-wrap">
+              {isClosedMonth ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#14201A] text-white px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap shrink-0">
+                  <Lock className="w-3 h-3 shrink-0" />
+                  <span>{t('hisab.closed')}</span>
+                </span>
+              ) : (
+                <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] border border-[#0B5D3B]/20 px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap shrink-0">
+                  {isCurrentMonth ? t('hisab.running') : bi('খোলা', 'Open')}
+                </span>
+              )}
+              {!isClosedMonth && isCurrentMonth && (
+                <span className="rounded-full bg-[#FFF7ED] text-[#C2410C] border border-[#F97316]/30 px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap shrink-0">
+                  {bi('চলতি মাস অসম্পূর্ণ', 'Incomplete')}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleNextMonth}
+            disabled={!canGoNext}
+            aria-label={bi('পরের মাস', 'Next month')}
+            className="w-11 h-11 rounded-xl text-[#14201A] hover:bg-[#F7F8F5] disabled:opacity-35 disabled:hover:bg-transparent flex items-center justify-center shrink-0 cursor-pointer disabled:cursor-not-allowed transition-colors"
+          >
+            <ChevronRight className="w-5 h-5" />
+          </button>
+        </section>
+
+        <div className="flex flex-col sm:flex-row lg:items-center gap-2 lg:shrink-0">
+          {/* Primary Report Entry Button ("রিপোর্ট") */}
+          <button
+            type="button"
+            onClick={() =>
+              navigate(
+                `/app/report?mess=${encodeURIComponent(mess.id)}&month=${encodeURIComponent(
+                  monthRange.monthKey
+                )}`
+              )
+            }
+            className="w-full lg:w-auto min-h-[48px] lg:min-h-[46px] px-4 rounded-xl bg-white border border-[#0B5D3B]/30 hover:bg-[#EAF4EE] text-[#0B5D3B] font-bold text-sm inline-flex items-center justify-between lg:justify-center gap-2 shadow-soft whitespace-nowrap transition-colors cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-2 min-w-0">
+              <FileText className="w-4 h-4 shrink-0" />
+              <span className="whitespace-nowrap truncate">
+                <span className="sm:hidden">{bi('রিপোর্ট ও PDF শেয়ার', 'Report & PDF Share')}</span>
+                <span className="hidden sm:inline lg:hidden">{bi('রিপোর্ট (ছবি / PDF / WhatsApp)', 'Report (Image / PDF / WhatsApp)')}</span>
+                <span className="hidden lg:inline">{bi('রিপোর্ট ও PDF', 'Report & PDF')}</span>
               </span>
-            ) : (
-              <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] border border-[#0B5D3B]/20 px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap shrink-0">
-                {isCurrentMonth ? t('hisab.running') : bi('খোলা', 'Open')}
-              </span>
-            )}
-            {!isClosedMonth && isCurrentMonth && (
-              <span className="rounded-full bg-[#FFF7ED] text-[#C2410C] border border-[#F97316]/30 px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap shrink-0">
-                {bi('চলতি মাস অসম্পূর্ণ', 'Incomplete')}
-              </span>
-            )}
+            </span>
+            <ChevronRight className="w-4 h-4 shrink-0 lg:hidden" />
+          </button>
+
+          {/* Prompt 21 entries: তুলনা + মিটমাট */}
+          <div className="grid grid-cols-2 lg:flex gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                navigate(
+                  `/app/comparison?mess=${encodeURIComponent(mess.id)}&month=${encodeURIComponent(monthRange.monthKey)}`
+                )
+              }
+              className="min-h-[46px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/40 hover:bg-[#EAF4EE]/50 text-[#14201A] font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 whitespace-nowrap shadow-soft transition-colors cursor-pointer"
+            >
+              <span className="truncate">{bi('তুলনা', 'Comparison')}</span>
+              <ChevronRight className="w-4 h-4 text-[#5B6B62] shrink-0 lg:hidden" />
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                navigate(
+                  `/app/settle-up?mess=${encodeURIComponent(mess.id)}&month=${encodeURIComponent(monthRange.monthKey)}`
+                )
+              }
+              className="min-h-[46px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] hover:border-[#F97316]/50 hover:bg-[#FFF7ED]/60 text-[#14201A] font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 whitespace-nowrap shadow-soft transition-colors cursor-pointer"
+            >
+              <span className="truncate">{bi('মিটমাট ও বাকি', 'Settle-up')}</span>
+              <ChevronRight className="w-4 h-4 text-[#5B6B62] shrink-0 lg:hidden" />
+            </button>
           </div>
         </div>
-
-        <button
-          type="button"
-          onClick={handleNextMonth}
-          disabled={!canGoNext}
-          aria-label={bi('পরের মাস', 'Next month')}
-          className="w-11 h-11 rounded-xl text-[#14201A] hover:bg-[#F7F8F5] disabled:opacity-35 disabled:hover:bg-transparent flex items-center justify-center shrink-0 cursor-pointer disabled:cursor-not-allowed transition-colors"
-        >
-          <ChevronRight className="w-5 h-5" />
-        </button>
-      </section>
-
-      {/* Primary Report Entry Button ("রিপোর্ট") */}
-      <button
-        type="button"
-        onClick={() =>
-          navigate(
-            `/app/report?mess=${encodeURIComponent(mess.id)}&month=${encodeURIComponent(
-              monthRange.monthKey
-            )}`
-          )
-        }
-        className="w-full min-h-[48px] px-4 rounded-xl bg-white border border-[#0B5D3B]/30 hover:bg-[#EAF4EE] text-[#0B5D3B] font-bold text-sm sm:text-base inline-flex items-center justify-between gap-2 shadow-soft transition-colors cursor-pointer"
-      >
-        <span className="inline-flex items-center gap-2 min-w-0">
-          <FileText className="w-4 h-4 shrink-0" />
-          <span className="whitespace-nowrap truncate">
-            <span className="sm:hidden">{bi('রিপোর্ট ও PDF শেয়ার', 'Report & PDF Share')}</span>
-            <span className="hidden sm:inline">{bi('রিপোর্ট (ছবি / PDF / WhatsApp)', 'Report (Image / PDF / WhatsApp)')}</span>
-          </span>
-        </span>
-        <ChevronRight className="w-4 h-4 shrink-0" />
-      </button>
-
-      {/* Prompt 21 entries: তুলনা + মিটমাট (routes existed, entries were missing) */}
-      <div className="grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          onClick={() =>
-            navigate(
-              `/app/comparison?mess=${encodeURIComponent(mess.id)}&month=${encodeURIComponent(monthRange.monthKey)}`
-            )
-          }
-          className="min-h-[46px] sm:min-h-[48px] px-2.5 sm:px-3 rounded-xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/40 hover:bg-[#EAF4EE]/50 text-[#14201A] font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap shadow-soft transition-colors cursor-pointer"
-        >
-          <span className="truncate">{bi('তুলনা', 'Comparison')}</span>
-          <ChevronRight className="w-4 h-4 text-[#5B6B62] shrink-0" />
-        </button>
-        <button
-          type="button"
-          onClick={() =>
-            navigate(
-              `/app/settle-up?mess=${encodeURIComponent(mess.id)}&month=${encodeURIComponent(monthRange.monthKey)}`
-            )
-          }
-          className="min-h-[46px] sm:min-h-[48px] px-2.5 sm:px-3 rounded-xl bg-white border border-[#E3E9E4] hover:border-[#F97316]/50 hover:bg-[#FFF7ED]/60 text-[#14201A] font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap shadow-soft transition-colors cursor-pointer"
-        >
-          <span className="truncate">{bi('মিটমাট ও বাকি', 'Settle-up')}</span>
-          <ChevronRight className="w-4 h-4 text-[#5B6B62] shrink-0" />
-        </button>
       </div>
 
       {/* Closed Month Lock Banner */}
@@ -591,10 +596,10 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
         </div>
       )}
 
-      {/* 2 & 3. Hero Meal Rate Card + "আমার হিসাব" Card (Side-by-side on desktop) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+      {/* Desktop Wide Table (8 cols) + Sticky Summary Side Card (4 cols) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* 2. মিল রেট Hero Card — Distinct dark green #063D27 */}
-        <section className="lg:col-span-7 rounded-2xl bg-[#063D27] text-white p-5 sm:p-6 shadow-soft flex flex-col justify-between gap-4">
+        <section className="lg:col-span-8 rounded-2xl bg-[#063D27] text-white p-5 sm:p-6 shadow-soft flex flex-col justify-between gap-4">
           <div>
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-white/80">
@@ -678,8 +683,9 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
           )}
         </section>
 
-        {/* 3. "আমার হিসাব" Card (White card, orange left border) */}
-        <section className="lg:col-span-5 rounded-2xl bg-white border border-[#E3E9E4] border-l-4 border-l-[#F97316] shadow-soft flex flex-col justify-between overflow-hidden">
+        {/* 3. Sticky Summary Side Column ("আমার হিসাব" + Fund Snapshot on desktop) */}
+        <div className="lg:col-span-4 lg:col-start-9 lg:row-start-1 lg:row-span-3 space-y-4 lg:sticky lg:top-[calc(var(--env-bar-height)+84px)] min-w-0">
+        <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft flex flex-col justify-between overflow-hidden">
           {myRow ? (
             <button
               type="button"
@@ -777,10 +783,61 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
             </div>
           )}
         </section>
-      </div>
 
-      {/* 4. Member List: "সবার হিসাব" */}
-      <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
+        {/* Desktop Fund Snapshot Card inside right summary rail */}
+        {hisab && (
+          <button
+            type="button"
+            onClick={() =>
+              navigate(
+                `/app/deposits?mess=${encodeURIComponent(mess.id)}&month=${encodeURIComponent(monthRange.monthKey)}`
+              )
+            }
+            className={`hidden lg:block w-full rounded-2xl bg-white border shadow-soft p-5 text-left transition-colors cursor-pointer ${
+              hisab.fundSummary.isNegative
+                ? 'border-[#DC2626]/40 hover:border-[#DC2626]'
+                : lowFundWarning
+                  ? 'border-[#F97316]/55 hover:border-[#F97316]'
+                  : 'border-[#E3E9E4] hover:border-[#0B5D3B]/45'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#5B6B62]">
+                {bi('মেস ফান্ডে আছে', 'Mess Fund balance')}
+              </span>
+              <ChevronRight className="w-4 h-4 text-[#5B6B62] shrink-0" />
+            </div>
+            <div
+              className={`mt-1 text-2xl font-extrabold tabular-nums ${
+                hisab.fundSummary.isNegative ? 'text-[#DC2626]' : 'text-[#0B5D3B]'
+              }`}
+            >
+              {formatSignedTaka(hisab.fundBalance)}
+            </div>
+            <div className="mt-3 pt-3 border-t border-[#E3E9E4] space-y-1.5 text-xs font-semibold text-[#5B6B62] tabular-nums">
+              <div className="flex items-center justify-between">
+                <span>{bi('মোট পাবে', 'Total will get')}</span>
+                <span className="text-[#0B5D3B]">{formatTaka(hisab.totalPabe)}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>{bi('মোট দিবে', 'Total will pay')}</span>
+                <span className="text-[#DC2626]">{formatTaka(hisab.totalDibe)}</span>
+              </div>
+            </div>
+          </button>
+        )}
+
+        {/* Desktop Forecast & Budget Cap inside right rail */}
+        {isCurrentMonth && !isClosedMonth && hisab && (
+          <div className="hidden lg:block space-y-4">
+            <BudgetForecastCard forecast={forecast} />
+            <BudgetCapCard mess={mess} monthBazar={hisab.totalBazar} />
+          </div>
+        )}
+        </div>
+
+      {/* 4. Member List: "সবার হিসাব" (wide 8-col table on desktop) */}
+      <section className="lg:col-span-8 rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
         <div className="px-5 py-4 border-b border-[#E3E9E4] flex items-center justify-between gap-3">
           <h2 className="text-base sm:text-lg font-bold text-[#14201A]">
             {t('hisab.allMembers')}
@@ -961,7 +1018,7 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
         )}
       </section>
 
-      {/* 6. Fund Strip & Cross-Check Line */}
+      {/* 6. Fund Strip & Cross-Check Line (Mobile — Desktop lives in right summary rail) */}
       {hisab && (
         <button
           type="button"
@@ -970,7 +1027,7 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
               `/app/deposits?mess=${encodeURIComponent(mess.id)}&month=${encodeURIComponent(monthRange.monthKey)}`
             )
           }
-          className={`w-full rounded-2xl bg-white border-2 shadow-soft p-4 sm:p-5 text-left transition-colors cursor-pointer block ${
+          className={`lg:hidden w-full rounded-2xl bg-white border-2 shadow-soft p-4 sm:p-5 text-left transition-colors cursor-pointer block ${
             hisab.fundSummary.isNegative
               ? 'border-[#DC2626]/40 hover:border-[#DC2626]/65'
               : lowFundWarning
@@ -1033,13 +1090,14 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
         </button>
       )}
 
-      {/* Prompt 24: budget forecast (আনুমানিক) + budget cap progress */}
+      {/* Prompt 24: budget forecast (আনুমানিক) + budget cap progress (Mobile — Desktop lives in right rail) */}
       {isCurrentMonth && !isClosedMonth && hisab && (
-        <>
+        <div className="lg:hidden space-y-5">
           <BudgetForecastCard forecast={forecast} />
           <BudgetCapCard mess={mess} monthBazar={hisab.totalBazar} />
-        </>
+        </div>
       )}
+      </div>
 
       {/* Previous-Month Comparison Card (hidden cleanly when previous month has no data) */}
       {comparison && (
