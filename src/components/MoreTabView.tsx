@@ -2,8 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
+  Award,
   BadgeCheck,
   BedDouble,
+  BellRing,
+  Calculator,
   CalendarDays,
   ChefHat,
   ChevronRight,
@@ -27,6 +30,7 @@ import {
   Scale,
   Search,
   Settings,
+  Shield,
   ShoppingBasket,
   Siren,
   SlidersHorizontal,
@@ -46,6 +50,8 @@ import { useMess } from '../contexts/MessContext';
 import { useOfflineSync } from '../contexts/OfflineSyncContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { useToast } from '../contexts/ToastContext';
+import type { AdvanceSummary } from '../lib/advanceEngine';
+import { subscribeMessAdvances } from '../lib/advanceService';
 import { appendAuditLog } from '../lib/auditService';
 import type { ChatUnreadSummary } from '../lib/chatEngine';
 import { subscribeChatUnreadSummary } from '../lib/chatService';
@@ -57,6 +63,8 @@ import { subscribeMessComplaints } from '../lib/complaintsService';
 import { formatDisplayDate } from '../lib/dateUtils';
 import type { ExitRequestRecord } from '../lib/exitFlowEngine';
 import { subscribeMessExitRequests } from '../lib/exitFlowService';
+import type { ToLetDraftRecord } from '../lib/exitSettlementEngine';
+import { subscribeMessToLetDrafts } from '../lib/exitSettlementService';
 import {
   getMembershipRoleLabel,
   resolveEffectivePeriodRole,
@@ -64,7 +72,12 @@ import {
 } from '../lib/membershipPeriodEngine';
 import { MESS_CONSTRAINTS, updateMessInfo } from '../lib/messService';
 import { ExitRequestsInboxCard } from './ExitRequestsInboxCard';
+import { InviteCard } from './InviteCard';
+import { MemberAdvanceSection } from './MemberAdvanceSection';
 import { MemberExitRequestSheet } from './MemberExitRequestSheet';
+import { MessAdvanceSummaryModal } from './MessAdvanceSummaryModal';
+import { PublicProfilePerformanceModal } from './PublicProfilePerformanceModal';
+import { SeatAlertSheet } from './SeatAlertSheet';
 
 type TileTone = 'green' | 'orange' | 'sky' | 'red' | 'slate';
 
@@ -126,16 +139,16 @@ const TileButton: React.FC<{ tile: MoreTile }> = ({ tile }) => {
       onClick={tile.onClick}
       disabled={tile.disabled}
       title={tile.title}
-      className="relative min-h-[86px] rounded-2xl border border-[#E3E9E4] dark:border-[#24372D] bg-white dark:bg-[#131F19] p-2.5 flex flex-col items-center justify-center gap-1.5 text-center shadow-[0_1px_2px_rgba(11,93,59,0.04)] hover:border-[#0B5D3B]/35 hover:bg-[#F7F8F5] dark:hover:bg-[#192821] active:scale-[0.98] transition-all cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
+      className="relative h-full min-h-[82px] rounded-xl border border-[#E6ECE7]/90 dark:border-[#24372D] bg-white/95 dark:bg-[#131F19] px-2 py-2.5 flex flex-col items-center justify-center gap-1.5 text-center shadow-[0_1px_1px_rgba(11,93,59,0.03)] hover:border-[#0B5D3B]/35 hover:bg-[#F7F8F5] dark:hover:bg-[#192821] active:scale-[0.98] transition-all cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
     >
       {tile.badgePulse ? (
         <span
           aria-hidden="true"
-          className="absolute top-2 right-2 w-5 h-3.5 rounded-full bg-[#EAF4EE] dark:bg-[#1C3328] animate-pulse"
+          className="absolute top-1.5 right-1.5 w-4 h-3 rounded-full bg-[#EAF4EE] dark:bg-[#1C3328] animate-pulse"
         />
       ) : tile.badgeText ? (
         <span
-          className={`absolute top-1.5 right-1.5 min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-bold leading-none inline-flex items-center justify-center tabular-nums shadow-xs ${
+          className={`absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold leading-none inline-flex items-center justify-center tabular-nums ${
             BADGE_CLASSES[tile.badgeTone ?? 'orange']
           }`}
         >
@@ -144,22 +157,22 @@ const TileButton: React.FC<{ tile: MoreTile }> = ({ tile }) => {
       ) : null}
 
       <span
-        className={`relative w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
+        className={`relative w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
           TONE_CLASSES[tile.tone]
         }`}
       >
-        <Icon className="w-5 h-5" />
+        <Icon className="w-[19px] h-[19px]" />
         {tile.iconDot && (
           <span
             aria-hidden="true"
-            className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#0B5D3B] text-white border-2 border-white dark:border-[#131F19] flex items-center justify-center"
+            className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[#0B5D3B] text-white border-2 border-white dark:border-[#131F19] flex items-center justify-center"
           >
             <BadgeCheck className="w-2.5 h-2.5" />
           </span>
         )}
       </span>
 
-      <span className="text-[12px] sm:text-[13px] font-semibold text-[#14201A] dark:text-[#EDF4F0] leading-tight line-clamp-2 max-w-full">
+      <span className="text-[12px] font-semibold text-[#14201A] dark:text-[#EDF4F0] leading-tight line-clamp-2 max-w-full">
         {tile.label}
       </span>
     </button>
@@ -174,7 +187,7 @@ const GroupSection: React.FC<{
 }> = ({ title, count, tiles, children }) => {
   if (tiles.length === 0 && !children) return null;
   return (
-    <section className="space-y-2.5">
+    <section className="space-y-2">
       <div className="flex items-center justify-between px-1">
         <h2 className="text-[13px] font-bold tracking-wide text-[#45564D] dark:text-[#A3B8AD]">
           {title}
@@ -186,7 +199,7 @@ const GroupSection: React.FC<{
         )}
       </div>
       {tiles.length > 0 && (
-        <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5">
           {tiles.map((tile) => (
             <TileButton key={tile.id} tile={tile} />
           ))}
@@ -233,6 +246,12 @@ export const MoreTabView: React.FC = () => {
   const [complaintsReady, setComplaintsReady] = useState(false);
   const [exitRequests, setExitRequests] = useState<ExitRequestRecord[]>([]);
   const [exitSheetOpen, setExitSheetOpen] = useState(false);
+  const [perfModalOpen, setPerfModalOpen] = useState(false);
+  const [inviteModalOpen, setInviteModalOpen] = useState(false);
+  const [advanceModalOpen, setAdvanceModalOpen] = useState(false);
+  const [seatAlertOpen, setSeatAlertOpen] = useState(false);
+  const [messAdvances, setMessAdvances] = useState<AdvanceSummary[]>([]);
+  const [toLetDrafts, setToLetDrafts] = useState<ToLetDraftRecord[]>([]);
 
   const activeMemberCount = useMemo(() => {
     if (!selectedMess) return 0;
@@ -311,6 +330,27 @@ export const MoreTabView: React.FC = () => {
     return () => unsub();
   }, [selectedMess?.id, selectedMess?.myStatus, selectedMess?.myRole, user?.uid]);
 
+  const isActiveManagerForSub = Boolean(
+    selectedMess && selectedMess.myRole === 'manager' && selectedMess.myStatus === 'active'
+  );
+
+  // Subscribe lazily to advances & to-let drafts only when manager opens the Advance/Security modal
+  useEffect(() => {
+    if (!advanceModalOpen || !selectedMess || !isActiveManagerForSub) {
+      return;
+    }
+    const unsubAdv = subscribeMessAdvances(selectedMess.id, true, (list) => {
+      setMessAdvances(list);
+    });
+    const unsubToLet = subscribeMessToLetDrafts(selectedMess.id, true, (list) => {
+      setToLetDrafts(list);
+    });
+    return () => {
+      unsubAdv();
+      unsubToLet();
+    };
+  }, [advanceModalOpen, selectedMess?.id, isActiveManagerForSub]);
+
   const handleOpenEdit = () => {
     if (!selectedMess) return;
     if (!isOnline) {
@@ -369,7 +409,7 @@ export const MoreTabView: React.FC = () => {
       if (user) {
         void appendAuditLog(selectedMess.id, {
           actorUid: user.uid,
-          actorName: profile?.name ?? user.displayName ?? 'ম্যানেজার',
+          actorName: profile?.name ?? user.displayName ?? bi('ম্যানেজার', 'Manager'),
           actorRole: 'manager',
           type: 'settings',
           text: 'মেসের তথ্য বদলেছেন',
@@ -403,7 +443,7 @@ export const MoreTabView: React.FC = () => {
     [complaintTickets]
   );
 
-  // Deduplicate old messes by messId so each past mess shows cleanly once (Prompt 51 & 54)
+  // Deduplicate old messes cleanly once per messId with accurate stay counts (Prompt 51, 54 & 56)
   const groupedPastMesses = useMemo<GroupedPastMess[]>(() => {
     const byMessId = new Map<string, GroupedPastMess>();
     const rawPeriods = membershipPeriods.filter((p) => p.status === 'left');
@@ -416,30 +456,29 @@ export const MoreTabView: React.FC = () => {
       return true;
     });
 
-    if (uniquePeriods.length > 0) {
-      const sorted = [...uniquePeriods].sort((a, b) =>
-        (b.leaveDate || b.joinDate || '').localeCompare(a.leaveDate || a.joinDate || '')
-      );
-      for (const period of sorted) {
-        const existing = byMessId.get(period.messId);
-        if (existing) {
-          existing.count += 1;
-          continue;
-        }
-        const matchingArchived = archivedMesses.find((m) => m.id === period.messId);
-        byMessId.set(period.messId, {
-          messId: period.messId,
-          messName: period.messName || matchingArchived?.name || bi('পুরনো মেস', 'Old mess'),
-          periodId: period.id,
-          joinDate: period.joinDate || '',
-          leaveDate: period.leaveDate || '',
-          role: period.role,
-          count: 1,
-        });
+    const sortedPeriods = [...uniquePeriods].sort((a, b) =>
+      (b.leaveDate || b.joinDate || '').localeCompare(a.leaveDate || a.joinDate || '')
+    );
+
+    for (const period of sortedPeriods) {
+      const existing = byMessId.get(period.messId);
+      if (existing) {
+        existing.count += 1;
+        continue;
       }
-      return Array.from(byMessId.values());
+      const matchingArchived = archivedMesses.find((m) => m.id === period.messId);
+      byMessId.set(period.messId, {
+        messId: period.messId,
+        messName: period.messName || matchingArchived?.name || bi('পুরনো মেস', 'Old mess'),
+        periodId: period.id,
+        joinDate: period.joinDate || '',
+        leaveDate: period.leaveDate || '',
+        role: period.role,
+        count: 1,
+      });
     }
 
+    // Merge any archived messes that had no separate left membershipPeriod doc
     for (const mess of archivedMesses) {
       if (byMessId.has(mess.id)) continue;
       byMessId.set(mess.id, {
@@ -451,6 +490,7 @@ export const MoreTabView: React.FC = () => {
         count: 1,
       });
     }
+
     return Array.from(byMessId.values());
   }, [membershipPeriods, archivedMesses, bi]);
 
@@ -487,29 +527,125 @@ export const MoreTabView: React.FC = () => {
       ? selectedMess
       : null);
 
-  // Build grouped tile definitions (memoized for instant rendering & search)
+  // Build exact Prompt 55 + 56 grouped tile definitions (memoized for instant rendering & search)
   const {
     quickLinks,
+    myTiles,
     managementTiles,
-    accountTiles,
+    foodBazarTiles,
+    moneyTiles,
     communityTiles,
     serviceTiles,
+    reportTiles,
     settingsTiles,
     searchableExtras,
   } = useMemo(() => {
     const qLinks: MoreTile[] = [];
+    const myGroup: MoreTile[] = [];
     const mgmt: MoreTile[] = [];
-    const accts: MoreTile[] = [];
+    const foodBazar: MoreTile[] = [];
+    const money: MoreTile[] = [];
     const comm: MoreTile[] = [];
     const svcs: MoreTile[] = [];
+    const reps: MoreTile[] = [];
     const sets: MoreTile[] = [];
     const extras: MoreTile[] = [];
 
     if (selectedMess) {
+      // Top quick links: হিসাব, বাজার, সদস্য, রিপোর্ট
+      qLinks.push({
+        id: 'quick-hisab',
+        label: bi('হিসাব', 'Hisab'),
+        searchText: 'হিসাব মাসিক হিসাব ব্যালেন্স মিল রেট hisab accounts balance',
+        icon: Calculator,
+        tone: 'green',
+        onClick: () => navigate(`/app/hisab${messQuery}`),
+      });
+
+      qLinks.push({
+        id: 'quick-bazar',
+        label: bi('বাজার', 'Bazar'),
+        searchText: 'বাজার খরচ তালিকা এন্ট্রি bazar market expense',
+        icon: ShoppingBasket,
+        tone: 'orange',
+        onClick: () => navigate(`/app/bazar${messQuery}`),
+      });
+
+      qLinks.push({
+        id: 'quick-members',
+        label: bi('সদস্য', 'Members'),
+        searchText: 'সদস্য সদস্যরা members people তালিকা list',
+        icon: Users,
+        tone: 'green',
+        badgeText: activeMemberCount > 0 ? String(activeMemberCount) : undefined,
+        badgeTone: 'green',
+        onClick: () => navigate(`/app/members${messQuery}`),
+      });
+
+      qLinks.push({
+        id: 'quick-report',
+        label: bi('রিপোর্ট', 'Report'),
+        searchText: 'রিপোর্ট মাসিক প্রতিবেদন report pdf summary',
+        icon: FileText,
+        tone: 'orange',
+        onClick: () => navigate(`/app/report${messQuery}`),
+      });
+
+      // Group 0: আমার (আমার স্ক্রিন, আমার মেস)
+      myGroup.push({
+        id: 'my-dashboard',
+        label: bi('আমার স্ক্রিন', 'My Dashboard'),
+        searchText: 'আমার স্ক্রিন ড্যাশবোর্ড my dashboard balance হিসাব মিল জমা',
+        icon: User,
+        tone: 'green',
+        onClick: () => navigate(`/app/my${messQuery}`),
+      });
+
+      myGroup.push({
+        id: 'my-mess',
+        label: bi('আমার মেস', 'My Mess'),
+        searchText: 'আমার মেস হোম ড্যাশবোর্ড my mess home overview',
+        icon: Home,
+        tone: 'green',
+        onClick: () => navigate(`/app${messQuery}`),
+      });
+
+      // Group 1: মেস পরিচালনা (সদস্য, রুম, নোটিশ, চ্যাট, ভোট, মিটিং, ডিউটি, আমন্ত্রণ QR/link [manager-only])
+      mgmt.push({
+        id: 'members',
+        label: bi('সদস্য', 'Members'),
+        searchText: 'সদস্য সদস্যরা members people তালিকা list',
+        icon: Users,
+        tone: 'green',
+        badgeText: activeMemberCount > 0 ? String(activeMemberCount) : undefined,
+        badgeTone: 'green',
+        onClick: () => navigate(`/app/members${messQuery}`),
+      });
+
+      mgmt.push({
+        id: 'rooms',
+        label: bi('রুম', 'Rooms'),
+        searchText: 'রুম সিট room seat bed বিছানা',
+        icon: BedDouble,
+        tone: 'orange',
+        badgeText: rooms.length > 0 ? String(rooms.length) : undefined,
+        badgeTone: 'orange',
+        onClick: () => navigate(`/app/rooms${messQuery}`),
+      });
+
+      mgmt.push({
+        id: 'notices',
+        label: bi('নোটিশ', 'Notices'),
+        searchText: 'নোটিশ notice announcement ঘোষণা board',
+        icon: Megaphone,
+        tone: 'orange',
+        onClick: () => navigate(`/app/notices${messQuery}`),
+      });
+
       if (selectedMess.myStatus === 'active' && !selectedMess.deactivated) {
-        qLinks.push({
+        mgmt.push({
           id: 'chat',
-          label: t('more.chat'),
+          label: bi('চ্যাট', 'Chat'),
           searchText: 'চ্যাট গ্রুপ chat group message মেসেজ talk',
           icon: MessageCircle,
           tone: 'green',
@@ -528,100 +664,10 @@ export const MoreTabView: React.FC = () => {
         });
       }
 
-      qLinks.push({
-        id: 'notices',
-        label: t('more.notices'),
-        searchText: 'নোটিশ notice announcement ঘোষণা board',
-        icon: Megaphone,
-        tone: 'orange',
-        onClick: () => navigate(`/app/notices${messQuery}`),
-      });
-
-      qLinks.push({
-        id: 'members',
-        label: t('more.members'),
-        searchText: 'সদস্য সদস্যরা members people তালিকা list',
-        icon: Users,
-        tone: 'green',
-        badgeText: activeMemberCount > 0 ? String(activeMemberCount) : undefined,
-        badgeTone: 'green',
-        onClick: () => navigate(`/app/members${messQuery}`),
-      });
-
-      if (selectedMess.myStatus === 'active' && !selectedMess.deactivated) {
-        qLinks.push({
-          id: 'emergency',
-          label: bi('জরুরি', 'Emergency'),
-          searchText: 'জরুরি সাহায্য sos emergency hospital ডাক্তার পুলিশ অসুস্থ ছুটি',
-          icon: Siren,
-          tone: 'red',
-          onClick: () => navigate(`/app/emergency${messQuery}`),
-        });
-      }
-
-      // Group 1: মেস পরিচালনা
-      mgmt.push({
-        id: 'my-dashboard',
-        label: bi('আমার স্ক্রিন', 'My Dashboard'),
-        searchText: 'আমার স্ক্রিন ড্যাশবোর্ড my dashboard balance হিসাব মিল জমা',
-        icon: User,
-        tone: 'green',
-        onClick: () => navigate(`/app/my${messQuery}`),
-      });
-
-      mgmt.push({
-        id: 'rooms',
-        label: t('more.rooms'),
-        searchText: 'রুম সিট room seat bed বিছানা',
-        icon: BedDouble,
-        tone: 'orange',
-        badgeText: rooms.length > 0 ? String(rooms.length) : undefined,
-        badgeTone: 'orange',
-        onClick: () => navigate(`/app/rooms${messQuery}`),
-      });
-
-      mgmt.push({
-        id: 'agreements',
-        label: bi('চুক্তিপত্র', 'Agreements'),
-        searchText: 'ডিজিটাল চুক্তিপত্র চুক্তি agreement pdf নিয়ম ভাড়া terms',
-        icon: FileText,
-        tone: 'green',
-        onClick: () => {
-          const target =
-            !isActiveManager && myMemberDoc
-              ? `/app/members/${myMemberDoc.id}${messQuery}#agreement`
-              : `/app/members${messQuery}`;
-          navigate(target);
-        },
-      });
-
-      if (selectedMess.myStatus === 'active') {
-        mgmt.push({
-          id: 'duty',
-          label: t('more.duty'),
-          searchText: 'ডিউটি রোস্টার duty roster কাজ পালা',
-          icon: ClipboardList,
-          tone: 'green',
-          onClick: () => navigate(`/app/duty${messQuery}`),
-        });
-
-        mgmt.push({
-          id: 'meetings',
-          label: t('more.meetings'),
-          searchText: 'মিটিং সভা meeting schedule সিদ্ধান্ত link',
-          icon: Video,
-          tone: 'green',
-          onClick: () =>
-            navigate(`/app/meetings${messQuery}`, {
-              state: { backTo: `/app/more${messQuery}` },
-            }),
-        });
-      }
-
       if (!selectedMess.deactivated) {
         mgmt.push({
           id: 'polls',
-          label: t('more.polls'),
+          label: bi('ভোট', 'Polls'),
           searchText: 'ভোট মতামত নির্বাচন poll survey election',
           icon: Vote,
           tone: 'orange',
@@ -632,36 +678,46 @@ export const MoreTabView: React.FC = () => {
         });
       }
 
-      if (selectedMess.myStatus === 'active' && !selectedMess.deactivated) {
+      if (selectedMess.myStatus === 'active') {
         mgmt.push({
-          id: 'visitor-log',
-          label: bi('অতিথি লগ', 'Visitor Log'),
-          searchText: 'অতিথি গেস্ট লগ visitor guest মেহমান',
-          icon: UserCheck,
+          id: 'meetings',
+          label: bi('মিটিং', 'Meetings'),
+          searchText: 'মিটিং সভা meeting schedule সিদ্ধান্ত link',
+          icon: Video,
           tone: 'green',
-          onClick: () => navigate(`/app/visitor-log${messQuery}`),
+          onClick: () =>
+            navigate(`/app/meetings${messQuery}`, {
+              state: { backTo: `/app/more${messQuery}` },
+            }),
         });
 
         mgmt.push({
-          id: 'complaints',
-          label: bi('অভিযোগ ও মেরামত', 'Complaints'),
-          searchText: 'অভিযোগ মেরামত সমস্যা complaint maintenance repair ticket পানি বিদ্যুৎ',
-          icon: Wrench,
-          tone: 'orange',
-          badgePulse: isManagerOrHelper && !complaintsReady,
-          badgeText:
-            isManagerOrHelper && complaintsReady && openComplaintCount > 0
-              ? String(openComplaintCount)
-              : undefined,
-          badgeTone: 'orange',
-          onClick: () => navigate(`/app/complaints${messQuery}`),
+          id: 'duty',
+          label: bi('ডিউটি', 'Duty'),
+          searchText: 'ডিউটি রোস্টার duty roster কাজ পালা',
+          icon: ClipboardList,
+          tone: 'green',
+          onClick: () => navigate(`/app/duty${messQuery}`),
         });
       }
 
-      if (selectedMess.myStatus === 'active') {
+      // Manager-only invite QR / link tile (hidden from regular members — Prompt 52/56)
+      if (isActiveManager && !selectedMess.deactivated) {
         mgmt.push({
+          id: 'invite-qr-link',
+          label: bi('আমন্ত্রণ QR/লিংক', 'Invite QR/Link'),
+          searchText: 'আমন্ত্রণ ইনভাইট কিউআর লিংক কোড invite qr link code share member add',
+          icon: QrCode,
+          tone: 'orange',
+          onClick: () => setInviteModalOpen(true),
+        });
+      }
+
+      // Group 2: খাবার ও বাজার (মেনু/রেটিং, বাজার বুকিং, মজুদ, বাজারদর)
+      if (selectedMess.myStatus === 'active') {
+        foodBazar.push({
           id: 'menu',
-          label: bi('খাবারের মেনু', 'Food Menu'),
+          label: bi('মেনু/রেটিং', 'Menu / Rating'),
           searchText: 'খাবারের মেনু রেটিং খাবার menu food rating বিশেষ খাবার',
           icon: UtensilsCrossed,
           tone: 'orange',
@@ -672,94 +728,18 @@ export const MoreTabView: React.FC = () => {
         });
       }
 
-      // Group 2: হিসাব ও রিপোর্ট
-      accts.push({
-        id: 'report',
-        label: t('more.report'),
-        searchText: 'রিপোর্ট মাসিক প্রতিবেদন report pdf summary',
-        icon: FileText,
-        tone: 'orange',
-        onClick: () => navigate(`/app/report${messQuery}`),
-      });
-
-      accts.push({
-        id: 'deposits',
-        label: t('more.deposits'),
-        searchText: 'জমা টাকা ডিপোজিট deposit payment trxid',
-        icon: Wallet,
-        tone: 'green',
-        onClick: () => navigate(`/app/deposits${messQuery}`),
-      });
-
-      accts.push({
-        id: 'fixed-costs',
-        label: t('more.fixedCosts'),
-        searchText: 'ফিক্সড খরচ স্থায়ী ভাড়া ইন্টারনেট গ্যাস fixed cost bill',
-        icon: ReceiptText,
-        tone: 'orange',
-        onClick: () => navigate(`/app/fixed-costs${messQuery}`),
-      });
-
-      accts.push({
-        id: 'utility-meters',
-        label: bi('মিটার বিল ভাগ', 'Meter Split'),
-        searchText: 'মিটার বিল বিদ্যুৎ গ্যাস পানি utility meter reading split',
-        icon: Zap,
-        tone: 'orange',
-        onClick: () => navigate(`/app/utility-meters${messQuery}`),
-      });
-
-      accts.push({
-        id: 'cook-salary',
-        label: bi('বুয়ার বেতন', 'Cook Salary'),
-        searchText: 'বুয়া খালা রান্নার বেতন হাজিরা cook salary attendance advance',
-        icon: ChefHat,
-        tone: 'green',
-        onClick: () => navigate(`/app/cook-salary${messQuery}`),
-      });
-
-      accts.push({
-        id: 'comparison',
-        label: bi('তুলনা', 'Comparison'),
-        searchText: 'তুলনা মাসিক তুলনা comparison chart graph',
-        icon: Scale,
-        tone: 'green',
-        onClick: () => navigate(`/app/comparison${messQuery}`),
-      });
-
-      accts.push({
-        id: 'settle-up',
-        label: bi('মিটমাট ও বাকি', 'Settle-up'),
-        searchText: 'মিটমাট বাকি রিমাইন্ডার পাওনা দেনা settle up due reminder',
-        icon: HandCoins,
-        tone: 'orange',
-        onClick: () => navigate(`/app/settle-up${messQuery}`),
-      });
-    }
-
-    // Group 3: কমিউনিটি ও বাজার
-    comm.push({
-      id: 'feed',
-      label: bi('মেস ফিড', 'Mess Feed'),
-      searchText: 'মেস ফিড পোস্ট টিপস কমিউনিটি feed community tips seat',
-      icon: Compass,
-      tone: 'green',
-      onClick: () => navigate(`/app/feed${messQuery}`),
-    });
-
-    if (selectedMess) {
-      comm.push({
+      foodBazar.push({
         id: 'bazar-booking',
-        label: t('more.bazarBooking'),
+        label: bi('বাজার বুকিং', 'Bazar Booking'),
         searchText: 'বাজার বুকিং ক্যালেন্ডার bazar booking shopper schedule',
         icon: CalendarDays,
         tone: 'orange',
         onClick: () => navigate(`/app/bazar-booking${messQuery}`),
       });
 
-      comm.push({
+      foodBazar.push({
         id: 'inventory',
-        label: bi('মজুদ ও বাজার', 'Stock & List'),
+        label: bi('মজুদ', 'Stock & List'),
         searchText: 'মজুদ বাজার তালিকা রান্নাঘর inventory stock shopping list',
         icon: Package,
         tone: 'green',
@@ -769,23 +749,81 @@ export const MoreTabView: React.FC = () => {
           }),
       });
 
-      comm.push({
+      foodBazar.push({
         id: 'price-compare',
-        label: bi('বাজারদর তুলনা', 'Price Compare'),
+        label: bi('বাজারদর', 'Price Compare'),
         searchText: 'বাজারদর দাম তুলনা মার্কেট price compare market',
         icon: ShoppingBasket,
         tone: 'orange',
         onClick: () => navigate(`/app/price-compare${messQuery}`),
       });
+
+      // Group 3: টাকা-পয়সা (জমা, ফিক্সড খরচ, মিটার, বুয়া, মিটমাট, অগ্রিম/সিকিউরিটি)
+      money.push({
+        id: 'deposits',
+        label: bi('জমা', 'Deposits'),
+        searchText: 'জমা টাকা ডিপোজিট deposit payment trxid',
+        icon: Wallet,
+        tone: 'green',
+        onClick: () => navigate(`/app/deposits${messQuery}`),
+      });
+
+      money.push({
+        id: 'fixed-costs',
+        label: bi('ফিক্সড খরচ', 'Fixed Costs'),
+        searchText: 'ফিক্সড খরচ স্থায়ী ভাড়া ইন্টারনেট গ্যাস fixed cost bill',
+        icon: ReceiptText,
+        tone: 'orange',
+        onClick: () => navigate(`/app/fixed-costs${messQuery}`),
+      });
+
+      money.push({
+        id: 'utility-meters',
+        label: bi('মিটার', 'Meters'),
+        searchText: 'মিটার বিল বিদ্যুৎ গ্যাস পানি utility meter reading split',
+        icon: Zap,
+        tone: 'orange',
+        onClick: () => navigate(`/app/utility-meters${messQuery}`),
+      });
+
+      money.push({
+        id: 'cook-salary',
+        label: bi('বুয়া', 'Cook Salary'),
+        searchText: 'বুয়া খালা রান্নার বেতন হাজিরা cook salary attendance advance',
+        icon: ChefHat,
+        tone: 'green',
+        onClick: () => navigate(`/app/cook-salary${messQuery}`),
+      });
+
+      money.push({
+        id: 'settle-up',
+        label: bi('মিটমাট', 'Settle-up'),
+        searchText: 'মিটমাট বাকি রিমাইন্ডার পাওনা দেনা settle up due reminder',
+        icon: HandCoins,
+        tone: 'orange',
+        onClick: () => navigate(`/app/settle-up${messQuery}`),
+      });
+
+      if (isActiveManager || myMemberDoc) {
+        money.push({
+          id: 'advance-security',
+          label: bi('অগ্রিম/সিকিউরিটি', 'Advance / Security'),
+          searchText: 'অগ্রিম সিকিউরিটি জামানত ফেরত advance security deposit refund ledger',
+          icon: Shield,
+          tone: 'green',
+          onClick: () => setAdvanceModalOpen(true),
+        });
+      }
     }
 
+    // Group 4: কমিউনিটি (ফিড, সিট খালি পোস্ট [manager-only], সিট খুঁজুন, সিট ম্যাচিং অ্যালার্ট, অভিযোগ, অতিথি)
     comm.push({
-      id: 'find-seat',
-      label: bi('সিট খুঁজুন', 'Find Seat'),
-      searchText: 'সিট খুঁজুন খালি রুম টু-লেট find seat vacant to-let',
-      icon: Search,
-      tone: 'orange',
-      onClick: () => navigate('/find-seat'),
+      id: 'feed',
+      label: bi('ফিড', 'Feed'),
+      searchText: 'মেস ফিড পোস্ট টিপস কমিউনিটি feed community tips seat',
+      icon: Compass,
+      tone: 'green',
+      onClick: () => navigate(`/app/feed${messQuery}`),
     });
 
     if (selectedMess && isActiveManager && !selectedMess.deactivated) {
@@ -799,11 +837,68 @@ export const MoreTabView: React.FC = () => {
       });
     }
 
-    // Group 4: সেবা ও সুবিধা
+    comm.push({
+      id: 'find-seat',
+      label: bi('সিট খুঁজুন', 'Find Seat'),
+      searchText: 'সিট খুঁজুন খালি রুম টু-লেট find seat vacant to-let',
+      icon: Search,
+      tone: 'orange',
+      onClick: () => navigate('/find-seat'),
+    });
+
+    if (user) {
+      comm.push({
+        id: 'seat-matching-alert',
+        label: bi('সিট ম্যাচিং অ্যালার্ট', 'Seat Match Alert'),
+        searchText: 'সিট ম্যাচিং অ্যালার্ট নোটিফিকেশন পছন্দ এলাকা বাজেট seat matching alert notification',
+        icon: BellRing,
+        tone: 'orange',
+        onClick: () => setSeatAlertOpen(true),
+      });
+    }
+
+    if (selectedMess && selectedMess.myStatus === 'active' && !selectedMess.deactivated) {
+      comm.push({
+        id: 'complaints',
+        label: bi('অভিযোগ', 'Complaints'),
+        searchText: 'অভিযোগ মেরামত সমস্যা complaint maintenance repair ticket পানি বিদ্যুৎ',
+        icon: Wrench,
+        tone: 'orange',
+        badgePulse: isManagerOrHelper && !complaintsReady,
+        badgeText:
+          isManagerOrHelper && complaintsReady && openComplaintCount > 0
+            ? String(openComplaintCount)
+            : undefined,
+        badgeTone: 'orange',
+        onClick: () => navigate(`/app/complaints${messQuery}`),
+      });
+
+      comm.push({
+        id: 'visitor-log',
+        label: bi('অতিথি', 'Visitors'),
+        searchText: 'অতিথি গেস্ট লগ visitor guest মেহমান',
+        icon: UserCheck,
+        tone: 'green',
+        onClick: () => navigate(`/app/visitor-log${messQuery}`),
+      });
+    }
+
+    // Group 5: সেবা (জরুরি, পানি/WiFi/চাবি, নামাজ/ছুটি, ডিজিটাল চুক্তিপত্র -> own page)
     if (selectedMess) {
+      if (selectedMess.myStatus === 'active' && !selectedMess.deactivated) {
+        svcs.push({
+          id: 'emergency',
+          label: bi('জরুরি', 'Emergency'),
+          searchText: 'জরুরি সাহায্য sos emergency hospital ডাক্তার পুলিশ অসুস্থ ছুটি',
+          icon: Siren,
+          tone: 'red',
+          onClick: () => navigate(`/app/emergency${messQuery}`),
+        });
+      }
+
       svcs.push({
         id: 'water-wifi-keys',
-        label: bi('পানি, WiFi ও চাবি', 'Water, WiFi & Keys'),
+        label: bi('পানি/WiFi/চাবি', 'Water/WiFi/Keys'),
         searchText: 'পানি মোটর ওয়াইফাই পাসওয়ার্ড চাবি water wifi password keys',
         icon: Droplets,
         tone: 'sky',
@@ -812,18 +907,82 @@ export const MoreTabView: React.FC = () => {
 
       svcs.push({
         id: 'calendar',
-        label: bi('নামাজ ও ছুটি', 'Prayer & Holidays'),
+        label: bi('নামাজ/ছুটি', 'Prayer & Holidays'),
         searchText: 'নামাজ ছুটি ক্যালেন্ডার রমজান ঈদ prayer holiday calendar ramadan',
         icon: CalendarDays,
         tone: 'green',
         onClick: () => navigate(`/app/calendar${messQuery}`),
       });
+
+      svcs.push({
+        id: 'agreements',
+        label: bi('চুক্তিপত্র', 'Agreements'),
+        searchText: 'ডিজিটাল চুক্তিপত্র চুক্তি agreement pdf নিয়ম ভাড়া terms',
+        icon: FileText,
+        tone: 'green',
+        onClick: () => navigate(`/app/agreements${messQuery}`),
+      });
     }
 
-    // Group 5: সেটিংস (all settings grouped together at bottom)
+    // Group 6: রিপোর্ট (রিপোর্ট, তুলনা, হিসাব ইতিহাস, আমার ইতিহাস/পূর্বের মেস, পারফরম্যান্স)
+    if (selectedMess) {
+      reps.push({
+        id: 'report',
+        label: bi('রিপোর্ট', 'Report'),
+        searchText: 'রিপোর্ট মাসিক প্রতিবেদন report pdf summary',
+        icon: FileText,
+        tone: 'orange',
+        onClick: () => navigate(`/app/report${messQuery}`),
+      });
+
+      reps.push({
+        id: 'comparison',
+        label: bi('তুলনা', 'Comparison'),
+        searchText: 'তুলনা মাসিক তুলনা comparison chart graph',
+        icon: Scale,
+        tone: 'green',
+        onClick: () => navigate(`/app/comparison${messQuery}`),
+      });
+
+      reps.push({
+        id: 'month-history',
+        label: bi('হিসাব ইতিহাস', 'Month History'),
+        searchText: 'মাসওয়ারি হিসাব ইতিহাস পুরনো মাস history months past',
+        icon: History,
+        tone: 'slate',
+        onClick: () => navigate(`/app/history${messQuery}`),
+      });
+    }
+
+    reps.push({
+      id: 'my-history',
+      label: bi('আমার ইতিহাস', 'My History'),
+      searchText: 'আমার ইতিহাস পূর্বের মেস পুরনো মেস টাইমলাইন pdf csv my history archive past mess',
+      icon: History,
+      tone: 'green',
+      onClick: () => navigate('/app/my-history'),
+    });
+
+    reps.push({
+      id: 'performance-report',
+      label: bi('পারফরম্যান্স', 'Performance'),
+      searchText:
+        'পারফরম্যান্স রিপোর্ট প্রোফাইল পাবলিক ব্যাজ স্কোর ট্রাস্ট রেটিং performance report own public profile badge trust score rating',
+      icon: Award,
+      tone: 'orange',
+      onClick: () => {
+        if (user) {
+          setPerfModalOpen(true);
+        } else {
+          navigate('/app/my-history');
+        }
+      },
+    });
+
+    // Group 7: সেটিংস (সেটিংস, মিল সেটিংস, বাজার সেটিংস, মেসের তথ্য [manager-only])
     sets.push({
       id: 'app-settings',
-      label: t('settings.title'),
+      label: bi('সেটিংস', 'Settings'),
       searchText: 'অ্যাপ সেটিংস ভাষা থিম ডার্ক মোড মোবাইল যাচাই settings language dark mode',
       icon: SlidersHorizontal,
       tone: 'slate',
@@ -834,7 +993,7 @@ export const MoreTabView: React.FC = () => {
     if (selectedMess) {
       sets.push({
         id: 'meal-settings',
-        label: t('more.mealSettings'),
+        label: bi('মিল সেটিংস', 'Meal Settings'),
         searchText: 'মিল সেটিংস কাটঅফ সময় meal settings cutoff',
         icon: Settings,
         tone: 'green',
@@ -843,7 +1002,7 @@ export const MoreTabView: React.FC = () => {
 
       sets.push({
         id: 'bazar-settings',
-        label: t('more.bazarSettings'),
+        label: bi('বাজার সেটিংস', 'Bazar Settings'),
         searchText: 'বাজার সেটিংস bazar settings shopper',
         icon: ShoppingBasket,
         tone: 'orange',
@@ -853,7 +1012,7 @@ export const MoreTabView: React.FC = () => {
       if (isActiveManager) {
         sets.push({
           id: 'edit-mess',
-          label: t('more.editMess'),
+          label: bi('মেসের তথ্য', 'Mess Info'),
           searchText: 'মেসের তথ্য বদলান নাম এলাকা edit mess name area',
           icon: Pencil,
           tone: 'green',
@@ -864,27 +1023,7 @@ export const MoreTabView: React.FC = () => {
       }
     }
 
-    // Extra routes reachable via search as well as their dedicated cards below
-    extras.push({
-      id: 'my-history',
-      label: bi('আমার ইতিহাস', 'My History'),
-      searchText: 'আমার ইতিহাস পুরনো মেস টাইমলাইন pdf csv my history archive',
-      icon: History,
-      tone: 'green',
-      onClick: () => navigate('/app/my-history'),
-    });
-
-    if (selectedMess) {
-      extras.push({
-        id: 'month-history',
-        label: t('more.history'),
-        searchText: 'মাসওয়ারি হিসাব ইতিহাস পুরনো মাস history months past',
-        icon: History,
-        tone: 'slate',
-        onClick: () => navigate(`/app/history${messQuery}`),
-      });
-    }
-
+    // Create/Join mess ONLY when no active mess (Prompt 52 & 56 rule)
     if (!currentActiveMess) {
       extras.push({
         id: 'create-mess',
@@ -906,10 +1045,13 @@ export const MoreTabView: React.FC = () => {
 
     return {
       quickLinks: qLinks,
+      myTiles: myGroup,
       managementTiles: mgmt,
-      accountTiles: accts,
+      foodBazarTiles: foodBazar,
+      moneyTiles: money,
       communityTiles: comm,
       serviceTiles: svcs,
+      reportTiles: reps,
       settingsTiles: sets,
       searchableExtras: extras,
     };
@@ -929,6 +1071,7 @@ export const MoreTabView: React.FC = () => {
     complaintsReady,
     openComplaintCount,
     profile?.phoneVerified,
+    user,
     t,
     bi,
     navigate,
@@ -939,15 +1082,29 @@ export const MoreTabView: React.FC = () => {
 
   const filteredResults = useMemo(() => {
     if (!isSearching) return [];
+    const seenIds = new Set<string>();
     const all = [
-      ...quickLinks,
+      ...myTiles,
       ...managementTiles,
-      ...accountTiles,
+      ...foodBazarTiles,
+      ...moneyTiles,
       ...communityTiles,
       ...serviceTiles,
+      ...reportTiles,
       ...searchableExtras,
       ...settingsTiles,
-    ];
+      ...quickLinks,
+    ].filter((item) => {
+      const dedupKey =
+        item.id === 'quick-report'
+          ? 'report'
+          : item.id === 'quick-members'
+            ? 'members'
+            : item.id;
+      if (seenIds.has(dedupKey)) return false;
+      seenIds.add(dedupKey);
+      return true;
+    });
     return all.filter(
       (item) =>
         item.label.toLowerCase().includes(normalizedQuery) ||
@@ -957,10 +1114,13 @@ export const MoreTabView: React.FC = () => {
     isSearching,
     normalizedQuery,
     quickLinks,
+    myTiles,
     managementTiles,
-    accountTiles,
+    foodBazarTiles,
+    moneyTiles,
     communityTiles,
     serviceTiles,
+    reportTiles,
     searchableExtras,
     settingsTiles,
   ]);
@@ -1104,7 +1264,7 @@ export const MoreTabView: React.FC = () => {
             </span>
           </div>
           {filteredResults.length > 0 ? (
-            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5">
               {filteredResults.map((tile) => (
                 <TileButton key={`search-${tile.id}`} tile={tile} />
               ))}
@@ -1117,7 +1277,7 @@ export const MoreTabView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="min-h-[38px] px-4 rounded-xl bg-[#EAF4EE] dark:bg-[#173025] text-[#0B5D3B] dark:text-[#6EE7B7] text-xs font-bold cursor-pointer"
+                className="min-h-[42px] px-4 rounded-xl bg-[#EAF4EE] dark:bg-[#173025] text-[#0B5D3B] dark:text-[#6EE7B7] text-xs font-bold whitespace-nowrap cursor-pointer"
               >
                 {bi('সব অপশন দেখুন', 'Show all options')}
               </button>
@@ -1126,10 +1286,10 @@ export const MoreTabView: React.FC = () => {
         </section>
       ) : (
         <>
-          {/* 3. Top Quick-Link Row (চ্যাট, নোটিশ, সদস্য, জরুরি) */}
+          {/* 3. Top Quick-Link Row (হিসাব, বাজার, সদস্য, রিপোর্ট) */}
           {quickLinks.length > 0 && (
             <section aria-label={bi('দ্রুত লিংক', 'Quick links')}>
-              <div className={`grid ${quickGridCols} gap-2`}>
+              <div className={`grid ${quickGridCols} gap-2 sm:gap-2.5`}>
                 {quickLinks.map((tile) => {
                   const Icon = tile.icon;
                   return (
@@ -1137,14 +1297,14 @@ export const MoreTabView: React.FC = () => {
                       key={tile.id}
                       type="button"
                       onClick={tile.onClick}
-                      className={`relative min-h-[76px] rounded-2xl border p-2 flex flex-col items-center justify-center gap-1.5 text-center shadow-[0_1px_2px_rgba(11,93,59,0.04)] active:scale-[0.97] transition-all cursor-pointer ${
+                      className={`relative min-h-[72px] rounded-xl border p-2 flex flex-col items-center justify-center gap-1.5 text-center shadow-[0_1px_1px_rgba(11,93,59,0.03)] active:scale-[0.97] transition-all cursor-pointer ${
                         QUICK_TONE_CLASSES[tile.tone]
                       }`}
                     >
                       {tile.badgePulse ? (
                         <span
                           aria-hidden="true"
-                          className="absolute top-1.5 right-1.5 w-4 h-3.5 rounded-full bg-[#EAF4EE] dark:bg-[#1C3328] animate-pulse"
+                          className="absolute top-1.5 right-1.5 w-4 h-3 rounded-full bg-[#EAF4EE] dark:bg-[#1C3328] animate-pulse"
                         />
                       ) : tile.badgeText ? (
                         <span
@@ -1172,26 +1332,171 @@ export const MoreTabView: React.FC = () => {
             </section>
           )}
 
-          {/* 4. Grouped Icon-Grid Sections */}
+          {/* 4. Exact Prompt 55 + 56 Grouped Icon-Grid Sections */}
+          <GroupSection
+            title={bi('আমার', 'My Space')}
+            tiles={myTiles}
+          />
+
           <GroupSection
             title={bi('মেস পরিচালনা', 'Mess Management')}
             tiles={managementTiles}
           />
 
           <GroupSection
-            title={bi('হিসাব ও রিপোর্ট', 'Accounts & Reports')}
-            tiles={accountTiles}
+            title={bi('খাবার ও বাজার', 'Food & Market')}
+            tiles={foodBazarTiles}
           />
 
           <GroupSection
-            title={bi('কমিউনিটি ও বাজার', 'Community & Market')}
+            title={bi('টাকা-পয়সা', 'Money & Bills')}
+            tiles={moneyTiles}
+          />
+
+          <GroupSection
+            title={bi('কমিউনিটি', 'Community')}
             tiles={communityTiles}
           />
 
           <GroupSection
-            title={bi('সেবা ও সুবিধা', 'Services & Utilities')}
+            title={bi('সেবা', 'Services')}
             tiles={serviceTiles}
           />
+
+          <GroupSection
+            title={bi('রিপোর্ট', 'Reports')}
+            tiles={reportTiles}
+          >
+            {/* Merged Read-Only Past Messes & History Card inside রিপোর্ট (Prompt 51 & 56) */}
+            <section className="mt-2.5 rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] shadow-soft overflow-hidden">
+              <div className="px-4 py-3.5 border-b border-[#E3E9E4] dark:border-[#24372D] flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-[14px] font-bold text-[#14201A] dark:text-[#F0F5F2]">
+                    {bi('আমার ইতিহাস / পূর্বের মেস', 'My History & Past Messes')}
+                  </h3>
+                  <p className="text-[11px] font-medium text-[#5B6B62] dark:text-[#9CB0A5]">
+                    {bi('পুরনো মেস — শুধু ইতিহাস দেখা যাবে', 'Old mess — read-only history')}
+                  </p>
+                </div>
+                {groupedPastMesses.length > 0 && (
+                  <span className="rounded-md bg-[#F1F5F2] dark:bg-[#1C2D24] px-2 py-0.5 text-[11px] font-bold text-[#45564D] dark:text-[#A3B8AD] tabular-nums">
+                    {bi(
+                      `পূর্বের ${groupedPastMesses.length} টি`,
+                      `${groupedPastMesses.length} past`
+                    )}
+                  </span>
+                )}
+              </div>
+
+              {groupedPastMesses.length > 0 ? (
+                <div className="divide-y divide-[#E3E9E4] dark:divide-[#24372D]">
+                  {groupedPastMesses.map((item) => (
+                    <div
+                      key={item.messId}
+                      className="px-4 py-3 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[13px] font-bold text-[#14201A] dark:text-[#F0F5F2] truncate">
+                            {item.messName}
+                          </span>
+                          <span className="rounded-md bg-[#F1F5F2] dark:bg-[#1C2D24] text-[#5B6B62] dark:text-[#9CB0A5] px-1.5 py-0.5 text-[10px] font-semibold">
+                            {bi('শুধু ইতিহাস', 'History only')}
+                          </span>
+                          {item.count > 1 && (
+                            <span className="rounded-md bg-[#EAF4EE] dark:bg-[#173025] text-[#0B5D3B] dark:text-[#6EE7B7] px-1.5 py-0.5 text-[10px] font-bold tabular-nums">
+                              {bi(`${item.count} মেয়াদ`, `${item.count} stays`)}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] tabular-nums">
+                          {item.joinDate ? formatDisplayDate(item.joinDate, lang) : '—'} —{' '}
+                          {item.leaveDate ? formatDisplayDate(item.leaveDate, lang) : bi('আগে', 'Earlier')}{' '}
+                          • {getMembershipRoleLabel(item.role, lang)}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigate(
+                            item.periodId
+                              ? `/app/archive/${item.messId}?period=${item.periodId}`
+                              : `/app/archive/${item.messId}`
+                          )
+                        }
+                        className="min-h-[40px] px-3 rounded-xl border border-[#E3E9E4] dark:border-[#24372D] hover:bg-[#EAF4EE] dark:hover:bg-[#172B21] text-[11px] font-bold text-[#0B5D3B] dark:text-[#6EE7B7] whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        {bi('ইতিহাস দেখুন', 'View')}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="px-4 py-3 text-xs text-[#5B6B62] dark:text-[#9CB0A5]">
+                  {bi('পুরনো কোনো মেসের ইতিহাস নেই।', 'No past mess history yet.')}
+                </div>
+              )}
+
+              {groupedPastMesses.length > 0 && (
+                <div className="px-4 py-2 bg-[#F7F8F5] dark:bg-[#0D1612] border-t border-[#E3E9E4] dark:border-[#24372D] text-[11px] text-[#5B6B62] dark:text-[#9CB0A5]">
+                  {bi(
+                    'পুরনো মেসে সরাসরি ফিরে যাওয়া যাবে না। পুনরায় যোগ দিতে বর্তমান মেস থেকে বিদায় নিয়ে ম্যানেজারের QR কোড বা ইনভাইট লিংকের মাধ্যমে অনুমোদনসহ আবেদন করতে হবে।',
+                    'You cannot switch back into an old mess. To rejoin, exit your current mess first and apply again using the manager’s QR code or invite link with approval.'
+                  )}
+                </div>
+              )}
+
+              <div
+                className={`border-t border-[#E3E9E4] dark:border-[#24372D] grid ${
+                  selectedMess ? 'grid-cols-2 divide-x divide-[#E3E9E4] dark:divide-[#24372D]' : 'grid-cols-1'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => navigate('/app/my-history')}
+                  className="min-h-[52px] px-3.5 py-2 flex items-center justify-between gap-2 text-left hover:bg-[#F7F8F5] dark:hover:bg-[#192821] transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span className="w-8 h-8 rounded-xl bg-[#EAF4EE] dark:bg-[#173025] text-[#0B5D3B] dark:text-[#6EE7B7] flex items-center justify-center shrink-0">
+                      <History className="w-4 h-4" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-[12px] font-bold text-[#14201A] dark:text-[#F0F5F2] leading-tight truncate">
+                        {bi('আমার ইতিহাস', 'My History')}
+                      </span>
+                      <span className="block text-[10px] text-[#5B6B62] dark:text-[#9CB0A5] truncate">
+                        {bi('টাইমলাইন ও PDF', 'Timeline & PDF')}
+                      </span>
+                    </span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-[#5B6B62] dark:text-[#8DA297] shrink-0" />
+                </button>
+
+                {selectedMess && (
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/app/history${messQuery}`)}
+                    className="min-h-[52px] px-3.5 py-2 flex items-center justify-between gap-2 text-left hover:bg-[#F7F8F5] dark:hover:bg-[#192821] transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span className="w-8 h-8 rounded-xl bg-[#F1F5F2] dark:bg-[#1E2C25] text-[#475569] dark:text-[#CBD5E1] flex items-center justify-center shrink-0">
+                        <CalendarDays className="w-4 h-4" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-[12px] font-bold text-[#14201A] dark:text-[#F0F5F2] leading-tight truncate">
+                          {bi('হিসাব ইতিহাস', 'Month History')}
+                        </span>
+                        <span className="block text-[10px] text-[#5B6B62] dark:text-[#9CB0A5] truncate">
+                          {bi('মাসওয়ারি রিপোর্ট', 'Past months')}
+                        </span>
+                      </span>
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-[#5B6B62] dark:text-[#8DA297] shrink-0" />
+                  </button>
+                )}
+              </div>
+            </section>
+          </GroupSection>
 
           {/* Manager-only Pending Member Exit Requests Inbox */}
           {selectedMess && isActiveManager && user && (
@@ -1209,138 +1514,7 @@ export const MoreTabView: React.FC = () => {
             />
           )}
 
-          {/* 5. Merged History & Read-Only Previous Messes (Prompt 51) */}
-          <section className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] shadow-soft overflow-hidden">
-            <div className="px-4 py-3.5 border-b border-[#E3E9E4] dark:border-[#24372D] flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-[14px] font-bold text-[#14201A] dark:text-[#F0F5F2]">
-                  {bi('আমার ইতিহাস ও পুরনো মেস', 'My History & Past Messes')}
-                </h2>
-                <p className="text-[11px] font-medium text-[#5B6B62] dark:text-[#9CB0A5]">
-                  {bi('পুরনো মেস — শুধু ইতিহাস দেখা যাবে', 'Old mess — read-only history')}
-                </p>
-              </div>
-              {groupedPastMesses.length > 0 && (
-                <span className="rounded-md bg-[#F1F5F2] dark:bg-[#1C2D24] px-2 py-0.5 text-[11px] font-bold text-[#45564D] dark:text-[#A3B8AD] tabular-nums">
-                  {bi(
-                    `পূর্বের ${groupedPastMesses.length} টি`,
-                    `${groupedPastMesses.length} past`
-                  )}
-                </span>
-              )}
-            </div>
-
-            {groupedPastMesses.length > 0 ? (
-              <div className="divide-y divide-[#E3E9E4] dark:divide-[#24372D]">
-                {groupedPastMesses.map((item) => (
-                  <div
-                    key={item.messId}
-                    className="px-4 py-3 flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[13px] font-bold text-[#14201A] dark:text-[#F0F5F2] truncate">
-                          {item.messName}
-                        </span>
-                        <span className="rounded-md bg-[#F1F5F2] dark:bg-[#1C2D24] text-[#5B6B62] dark:text-[#9CB0A5] px-1.5 py-0.5 text-[10px] font-semibold">
-                          {bi('শুধু ইতিহাস', 'History only')}
-                        </span>
-                        {item.count > 1 && (
-                          <span className="rounded-md bg-[#EAF4EE] dark:bg-[#173025] text-[#0B5D3B] dark:text-[#6EE7B7] px-1.5 py-0.5 text-[10px] font-bold tabular-nums">
-                            {bi(`${item.count} মেয়াদ`, `${item.count} stays`)}
-                          </span>
-                        )}
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] tabular-nums">
-                        {item.joinDate ? formatDisplayDate(item.joinDate, lang) : '—'} —{' '}
-                        {item.leaveDate ? formatDisplayDate(item.leaveDate, lang) : bi('আগে', 'Earlier')}{' '}
-                        • {getMembershipRoleLabel(item.role, lang)}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        navigate(
-                          item.periodId
-                            ? `/app/archive/${item.messId}?period=${item.periodId}`
-                            : `/app/archive/${item.messId}`
-                        )
-                      }
-                      className="min-h-[36px] px-3 rounded-xl border border-[#E3E9E4] dark:border-[#24372D] hover:bg-[#EAF4EE] dark:hover:bg-[#172B21] text-[11px] font-bold text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0 cursor-pointer"
-                    >
-                      {bi('ইতিহাস দেখুন', 'View')}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="px-4 py-3 text-xs text-[#5B6B62] dark:text-[#9CB0A5]">
-                {bi('পুরনো কোনো মেসের ইতিহাস নেই।', 'No past mess history yet.')}
-              </div>
-            )}
-
-            {groupedPastMesses.length > 0 && (
-              <div className="px-4 py-2 bg-[#F7F8F5] dark:bg-[#0D1612] border-t border-[#E3E9E4] dark:border-[#24372D] text-[11px] text-[#5B6B62] dark:text-[#9CB0A5]">
-                {bi(
-                  'পুরনো মেসে সরাসরি ফিরে যাওয়া যাবে না। পুনরায় যোগ দিতে বর্তমান মেস থেকে বিদায় নিয়ে ম্যানেজারের QR কোড বা ইনভাইট লিংকের মাধ্যমে অনুমোদনসহ আবেদন করতে হবে।',
-                  'You cannot switch back into an old mess. To rejoin, exit your current mess first and apply again using the manager’s QR code or invite link with approval.'
-                )}
-              </div>
-            )}
-
-            {/* Merged Personal History & Mess Monthly History links */}
-            <div
-              className={`border-t border-[#E3E9E4] dark:border-[#24372D] grid ${
-                selectedMess ? 'grid-cols-2 divide-x divide-[#E3E9E4] dark:divide-[#24372D]' : 'grid-cols-1'
-              }`}
-            >
-              <button
-                type="button"
-                onClick={() => navigate('/app/my-history')}
-                className="min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[#F7F8F5] dark:hover:bg-[#192821] transition-colors cursor-pointer"
-              >
-                <span className="flex items-center gap-2 min-w-0">
-                  <span className="w-8 h-8 rounded-xl bg-[#EAF4EE] dark:bg-[#173025] text-[#0B5D3B] dark:text-[#6EE7B7] flex items-center justify-center shrink-0">
-                    <History className="w-4 h-4" />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-[12px] font-bold text-[#14201A] dark:text-[#F0F5F2] leading-tight truncate">
-                      {bi('আমার ইতিহাস', 'My History')}
-                    </span>
-                    <span className="block text-[10px] text-[#5B6B62] dark:text-[#9CB0A5] truncate">
-                      {bi('টাইমলাইন ও PDF', 'Timeline & PDF')}
-                    </span>
-                  </span>
-                </span>
-                <ChevronRight className="w-4 h-4 text-[#5B6B62] dark:text-[#8DA297] shrink-0" />
-              </button>
-
-              {selectedMess && (
-                <button
-                  type="button"
-                  onClick={() => navigate(`/app/history${messQuery}`)}
-                  className="min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[#F7F8F5] dark:hover:bg-[#192821] transition-colors cursor-pointer"
-                >
-                  <span className="flex items-center gap-2 min-w-0">
-                    <span className="w-8 h-8 rounded-xl bg-[#F1F5F2] dark:bg-[#1E2C25] text-[#475569] dark:text-[#CBD5E1] flex items-center justify-center shrink-0">
-                      <CalendarDays className="w-4 h-4" />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-[12px] font-bold text-[#14201A] dark:text-[#F0F5F2] leading-tight truncate">
-                        {bi('হিসাব ইতিহাস', 'Month History')}
-                      </span>
-                      <span className="block text-[10px] text-[#5B6B62] dark:text-[#9CB0A5] truncate">
-                        {bi('মাসওয়ারি রিপোর্ট', 'Past months')}
-                      </span>
-                    </span>
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-[#5B6B62] dark:text-[#8DA297] shrink-0" />
-                </button>
-              )}
-            </div>
-          </section>
-
-          {/* 6. Create Mess + Join Mess (ONLY when NOT active in any mess — Prompt 52) */}
+          {/* 5. Create Mess + Join Mess (ONLY when NOT active in any mess — Prompt 52) */}
           {(() => {
             if (currentActiveMess) {
               const isCurrentMgr = currentActiveMess.myRole === 'manager';
@@ -1368,7 +1542,7 @@ export const MoreTabView: React.FC = () => {
                             : `/app/my?mess=${encodeURIComponent(currentActiveMess.id)}`
                       )
                     }
-                    className="min-h-[38px] px-3.5 rounded-xl bg-white dark:bg-[#19231E] border border-[#F97316]/35 text-[#C2410C] dark:text-[#FDBA74] text-xs font-bold inline-flex items-center gap-1.5 hover:bg-[#FFEDD5]/60 dark:hover:bg-[#352417] transition-colors cursor-pointer"
+                    className="min-h-[42px] px-3.5 rounded-xl bg-white dark:bg-[#19231E] border border-[#F97316]/35 text-[#C2410C] dark:text-[#FDBA74] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap hover:bg-[#FFEDD5]/60 dark:hover:bg-[#352417] transition-colors cursor-pointer"
                   >
                     <LogOut className="w-4 h-4 shrink-0" />
                     <span>
@@ -1533,6 +1707,116 @@ export const MoreTabView: React.FC = () => {
             void refreshMesses();
             navigate('/app/my-history', { replace: true });
           }}
+        />
+      )}
+
+      {/* Self Performance / Public Profile Modal */}
+      {perfModalOpen && user && (
+        <PublicProfilePerformanceModal
+          userId={user.uid}
+          userName={profile?.name || user.displayName || bi('আমি', 'Me')}
+          mode="self"
+          subtitle={
+            selectedMess
+              ? `${selectedMess.name}${roleLabel ? ` · ${roleLabel}` : ''}`
+              : bi('আমার পারফরম্যান্স রিপোর্ট', 'My Performance Report')
+          }
+          onClose={() => setPerfModalOpen(false)}
+        />
+      )}
+
+      {/* Manager-only Invite QR / Link Modal */}
+      {inviteModalOpen && selectedMess && isActiveManager && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#14201A]/55 p-0 sm:p-4"
+          onClick={() => setInviteModalOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372D] shadow-2xl max-h-[90vh] overflow-y-auto p-4 sm:p-5 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-extrabold text-[#14201A] dark:text-[#F0F5F2]">
+                  {bi('আমন্ত্রণ QR ও লিংক', 'Invite QR & Link')}
+                </h2>
+                <p className="text-xs text-[#5B6B62] dark:text-[#9CB0A5]">
+                  {bi(
+                    'নতুন সদস্যকে শুধুমাত্র এই QR/লিংকের মাধ্যমে অনুমোদনসহ যোগ করান।',
+                    'Add new members only via this invite QR/link with approval.'
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInviteModalOpen(false)}
+                aria-label={bi('বন্ধ করুন', 'Close')}
+                className="w-9 h-9 rounded-xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] text-[#14201A] dark:text-[#F0F5F2] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <InviteCard mess={selectedMess} />
+          </div>
+        </div>
+      )}
+
+      {/* Advance / Security Deposit Modal */}
+      {advanceModalOpen && selectedMess && user && (
+        isActiveManager ? (
+          <MessAdvanceSummaryModal
+            messId={selectedMess.id}
+            members={members}
+            advances={messAdvances}
+            toLetDrafts={toLetDrafts}
+            initialTab="advances"
+            onClose={() => setAdvanceModalOpen(false)}
+          />
+        ) : myMemberDoc ? (
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#14201A]/55 p-0 sm:p-4"
+            onClick={() => setAdvanceModalOpen(false)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372D] shadow-2xl max-h-[90vh] overflow-y-auto p-4 sm:p-5 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base font-extrabold text-[#14201A] dark:text-[#F0F5F2]">
+                  {bi('আমার অগ্রিম ও সিকিউরিটি', 'My Advance & Security')}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setAdvanceModalOpen(false)}
+                  aria-label={bi('বন্ধ করুন', 'Close')}
+                  className="w-9 h-9 rounded-xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] text-[#14201A] dark:text-[#F0F5F2] flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <MemberAdvanceSection
+                messId={selectedMess.id}
+                member={myMemberDoc}
+                isManager={false}
+                viewerUid={user.uid}
+                viewerName={profile?.name || user.displayName || bi('সদস্য', 'Member')}
+              />
+            </div>
+          </div>
+        ) : null
+      )}
+
+      {/* Seat Matching Alert Sheet */}
+      {seatAlertOpen && user && (
+        <SeatAlertSheet
+          uid={user.uid}
+          lang={lang}
+          defaultArea={selectedMess?.area || ''}
+          onClose={() => setSeatAlertOpen(false)}
         />
       )}
     </div>

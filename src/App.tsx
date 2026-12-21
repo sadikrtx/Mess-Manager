@@ -1,6 +1,7 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { EnvironmentBanner } from './components/EnvironmentBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { DesktopSidebarShell } from './components/DesktopSidebarShell';
 import { ProductionMaintenanceScreen } from './components/ProductionMaintenanceScreen';
 import { UserAccountGuard } from './components/UserAccountGuard';
 import { IS_FIREBASE_CONFIGURED } from './config/firebase';
@@ -14,6 +15,7 @@ import { ToastProvider } from './contexts/ToastContext';
 import { AddOfflineMemberPage } from './pages/AddOfflineMemberPage';
 import { AdminLoginPage } from './pages/admin/AdminLoginPage';
 import { AdminShellPage } from './pages/admin/AdminShellPage';
+import { AgreementsPage } from './pages/AgreementsPage';
 import { AllAreasPage } from './pages/AllAreasPage';
 import { AppShellPage } from './pages/AppShellPage';
 import { AreaDiscoveryPage } from './pages/AreaDiscoveryPage';
@@ -109,7 +111,9 @@ export default function App() {
                   path="/app/agreements"
                   element={
                     <UserAccountGuard>
-                      <Navigate to="/app/members" replace />
+                      <DesktopSidebarShell>
+                        <AgreementsPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -117,7 +121,9 @@ export default function App() {
                   path="/app/members"
                   element={
                     <UserAccountGuard>
-                      <MembersPage />
+                      <DesktopSidebarShell>
+                        <MembersPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -125,7 +131,9 @@ export default function App() {
                   path="/app/members/add"
                   element={
                     <UserAccountGuard>
-                      <AddOfflineMemberPage />
+                      <DesktopSidebarShell>
+                        <AddOfflineMemberPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -133,7 +141,9 @@ export default function App() {
                   path="/app/members/:memberId"
                   element={
                     <UserAccountGuard>
-                      <MemberDetailPage />
+                      <DesktopSidebarShell>
+                        <MemberDetailPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -141,7 +151,9 @@ export default function App() {
                   path="/app/rooms"
                   element={
                     <UserAccountGuard>
-                      <RoomsPage />
+                      <DesktopSidebarShell>
+                        <RoomsPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -149,7 +161,9 @@ export default function App() {
                   path="/app/meals/month"
                   element={
                     <UserAccountGuard>
-                      <MealMonthPage />
+                      <DesktopSidebarShell>
+                        <MealMonthPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -157,7 +171,9 @@ export default function App() {
                   path="/app/meal-settings"
                   element={
                     <UserAccountGuard>
-                      <MealSettingsPage />
+                      <DesktopSidebarShell>
+                        <MealSettingsPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -165,7 +181,9 @@ export default function App() {
                   path="/app/shopping-list"
                   element={
                     <UserAccountGuard>
-                      <ShoppingListPage />
+                      <DesktopSidebarShell>
+                        <ShoppingListPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -173,7 +191,9 @@ export default function App() {
                   path="/app/bazar-booking"
                   element={
                     <UserAccountGuard>
-                      <BazarBookingPage />
+                      <DesktopSidebarShell>
+                        <BazarBookingPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -181,7 +201,9 @@ export default function App() {
                   path="/app/bazar-settings"
                   element={
                     <UserAccountGuard>
-                      <BazarSettingsPage />
+                      <DesktopSidebarShell>
+                        <BazarSettingsPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -189,7 +211,9 @@ export default function App() {
                   path="/app/deposits"
                   element={
                     <UserAccountGuard>
-                      <DepositsPage />
+                      <DesktopSidebarShell>
+                        <DepositsPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -197,7 +221,9 @@ export default function App() {
                   path="/app/fixed-costs"
                   element={
                     <UserAccountGuard>
-                      <FixedCostsPage />
+                      <DesktopSidebarShell>
+                        <FixedCostsPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -205,7 +231,9 @@ export default function App() {
                   path="/app/utility-meters"
                   element={
                     <UserAccountGuard>
-                      <UtilityMetersPage />
+                      <DesktopSidebarShell>
+                        <UtilityMetersPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -213,7 +241,9 @@ export default function App() {
                   path="/app/cook-salary"
                   element={
                     <UserAccountGuard>
-                      <CookSalaryPage />
+                      <DesktopSidebarShell>
+                        <CookSalaryPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -221,7 +251,9 @@ export default function App() {
                   path="/app/water-wifi-keys"
                   element={
                     <UserAccountGuard>
-                      <WaterWifiKeysPage />
+                      <DesktopSidebarShell>
+                        <WaterWifiKeysPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -229,7 +261,9 @@ export default function App() {
                   path="/app/price-compare"
                   element={
                     <UserAccountGuard>
-                      <PriceComparePage />
+                      <DesktopSidebarShell>
+                        <PriceComparePage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -237,7 +271,9 @@ export default function App() {
                   path="/app/calendar"
                   element={
                     <UserAccountGuard>
-                      <CalendarPage />
+                      <DesktopSidebarShell>
+                        <CalendarPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -245,7 +281,9 @@ export default function App() {
                   path="/app/history"
                   element={
                     <UserAccountGuard>
-                      <HistoryPage />
+                      <DesktopSidebarShell>
+                        <HistoryPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -253,7 +291,9 @@ export default function App() {
                   path="/app/report"
                   element={
                     <UserAccountGuard>
-                      <ReportPage />
+                      <DesktopSidebarShell>
+                        <ReportPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -261,7 +301,9 @@ export default function App() {
                   path="/app/notices"
                   element={
                     <UserAccountGuard>
-                      <NoticesPage />
+                      <DesktopSidebarShell>
+                        <NoticesPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -269,7 +311,9 @@ export default function App() {
                   path="/app/duty"
                   element={
                     <UserAccountGuard>
-                      <DutyRosterPage />
+                      <DesktopSidebarShell>
+                        <DutyRosterPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -277,7 +321,9 @@ export default function App() {
                   path="/app/settings"
                   element={
                     <UserAccountGuard>
-                      <SettingsPage />
+                      <DesktopSidebarShell>
+                        <SettingsPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -285,7 +331,9 @@ export default function App() {
                   path="/app/my"
                   element={
                     <UserAccountGuard>
-                      <MyDashboardPage />
+                      <DesktopSidebarShell>
+                        <MyDashboardPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -293,7 +341,9 @@ export default function App() {
                   path="/app/chat"
                   element={
                     <UserAccountGuard>
-                      <MessChatPage />
+                      <DesktopSidebarShell>
+                        <MessChatPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -301,7 +351,9 @@ export default function App() {
                   path="/app/polls"
                   element={
                     <UserAccountGuard>
-                      <PollsPage />
+                      <DesktopSidebarShell>
+                        <PollsPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -309,7 +361,9 @@ export default function App() {
                   path="/app/meetings"
                   element={
                     <UserAccountGuard>
-                      <MeetingsPage />
+                      <DesktopSidebarShell>
+                        <MeetingsPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -317,7 +371,9 @@ export default function App() {
                   path="/app/comparison"
                   element={
                     <UserAccountGuard>
-                      <ComparisonPage />
+                      <DesktopSidebarShell>
+                        <ComparisonPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -325,7 +381,9 @@ export default function App() {
                   path="/app/settle-up"
                   element={
                     <UserAccountGuard>
-                      <SettleUpPage />
+                      <DesktopSidebarShell>
+                        <SettleUpPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -333,7 +391,9 @@ export default function App() {
                   path="/app/menu"
                   element={
                     <UserAccountGuard>
-                      <MenuPlannerPage />
+                      <DesktopSidebarShell>
+                        <MenuPlannerPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -341,7 +401,9 @@ export default function App() {
                   path="/app/inventory"
                   element={
                     <UserAccountGuard>
-                      <InventoryPage />
+                      <DesktopSidebarShell>
+                        <InventoryPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -349,7 +411,9 @@ export default function App() {
                   path="/app/complaints"
                   element={
                     <UserAccountGuard>
-                      <ComplaintsPage />
+                      <DesktopSidebarShell>
+                        <ComplaintsPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -357,7 +421,9 @@ export default function App() {
                   path="/app/emergency"
                   element={
                     <UserAccountGuard>
-                      <EmergencyPage />
+                      <DesktopSidebarShell>
+                        <EmergencyPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -365,7 +431,9 @@ export default function App() {
                   path="/app/visitor-log"
                   element={
                     <UserAccountGuard>
-                      <VisitorLogPage />
+                      <DesktopSidebarShell>
+                        <VisitorLogPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -373,7 +441,9 @@ export default function App() {
                   path="/app/to-let"
                   element={
                     <UserAccountGuard>
-                      <ManageToLetPage />
+                      <DesktopSidebarShell>
+                        <ManageToLetPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -381,7 +451,9 @@ export default function App() {
                   path="/app/archive/:messId"
                   element={
                     <UserAccountGuard>
-                      <PastMessArchivePage />
+                      <DesktopSidebarShell>
+                        <PastMessArchivePage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -389,7 +461,9 @@ export default function App() {
                   path="/app/my-history"
                   element={
                     <UserAccountGuard>
-                      <PersonalHistoryPage />
+                      <DesktopSidebarShell>
+                        <PersonalHistoryPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />
@@ -397,7 +471,9 @@ export default function App() {
                   path="/app/feed"
                   element={
                     <UserAccountGuard>
-                      <FeedPage />
+                      <DesktopSidebarShell>
+                        <FeedPage />
+                      </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
                 />

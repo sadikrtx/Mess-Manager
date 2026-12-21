@@ -982,7 +982,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
       <div
         role="tablist"
         aria-label={bi('বাজার ফিল্টার', 'Bazar filter')}
-        className="flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1"
+        className="flex items-center gap-2 overflow-x-auto pb-1 pr-7 -mx-1 px-1 no-scrollbar scroll-fade-x"
       >
         {FILTER_OPTIONS.map((opt) => {
           const active = activeFilter === opt.id;
@@ -1017,7 +1017,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
           <button
             type="button"
             onClick={clearMemberFilter}
-            className="min-h-[36px] px-3 rounded-xl bg-white border border-[#F97316]/25 text-xs font-bold text-[#C2410C] hover:bg-[#FFF7ED] inline-flex items-center gap-1 shrink-0 cursor-pointer"
+            className="min-h-[40px] px-3.5 rounded-xl bg-white border border-[#F97316]/25 text-xs font-bold text-[#C2410C] hover:bg-[#FFF7ED] inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
             <span>{t('common.viewAll')}</span>

@@ -1479,17 +1479,17 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
     </section>
   ) : null;
 
-  // 1. Mess Header Block (Green Gradient)
+  // 1. Mess Header Block (Green Gradient — compact on desktop)
   const renderMessHeader = (
-    <section className="rounded-2xl bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white p-5 sm:p-6 shadow-soft">
+    <section className="rounded-2xl bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white p-4 sm:p-5 lg:py-4 lg:px-5 shadow-soft">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight break-words">
+          <h1 className="text-lg sm:text-xl lg:text-xl font-bold tracking-tight break-words">
             {mess.name}
           </h1>
 
           {mess.area && (
-            <p className="mt-1 text-xs sm:text-sm text-white/85 flex items-center gap-1.5">
+            <p className="mt-0.5 text-xs sm:text-sm text-white/85 flex items-center gap-1.5">
               <MapPin className="w-3.5 h-3.5 shrink-0 text-white/80" />
               <span className="truncate">{mess.area}</span>
             </p>
@@ -1498,13 +1498,13 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
 
         <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
           {!isLeft && mess.myRole !== 'manager' && mess.myIsHelper && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#F97316]/25 border border-[#FDBA74]/60 text-white px-2.5 py-1 text-[11px] font-semibold">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#F97316]/25 border border-[#FDBA74]/60 text-white px-2.5 py-0.5 text-[11px] font-semibold">
               <Award className="w-3 h-3 shrink-0" />
               <span>{t('role.helper')}</span>
             </span>
           )}
           <span
-            className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold ${
+            className={`inline-flex items-center rounded-full px-3 py-0.5 text-xs font-semibold ${
               isLeft
                 ? 'bg-white/15 border border-white/40 text-white'
                 : mess.myRole === 'manager'
@@ -1525,7 +1525,7 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
       <button
         type="button"
         onClick={() => navigate(`/app/members${messQuery}`)}
-        className="mt-4 pt-4 border-t border-white/15 w-full flex flex-wrap items-center justify-between gap-3 text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 rounded-xl"
+        className="mt-3 pt-3 border-t border-white/15 w-full flex flex-wrap items-center justify-between gap-3 text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 rounded-xl"
       >
         <div className="inline-flex items-center gap-2 text-sm font-semibold text-white/95">
           <Users className="w-4 h-4" />
@@ -1535,7 +1535,7 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
         <div className="flex items-center gap-1.5">
           <div className="flex items-center -space-x-2">
             {membersLoading && members.length === 0 ? (
-              <div className="w-9 h-9 rounded-full bg-white/20 animate-pulse" />
+              <div className="w-8 h-8 rounded-full bg-white/20 animate-pulse" />
             ) : (
               <>
                 {visibleMembers.map((member) => (
@@ -1543,10 +1543,11 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
                     key={member.id}
                     name={member.name}
                     photoURL={member.photoURL}
+                    sizeClass="w-8 h-8"
                   />
                 ))}
                 {overflowCount > 0 && (
-                  <span className="w-9 h-9 rounded-full bg-[#063D27] text-white border-2 border-white text-xs font-bold tabular-nums flex items-center justify-center shrink-0">
+                  <span className="w-8 h-8 rounded-full bg-[#063D27] text-white border-2 border-white text-xs font-bold tabular-nums flex items-center justify-center shrink-0">
                     +{overflowCount}
                   </span>
                 )}
@@ -2573,22 +2574,22 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
           </div>
         </div>
       </div>
-      <div className="mt-3.5 flex flex-wrap gap-2">
+      <div className="mt-3.5 flex items-center gap-2">
         <button
           type="button"
           onClick={() => navigate(`/app/feed${messQuery}`)}
-          className="min-h-[40px] flex-1 rounded-xl bg-white text-[#063D27] hover:bg-[#EAF4EE] px-4 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          className="min-h-[44px] flex-1 rounded-xl bg-white text-[#063D27] hover:bg-[#EAF4EE] px-3.5 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
         >
-          <span>{bi('ফিড খুলুন', 'Open Feed')}</span>
-          <ChevronRight className="w-4 h-4" />
+          <span className="truncate">{bi('ফিড খুলুন', 'Open Feed')}</span>
+          <ChevronRight className="w-4 h-4 shrink-0" />
         </button>
         {isActiveManager && !mess.deactivated && (
           <button
             type="button"
             onClick={() => navigate(`/app/to-let${messQuery}`)}
-            className="min-h-[40px] rounded-xl bg-white/15 border border-white/25 hover:bg-white/20 text-white px-3.5 text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
+            className="min-h-[44px] rounded-xl bg-white/15 border border-white/25 hover:bg-white/20 text-white px-3.5 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-4 h-4 shrink-0" />
             <span>{bi('সিট পোস্ট', 'Post Seat')}</span>
           </button>
         )}
@@ -2599,7 +2600,7 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
   // 9. Quick Links Grid (small icon tiles)
   const renderQuickLinks = (
     <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-4">
-      <h2 className="text-xs font-bold text-[#5B6B62] uppercase tracking-wide mb-3 px-0.5">
+      <h2 className="text-xs font-bold text-[#5B6B62] mb-3 px-0.5">
         {bi('দ্রুত লিংক', 'Quick links')}
       </h2>
       <div className="grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-3 gap-2">
@@ -2608,14 +2609,14 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
             key={label}
             type="button"
             onClick={() => navigate(to)}
-            className="min-h-[76px] rounded-xl bg-[#F7F8F5] hover:bg-[#EAF4EE]/70 border border-transparent hover:border-[#0B5D3B]/20 p-2.5 flex flex-col items-center justify-center gap-1.5 text-center transition-colors cursor-pointer"
+            className="min-h-[76px] h-full rounded-xl bg-[#F7F8F5] hover:bg-[#EAF4EE]/70 border border-transparent hover:border-[#0B5D3B]/20 p-2 flex flex-col items-center justify-center gap-1.5 text-center transition-colors cursor-pointer"
           >
             <span
-              className={`w-9 h-9 rounded-xl flex items-center justify-center ${bg}`}
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${bg}`}
             >
               <TileIcon className="w-4 h-4" />
             </span>
-            <span className="text-xs font-bold text-[#14201A] leading-tight">
+            <span className="text-xs font-bold text-[#14201A] leading-tight line-clamp-2 max-w-full">
               {label}
             </span>
           </button>

@@ -477,9 +477,17 @@ export function buildPeriodStats(params: {
   };
 }
 
-function formatPctChange(prev: number | null, curr: number | null): { pct: number | null; text: string } {
-  if (prev === null || curr === null || Math.abs(prev) < 0.005) {
+function formatPctChange(
+  prev: number | null,
+  curr: number | null,
+  lang: 'bn' | 'en' = 'bn'
+): { pct: number | null; text: string } {
+  if (prev === null || curr === null) {
     return { pct: null, text: '—' };
+  }
+  if (Math.abs(prev) < 0.005) {
+    if (Math.abs(curr) < 0.005) return { pct: 0, text: '0%' };
+    return { pct: null, text: lang === 'en' ? 'New' : 'নতুন' };
   }
   const pct = Math.round(((curr - prev) / Math.abs(prev)) * 100);
   if (pct === 0) return { pct: 0, text: '0%' };
@@ -608,26 +616,44 @@ export function computeDetailedComparison(params: {
     rateA !== null && rateB !== null ? Math.round((rateA - rateB) * 100) / 100 : null;
   const rateDir: 'up' | 'down' | 'same' =
     rateDiff === null ? 'same' : rateDiff > 0.005 ? 'up' : rateDiff < -0.005 ? 'down' : 'same';
-  const ratePct = formatPctChange(rateB, rateA);
+  const ratePct = formatPctChange(rateB, rateA, lang);
   const rateBars = calcBars(rateA ?? 0, rateB ?? 0);
   messMetrics.push({
     id: 'mealRate',
     labelBn: 'মিল রেট',
     labelEn: 'Meal rate',
-    valueA: rateA,
-    valueB: rateB,
-    textA: rateA === null ? '—' : formatCompactMealRate(rateA),
-    textB: rateB === null ? '—' : formatCompactMealRate(rateB),
+    valueA: rateA ?? 0,
+    valueB: rateB ?? 0,
+    textA:
+      rateA === null
+        ? periodA.totalMeals === 0
+          ? '৳0'
+          : '—'
+        : formatCompactMealRate(rateA),
+    textB:
+      rateB === null
+        ? periodB.totalMeals === 0
+          ? '৳0'
+          : '—'
+        : formatCompactMealRate(rateB),
     diffNumber: rateDiff,
     diffTextBn:
       rateDiff === null
-        ? '—'
+        ? rateA === null && rateB === null
+          ? 'মিল নেই'
+          : rateA !== null
+            ? 'নতুন'
+            : 'মিল নেই'
         : rateDir === 'same'
           ? 'সমান'
           : `${rateDir === 'up' ? '▲' : '▼'} ${formatCompactMealRate(Math.abs(rateDiff))}`,
     diffTextEn:
       rateDiff === null
-        ? '—'
+        ? rateA === null && rateB === null
+          ? 'No meals'
+          : rateA !== null
+            ? 'New'
+            : 'No meals'
         : rateDir === 'same'
           ? 'Same'
           : `${rateDir === 'up' ? '▲' : '▼'} ${formatCompactMealRate(Math.abs(rateDiff))}`,
@@ -642,7 +668,7 @@ export function computeDetailedComparison(params: {
   const bazarDiff = roundHalfUpTaka(periodA.totalBazar - periodB.totalBazar);
   const bazarDir: 'up' | 'down' | 'same' =
     bazarDiff > 0 ? 'up' : bazarDiff < 0 ? 'down' : 'same';
-  const bazarPct = formatPctChange(periodB.totalBazar, periodA.totalBazar);
+  const bazarPct = formatPctChange(periodB.totalBazar, periodA.totalBazar, lang);
   const bazarBars = calcBars(periodA.totalBazar, periodB.totalBazar);
   messMetrics.push({
     id: 'totalBazar',
@@ -672,7 +698,7 @@ export function computeDetailedComparison(params: {
   const mealsDiff = Math.round((periodA.totalMeals - periodB.totalMeals) * 100) / 100;
   const mealsDir: 'up' | 'down' | 'same' =
     mealsDiff > 0.005 ? 'up' : mealsDiff < -0.005 ? 'down' : 'same';
-  const mealsPct = formatPctChange(periodB.totalMeals, periodA.totalMeals);
+  const mealsPct = formatPctChange(periodB.totalMeals, periodA.totalMeals, lang);
   const mealsBars = calcBars(periodA.totalMeals, periodB.totalMeals);
   messMetrics.push({
     id: 'totalMeals',
@@ -702,7 +728,7 @@ export function computeDetailedComparison(params: {
   const fixedDiff = roundHalfUpTaka(periodA.totalFixed - periodB.totalFixed);
   const fixedDir: 'up' | 'down' | 'same' =
     fixedDiff > 0 ? 'up' : fixedDiff < 0 ? 'down' : 'same';
-  const fixedPct = formatPctChange(periodB.totalFixed, periodA.totalFixed);
+  const fixedPct = formatPctChange(periodB.totalFixed, periodA.totalFixed, lang);
   const fixedBars = calcBars(periodA.totalFixed, periodB.totalFixed);
   messMetrics.push({
     id: 'totalFixed',
@@ -732,7 +758,7 @@ export function computeDetailedComparison(params: {
   const fundDiff = roundHalfUpTaka(periodA.fundBalance - periodB.fundBalance);
   const fundDir: 'up' | 'down' | 'same' =
     fundDiff > 0 ? 'up' : fundDiff < 0 ? 'down' : 'same';
-  const fundPct = formatPctChange(periodB.fundBalance, periodA.fundBalance);
+  const fundPct = formatPctChange(periodB.fundBalance, periodA.fundBalance, lang);
   const fundBars = calcBars(periodA.fundBalance, periodB.fundBalance);
   messMetrics.push({
     id: 'fundBalance',
@@ -796,7 +822,7 @@ export function computeDetailedComparison(params: {
       const diff = Math.round((a - b) * 100) / 100;
       const dir: 'up' | 'down' | 'same' =
         diff > 0.005 ? 'up' : diff < -0.005 ? 'down' : 'same';
-      const pct = formatPctChange(b, a);
+      const pct = formatPctChange(b, a, lang);
       return {
         id,
         labelBn,
@@ -887,7 +913,7 @@ export function computeDetailedComparison(params: {
             mBalA - mBalB === 0
               ? 'Same'
               : `${mBalA > mBalB ? '▲' : '▼'} ${formatTaka(Math.abs(roundHalfUpTaka(mBalA - mBalB)))}`,
-          pctText: '—',
+          pctText: formatPctChange(mBalB, mBalA, lang).text,
           direction: mBalA > mBalB ? 'up' : mBalA < mBalB ? 'down' : 'same',
           tone: mBalA > 0 ? 'good' : mBalA < 0 ? 'bad' : 'neutral',
         },

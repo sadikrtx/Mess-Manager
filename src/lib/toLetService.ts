@@ -592,7 +592,10 @@ export async function updateToLetPost(params: {
     }
     batch.update(postRef, updatePayload);
 
-    if (params.hasExistingPrivate) {
+    const privSnap = await getDoc(privRef);
+    const shouldUpdatePriv = privSnap.exists() || params.hasExistingPrivate;
+
+    if (shouldUpdatePriv) {
       batch.update(privRef, {
         exactAddress: params.form.exactAddress.trim().slice(0, 300),
         phone: params.form.phone.trim().slice(0, 30),

@@ -13,6 +13,7 @@ import {
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useToast } from '../../contexts/ToastContext';
 import { getTodayDhakaYMD } from '../../lib/dateUtils';
+import { getSafeUiErrorMessage } from '../../lib/authErrors';
 import {
   containsProfanity,
   containsPublicPhoneNumber,
@@ -232,9 +233,13 @@ export const FeedPostComposerModal: React.FC<FeedPostComposerModalProps> = ({
               'সার্ভার সাড়া দিতে দেরি করছে। সংযোগ দেখে আবার চেষ্টা করুন।',
               'The server is taking too long to respond. Check your connection and try again.'
             )
-          : bi(
-              'পোস্ট সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।',
-              'Could not save post. Try again.'
+          : getSafeUiErrorMessage(
+              err,
+              bi(
+                'পোস্ট সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।',
+                'Could not save post. Try again.'
+              ),
+              lang
             )
       );
     } finally {
@@ -709,7 +714,11 @@ export const ToLetFeedComposerModal: React.FC<ToLetFeedComposerModalProps> = ({
     } catch (err) {
       console.error('Save To-Let failed:', err);
       setError(
-        bi('পোস্ট সংরক্ষণ করা যায়নি। তথ্য যাচাই করে আবার চেষ্টা করুন।', 'Could not save listing.')
+        getSafeUiErrorMessage(
+          err,
+          bi('পোস্ট সংরক্ষণ করা যায়নি। তথ্য যাচাই করে আবার চেষ্টা করুন।', 'Could not save listing. Please verify details and try again.'),
+          lang
+        )
       );
     } finally {
       setBusy(false);
@@ -1310,7 +1319,7 @@ export const FeedEnquiryModal: React.FC<FeedEnquiryModalProps> = ({
   onClose,
   onSent,
 }) => {
-  const { bi } = usePreferences();
+  const { lang, bi } = usePreferences();
   const { showToast } = useToast();
 
   const [message, setMessage] = useState('');
@@ -1350,9 +1359,11 @@ export const FeedEnquiryModal: React.FC<FeedEnquiryModalProps> = ({
       onClose();
     } catch (error) {
       setErr(
-        error instanceof Error
-          ? error.message
-          : bi('জিজ্ঞাসা পাঠানো যায়নি।', 'Could not send enquiry.')
+        getSafeUiErrorMessage(
+          error,
+          bi('জিজ্ঞাসা পাঠানো যায়নি। আবার চেষ্টা করুন।', 'Could not send enquiry. Please try again.'),
+          lang
+        )
       );
     } finally {
       setBusy(false);
@@ -1500,8 +1511,8 @@ export const FeedReportModal: React.FC<FeedReportModalProps> = ({
           targetId: target.targetId,
           postId: target.postId,
           messId: target.messId || 'feed',
-          messName: target.messName || 'মেস',
-          postArea: target.postArea || 'বাংলাদেশ',
+          messName: target.messName || bi('মেস', 'Mess'),
+          postArea: target.postArea || bi('বাংলাদেশ', 'Bangladesh'),
           reason,
           reporterUid: uid,
           reporterName: userName,

@@ -1121,7 +1121,7 @@ export const MessChatPage: React.FC = () => {
   if (!isActiveMember) {
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
-        <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4] shrink-0">
+        <header className="sticky top-[var(--env-bar-height)] z-40 h-14 sm:h-16 bg-white border-b border-[#E3E9E4] shrink-0">
           <div className="max-w-3xl h-full mx-auto px-4 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <button
@@ -1183,7 +1183,7 @@ export const MessChatPage: React.FC = () => {
   return (
     <div className="h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col overflow-hidden">
       {/* Top Bar */}
-      <header className="z-40 h-16 bg-white border-b border-[#E3E9E4] shrink-0">
+      <header className="z-40 h-14 sm:h-16 bg-white border-b border-[#E3E9E4] shrink-0">
         <div className="max-w-3xl h-full mx-auto px-3 sm:px-4 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             <button

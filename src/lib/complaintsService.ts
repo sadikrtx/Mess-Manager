@@ -329,7 +329,9 @@ export async function createComplaint(params: {
     status: 'open' as const,
     photoUrl,
     raisedByMemberId: params.raisedByMember.id,
-    raisedByUid: enteredForOffline ? null : params.raisedByMember.uid,
+    raisedByUid: enteredForOffline
+      ? null
+      : (params.raisedByMember.uid || params.enteredByUid),
     raisedByName: params.raisedByMember.name.trim().slice(0, 100) || 'সদস্য',
     enteredByUid: params.enteredByUid,
     enteredForOffline,

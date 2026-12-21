@@ -239,10 +239,10 @@ export const MembersPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => navigate(`/app/polls${messQuery}&tab=election`)}
-                className="min-h-[44px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/45 text-[#0B5D3B] text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                className="min-h-[44px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/45 text-[#0B5D3B] text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
               >
                 <Vote className="w-4 h-4 shrink-0" />
-                <span>{bi('ম্যানেজার নির্বাচন ও ইতিহাস', 'Manager election & history')}</span>
+                <span className="truncate">{bi('ম্যানেজার নির্বাচন', 'Manager election')}</span>
               </button>
             )}
 
@@ -289,7 +289,7 @@ export const MembersPage: React.FC = () => {
           <JoinRequestsCard
             mess={selectedMess}
             actorUid={user.uid}
-            actorName={profile?.name || user.displayName || 'ম্যানেজার'}
+            actorName={profile?.name || user.displayName || bi('ম্যানেজার', 'Manager')}
             isManager={isActiveManager}
             isHelper={Boolean(selectedMess.myIsHelper)}
             isOnline={isOnline}
@@ -307,7 +307,7 @@ export const MembersPage: React.FC = () => {
             rooms={rooms}
             requests={exitRequests}
             managerUid={user.uid}
-            managerName={profile?.name || user.displayName || 'ম্যানেজার'}
+            managerName={profile?.name || user.displayName || bi('ম্যানেজার', 'Manager')}
             onUpdated={() => {
               void refreshMesses();
             }}
@@ -320,17 +320,17 @@ export const MembersPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setSummaryModalTab('advances')}
-              className="min-h-[52px] rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/45 shadow-soft px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+              className="min-h-[60px] h-full rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/45 shadow-soft px-3 sm:px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
             >
               <span className="flex items-center gap-2 min-w-0">
                 <span className="w-8 h-8 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
                   <Shield className="w-4 h-4" />
                 </span>
                 <span className="min-w-0">
-                  <span className="block text-xs font-bold text-[#14201A] truncate">
+                  <span className="block text-xs font-bold text-[#14201A] whitespace-nowrap truncate">
                     {bi('অগ্রিম জামানত', 'Advance Held')}
                   </span>
-                  <span className="block text-[11px] font-bold text-[#0B5D3B] tabular-nums">
+                  <span className="block text-[11px] font-bold text-[#0B5D3B] tabular-nums whitespace-nowrap truncate">
                     {formatTaka(totalAdvanceHeld)}
                   </span>
                 </span>
@@ -341,17 +341,17 @@ export const MembersPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setSummaryModalTab('tolet')}
-              className="min-h-[52px] rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/45 shadow-soft px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+              className="min-h-[60px] h-full rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/45 shadow-soft px-3 sm:px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
             >
               <span className="flex items-center gap-2 min-w-0">
                 <span className="w-8 h-8 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
                   <FileEdit className="w-4 h-4" />
                 </span>
                 <span className="min-w-0">
-                  <span className="block text-xs font-bold text-[#14201A] truncate">
-                    {bi('To-let খসড়া', 'To-let Drafts')}
+                  <span className="block text-xs font-bold text-[#14201A] whitespace-nowrap truncate">
+                    {bi('টু-লেট খসড়া', 'To-let Drafts')}
                   </span>
-                  <span className="block text-[11px] font-semibold text-[#5B6B62] tabular-nums">
+                  <span className="block text-[11px] font-semibold text-[#5B6B62] tabular-nums whitespace-nowrap truncate">
                     {toLetDrafts.length > 0
                       ? bi(`${toLetDrafts.length}টি অপ্রকাশিত`, `${toLetDrafts.length} unpublished`)
                       : bi('কোনো খসড়া নেই', 'No drafts')}

@@ -319,7 +319,7 @@ export const AppShellPage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
       {/* Top Sticky Header */}
-      <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4]">
+      <header className="sticky top-[var(--env-bar-height)] z-40 h-14 sm:h-16 bg-white dark:bg-[#131F19] border-b border-[#E3E9E4] dark:border-[#24372D]">
         <div className="h-full px-4 sm:px-6 flex items-center justify-between gap-3">
           <button
             type="button"
@@ -374,7 +374,7 @@ export const AppShellPage: React.FC = () => {
               {menuOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 mt-2 w-72 rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden z-50"
+                  className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] shadow-soft overflow-hidden z-50"
                 >
                   <div className="px-4 py-3.5 bg-[#F7F8F5] border-b border-[#E3E9E4]">
                     <div className="text-sm font-bold text-[#14201A] truncate">{displayName}</div>
@@ -478,7 +478,7 @@ export const AppShellPage: React.FC = () => {
       {/* Main Shell Body: Desktop Left Sidebar + Content */}
       <div className="flex-1 flex min-h-0">
         {/* Desktop Sidebar */}
-        <aside className="hidden lg:flex lg:flex-col w-64 shrink-0 bg-white border-r border-[#E3E9E4] p-4">
+        <aside className="hidden lg:flex lg:flex-col w-60 xl:w-64 shrink-0 bg-white dark:bg-[#131F19] border-r border-[#E3E9E4] dark:border-[#24372D] p-3.5">
           <nav
             aria-label={bi('প্রধান মেনু', 'Main menu')}
             className="space-y-1.5 sticky top-[calc(var(--env-bar-height)+80px)]"
@@ -492,17 +492,17 @@ export const AppShellPage: React.FC = () => {
                   type="button"
                   onClick={() => handleSelectTab(id)}
                   aria-current={active ? 'page' : undefined}
-                  className={`w-full min-h-[48px] px-4 rounded-xl flex items-center justify-between text-[15px] font-semibold transition-colors cursor-pointer ${
+                  className={`w-full min-h-[44px] px-3.5 rounded-xl flex items-center justify-between text-[15px] font-semibold transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#EAF4EE] text-[#0B5D3B]'
-                      : 'text-[#5B6B62] hover:bg-[#F7F8F5] hover:text-[#14201A]'
+                      ? 'bg-[#EAF4EE] dark:bg-[#1C3A2C] text-[#0B5D3B] dark:text-[#6EE7B7]'
+                      : 'text-[#5B6B62] dark:text-[#9CB0A5] hover:bg-[#F7F8F5] dark:hover:bg-[#1B2B23] hover:text-[#14201A] dark:hover:text-white'
                   }`}
                 >
                   <span className="flex items-center gap-3">
                     <Icon className="w-5 h-5" strokeWidth={active ? 2.4 : 1.9} />
                     <span>{label}</span>
                   </span>
-                  {active && <span className="w-2 h-2 rounded-full bg-[#0B5D3B]" />}
+                  {active && <span className="w-2 h-2 rounded-full bg-[#0B5D3B] dark:bg-[#34D399]" />}
                 </button>
               );
             })}
@@ -510,16 +510,8 @@ export const AppShellPage: React.FC = () => {
         </aside>
 
         {/* Main Content Canvas */}
-        <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-10 py-6 pb-24 lg:pb-10">
-          <div
-            className={`${
-              activeTab === 'home' && selectedMess
-                ? 'max-w-[1200px]'
-                : activeTab === 'hisab'
-                  ? 'max-w-5xl'
-                  : 'max-w-3xl'
-            } mx-auto`}
-          >
+        <main className="flex-1 min-w-0 px-3.5 sm:px-6 lg:px-8 py-4 sm:py-5 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] lg:pb-10">
+          <div className="max-w-[1280px] mx-auto w-full">
             {/* App Update Banner (when APP_VERSION < platformSettings/appUpdate.latestVersion) */}
             <AppUpdateBanner />
 
@@ -685,7 +677,7 @@ export const AppShellPage: React.FC = () => {
       {/* Mobile Fixed Bottom Navigation (5 items) */}
       <nav
         aria-label={bi('নিচের মেনু', 'Bottom navigation')}
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-[#E3E9E4] pb-safe"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#131F19]/95 backdrop-blur-sm border-t border-[#E3E9E4] dark:border-[#24372D] pb-safe"
       >
         <div className="grid grid-cols-5 h-16">
           {NAV_ITEMS.map(({ id, labelKey, icon: Icon }) => {
@@ -697,24 +689,26 @@ export const AppShellPage: React.FC = () => {
                 type="button"
                 onClick={() => handleSelectTab(id)}
                 aria-current={active ? 'page' : undefined}
-                className={`flex flex-col items-center justify-center gap-0.5 relative transition-colors cursor-pointer ${
-                  active ? 'text-[#0B5D3B]' : 'text-[#5B6B62]'
+                className={`flex flex-col items-center justify-center gap-0.5 relative min-h-[44px] px-0.5 transition-colors cursor-pointer ${
+                  active
+                    ? 'text-[#0B5D3B] dark:text-[#6EE7B7]'
+                    : 'text-[#5B6B62] dark:text-[#9CB0A5]'
                 }`}
               >
-                <Icon className="w-5 h-5" strokeWidth={active ? 2.5 : 1.8} />
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="w-6 h-[2.5px] rounded-full bg-[#0B5D3B] dark:bg-[#2FA36B] absolute top-0"
+                  />
+                )}
+                <Icon className="w-5 h-5 shrink-0" strokeWidth={active ? 2.4 : 1.8} />
                 <span
-                  className={`text-[11px] leading-tight truncate max-w-full px-0.5 ${
+                  className={`text-[11px] leading-tight whitespace-nowrap truncate max-w-full ${
                     active ? 'font-bold' : 'font-medium'
                   }`}
                 >
                   {label}
                 </span>
-                {active && (
-                  <span
-                    aria-hidden="true"
-                    className="w-1.5 h-1.5 rounded-full bg-[#0B5D3B] mt-0.5"
-                  />
-                )}
               </button>
             );
           })}

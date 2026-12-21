@@ -912,7 +912,7 @@ export const MyDashboardPage: React.FC = () => {
 
       <OfflineBanner />
 
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-5 pb-24 lg:pb-12 space-y-5">
+      <main className="flex-1 max-w-5xl w-full mx-auto px-3.5 sm:px-6 py-4 sm:py-5 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] lg:pb-12 space-y-5">
         <AppUpdateBanner />
         {selectedMess.deactivated === true && (
           <DeactivatedMessBanner reason={selectedMess.deactivatedReason} />
