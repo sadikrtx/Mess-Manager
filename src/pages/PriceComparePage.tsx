@@ -199,7 +199,7 @@ export const PriceComparePage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] dark:bg-[#0D1611] pb-24">
       <header className="sticky top-[var(--env-bar-height)] z-20 bg-[#0B5D3B] dark:bg-[#063D27] text-white shadow-sm">
-        <div className="max-w-3xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
+        <div className="max-w-5xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -231,7 +231,7 @@ export const PriceComparePage: React.FC = () => {
         </div>
       </header>
 
-      <main className="max-w-3xl mx-auto px-4 py-4 space-y-4">
+      <main className="max-w-5xl mx-auto px-4 py-4 space-y-4">
         {/* Search & Area Filter */}
         <div className="rounded-2xl bg-white dark:bg-[#132019] border border-[#E3E9E4] dark:border-[#24382D] p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div className="relative">

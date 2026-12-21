@@ -764,7 +764,7 @@ export const InventoryPage: React.FC = () => {
 
       <OfflineBanner />
 
-      <main className="flex-1 w-full max-w-3xl mx-auto px-4 sm:px-6 py-5 space-y-4">
+      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-5 space-y-4">
         {/* Segmented Switcher */}
         <div
           role="tablist"

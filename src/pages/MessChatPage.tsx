@@ -1088,7 +1088,7 @@ export const MessChatPage: React.FC = () => {
             <div className="h-3 w-36 rounded bg-[#F1F5F2] animate-pulse" />
           </div>
         </header>
-        <div className="flex-1 max-w-3xl w-full mx-auto px-4 py-6 space-y-4">
+        <div className="flex-1 max-w-5xl w-full mx-auto px-4 py-6 space-y-4">
           <div className="h-14 w-3/4 rounded-2xl bg-white border border-[#E3E9E4] animate-pulse" />
           <div className="h-14 w-2/3 ml-auto rounded-2xl bg-[#EAF4EE] animate-pulse" />
           <div className="h-16 w-4/5 rounded-2xl bg-white border border-[#E3E9E4] animate-pulse" />
@@ -1122,7 +1122,7 @@ export const MessChatPage: React.FC = () => {
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
         <header className="sticky top-[var(--env-bar-height)] z-40 h-14 sm:h-16 bg-white border-b border-[#E3E9E4] shrink-0">
-          <div className="max-w-3xl h-full mx-auto px-4 flex items-center justify-between gap-2">
+          <div className="max-w-5xl h-full mx-auto px-4 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
@@ -1144,7 +1144,7 @@ export const MessChatPage: React.FC = () => {
             <NotificationBell />
           </div>
         </header>
-        <main className="max-w-3xl w-full mx-auto px-4 py-8">
+        <main className="max-w-5xl w-full mx-auto px-4 py-8">
           <div className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-6 sm:p-8 text-center space-y-3">
             <span className="w-12 h-12 mx-auto rounded-2xl bg-[#FFFBEB] text-[#D97706] flex items-center justify-center">
               <Lock className="w-6 h-6" />
@@ -1184,7 +1184,7 @@ export const MessChatPage: React.FC = () => {
     <div className="h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col overflow-hidden">
       {/* Top Bar */}
       <header className="z-40 h-14 sm:h-16 bg-white border-b border-[#E3E9E4] shrink-0">
-        <div className="max-w-3xl h-full mx-auto px-3 sm:px-4 flex items-center justify-between gap-2">
+        <div className="max-w-5xl h-full mx-auto px-3 sm:px-4 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             <button
               type="button"
@@ -1233,7 +1233,7 @@ export const MessChatPage: React.FC = () => {
       {/* Chat Mode Status Banner (Disabled / Manager-only) */}
       {(!chatSettings.chatEnabled || chatSettings.chatManagerOnly) && (
         <div className="bg-[#FFFBEB] border-b border-[#D97706]/25 px-4 py-2 shrink-0">
-          <div className="max-w-3xl mx-auto flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#92400E]">
+          <div className="max-w-5xl mx-auto flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#92400E]">
             <ShieldAlert className="w-4 h-4 text-[#D97706] shrink-0" />
             <span>
               {!chatSettings.chatEnabled
@@ -1258,7 +1258,7 @@ export const MessChatPage: React.FC = () => {
       {/* Sticky Pinned Messages Bar */}
       {pinnedMessages.length > 0 && (
         <div className="bg-white border-b border-[#E3E9E4] shrink-0 z-30">
-          <div className="max-w-3xl mx-auto px-3 sm:px-4 py-2">
+          <div className="max-w-5xl mx-auto px-3 sm:px-4 py-2">
             {!pinnedExpanded ? (
               <div className="flex items-center justify-between gap-2">
                 <button
@@ -1360,7 +1360,7 @@ export const MessChatPage: React.FC = () => {
           onScroll={handleFeedScroll}
           className="flex-1 overflow-y-auto px-3 sm:px-4 py-4"
         >
-          <div className="max-w-3xl mx-auto space-y-2.5">
+          <div className="max-w-5xl mx-auto space-y-2.5">
             {/* Older Messages Pagination */}
             {hasMore && (
               <div className="flex justify-center pb-2">
@@ -1818,7 +1818,7 @@ export const MessChatPage: React.FC = () => {
 
       {/* Bottom Composer */}
       <footer className="bg-white border-t border-[#E3E9E4] shrink-0 pb-safe">
-        <div className="max-w-3xl mx-auto px-3 sm:px-4 py-2.5 relative">
+        <div className="max-w-5xl mx-auto px-3 sm:px-4 py-2.5 relative">
           {/* @Mention Autocomplete Popover */}
           {mentionQuery !== null && filteredMentionCandidates.length > 0 && canSendNow && (
             <div

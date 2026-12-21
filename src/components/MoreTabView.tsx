@@ -443,11 +443,15 @@ export const MoreTabView: React.FC = () => {
     [complaintTickets]
   );
 
-  // Deduplicate old messes cleanly once per messId with accurate stay counts (Prompt 51, 54 & 56)
+  // Deduplicate old messes cleanly once per mess (by messId and normalized name+role) with accurate stay counts (Prompt 51, 54, 56 & 58)
   const groupedPastMesses = useMemo<GroupedPastMess[]>(() => {
-    const byMessId = new Map<string, GroupedPastMess>();
+    const byKey = new Map<string, GroupedPastMess>();
+    const messIdToKey = new Map<string, string>();
     const rawPeriods = membershipPeriods.filter((p) => p.status === 'left');
     const seenExact = new Set<string>();
+
+    const normalizeNameKey = (name: string, role: string) =>
+      `name:${name.trim().toLowerCase().replace(/\s+/g, ' ')}|${role}`;
 
     const uniquePeriods = rawPeriods.filter((p) => {
       const key = `${p.messId}|${p.joinDate || ''}|${p.leaveDate || ''}`;
@@ -461,15 +465,21 @@ export const MoreTabView: React.FC = () => {
     );
 
     for (const period of sortedPeriods) {
-      const existing = byMessId.get(period.messId);
+      const matchingArchived = archivedMesses.find((m) => m.id === period.messId);
+      const displayName =
+        period.messName || matchingArchived?.name || bi('পুরনো মেস', 'Old mess');
+      const existingKey =
+        messIdToKey.get(period.messId) || normalizeNameKey(displayName, period.role);
+      const existing = byKey.get(existingKey);
       if (existing) {
         existing.count += 1;
+        messIdToKey.set(period.messId, existingKey);
         continue;
       }
-      const matchingArchived = archivedMesses.find((m) => m.id === period.messId);
-      byMessId.set(period.messId, {
+      messIdToKey.set(period.messId, existingKey);
+      byKey.set(existingKey, {
         messId: period.messId,
-        messName: period.messName || matchingArchived?.name || bi('পুরনো মেস', 'Old mess'),
+        messName: displayName,
         periodId: period.id,
         joinDate: period.joinDate || '',
         leaveDate: period.leaveDate || '',
@@ -480,18 +490,28 @@ export const MoreTabView: React.FC = () => {
 
     // Merge any archived messes that had no separate left membershipPeriod doc
     for (const mess of archivedMesses) {
-      if (byMessId.has(mess.id)) continue;
-      byMessId.set(mess.id, {
+      if (messIdToKey.has(mess.id)) continue;
+      const role = resolveEffectivePeriodRole(mess.myRole, mess.myIsHelper);
+      const displayName = mess.name || bi('পুরনো মেস', 'Old mess');
+      const nameKey = normalizeNameKey(displayName, role);
+      const existing = byKey.get(nameKey);
+      if (existing) {
+        existing.count += 1;
+        messIdToKey.set(mess.id, nameKey);
+        continue;
+      }
+      messIdToKey.set(mess.id, nameKey);
+      byKey.set(nameKey, {
         messId: mess.id,
-        messName: mess.name || bi('পুরনো মেস', 'Old mess'),
+        messName: displayName,
         joinDate: mess.myJoinDate || '',
         leaveDate: mess.myLeaveDate || '',
-        role: resolveEffectivePeriodRole(mess.myRole, mess.myIsHelper),
+        role,
         count: 1,
       });
     }
 
-    return Array.from(byMessId.values());
+    return Array.from(byKey.values());
   }, [membershipPeriods, archivedMesses, bi]);
 
   const activePeriod = useMemo(

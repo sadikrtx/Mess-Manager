@@ -146,7 +146,7 @@ export const MembersPage: React.FC = () => {
         <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
           <div className="h-6 w-28 rounded-lg bg-[#EAF4EE] animate-pulse" />
         </header>
-        <main className="max-w-4xl w-full mx-auto px-4 py-6 space-y-3 animate-pulse">
+        <main className="max-w-5xl w-full mx-auto px-4 py-6 space-y-3 animate-pulse">
           <div className="h-20 rounded-2xl bg-white border border-[#E3E9E4]" />
           <div className="h-20 rounded-2xl bg-white border border-[#E3E9E4]" />
           <div className="h-20 rounded-2xl bg-white border border-[#E3E9E4]" />
@@ -183,7 +183,7 @@ export const MembersPage: React.FC = () => {
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
       {/* Top Sticky Header */}
       <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4]">
-        <div className="max-w-4xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-3">
+        <div className="max-w-5xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -218,7 +218,7 @@ export const MembersPage: React.FC = () => {
 
       <OfflineBanner />
 
-      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-5">
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-5">
         {/* Count Strip + Election Link + Mobile Manager CTA */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="inline-flex items-center gap-2 text-sm sm:text-base font-bold text-[#14201A] tabular-nums">

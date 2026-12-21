@@ -1588,7 +1588,7 @@ export const MeetingsPage: React.FC = () => {
     <div className="min-h-screen bg-[#F7F8F5] text-[#14201A]">
       {/* Header */}
       <header className="sticky top-[var(--env-bar-height)] z-30 bg-white border-b border-[#E3E9E4] px-4 py-3">
-        <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
+        <div className="max-w-5xl mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -1628,7 +1628,7 @@ export const MeetingsPage: React.FC = () => {
 
       <OfflineBanner />
 
-      <main className="max-w-3xl mx-auto px-4 py-5 pb-24 space-y-4">
+      <main className="max-w-5xl mx-auto px-4 py-5 pb-24 space-y-4">
         {messesLoading || membersLoading ? (
           <div className="space-y-3">
             {[1, 2].map((i) => (

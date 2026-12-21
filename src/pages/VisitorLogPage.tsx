@@ -580,7 +580,7 @@ export const VisitorLogPage: React.FC = () => {
         )}
       </header>
 
-      <main className="max-w-2xl mx-auto px-4 pt-4 space-y-5">
+      <main className="max-w-5xl mx-auto px-4 pt-4 space-y-5">
         <OfflineBanner />
 
         <div className="rounded-xl bg-[#EAF4EE]/70 border border-[#0B5D3B]/20 px-3.5 py-2.5 flex items-center gap-2 text-xs font-medium text-[#063D27]">

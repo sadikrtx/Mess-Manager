@@ -438,7 +438,11 @@ export const ComplaintsPage: React.FC = () => {
     } catch (err) {
       console.error('Update progress failed:', err);
       setDetailError(
-        bi('আপডেট করা যায়নি। আবার চেষ্টা করুন।', 'Could not update ticket.')
+        getSafeUiErrorMessage(
+          err,
+          bi('আপডেট করা যায়নি। আবার চেষ্টা করুন।', 'Could not update ticket.'),
+          lang
+        )
       );
     } finally {
       setDetailBusy(false);
@@ -556,7 +560,7 @@ export const ComplaintsPage: React.FC = () => {
         )}
       </header>
 
-      <main className="max-w-2xl mx-auto px-4 pt-4 space-y-4">
+      <main className="max-w-5xl mx-auto px-4 pt-4 space-y-4">
         <OfflineBanner />
 
         {messesLoading || loading ? (

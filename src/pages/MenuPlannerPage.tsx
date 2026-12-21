@@ -582,7 +582,7 @@ export const MenuPlannerPage: React.FC = () => {
 
       {!isOnline && <OfflineBanner />}
 
-      <main className="flex-1 w-full max-w-3xl mx-auto px-4 sm:px-6 py-5 pb-12 space-y-5">
+      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-5 pb-12 space-y-5">
         {/* Today's Menu Spotlight */}
         <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
           <div className="bg-gradient-to-r from-[#0B5D3B] to-[#063D27] px-5 py-4 text-white flex flex-wrap items-center justify-between gap-3">

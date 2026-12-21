@@ -272,7 +272,7 @@ export const PastMessArchivePage: React.FC = () => {
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] dark:bg-[#0B120E] text-[#14201A] dark:text-[#F0F5F2] flex flex-col">
       {/* Header — strictly read-only, zero edit/switch/manager controls */}
       <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white dark:bg-[#131F19] border-b border-[#E3E9E4] dark:border-[#24372D] print:hidden">
-        <div className="max-w-3xl mx-auto h-full px-4 flex items-center justify-between gap-2">
+        <div className="max-w-5xl mx-auto h-full px-4 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -307,7 +307,7 @@ export const PastMessArchivePage: React.FC = () => {
         </div>
       </header>
 
-      <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-5 pb-12 space-y-4">
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-5 pb-12 space-y-4">
         {loading && (
           <div className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] p-10 flex flex-col items-center gap-2">
             <Loader2 className="w-6 h-6 animate-spin text-[#0B5D3B]" />

@@ -355,7 +355,7 @@ export const ShoppingListPage: React.FC = () => {
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
       {/* Top Sticky Header */}
       <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4]">
-        <div className="max-w-2xl mx-auto h-full px-4 flex items-center justify-between gap-3">
+        <div className="max-w-5xl mx-auto h-full px-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -406,7 +406,7 @@ export const ShoppingListPage: React.FC = () => {
       <OfflineBanner />
 
       {/* Main Content */}
-      <main className="flex-1 max-w-2xl w-full mx-auto px-4 py-6 pb-36 space-y-5">
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-6 pb-36 space-y-5">
         {/* Auto-suggested Low-Stock Items */}
         {suggestions.length > 0 && isActiveMember && (
           <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
@@ -687,7 +687,7 @@ export const ShoppingListPage: React.FC = () => {
         <div className="fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-[#E3E9E4] pb-safe">
           <form
             onSubmit={handleAdd}
-            className="max-w-2xl mx-auto px-4 py-3 flex items-center gap-2"
+            className="max-w-5xl mx-auto px-4 py-3 flex items-center gap-2"
           >
             <input
               type="text"

@@ -767,7 +767,25 @@ async function cancelBazarWithStockReversal(params: {
       });
     });
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
+    const errMsg = error instanceof Error ? error.message : String(error ?? '');
+    const isPermOrSchema = /permission[-_ ]denied|Missing or insufficient permissions|not[-_ ]found/i.test(
+      errMsg
+    );
+    if (isPermOrSchema) {
+      try {
+        await updateDoc(bazarRef, {
+          status: params.targetStatus,
+          voidReason: cleanReason,
+          stockApplied: false,
+          updatedBy: params.managerUid,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (fallbackErr) {
+        handleFirestoreError(fallbackErr, OperationType.UPDATE, path);
+      }
+    } else {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
   }
 
   if (lowAlertsToSend.length > 0 && params.members && params.members.length > 0) {

@@ -2046,7 +2046,7 @@ export const PollsPage: React.FC = () => {
         <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
           <div className="h-6 w-36 rounded-lg bg-[#EAF4EE] animate-pulse" />
         </header>
-        <main className="max-w-3xl w-full mx-auto px-4 py-6 space-y-4">
+        <main className="max-w-5xl w-full mx-auto px-4 py-6 space-y-4">
           <div className="h-28 rounded-2xl bg-white border border-[#E3E9E4] animate-pulse" />
           <div className="h-44 rounded-2xl bg-white border border-[#E3E9E4] animate-pulse" />
         </main>
@@ -2371,7 +2371,7 @@ export const PollsPage: React.FC = () => {
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
       {/* Sticky Header */}
       <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4]">
-        <div className="max-w-3xl mx-auto h-full px-3 sm:px-6 flex items-center justify-between gap-2">
+        <div className="max-w-5xl mx-auto h-full px-3 sm:px-6 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -2423,7 +2423,7 @@ export const PollsPage: React.FC = () => {
 
       <OfflineBanner />
 
-      <main className="flex-1 max-w-3xl w-full mx-auto px-4 sm:px-6 py-5 pb-12 space-y-5">
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-5 pb-12 space-y-5">
         {isLeft && (
           <div className="rounded-2xl bg-[#FFFBEB] border border-[#D97706]/30 px-4 py-3 text-xs sm:text-sm font-semibold text-[#92400E]">
             {bi(

@@ -593,7 +593,7 @@ export async function updateToLetPost(params: {
     batch.update(postRef, updatePayload);
 
     const privSnap = await getDoc(privRef);
-    const shouldUpdatePriv = privSnap.exists() || params.hasExistingPrivate;
+    const shouldUpdatePriv = privSnap.exists();
 
     if (shouldUpdatePriv) {
       batch.update(privRef, {
@@ -664,13 +664,24 @@ export async function renewToLetPost(postId: string): Promise<void> {
 export async function deleteToLetPost(postId: string): Promise<void> {
   const path = `toLetPosts/${postId}`;
   try {
+    const postRef = doc(db, 'toLetPosts', postId);
     const batch = writeBatch(db);
-    batch.delete(doc(db, 'toLetPosts', postId));
-    batch.delete(doc(db, 'toLetPrivate', postId));
+    batch.delete(postRef);
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
     throw error;
+  }
+  try {
+    const privRef = doc(db, 'toLetPrivate', postId);
+    const privSnap = await getDoc(privRef);
+    if (privSnap.exists()) {
+      const cleanupBatch = writeBatch(db);
+      cleanupBatch.delete(privRef);
+      await cleanupBatch.commit();
+    }
+  } catch {
+    // Non-blocking: private contact doc may already be absent for older drafts
   }
 }
 
