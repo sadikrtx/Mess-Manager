@@ -14,8 +14,10 @@ import { ToastProvider } from './contexts/ToastContext';
 import { AddOfflineMemberPage } from './pages/AddOfflineMemberPage';
 import { AdminLoginPage } from './pages/admin/AdminLoginPage';
 import { AdminShellPage } from './pages/admin/AdminShellPage';
+import { AllAreasPage } from './pages/AllAreasPage';
 import { AppShellPage } from './pages/AppShellPage';
 import { AreaDiscoveryPage } from './pages/AreaDiscoveryPage';
+import { NotFoundPage } from './pages/NotFoundPage';
 import { BazarBookingPage } from './pages/BazarBookingPage';
 import { BazarSettingsPage } from './pages/BazarSettingsPage';
 import { ComparisonPage } from './pages/ComparisonPage';
@@ -75,6 +77,7 @@ export default function App() {
                     <Routes>
                       <Route path="/" element={<LandingPage />} />
                       <Route path="/login" element={<LoginPage />} />
+                      <Route path="/areas" element={<AllAreasPage />} />
                       <Route path="/area/:slug" element={<AreaDiscoveryPage />} />
                       <Route path="/find-seat" element={<ToLetSearchPage />} />
                       <Route path="/find-seat/:postId" element={<ToLetSearchPage />} />
@@ -99,6 +102,14 @@ export default function App() {
                   element={
                     <UserAccountGuard>
                       <JoinMessPage mode="manual" />
+                    </UserAccountGuard>
+                  }
+                />
+                <Route
+                  path="/app/agreements"
+                  element={
+                    <UserAccountGuard>
+                      <Navigate to="/app/members" replace />
                     </UserAccountGuard>
                   }
                 />
@@ -433,7 +444,7 @@ export default function App() {
                   }
                 />
 
-                <Route path="*" element={<Navigate to="/" replace />} />
+                <Route path="*" element={<NotFoundPage />} />
                     </Routes>
                   </BrowserRouter>
                 </NotificationProvider>

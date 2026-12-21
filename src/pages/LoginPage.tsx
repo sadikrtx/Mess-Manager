@@ -13,6 +13,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
+import { LegalSheet, type LegalDocKind } from '../components/LegalSheet';
 import { OfflineScreen } from '../components/OfflineScreen';
 import { useAuth } from '../contexts/AuthContext';
 import { usePreferences } from '../contexts/PreferencesContext';
@@ -80,6 +81,7 @@ export const LoginPage: React.FC = () => {
   const [suggestGoogleLink, setSuggestGoogleLink] = useState(false);
   const [suggestSignup, setSuggestSignup] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [legalDoc, setLegalDoc] = useState<LegalDocKind | null>(null);
 
   useEffect(() => {
     const paramMode = searchParams.get('mode') === 'signup' ? 'signup' : 'login';
@@ -129,7 +131,19 @@ export const LoginPage: React.FC = () => {
     }
   }, [authReady, user, savedNext]);
 
-  if (authReady && user) {
+  if (!authReady) {
+    return (
+      <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col items-center justify-center gap-3 px-4">
+        <BrandLogo size="md" />
+        <Loader2 className="w-5 h-5 animate-spin text-[#0B5D3B]" />
+        <span className="text-xs font-medium text-[#5B6B62]">
+          {bi(lang, 'লোড হচ্ছে…', 'Loading…')}
+        </span>
+      </div>
+    );
+  }
+
+  if (user) {
     return <Navigate to={redirectTarget} replace />;
   }
 
@@ -653,9 +667,33 @@ export const LoginPage: React.FC = () => {
                 </>
               )}
             </div>
+            <div className="mt-5 pt-4 border-t border-[#E3E9E4] flex items-center justify-center gap-4 text-xs text-[#5B6B62]">
+              <button
+                type="button"
+                onClick={() => setLegalDoc('privacy')}
+                className="hover:text-[#0B5D3B] cursor-pointer"
+              >
+                {bi(lang, 'গোপনীয়তা নীতি', 'Privacy Policy')}
+              </button>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => setLegalDoc('terms')}
+                className="hover:text-[#0B5D3B] cursor-pointer"
+              >
+                {bi(lang, 'শর্তাবলী', 'Terms')}
+              </button>
+            </div>
           </div>
         </div>
       </main>
+      {legalDoc && (
+        <LegalSheet
+          kind={legalDoc}
+          lang={lang}
+          onClose={() => setLegalDoc(null)}
+        />
+      )}
     </div>
   );
 };

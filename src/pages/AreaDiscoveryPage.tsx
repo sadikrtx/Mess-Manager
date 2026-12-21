@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Bell,
   Home,
+  Loader2,
   MapPin,
   Moon,
   PlusCircle,
@@ -11,10 +12,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { SeatAlertSheet } from '../components/SeatAlertSheet';
-import {
-  SeatListingCard,
-  SeatListingCardSkeleton,
-} from '../components/SeatListingCard';
+import { SeatListingCard } from '../components/SeatListingCard';
 import { useAuth } from '../contexts/AuthContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import {
@@ -56,9 +54,12 @@ export const AreaDiscoveryPage: React.FC = () => {
   const [allPosts, setAllPosts] = useState<ToLetPost[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const [filter, setFilter] = useState<AreaDiscoveryFilter>(DEFAULT_AREA_FILTER);
   const [showFilters, setShowFilters] = useState(false);
   const [showAlertSheet, setShowAlertSheet] = useState(false);
+  const bnRef = useRef(bn);
+  bnRef.current = bn;
 
   useEffect(() => {
     setLoading(true);
@@ -72,14 +73,14 @@ export const AreaDiscoveryPage: React.FC = () => {
       () => {
         setLoading(false);
         setLoadError(
-          bn
+          bnRef.current
             ? 'এই এলাকার খালি সিটের তথ্য লোড করা যায়নি। আবার চেষ্টা করুন।'
             : 'Could not load listings for this area right now. Please try again.'
         );
       }
     );
     return () => unsub();
-  }, [bn]);
+  }, [reloadNonce]);
 
   // Reset filters when changing area slug
   useEffect(() => {
@@ -143,8 +144,8 @@ export const AreaDiscoveryPage: React.FC = () => {
   // Unknown area slug graceful screen
   if (!areaEntry) {
     return (
-      <div className="min-h-screen bg-[#F7F8F5] text-[#14201A]">
-        <header className="sticky top-0 z-30 border-b border-[#E3E9E4] bg-white px-4 py-3">
+      <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A]">
+        <header className="sticky top-[var(--env-bar-height)] z-30 border-b border-[#E3E9E4] bg-white px-4 py-3">
           <div className="mx-auto flex max-w-4xl items-center justify-between">
             <Link
               to="/"
@@ -194,9 +195,9 @@ export const AreaDiscoveryPage: React.FC = () => {
       : null;
 
   return (
-    <div className="min-h-screen bg-[#F7F8F5] text-[#14201A]">
+    <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A]">
       {/* Sticky Header */}
-      <header className="sticky top-0 z-30 border-b border-[#E3E9E4] bg-white/95 backdrop-blur">
+      <header className="sticky top-[var(--env-bar-height)] z-30 border-b border-[#E3E9E4] bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-2.5 sm:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <Link
@@ -267,8 +268,8 @@ export const AreaDiscoveryPage: React.FC = () => {
               <p className="text-xs text-emerald-50/90 sm:text-sm">
                 {loading
                   ? bn
-                    ? 'আসল পোস্ট লোড হচ্ছে...'
-                    : 'Loading real published posts...'
+                    ? 'লোড হচ্ছে…'
+                    : 'Loading…'
                   : stats.postCount > 0
                     ? bn
                       ? `${stats.vacantSeats}টি খালি সিট (${stats.postCount}টি পোস্ট)${
@@ -512,20 +513,26 @@ export const AreaDiscoveryPage: React.FC = () => {
         {loadError && (
           <div
             role="alert"
-            className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"
           >
-            {loadError}
+            <span>{loadError}</span>
+            <button
+              type="button"
+              onClick={() => setReloadNonce((n) => n + 1)}
+              className="min-h-[36px] rounded-xl bg-red-700 px-3 text-xs font-bold text-white cursor-pointer"
+            >
+              {bn ? 'আবার চেষ্টা করুন' : 'Retry'}
+            </button>
           </div>
         )}
 
         {/* Listings Grid */}
         {loading ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <SeatListingCardSkeleton />
-            <SeatListingCardSkeleton />
-            <SeatListingCardSkeleton />
+          <div className="flex items-center justify-center gap-2 rounded-2xl border border-[#E3E9E4] bg-white px-6 py-10 text-sm font-semibold text-[#5B6B62]">
+            <Loader2 className="h-4 w-4 animate-spin text-[#0B5D3B]" />
+            <span>{bn ? 'লোড হচ্ছে…' : 'Loading…'}</span>
           </div>
-        ) : visiblePosts.length === 0 ? (
+        ) : loadError && visiblePosts.length === 0 ? null : visiblePosts.length === 0 ? (
           <div className="rounded-3xl border border-dashed border-[#E3E9E4] bg-white px-6 py-12 text-center">
             <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EAF4EE] text-[#0B5D3B]">
               <Home className="h-7 w-7" />
@@ -564,10 +571,10 @@ export const AreaDiscoveryPage: React.FC = () => {
                 </button>
               )}
               <Link
-                to="/find-seat"
+                to="/areas"
                 className="inline-flex min-h-[42px] items-center rounded-xl border border-[#E3E9E4] bg-[#F7F8F5] px-4 text-xs font-semibold text-[#14201A]"
               >
-                {bn ? 'অন্য এলাকা দেখুন' : 'Browse All Areas'}
+                {bn ? 'সব এলাকা দেখুন' : 'All Areas'}
               </Link>
               <Link
                 to={

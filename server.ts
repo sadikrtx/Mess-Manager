@@ -193,6 +193,60 @@ async function startServer(): Promise<void> {
     res.json({ ok: true });
   });
 
+  app.get('/manifest.webmanifest', (req, res) => {
+    const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    const hostOnly = rawHost.split(':')[0] || '';
+    const testMarkers = [
+      'test',
+      'gen-lang',
+      'localhost',
+      '127.0.0.1',
+      '0.0.0.0',
+      'ais-dev',
+      'ais-pre',
+      '.run.app',
+      'preview',
+      'staging',
+      'webcontainer',
+      'aistudio',
+      'ngrok',
+      'vercel.app',
+      'netlify.app',
+      'pages.dev',
+    ];
+    const isTestHost =
+      !hostOnly ||
+      !hostOnly.includes('.') ||
+      /^[0-9.:[\]]+$/.test(hostOnly) ||
+      hostOnly.startsWith('dev.') ||
+      hostOnly.startsWith('beta.') ||
+      testMarkers.some((m) => hostOnly.includes(m));
+
+    res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      id: '/app',
+      name: isTestHost ? '[TEST] Mess Manager' : 'Mess Manager',
+      short_name: isTestHost ? '[TEST] Mess' : 'Mess Manager',
+      description: 'মেসের হিসাব, ঝামেলা শেষ।',
+      theme_color: '#0B5D3B',
+      background_color: '#F7F8F5',
+      display: 'standalone',
+      start_url: '/app',
+      scope: '/',
+      lang: 'bn',
+      icons: [
+        { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+        { src: '/pwa-maskable-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+        { src: '/pwa-maskable-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      ],
+    });
+  });
+
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

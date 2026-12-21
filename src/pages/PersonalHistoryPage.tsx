@@ -22,6 +22,7 @@ import { getMembershipRoleLabel } from '../lib/membershipPeriodEngine';
 import {
   buildPersonalHistoryCsv,
   comparePersonalRangeSlices,
+  computeMessVsCurrentComparison,
   type PersonalCrossMessAnalytics,
   type PersonalMonthPoint,
   type PersonalTimelineEntry,
@@ -102,7 +103,7 @@ const MiniTrendSvg: React.FC<{
 
 export const PersonalHistoryPage: React.FC = () => {
   const { user, profile } = useAuth();
-  const { messes, membershipPeriods, messesLoading } = useMess();
+  const { messes, activeMess, membershipPeriods, messesLoading } = useMess();
   const { lang, bi } = usePreferences();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -222,6 +223,80 @@ export const PersonalHistoryPage: React.FC = () => {
     if (pA.length === 0 || pB.length === 0) return null;
     return comparePersonalRangeSlices({ pointsA: pA, pointsB: pB });
   }, [compareA, compareB, monthlyPoints]);
+
+  // Previous mess vs Current mess side-by-side comparison (real records only)
+  const latestPastPeriod = useMemo(
+    () => timeline.find((t) => t.status !== 'active' && t.messId !== activeMess?.id) ?? null,
+    [timeline, activeMess?.id]
+  );
+
+  const prevVsCurrentRows = useMemo(() => {
+    if (!activeMess || !latestPastPeriod) return null;
+    const agg = (pts: ReadonlyArray<PersonalMonthPoint>) => {
+      if (pts.length === 0) {
+        return {
+          avgMealRate: null as number | null,
+          avgMonthlyCost: null as number | null,
+          totalDeposits: null as number | null,
+          finesTotal: null as number | null,
+        };
+      }
+      const rPts = pts.filter((p) => p.mealRate !== null && p.mealRate > 0);
+      const cPts = pts.filter((p) => p.totalPersonalCost > 0);
+      const depSum = Math.round(pts.reduce((s, p) => s + p.deposits, 0));
+      const fineSum = Math.round(pts.reduce((s, p) => s + p.fines, 0));
+      return {
+        avgMealRate:
+          rPts.length > 0
+            ? Math.round(
+                (rPts.reduce((s, p) => s + (p.mealRate ?? 0), 0) / rPts.length) * 100
+              ) / 100
+            : null,
+        avgMonthlyCost:
+          cPts.length > 0
+            ? Math.round(cPts.reduce((s, p) => s + p.totalPersonalCost, 0) / cPts.length)
+            : null,
+        totalDeposits: depSum > 0 ? depSum : null,
+        finesTotal: fineSum,
+      };
+    };
+
+    const byPeriod = monthlyPoints.filter((p) => p.periodId === latestPastPeriod.periodId);
+    const prevPts =
+      byPeriod.length > 0
+        ? byPeriod
+        : monthlyPoints.filter((p) => p.messId === latestPastPeriod.messId);
+    const currPts = monthlyPoints.filter((p) => p.messId === activeMess.id);
+    const prevAgg = agg(prevPts);
+    const currAgg = agg(currPts);
+
+    return computeMessVsCurrentComparison({
+      prev: {
+        messName: latestPastPeriod.messName,
+        avgMealRate: prevAgg.avgMealRate,
+        avgMonthlyCost: prevAgg.avgMonthlyCost,
+        depositOnTimePct: null,
+        totalDeposits: prevAgg.totalDeposits,
+        finesCount: null,
+        finesTotal: prevAgg.finesTotal,
+        dutyReliabilityPct: null,
+        dutyCompletedCount: null,
+        dutyAssignedCount: null,
+      },
+      curr: {
+        messName: activeMess.name,
+        avgMealRate: currAgg.avgMealRate,
+        avgMonthlyCost: currAgg.avgMonthlyCost,
+        depositOnTimePct: null,
+        totalDeposits: currAgg.totalDeposits,
+        finesCount: null,
+        finesTotal: currAgg.finesTotal,
+        dutyReliabilityPct: null,
+        dutyCompletedCount: null,
+        dutyAssignedCount: null,
+      },
+    });
+  }, [activeMess, latestPastPeriod, monthlyPoints]);
 
   const handleExportCsv = () => {
     if (!analytics) return;
@@ -377,7 +452,14 @@ export const PersonalHistoryPage: React.FC = () => {
                     {bi('মোট সময়', 'Tenure')}
                   </div>
                   <div className="text-xl font-extrabold">
-                    {analytics.totalMonthsStayed} {bi('মাস', 'mo')}
+                    {analytics.totalMonthsStayed > 0
+                      ? `${analytics.totalMonthsStayed} ${bi('মাস', 'mo')}`
+                      : (() => {
+                          const totalDays = timeline.reduce((s, t) => s + (t.daysStayed || 0), 0);
+                          return totalDays > 0
+                            ? `${totalDays} ${bi('দিন', 'd')}`
+                            : bi('নতুন', 'New');
+                        })()}
                   </div>
                 </div>
                 <div>
@@ -385,7 +467,9 @@ export const PersonalHistoryPage: React.FC = () => {
                     {bi('মোট জমা', 'Total Deposits')}
                   </div>
                   <div className="text-xl font-extrabold">
-                    {analytics.totalDeposits > 0 ? formatTaka(analytics.totalDeposits) : '—'}
+                    {monthlyPoints.length > 0
+                      ? formatTaka(analytics.totalDeposits)
+                      : '—'}
                   </div>
                 </div>
                 <div>
@@ -445,7 +529,9 @@ export const PersonalHistoryPage: React.FC = () => {
                                     : 'bg-[#F1F5F2] dark:bg-[#1C2D24] text-[#5B6B62] dark:text-[#9CB0A5]'
                                 }`}
                               >
-                                {isActive ? bi('বর্তমান', 'Current') : bi('আগের মেস', 'Past')}
+                                {isActive
+                                  ? bi('বর্তমান', 'Current')
+                                  : bi('পুরনো মেস — শুধু ইতিহাস দেখা যাবে', 'Old mess — history only')}
                               </span>
                               {item.isMessClosed && (
                                 <span className="rounded-full bg-[#FEF2F2] text-[#DC2626] px-2 py-0.5 text-[10px] font-bold">
@@ -520,6 +606,57 @@ export const PersonalHistoryPage: React.FC = () => {
                 })}
               </div>
             </section>
+
+            {/* Side-by-side Previous Mess vs Current Mess Comparison */}
+            {prevVsCurrentRows && latestPastPeriod && activeMess && (
+              <section className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] shadow-soft p-5 space-y-3">
+                <div className="flex items-center gap-2">
+                  <ArrowRightLeft className="w-4 h-4 text-[#0B5D3B]" />
+                  <h3 className="text-sm sm:text-base font-bold">
+                    {bi('পুরনো মেস বনাম বর্তমান মেস', 'Previous Mess vs Current Mess')}
+                  </h3>
+                </div>
+                <p className="text-xs text-[#5B6B62] dark:text-[#9CB0A5]">
+                  {bi(
+                    'শুধু আসল রেকর্ড থেকে হিসাব করা হয়েছে। যেসব মেট্রিক প্রতি মেসে আলাদাভাবে সংরক্ষিত নেই সেখানে "—" দেখানো হয়েছে।',
+                    'Calculated strictly from real records. Metrics not tracked per mess show "—".'
+                  )}
+                </p>
+
+                <div className="grid grid-cols-3 gap-2 text-[11px] font-bold text-[#5B6B62] dark:text-[#9CB0A5] border-b border-[#E3E9E4] dark:border-[#24372D] pb-2">
+                  <span>{bi('বিষয়', 'Metric')}</span>
+                  <span className="truncate">{latestPastPeriod.messName}</span>
+                  <span className="truncate text-[#0B5D3B] dark:text-[#6EE7B7]">
+                    {activeMess.name}
+                  </span>
+                </div>
+
+                <div className="divide-y divide-[#E3E9E4] dark:divide-[#24372D] text-xs sm:text-sm tabular-nums">
+                  {prevVsCurrentRows.map((row) => (
+                    <div key={row.id} className="py-2.5 grid grid-cols-3 gap-2 items-center">
+                      <span className="font-semibold text-[#5B6B62] dark:text-[#9CB0A5]">
+                        {bi(row.labelBn, row.labelEn)}
+                      </span>
+                      <span className="font-bold">{row.prevText}</span>
+                      <div>
+                        <span className="font-bold">{row.currText}</span>
+                        <span
+                          className={`block text-[10px] font-bold ${
+                            row.tone === 'good'
+                              ? 'text-[#15803D]'
+                              : row.tone === 'bad'
+                                ? 'text-[#DC2626]'
+                                : 'text-[#5B6B62] dark:text-[#9CB0A5]'
+                          }`}
+                        >
+                          {bi(row.diffTextBn, row.diffTextEn)}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
 
             {/* Real-Data Cross-Mess Trend Charts */}
             <section className="grid grid-cols-1 md:grid-cols-2 gap-4">

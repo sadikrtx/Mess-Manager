@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { ActiveMessBlockCard } from '../components/ActiveMessBlockCard';
 import { BrandLogo } from '../components/BrandLogo';
+import { MessPerformanceCard } from '../components/MessPerformanceCard';
 import { OfflineScreen } from '../components/OfflineScreen';
 import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
@@ -59,6 +60,10 @@ import {
 } from '../lib/messService';
 import { appendAuditLog } from '../lib/auditService';
 import { notifyManagerMemberEvent } from '../lib/notificationService';
+import {
+  expirePerformanceShareOnDecision,
+  sharePerformanceReportForApplication,
+} from '../lib/performanceReportService';
 
 interface JoinMessPageProps {
   mode: 'link' | 'manual';
@@ -82,6 +87,7 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
   const { user, profile, authReady } = useAuth();
   const {
     messes,
+    membershipPeriods,
     selectedMess,
     activeMess,
     messesLoading,
@@ -118,6 +124,7 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
   const [existingRequest, setExistingRequest] = useState<JoinRequestRecord | null>(null);
   const [isBlockedByMess, setIsBlockedByMess] = useState(false);
   const [requestNote, setRequestNote] = useState('');
+  const [perfConsentChecked, setPerfConsentChecked] = useState(false);
   const [activeLock, setActiveLock] = useState<ActiveMessLockInfo>({
     activeMessId: null,
     activeMessName: null,
@@ -410,8 +417,17 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
       const displayName =
         profile?.name || user.displayName || user.email?.split('@')[0] || bi('ব্যবহারকারী', 'User');
 
-      // Prompt 35: approval required is default ON
+      // Prompt 35 & 53: approval required is default ON + explicit performance consent
       if (freshInvite.approvalRequired !== false) {
+        if (!perfConsentChecked) {
+          setActionError(
+            bi(
+              'ম্যানেজার আপনার পারফরম্যান্স রিপোর্ট দেখতে পারবেন — অনুমোদনের আগে নিচের সম্মতি বক্সে টিক দিন।',
+              'Please tick the consent box so the manager can review your performance report before approval.'
+            )
+          );
+          return;
+        }
         const createdReq = await submitMessJoinRequest({
           invite: freshInvite,
           uid: user.uid,
@@ -422,12 +438,34 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
           sourceSeatLabel,
           lang,
         });
+        try {
+          await sharePerformanceReportForApplication({
+            messId: freshInvite.messId,
+            applicantUid: user.uid,
+            applicantName: displayName,
+            requestId: createdReq.id,
+            messes,
+            periods: membershipPeriods,
+            lang,
+          });
+        } catch (shareErr) {
+          console.error('Share performance report failed:', shareErr);
+          showToast(
+            bi(
+              'অনুরোধ পাঠানো হয়েছে, তবে পারফরম্যান্স রিপোর্ট শেয়ার করা যায়নি — ম্যানেজার অনুমোদনের আগে এটি আবার চেষ্টা করুন।',
+              'Request sent, but your performance report could not be shared. Please retry before approval.'
+            ),
+            'error'
+          );
+          setExistingRequest(createdReq);
+          return;
+        }
         setExistingRequest(createdReq);
         setRequestNote('');
         showToast(
           bi(
-            'অনুরোধ পাঠানো হয়েছে, ম্যানেজারের অনুমোদনের অপেক্ষায়',
-            'Request sent, waiting for manager approval'
+            'অনুরোধ ও সম্মতিসহ রিপোর্ট পাঠানো হয়েছে — ম্যানেজারের অনুমোদনের অপেক্ষায়।',
+            'Request and consented report sent — waiting for manager approval.'
           )
         );
         return;
@@ -537,8 +575,13 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
     setActionError(null);
     try {
       await cancelMyJoinRequest(invite.messId, user.uid);
+      await expirePerformanceShareOnDecision({
+        messId: invite.messId,
+        applicantUid: user.uid,
+        decision: 'withdrawn',
+      });
       setExistingRequest((prev) => (prev ? { ...prev, status: 'cancelled' } : null));
-      showToast(bi('অনুরোধ বাতিল করা হয়েছে।', 'Request cancelled.'));
+      showToast(bi('অনুরোধ বাতিল করা হয়েছে এবং রিপোর্টের অনুমতি বন্ধ হয়েছে।', 'Request cancelled and report access expired.'));
     } catch {
       setActionError(bi('অনুরোধ বাতিল করা যায়নি।', 'Could not cancel request.'));
     } finally {
@@ -709,6 +752,16 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
 
       <main className="flex-1 flex items-start sm:items-center justify-center px-4 py-8 sm:py-12">
         <div className="w-full max-w-md space-y-4">
+          {mode === 'manual' && !messesLoading && activeMess ? (
+            <ActiveMessBlockCard
+              activeMess={activeMess}
+              myMemberId={
+                members.find((m) => m.uid === user?.uid && m.status === 'active')?.id ??
+                user?.uid
+              }
+            />
+          ) : (
+            <>
           {/* Manual Screen Segmented Switch: Invite Code vs Claim Offline Record */}
           {mode === 'manual' && (
             <div
@@ -750,7 +803,7 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
               <h2 className="text-xl font-bold text-[#14201A]">
                 {isClaimMode
                   ? bi('6 অক্ষরের দাবির কোড লিখুন', 'Enter 6-character claim code')
-                  : bi('6 অক্ষরের কোড লিখুন', 'Enter 6-character code')}
+                  : bi('ম্যানেজারের 6 অক্ষরের আমন্ত্রণ কোড লিখুন', 'Enter manager 6-character invite code')}
               </h2>
 
               <form onSubmit={handleManualLookup} className="mt-6">
@@ -890,6 +943,13 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
                       <span>{bi(`সিট: ${sourceSeatLabel}`, `Seat: ${sourceSeatLabel}`)}</span>
                     </p>
                   )}
+
+                  <div className="mt-4">
+                    <MessPerformanceCard
+                      messId={invite.messId}
+                      messName={invite.messName}
+                    />
+                  </div>
 
                   <button
                     type="button"
@@ -1055,7 +1115,7 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
                     <div>
                       <span className="inline-flex rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-3 py-1 text-xs font-semibold">
                         {invite.approvalRequired !== false
-                          ? bi('যোগদানের অনুরোধ', 'Join request')
+                          ? bi('ম্যানেজারের আমন্ত্রণ', 'Manager invite')
                           : bi('মেসে যোগ দিন', 'Join mess')}
                       </span>
 
@@ -1094,6 +1154,13 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
                         )}
                       </div>
 
+                      <div className="mt-4">
+                        <MessPerformanceCard
+                          messId={invite.messId}
+                          messName={invite.messName}
+                        />
+                      </div>
+
                       {existingRequest?.status === 'rejected' && (
                         <div className="mt-4 rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3 text-xs text-[#DC2626] font-medium">
                           {bi(
@@ -1105,7 +1172,7 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
                       )}
 
                       {invite.approvalRequired !== false && (
-                        <div className="mt-4 space-y-2">
+                        <div className="mt-4 space-y-3">
                           <div className="flex items-center gap-1.5 text-xs font-medium text-[#0B5D3B]">
                             <ShieldCheck className="w-4 h-4 shrink-0" />
                             <span>
@@ -1132,6 +1199,33 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
                             )}
                             className="w-full rounded-xl border border-[#E3E9E4] bg-[#F7F8F5] px-3 py-2 text-sm focus:border-[#0B5D3B] focus:outline-none"
                           />
+
+                          {/* Explicit Performance Report Consent Step (Prompt 53) */}
+                          <label className="flex items-start gap-2.5 rounded-xl bg-[#EAF4EE]/75 border border-[#0B5D3B]/25 p-3 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={perfConsentChecked}
+                              onChange={(e) => {
+                                setPerfConsentChecked(e.target.checked);
+                                if (e.target.checked) setActionError(null);
+                              }}
+                              className="mt-0.5 h-4 w-4 rounded border-[#0B5D3B] accent-[#0B5D3B] shrink-0"
+                            />
+                            <span className="text-xs leading-relaxed text-[#14201A]">
+                              <span className="font-bold text-[#0B5D3B]">
+                                {bi(
+                                  'সম্মতি: manager আপনার performance report দেখতে পারবেন।',
+                                  'Consent: the manager can view your performance report.'
+                                )}
+                              </span>{' '}
+                              <span className="text-[#5B6B62]">
+                                {bi(
+                                  'অনুমোদন বা প্রত্যাখ্যানের পর এই অনুমতি স্বয়ংক্রিয়ভাবে বন্ধ হয়ে যাবে।',
+                                  'Access expires automatically right after approve or reject.'
+                                )}
+                              </span>
+                            </span>
+                          </label>
                         </div>
                       )}
 
@@ -1146,14 +1240,14 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
 
                       <button
                         type="button"
-                        disabled={submitting}
+                        disabled={submitting || (invite.approvalRequired !== false && !perfConsentChecked)}
                         onClick={() => void handleConfirmJoin()}
-                        className="mt-6 w-full min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
+                        className="mt-6 w-full min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
                       >
                         {submitting && <Loader2 className="w-5 h-5 animate-spin" />}
                         <span>
                           {invite.approvalRequired !== false
-                            ? bi('যোগদানের অনুরোধ পাঠান', 'Send join request')
+                            ? bi('আমন্ত্রণ গ্রহণ ও অনুমোদনের জন্য পাঠান', 'Accept invite for manager approval')
                             : bi('এই মেসে যোগ দিন', 'Join this mess')}
                         </span>
                       </button>
@@ -1300,6 +1394,8 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
                 </div>
               )}
             </div>
+          )}
+            </>
           )}
         </div>
       </main>

@@ -88,8 +88,12 @@ export function getMembershipRoleLabel(
 export function classifyLegacyMemberships(
   messes: ReadonlyArray<MessWithRole>
 ): LegacyMembershipClassification {
-  const activeMesses = messes.filter((m) => m.myStatus === 'active');
-  const archivedMesses = messes.filter((m) => m.myStatus === 'left');
+  const activeMesses = messes.filter(
+    (m) => m.myStatus === 'active' && !m.closed && !m.deactivated
+  );
+  const archivedMesses = messes.filter(
+    (m) => m.myStatus === 'left' || m.closed === true
+  );
   const mode =
     activeMesses.length === 0
       ? 'none'
@@ -180,11 +184,10 @@ export function groupPrimaryPickerMesses(
   for (const m of unique) {
     const isSingleMember = (m.memberCount ?? 0) <= 1;
     const normName = (m.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
-    const normArea = (m.area || '').trim().toLowerCase().replace(/\s+/g, ' ');
     // Duplicate empty messes from repeated create attempts can have
-    // different join dates; joinDate must NOT split the group.
+    // different join dates or blank/slightly different areas; collapse by name + role.
     const key = isSingleMember
-      ? `dup:${normName}|${normArea}|${m.myRole}`
+      ? `dup:${normName}|${m.myRole}`
       : `id:${m.id}`;
 
     const existing = groupsByKey.get(key);

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Building2,
@@ -73,9 +73,17 @@ export const FeedCommentsSection: React.FC<FeedCommentsSectionProps> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const onCountChangeRef = useRef(onCountChange);
+  const lastReportedCountRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    onCountChangeRef.current = onCountChange;
+  }, [onCountChange]);
 
   useEffect(() => {
     setLoading(true);
+    setErrorMsg(null);
+    lastReportedCountRef.current = null;
     const unsub = subscribeFeedComments(
       targetType,
       targetId,
@@ -83,14 +91,17 @@ export const FeedCommentsSection: React.FC<FeedCommentsSectionProps> = ({
         setComments(list);
         setLoading(false);
         const visibleCount = list.filter((c) => !c.deleted && !c.hidden).length;
-        onCountChange?.(visibleCount);
+        if (lastReportedCountRef.current !== visibleCount) {
+          lastReportedCountRef.current = visibleCount;
+          onCountChangeRef.current?.(visibleCount);
+        }
       },
       () => {
         setLoading(false);
       }
     );
     return () => unsub();
-  }, [targetType, targetId, onCountChange]);
+  }, [targetType, targetId]);
 
   const tree = useMemo(
     () => buildCommentTree(comments.filter((c) => !c.hidden)),

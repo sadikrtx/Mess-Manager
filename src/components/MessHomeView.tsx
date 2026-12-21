@@ -232,7 +232,7 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
   membersLoading,
 }) => {
   const { user, profile } = useAuth();
-  const { messes, monthsByKey, planLeave, selectMess, refreshMembers, refreshMesses } = useMess();
+  const { monthsByKey, planLeave, refreshMembers, refreshMesses } = useMess();
   const { isOnline, outboxItems, enqueueOfflineWrite } = useOfflineSync();
   const { lang, t, bi } = usePreferences();
   const { showToast } = useToast();
@@ -271,9 +271,6 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
   }, []);
-
-  // Mess switcher modal (when user belongs to > 1 mess)
-  const [switchSheetOpen, setSwitchSheetOpen] = useState(false);
 
   // Today's meals + quick toggle busy flag
   const [todayEntries, setTodayEntries] = useState<Map<string, MealEntry>>(
@@ -1406,16 +1403,7 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
   const showNoticeSection =
     Boolean(latestNotice) || (noticesReady && isActiveManager);
 
-  const handleSwitchMess = async (targetMessId: string, targetName: string) => {
-    setSwitchSheetOpen(false);
-    if (targetMessId === mess.id) return;
-    await selectMess(targetMessId);
-    navigate(`/app?mess=${targetMessId}`, { replace: true });
-    showToast(t('more.switchedMess', { name: targetName }));
-  };
-
   const leaveDateLabel = mess.myLeaveDate ? formatDisplayDate(mess.myLeaveDate) : '';
-  const canSwitchMess = messes.length > 1;
 
   // Quick links grid items
   const quickLinks = useMemo(
@@ -1496,23 +1484,9 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
     <section className="rounded-2xl bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white p-5 sm:p-6 shadow-soft">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          {canSwitchMess ? (
-            <button
-              type="button"
-              onClick={() => setSwitchSheetOpen(true)}
-              className="group text-left inline-flex items-center gap-1.5 max-w-full rounded-xl -ml-1 px-1 py-0.5 hover:bg-white/10 transition-colors cursor-pointer"
-              aria-label={bi('মেস বদলান', 'Switch mess')}
-            >
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight truncate">
-                {mess.name}
-              </h1>
-              <ChevronDown className="w-5 h-5 text-white/80 group-hover:text-white shrink-0" />
-            </button>
-          ) : (
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight break-words">
-              {mess.name}
-            </h1>
-          )}
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight break-words">
+            {mess.name}
+          </h1>
 
           {mess.area && (
             <p className="mt-1 text-xs sm:text-sm text-white/85 flex items-center gap-1.5">
@@ -1746,7 +1720,7 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
 
           <div className="flex items-center gap-1.5 shrink-0">
             <span className="text-2xl sm:text-3xl font-extrabold text-[#0B5D3B] tabular-nums">
-              {todayMealsLoading && members.length === 0
+              {todayMealsLoading
                 ? '—'
                 : formatMealNumber(todaySummary.totalMeals)}
             </span>
@@ -1763,9 +1737,11 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
                 {idx > 0 && <span className="text-[#CBD5CF]">·</span>}
                 <span className="inline-flex items-center gap-1">
                   <span>
-                    {bi(`${mealLabel(meal)} ${slot.total} জন`, `${mealLabel(meal)} ${slot.total}`)}
+                    {todayMealsLoading
+                      ? `${mealLabel(meal)} —`
+                      : bi(`${mealLabel(meal)} ${slot.total} জন`, `${mealLabel(meal)} ${slot.total}`)}
                   </span>
-                  {slot.guests > 0 && (
+                  {!todayMealsLoading && slot.guests > 0 && (
                     <span className="text-[#C2410C] font-bold">
                       (+{slot.guests})
                     </span>
@@ -2736,80 +2712,6 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
           </div>
         </div>
       </div>
-
-      {/* Mess Switcher Sheet (when user belongs to > 1 mess) */}
-      {switchSheetOpen && canSwitchMess && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="home-mess-switch-title"
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#14201A]/45 backdrop-blur-[2px] p-0 sm:p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setSwitchSheetOpen(false);
-          }}
-        >
-          <div className="w-full sm:max-w-md max-h-[80dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
-            <div className="px-5 py-4 border-b border-[#E3E9E4] flex items-center justify-between gap-2">
-              <h2 id="home-mess-switch-title" className="text-base font-bold text-[#14201A]">
-                {bi('মেস বদলান', 'Switch mess')}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setSwitchSheetOpen(false)}
-                aria-label={t('common.close')}
-                className="w-9 h-9 rounded-xl hover:bg-[#F7F8F5] text-[#5B6B62] flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="overflow-y-auto divide-y divide-[#E3E9E4]">
-              {messes.map((item) => {
-                const isSelected = item.id === mess.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => void handleSwitchMess(item.id, item.name)}
-                    className={`w-full px-5 py-4 text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
-                      isSelected ? 'bg-[#EAF4EE]/60' : 'hover:bg-[#F7F8F5]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span
-                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                          isSelected
-                            ? 'bg-[#0B5D3B] text-white'
-                            : 'bg-[#F7F8F5] text-[#0B5D3B] border border-[#E3E9E4]'
-                        }`}
-                      >
-                        <Home className="w-5 h-5" />
-                      </span>
-                      <div className="min-w-0">
-                        <div className="text-sm font-bold text-[#14201A] truncate">
-                          {item.name}
-                        </div>
-                        <div className="text-xs text-[#5B6B62]">
-                          {item.myStatus === 'left'
-                            ? t('common.left')
-                            : item.myRole === 'manager'
-                              ? t('common.manager')
-                              : t('common.member')}
-                        </div>
-                      </div>
-                    </div>
-                    {isSelected && (
-                      <span className="w-7 h-7 rounded-full bg-[#0B5D3B] text-white flex items-center justify-center shrink-0">
-                        <Check className="w-4 h-4" />
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
     </>
   );
 };

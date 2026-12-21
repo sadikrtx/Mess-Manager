@@ -253,8 +253,8 @@ export const MessPosterModal: React.FC<MessPosterModalProps> = ({
 
               <p className="mt-3 text-xs font-semibold text-[#063D27] max-w-xs leading-relaxed">
                 {bi(
-                  'ফোনের ক্যামেরা দিয়ে QR স্ক্যান করুন অথবা অ্যাপে কোডটি লিখে যোগদানের অনুরোধ পাঠান।',
-                  'Scan with your phone camera or enter the code in the app to request to join.'
+                  'ফোনের ক্যামেরা দিয়ে QR স্ক্যান করুন অথবা অ্যাপে এই আমন্ত্রণ কোড লিখুন — ম্যানেজার অনুমোদন করলে যুক্ত হবেন।',
+                  'Scan with your phone camera or enter this invite code in the app — you join after manager approval.'
                 )}
               </p>
 

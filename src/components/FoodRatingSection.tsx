@@ -260,22 +260,33 @@ export const FoodRatingSection: React.FC<FoodRatingSectionProps> = ({
             </span>
           </span>
 
-          <button
-            type="submit"
-            disabled={stars < 1 || submitting || loadingBallot || !isOnline}
-            className="min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-          >
-            {submitting ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Check className="w-4 h-4" />
-            )}
-            <span>
-              {hasExistingBallot
-                ? bi('রেটিং আপডেট করুন', 'Update rating')
-                : bi('রেটিং দিন', 'Submit rating')}
-            </span>
-          </button>
+          <div className="flex flex-col items-end gap-1">
+            <button
+              type="submit"
+              disabled={stars < 1 || submitting || loadingBallot || !isOnline}
+              className="min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+            >
+              {submitting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Check className="w-4 h-4" />
+              )}
+              <span>
+                {hasExistingBallot
+                  ? bi('রেটিং আপডেট করুন', 'Update rating')
+                  : bi('রেটিং দিন', 'Submit rating')}
+              </span>
+            </button>
+            {!isOnline ? (
+              <span className="text-[11px] font-medium text-[#C2410C]">
+                {bi('অফলাইনে রেটিং পাঠানো যাবে না', 'Offline — rating unavailable')}
+              </span>
+            ) : !loadingBallot && stars < 1 ? (
+              <span className="text-[11px] font-medium text-[#5B6B62]">
+                {bi('আগে ১–৫ স্টার নির্বাচন করুন', 'Select 1–5 stars first')}
+              </span>
+            ) : null}
+          </div>
         </div>
       </form>
     </section>

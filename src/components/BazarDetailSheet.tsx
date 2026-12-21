@@ -45,6 +45,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useOfflineSync } from '../contexts/OfflineSyncContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { useToast } from '../contexts/ToastContext';
+import { getSafeUiErrorMessage } from '../lib/authErrors';
 import { ExpenseCommentsSection } from './ExpenseCommentsSection';
 
 interface BazarDetailSheetProps {
@@ -181,7 +182,13 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
       onClose();
     } catch (err) {
       console.error('Approve bazar failed:', err);
-      setActionError(bi('অনুমোদন করা যায়নি। আবার চেষ্টা করুন।', 'Could not approve. Please try again.'));
+      setActionError(
+        getSafeUiErrorMessage(
+          err,
+          bi('অনুমোদন করা যায়নি। আবার চেষ্টা করুন।', 'Could not approve. Please try again.'),
+          lang
+        )
+      );
     } finally {
       setBusy(false);
     }
@@ -249,7 +256,13 @@ export const BazarDetailSheet: React.FC<BazarDetailSheetProps> = ({
       onClose();
     } catch (err) {
       console.error('Void/reject bazar failed:', err);
-      setActionError(bi('বাতিল করা যায়নি। আবার চেষ্টা করুন।', 'Could not cancel. Please try again.'));
+      setActionError(
+        getSafeUiErrorMessage(
+          err,
+          bi('বাতিল করা যায়নি। আবার চেষ্টা করুন।', 'Could not cancel. Please try again.'),
+          lang
+        )
+      );
     } finally {
       setBusy(false);
     }

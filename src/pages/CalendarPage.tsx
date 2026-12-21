@@ -391,7 +391,7 @@ export const CalendarPage: React.FC = () => {
               <p className="text-xs text-[#5B6B62]">
                 {bi(
                   'চালু করলে মিল বোর্ডে সকাল/দুপুর স্লটের নাম বদলে সেহরি/ইফতার দেখাবে এবং ম্যানেজার নির্ধারিত ওজন ব্যবহার হবে। হিসাবের সূত্র কোনো পরিবর্তন হয় না।',
-                  'When enabled, meal slots rename to Sehri/Iftar with manager-set weights. The হিসাব formula never changes.'
+                  'When enabled, meal slots rename to Sehri/Iftar with manager-set weights. The Hisab formula never changes.'
                 )}
               </p>
 
@@ -577,7 +577,7 @@ export const CalendarPage: React.FC = () => {
             <p className="text-[11px] text-[#5B6B62]">
               {bi(
                 'চাঁদ দেখার ওপর নির্ভরশীল ঈদ ও ইসলামিক তারিখসমূহ "সম্ভাব্য" হিসেবে চিহ্নিত।',
-                'Moon-dependent Eid and Islamic dates are clearly marked as Estimated (সম্ভাব্য).'
+                'Moon-dependent Eid and Islamic dates are clearly marked as Estimated.'
               )}
             </p>
 

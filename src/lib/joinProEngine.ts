@@ -21,6 +21,7 @@ export interface JoinRequestRecord {
   userPhotoURL?: string | null;
   note: string;
   status: JoinRequestStatus;
+  inviteCode?: string | null;
   sourcePostId: string | null;
   sourceSeatLabel: string | null;
   decidedBy: string | null;

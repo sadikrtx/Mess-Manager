@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Ban,
   Check,
@@ -23,15 +24,12 @@ import {
   canEditChatMessage,
   formatChatMessageTime,
 } from '../lib/chatEngine';
-import { submitMessJoinRequest } from '../lib/joinProService';
-import { lookupInviteByCode } from '../lib/messService';
 import {
   acceptToLetEnquiry,
   blockUserFromEnquiry,
   declineToLetEnquiry,
   deleteToLetEnquiryMessage,
   editToLetEnquiryMessage,
-  markEnquiryJoinRequested,
   markToLetEnquiryRead,
   offerJoinFromEnquiry,
   sendToLetEnquiryMessage,
@@ -328,50 +326,6 @@ export const ToLetEnquiryChatModal: React.FC<ToLetEnquiryChatModalProps> = ({
     }
   };
 
-  const handleSeekerSendJoinRequest = async () => {
-    const code = liveEnquiry.joinOfferInviteCode;
-    if (!code) return;
-    setActionBusy(true);
-    setErrorMsg(null);
-    setSuccessMsg(null);
-    try {
-      const preview = await lookupInviteByCode(code);
-      if (!preview) {
-        throw new Error(
-          bn
-            ? 'ইনভাইট কোডটি আর সক্রিয় নেই। ম্যানেজারের সাথে চ্যাটে যোগাযোগ করুন।'
-            : 'This invite code is no longer active. Please message the manager.'
-        );
-      }
-      await submitMessJoinRequest({
-        invite: preview,
-        uid: viewerUid,
-        userName: viewerName,
-        userPhotoURL: viewerPhotoURL ?? null,
-        note: bn ? 'এনকোয়ারি চ্যাট থেকে যোগদানের অনুরোধ' : 'Join request from enquiry chat',
-        sourcePostId: liveEnquiry.targetType === 'tolet' ? liveEnquiry.postId : null,
-        lang,
-      });
-      await markEnquiryJoinRequested(liveEnquiry.id);
-      applyPatch({ joinOfferStatus: 'requested' });
-      setSuccessMsg(
-        bn
-          ? 'অনুরোধ পাঠানো হয়েছে, ম্যানেজারের অনুমোদনের অপেক্ষায়।'
-          : 'Join request sent. Waiting for manager approval.'
-      );
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : bn
-            ? 'যোগদানের অনুরোধ পাঠানো যায়নি।'
-            : 'Could not send join request.'
-      );
-    } finally {
-      setActionBusy(false);
-    }
-  };
-
   const handleConfirmDecline = async () => {
     if (reasonInput.trim().length < 3) {
       setErrorMsg(
@@ -640,24 +594,24 @@ export const ToLetEnquiryChatModal: React.FC<ToLetEnquiryChatModalProps> = ({
             <div className="flex flex-wrap items-center gap-1.5">
               {liveEnquiry.joinOfferStatus === 'offered' &&
                 liveEnquiry.joinOfferInviteCode && (
-                  <button
-                    type="button"
-                    disabled={actionBusy}
-                    onClick={() => void handleSeekerSendJoinRequest()}
-                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#0B5D3B] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#063D27] disabled:opacity-50"
+                  <Link
+                    to={`/join/${encodeURIComponent(liveEnquiry.joinOfferInviteCode)}${liveEnquiry.targetType === 'tolet' && liveEnquiry.postId ? `?post=${encodeURIComponent(liveEnquiry.postId)}` : ''}`}
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#0B5D3B] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#063D27]"
                   >
                     <UserPlus className="h-3.5 w-3.5" />
-                    {bn
-                      ? 'মেসে যোগদানের অনুরোধ পাঠান'
-                      : 'Send mess join request'}
-                  </button>
+                    <span>
+                      {bn
+                        ? `ম্যানেজারের আমন্ত্রণ খুলুন (${liveEnquiry.joinOfferInviteCode})`
+                        : `Open manager invite (${liveEnquiry.joinOfferInviteCode})`}
+                    </span>
+                  </Link>
                 )}
               {liveEnquiry.joinOfferStatus === 'requested' && (
                 <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   {bn
-                    ? 'যোগদানের অনুরোধ পাঠানো হয়েছে'
-                    : 'Join request pending approval'}
+                    ? 'ম্যানেজারের অনুমোদনের অপেক্ষায়'
+                    : 'Waiting for manager approval'}
                 </span>
               )}
             </div>
@@ -721,8 +675,8 @@ export const ToLetEnquiryChatModal: React.FC<ToLetEnquiryChatModalProps> = ({
             <p className="text-xs font-semibold text-red-900 dark:text-red-200">
               {panel === 'block'
                 ? bn
-                  ? 'এই ব্যবহারকারীকে ব্লক করলে তিনি আর এই মেসে জিজ্ঞাসা বা যোগদানের অনুরোধ পাঠাতে পারবেন না।'
-                  : 'Blocking stops this user from sending future enquiries or join requests to this mess.'
+                  ? 'এই ব্যবহারকারীকে ব্লক করলে তিনি আর এই মেসে জিজ্ঞাসা পাঠাতে পারবেন না।'
+                  : 'Blocking stops this user from sending future enquiries to this mess.'
                 : bn
                   ? 'জিজ্ঞাসা বন্ধ বা প্রত্যাখ্যানের কারণ লিখুন (বাধ্যতামূলক):'
                   : 'Enter a reason for closing/declining (required):'}

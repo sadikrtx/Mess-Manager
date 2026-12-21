@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Compass,
   Home,
+  Loader2,
   MapPin,
   MessageCircle,
   Moon,
@@ -18,17 +19,14 @@ import {
   Sun,
   Users,
 } from 'lucide-react';
-import {
-  SeatListingCard,
-  SeatListingCardSkeleton,
-} from '../components/SeatListingCard';
+import { SeatListingCard } from '../components/SeatListingCard';
 import { SeatAlertSheet } from '../components/SeatAlertSheet';
+import { LegalSheet, type LegalDocKind } from '../components/LegalSheet';
 import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import {
   AREA_DIRECTORY,
-  GAZIPUR_DIRECTORY_AREAS,
   POPULAR_PUBLIC_AREAS,
   countVacantSeatsByAreaSlug,
   getAreaByQuery,
@@ -54,11 +52,15 @@ export const LandingPage: React.FC = () => {
   const [posts, setPosts] = useState<ToLetPost[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const [searchInput, setSearchInput] = useState('');
   const [selectedAreaSlug, setSelectedAreaSlug] = useState<string>(
     POPULAR_PUBLIC_AREAS[0]?.slug ?? 'gazipur-chowrasta'
   );
   const [showAlertSheet, setShowAlertSheet] = useState(false);
+  const [legalDoc, setLegalDoc] = useState<LegalDocKind | null>(null);
+  const bnRef = useRef(bn);
+  bnRef.current = bn;
 
   // Sync preferred default area if signed-in member belongs to a known Gazipur/Dhaka area
   useEffect(() => {
@@ -80,14 +82,14 @@ export const LandingPage: React.FC = () => {
       () => {
         setLoading(false);
         setLoadError(
-          bn
+          bnRef.current
             ? 'এই মুহূর্তে খালি সিটের তালিকা লোড করা যায়নি। ইন্টারনেট সংযোগ দেখে পেজটি রিফ্রেশ করুন।'
             : 'Could not load public seat listings right now. Please check your connection and refresh.'
         );
       }
     );
     return () => unsub();
-  }, [bn]);
+  }, [reloadNonce]);
 
   const sections = useMemo(
     () => partitionPublicHomeSections(posts, selectedAreaSlug),
@@ -151,9 +153,9 @@ export const LandingPage: React.FC = () => {
     : `/login?redirect=${encodeURIComponent('/app/to-let')}`;
 
   return (
-    <div className="min-h-screen bg-[#F7F8F5] text-[#14201A]">
+    <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A]">
       {/* Sticky Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-[#E3E9E4] bg-white/95 backdrop-blur">
+      <header className="sticky top-[var(--env-bar-height)] z-30 border-b border-[#E3E9E4] bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-2.5 sm:px-6">
           <Link
             to="/"
@@ -269,8 +271,8 @@ export const LandingPage: React.FC = () => {
               <span>
                 {loading
                   ? bn
-                    ? 'প্রকাশিত খালি সিট লোড হচ্ছে...'
-                    : 'Loading real vacant seats...'
+                    ? 'লোড হচ্ছে…'
+                    : 'Loading…'
                   : sections.totalVacantSeats > 0
                     ? bn
                       ? `এখনই ${sections.totalVacantSeats}টি প্রকাশিত খালি সিট (${sections.totalPublishedPosts}টি পোস্ট) · সম্পূর্ণ ফ্রি`
@@ -356,9 +358,16 @@ export const LandingPage: React.FC = () => {
         {loadError && (
           <div
             role="alert"
-            className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"
           >
-            {loadError}
+            <span>{loadError}</span>
+            <button
+              type="button"
+              onClick={() => setReloadNonce((n) => n + 1)}
+              className="min-h-[36px] rounded-xl bg-red-700 px-3 text-xs font-bold text-white cursor-pointer"
+            >
+              {bn ? 'আবার চেষ্টা করুন' : 'Retry'}
+            </button>
           </div>
         )}
 
@@ -377,54 +386,20 @@ export const LandingPage: React.FC = () => {
               </p>
             </div>
             <Link
-              to={`/area/${selectedAreaSlug}`}
+              to="/areas"
               className="inline-flex min-h-[38px] items-center gap-1 text-xs font-bold text-[#0B5D3B] hover:underline whitespace-nowrap"
             >
-              {bn
-                ? `${getAreaLabel(selectedAreaEntry, lang)} পেজ দেখুন`
-                : `Open ${getAreaLabel(selectedAreaEntry, lang)} page`}
+              {bn ? 'সব এলাকা দেখুন' : 'All Areas'}
               <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
 
-          {/* Interactive Area Switcher */}
-          <div className="flex gap-2 overflow-x-auto pb-1">
-            {GAZIPUR_DIRECTORY_AREAS.map((area) => {
-              const active = area.slug === selectedAreaSlug;
-              const count = areaCounts[area.slug] ?? 0;
-              return (
-                <button
-                  key={area.slug}
-                  type="button"
-                  onClick={() => setSelectedAreaSlug(area.slug)}
-                  className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
-                    active
-                      ? 'border-[#0B5D3B] bg-[#0B5D3B] text-white'
-                      : 'border-[#E3E9E4] bg-white text-[#14201A] hover:border-[#0B5D3B]/40'
-                  }`}
-                >
-                  <span>{getAreaLabel(area, lang)}</span>
-                  {!loading && count > 0 && (
-                    <span
-                      className={`tabular-nums text-[11px] ${
-                        active ? 'text-emerald-200' : 'text-[#5B6B62]'
-                      }`}
-                    >
-                      {count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
           {loading ? (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <SeatListingCardSkeleton />
-              <SeatListingCardSkeleton />
-              <SeatListingCardSkeleton />
+            <div className="flex items-center justify-center gap-2 rounded-2xl border border-[#E3E9E4] bg-white px-6 py-10 text-sm font-semibold text-[#5B6B62]">
+              <Loader2 className="h-4 w-4 animate-spin text-[#0B5D3B]" />
+              <span>{bn ? 'লোড হচ্ছে…' : 'Loading…'}</span>
             </div>
-          ) : sections.nearbySeats.length === 0 ? (
+          ) : loadError && sections.nearbySeats.length === 0 ? null : sections.nearbySeats.length === 0 ? (
             <div className="flex flex-col items-center justify-between gap-4 rounded-2xl border border-dashed border-[#E3E9E4] bg-white px-6 py-8 text-center sm:flex-row sm:text-left">
               <div className="space-y-1">
                 <p className="text-sm font-bold text-[#14201A]">
@@ -448,10 +423,10 @@ export const LandingPage: React.FC = () => {
                   {bn ? 'সিট অ্যালার্ট চালু করুন' : 'Set Seat Alert'}
                 </button>
                 <Link
-                  to="/find-seat"
+                  to="/areas"
                   className="inline-flex min-h-[42px] items-center rounded-xl border border-[#E3E9E4] bg-[#F7F8F5] px-4 text-xs font-semibold text-[#14201A] hover:border-[#0B5D3B]/40 whitespace-nowrap"
                 >
-                  {bn ? 'সব এলাকা দেখুন' : 'Browse All'}
+                  {bn ? 'সব এলাকা দেখুন' : 'All Areas'}
                 </Link>
               </div>
             </div>
@@ -464,13 +439,13 @@ export const LandingPage: React.FC = () => {
           )}
         </section>
 
-        {/* Section 2: নতুন post */}
+        {/* Section 2: নতুন পোস্ট */}
         <section className="space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-2">
             <div>
               <h2 className="flex items-center gap-2 text-xl font-extrabold text-[#14201A] sm:text-2xl">
                 <Sparkles className="h-5 w-5 text-[#F97316]" />
-                {bn ? 'নতুন post' : 'New Posts'}
+                {bn ? 'নতুন পোস্ট' : 'New Posts'}
               </h2>
               <p className="mt-0.5 text-xs text-[#5B6B62] sm:text-sm">
                 {bn
@@ -488,12 +463,11 @@ export const LandingPage: React.FC = () => {
           </div>
 
           {loading ? (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <SeatListingCardSkeleton />
-              <SeatListingCardSkeleton />
-              <SeatListingCardSkeleton />
+            <div className="flex items-center justify-center gap-2 rounded-2xl border border-[#E3E9E4] bg-white px-6 py-10 text-sm font-semibold text-[#5B6B62]">
+              <Loader2 className="h-4 w-4 animate-spin text-[#0B5D3B]" />
+              <span>{bn ? 'লোড হচ্ছে…' : 'Loading…'}</span>
             </div>
-          ) : sections.newPosts.length === 0 ? (
+          ) : loadError && sections.newPosts.length === 0 ? null : sections.newPosts.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-[#E3E9E4] bg-white px-6 py-10 text-center">
               <Home className="mx-auto mb-2.5 h-8 w-8 text-[#5B6B62] opacity-60" />
               <p className="text-sm font-bold text-[#14201A]">
@@ -533,12 +507,11 @@ export const LandingPage: React.FC = () => {
           </div>
 
           {loading ? (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <SeatListingCardSkeleton compact />
-              <SeatListingCardSkeleton compact />
-              <SeatListingCardSkeleton compact />
+            <div className="flex items-center justify-center gap-2 rounded-2xl border border-[#E3E9E4] bg-white px-6 py-10 text-sm font-semibold text-[#5B6B62]">
+              <Loader2 className="h-4 w-4 animate-spin text-[#0B5D3B]" />
+              <span>{bn ? 'লোড হচ্ছে…' : 'Loading…'}</span>
             </div>
-          ) : sections.soonAvailable.length === 0 ? (
+          ) : loadError && sections.soonAvailable.length === 0 ? null : sections.soonAvailable.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-[#E3E9E4] bg-white px-6 py-8 text-center">
               <p className="text-sm font-bold text-[#14201A]">
                 {bn
@@ -662,11 +635,22 @@ export const LandingPage: React.FC = () => {
           </p>
           <div className="flex flex-wrap items-center justify-center gap-4">
             <Link to="/find-seat" className="hover:text-[#0B5D3B]">
-              {bn ? 'সব সিট খুঁজুন' : 'Find Seats'}
+              {bn ? 'সব পোস্ট দেখুন' : 'View all posts'}
             </Link>
-            <Link to="/area/gazipur-chowrasta" className="hover:text-[#0B5D3B]">
-              {bn ? 'গাজীপুর চৌরাস্তা' : 'Gazipur Chowrasta'}
-            </Link>
+            <button
+              type="button"
+              onClick={() => setLegalDoc('privacy')}
+              className="hover:text-[#0B5D3B] cursor-pointer"
+            >
+              {bn ? 'গোপনীয়তা নীতি' : 'Privacy Policy'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setLegalDoc('terms')}
+              className="hover:text-[#0B5D3B] cursor-pointer"
+            >
+              {bn ? 'শর্তাবলী' : 'Terms'}
+            </button>
             <Link to={user ? '/app' : '/login'} className="hover:text-[#0B5D3B]">
               {user ? (bn ? 'আমার মেস' : 'My Mess') : bn ? 'লগইন' : 'Log in'}
             </Link>
@@ -680,6 +664,13 @@ export const LandingPage: React.FC = () => {
           lang={lang}
           defaultArea={selectedAreaEntry.nameBn}
           onClose={() => setShowAlertSheet(false)}
+        />
+      )}
+      {legalDoc && (
+        <LegalSheet
+          kind={legalDoc}
+          lang={lang}
+          onClose={() => setLegalDoc(null)}
         />
       )}
     </div>

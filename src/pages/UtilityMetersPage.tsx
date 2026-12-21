@@ -536,9 +536,9 @@ export const UtilityMetersPage: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[#F7F8F5] dark:bg-[#0D1611] pb-16">
+    <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] dark:bg-[#0D1611] pb-16">
       {/* Header */}
-      <header className="sticky top-0 z-20 bg-[#063D27] text-white border-b border-white/10">
+      <header className="sticky top-[var(--env-bar-height)] z-20 bg-[#063D27] text-white border-b border-white/10">
         <div className="max-w-2xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button

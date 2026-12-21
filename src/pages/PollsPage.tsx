@@ -43,6 +43,7 @@ import { useMess } from '../contexts/MessContext';
 import { useOfflineSync } from '../contexts/OfflineSyncContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { useToast } from '../contexts/ToastContext';
+import { getSafeUiErrorMessage } from '../lib/authErrors';
 import { sendPollSystemMessageToChat } from '../lib/chatService';
 import {
   addDaysYMD,
@@ -341,10 +342,11 @@ const PollCard: React.FC<PollCardProps> = ({
           : bi('আপনার ভোট জমা হয়েছে ✓', 'Vote submitted ✓')
       );
     } catch (err) {
-      const msg =
-        err instanceof Error && err.message
-          ? err.message
-          : bi('ভোট দেওয়া যায়নি। আবার চেষ্টা করুন।', 'Could not submit vote.');
+      const msg = getSafeUiErrorMessage(
+        err,
+        bi('ভোট দেওয়া যায়নি। আবার চেষ্টা করুন।', 'Could not submit vote.'),
+        lang
+      );
       showToast(msg, 'error');
     } finally {
       setSubmittingVote(false);
@@ -427,10 +429,11 @@ const PollCard: React.FC<PollCardProps> = ({
         )
       );
     } catch (err) {
-      const msg =
-        err instanceof Error && err.message
-          ? err.message
-          : bi('রিমাইন্ডার পাঠানো যায়নি।', 'Could not send reminder.');
+      const msg = getSafeUiErrorMessage(
+        err,
+        bi('রিমাইন্ডার পাঠানো যায়নি।', 'Could not send reminder.'),
+        lang
+      );
       showToast(msg, 'error');
     } finally {
       setWorkingAction(null);
@@ -1013,7 +1016,8 @@ export const PollsPage: React.FC = () => {
   useEffect(() => {
     if (!urlMessId || messesLoading) return;
     if (selectedMess?.id === urlMessId) return;
-    if (messes.some((m) => m.id === urlMessId)) {
+    const target = messes.find((m) => m.id === urlMessId);
+    if (target && target.myStatus === 'active' && !target.closed && !target.deactivated) {
       void selectMess(urlMessId);
     }
   }, [urlMessId, messesLoading, selectedMess?.id, messes, selectMess]);
@@ -1630,9 +1634,11 @@ export const PollsPage: React.FC = () => {
       );
     } catch (err) {
       setCreateError(
-        err instanceof Error && err.message
-          ? err.message
-          : bi('ভোট তৈরি করা যায়নি।', 'Could not create poll.')
+        getSafeUiErrorMessage(
+          err,
+          bi('ভোট তৈরি করা যায়নি। আবার চেষ্টা করুন।', 'Could not create poll. Please try again.'),
+          lang
+        )
       );
     } finally {
       setCreatingPoll(false);
@@ -1691,9 +1697,11 @@ export const PollsPage: React.FC = () => {
       showToast(bi('ভোটের সময় বাড়ানো হয়েছে ✓', 'Poll deadline extended ✓'));
     } catch (err) {
       showToast(
-        err instanceof Error && err.message
-          ? err.message
-          : bi('সময় বাড়ানো যায়নি।', 'Could not extend deadline.'),
+        getSafeUiErrorMessage(
+          err,
+          bi('সময় বাড়ানো যায়নি।', 'Could not extend deadline.'),
+          lang
+        ),
         'error'
       );
     } finally {
@@ -1725,9 +1733,11 @@ export const PollsPage: React.FC = () => {
       showToast(bi('ভোট বাতিল হয়েছে', 'Poll cancelled'));
     } catch (err) {
       showToast(
-        err instanceof Error && err.message
-          ? err.message
-          : bi('বাতিল করা যায়নি।', 'Could not cancel poll.'),
+        getSafeUiErrorMessage(
+          err,
+          bi('বাতিল করা যায়নি।', 'Could not cancel poll.'),
+          lang
+        ),
         'error'
       );
     } finally {
@@ -1750,9 +1760,11 @@ export const PollsPage: React.FC = () => {
       showToast(bi('ভোট মুছে ফেলা হয়েছে ✓', 'Poll deleted ✓'));
     } catch (err) {
       showToast(
-        err instanceof Error && err.message
-          ? err.message
-          : bi('মুছে ফেলা যায়নি।', 'Could not delete poll.'),
+        getSafeUiErrorMessage(
+          err,
+          bi('মুছে ফেলা যায়নি।', 'Could not delete poll.'),
+          lang
+        ),
         'error'
       );
     } finally {
@@ -1817,9 +1829,11 @@ export const PollsPage: React.FC = () => {
       );
     } catch (err) {
       showToast(
-        err instanceof Error && err.message
-          ? err.message
-          : bi('অনুরোধ পাঠানো যায়নি।', 'Could not submit request.'),
+        getSafeUiErrorMessage(
+          err,
+          bi('অনুরোধ পাঠানো যায়নি।', 'Could not submit request.'),
+          lang
+        ),
         'error'
       );
     } finally {
@@ -1859,9 +1873,11 @@ export const PollsPage: React.FC = () => {
       }
     } catch (err) {
       showToast(
-        err instanceof Error && err.message
-          ? err.message
-          : bi('সিদ্ধান্ত সংরক্ষণ করা যায়নি।', 'Could not submit response.'),
+        getSafeUiErrorMessage(
+          err,
+          bi('সিদ্ধান্ত সংরক্ষণ করা যায়নি।', 'Could not submit response.'),
+          lang
+        ),
         'error'
       );
     } finally {
@@ -1901,9 +1917,11 @@ export const PollsPage: React.FC = () => {
       }
     } catch (err) {
       showToast(
-        err instanceof Error && err.message
-          ? err.message
-          : bi('সিদ্ধান্ত সংরক্ষণ করা যায়নি।', 'Could not submit response.'),
+        getSafeUiErrorMessage(
+          err,
+          bi('সিদ্ধান্ত সংরক্ষণ করা যায়নি।', 'Could not submit response.'),
+          lang
+        ),
         'error'
       );
     } finally {
@@ -1936,9 +1954,11 @@ export const PollsPage: React.FC = () => {
       );
     } catch (err) {
       showToast(
-        err instanceof Error && err.message
-          ? err.message
-          : bi('অনুরোধ পাঠানো যায়নি।', 'Could not send invitation.'),
+        getSafeUiErrorMessage(
+          err,
+          bi('অনুরোধ পাঠানো যায়নি।', 'Could not send invitation.'),
+          lang
+        ),
         'error'
       );
     } finally {
@@ -2008,9 +2028,11 @@ export const PollsPage: React.FC = () => {
       );
     } catch (err) {
       showToast(
-        err instanceof Error && err.message
-          ? err.message
-          : bi('অনুরোধ পাঠানো যায়নি।', 'Could not send request.'),
+        getSafeUiErrorMessage(
+          err,
+          bi('অনুরোধ পাঠানো যায়নি।', 'Could not send request.'),
+          lang
+        ),
         'error'
       );
     } finally {

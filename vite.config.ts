@@ -8,6 +8,10 @@ import { VitePWA } from 'vite-plugin-pwa';
 const rootDir = import.meta.dirname;
 
 export default defineConfig(() => {
+  const isProdManifest =
+    process.env.APP_ENV === 'production' ||
+    process.env.VITE_APP_ENV === 'production';
+
   return {
     plugins: [
       react(),
@@ -24,8 +28,8 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/app',
-          name: 'Mess Manager',
-          short_name: 'Mess Manager',
+          name: isProdManifest ? 'Mess Manager' : '[TEST] Mess Manager',
+          short_name: isProdManifest ? 'Mess Manager' : '[TEST] Mess',
           description: 'মেসের হিসাব, ঝামেলা শেষ।',
           theme_color: '#0B5D3B',
           background_color: '#F7F8F5',

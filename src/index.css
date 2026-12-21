@@ -120,11 +120,16 @@ html.dark .bg-\[\#EAF4EE\]\/50:not(.report-light-surface):not(.report-light-surf
 html.dark .bg-\[\#063D27\]:not(.report-light-surface):not(.report-light-surface *) {
   background-color: #0B3D2A;
 }
-html.dark .bg-\[\#0B5D3B\]:not(.report-light-surface):not(.report-light-surface *) {
-  background-color: #2FA36B;
-  color: #08140E;
+html.dark header.bg-\[\#0B5D3B\]:not(.report-light-surface):not(.report-light-surface *) {
+  background-color: #0B3D2A;
+  color: #EDF3EF;
 }
-html.dark .bg-\[\#0B5D3B\]:not(.report-light-surface):not(.report-light-surface *) svg {
+html.dark .bg-\[\#0B5D3B\]:not(header):not(.report-light-surface):not(.report-light-surface *) {
+  background-color: #2FA36B;
+  color: #08140E !important;
+}
+html.dark .bg-\[\#0B5D3B\]:not(header):not(.report-light-surface):not(.report-light-surface *) svg,
+html.dark .bg-\[\#0B5D3B\]:not(header):not(.report-light-surface):not(.report-light-surface *) span {
   color: inherit;
 }
 html.dark .hover\:bg-\[\#063D27\]:hover:not(.report-light-surface):not(.report-light-surface *) {

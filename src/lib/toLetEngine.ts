@@ -539,14 +539,20 @@ export function buildToLetDraftPrefill(
  */
 export function validateToLetForm(
   input: ToLetFormInput,
-  lang: AppLanguage = 'bn'
+  lang: AppLanguage = 'bn',
+  options?: { isDraft?: boolean }
 ): string | null {
   const t = (bn: string, en: string) => (lang === 'en' ? en : bn);
+  const isDraft = options?.isDraft === true;
   const area = input.area.trim();
   if (!area || area.length > 80) {
     return t('এলাকার নাম লিখুন (সর্বোচ্চ ৮০ অক্ষর)', 'Enter area name (max 80 chars)');
   }
-  if (!Number.isFinite(input.monthlyRent) || input.monthlyRent <= 0 || input.monthlyRent > 500_000) {
+  if (
+    !Number.isFinite(input.monthlyRent) ||
+    (isDraft ? input.monthlyRent < 0 : input.monthlyRent <= 0) ||
+    input.monthlyRent > 500_000
+  ) {
     return t('সঠিক মাসিক ভাড়া লিখুন (৳১ - ৳৫,০০,০০০)', 'Enter a valid monthly rent (৳1 - ৳500,000)');
   }
   if (!Number.isFinite(input.advance) || input.advance < 0 || input.advance > 1_000_000) {
@@ -582,14 +588,20 @@ export function validateToLetForm(
     }
   }
   const exactAddr = input.exactAddress.trim();
-  if (exactAddr.length < 3 || exactAddr.length > 300) {
+  if (
+    exactAddr.length > 300 ||
+    (!isDraft && exactAddr.length < 3)
+  ) {
     return t(
       'সঠিক ঠিকানা লিখুন (কমপক্ষে ৩ অক্ষর) — এটি শুধু অনুমোদিত ব্যক্তিকেই দেখানো হবে',
       'Enter exact address (min 3 chars) — only revealed after accept'
     );
   }
   const phone = input.phone.trim();
-  if (phone.length < 6 || phone.length > 30) {
+  if (
+    phone.length > 30 ||
+    (!isDraft && phone.length < 6)
+  ) {
     return t(
       'যোগাযোগের ফোন নম্বর লিখুন (কমপক্ষে ৬ অক্ষর)',
       'Enter a valid contact phone number (min 6 chars)'

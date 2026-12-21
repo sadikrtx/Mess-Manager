@@ -144,16 +144,17 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const chooseMessId = useCallback(
     (list: MessWithRole[], explicitPrefer?: string): string | null => {
       if (list.length === 0) return null;
+      // Prompt 51: Old (left) messes are read-only history only — never auto-select or switch back.
       const activeList = list.filter((m) => m.myStatus === 'active' && !m.closed);
-      const validIds = new Set(list.map((m) => m.id));
+      if (activeList.length === 0) return null;
       const activeIds = new Set(activeList.map((m) => m.id));
 
-      if (explicitPrefer && validIds.has(explicitPrefer)) {
+      if (explicitPrefer && activeIds.has(explicitPrefer)) {
         return explicitPrefer;
       }
 
       const urlMess = getUrlMessParam();
-      if (urlMess && validIds.has(urlMess)) {
+      if (urlMess && activeIds.has(urlMess)) {
         return urlMess;
       }
 
@@ -174,15 +175,7 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
-      if (activeList.length > 0) {
-        return activeList[0].id;
-      }
-
-      if (lastFromProfile && validIds.has(lastFromProfile)) {
-        return lastFromProfile;
-      }
-
-      return list[0].id;
+      return activeList[0].id;
     },
     [uid]
   );
@@ -397,8 +390,10 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const selectMess = useCallback(
     async (messId: string) => {
       if (!uid) return;
-      const exists = messes.some((m) => m.id === messId);
-      if (!exists) return;
+      // Prompt 51: Never switch back into a left/old mess. Rejoining requires
+      // exiting the current active mess and applying via QR/invite link.
+      const target = messes.find((m) => m.id === messId);
+      if (!target || target.myStatus !== 'active' || target.closed || target.deactivated) return;
       setSelectedMessId(messId);
       await persistSelectedMess(uid, messId);
     },
@@ -471,7 +466,7 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [uid, selectedMess, members, monthsByKey]);
 
   const multiActiveMesses = useMemo(
-    () => messes.filter((m) => m.myStatus === 'active'),
+    () => messes.filter((m) => m.myStatus === 'active' && !m.closed && !m.deactivated),
     [messes]
   );
 
@@ -481,7 +476,7 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const archivedMesses = useMemo(
-    () => messes.filter((m) => m.myStatus === 'left'),
+    () => messes.filter((m) => m.myStatus === 'left' || m.closed === true),
     [messes]
   );
 

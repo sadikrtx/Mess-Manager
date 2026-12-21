@@ -26,6 +26,7 @@ import { useMess } from '../contexts/MessContext';
 import { useOfflineSync } from '../contexts/OfflineSyncContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { useToast } from '../contexts/ToastContext';
+import { getSafeUiErrorMessage } from '../lib/authErrors';
 import { formatTaka } from '../lib/bazarEngine';
 import {
   COMPLAINT_CATEGORIES,
@@ -157,7 +158,11 @@ export const ComplaintsPage: React.FC = () => {
 
   const myMember = useMemo<MessMember | null>(() => {
     if (!user) return null;
-    return members.find((m) => m.uid === user.uid) ?? null;
+    return (
+      members.find((m) => m.uid === user.uid && m.status === 'active') ??
+      members.find((m) => m.uid === user.uid) ??
+      null
+    );
   }, [members, user]);
 
   const activeMembers = useMemo(
@@ -369,9 +374,13 @@ export const ComplaintsPage: React.FC = () => {
     } catch (err) {
       console.error('Create complaint failed:', err);
       setFormError(
-        bi(
-          'অভিযোগ জমা দেওয়া যায়নি। আবার চেষ্টা করুন।',
-          'Could not submit complaint. Please try again.'
+        getSafeUiErrorMessage(
+          err,
+          bi(
+            'অভিযোগ জমা দেওয়া যায়নি। আবার চেষ্টা করুন।',
+            'Could not submit complaint. Please try again.'
+          ),
+          lang
         )
       );
     } finally {

@@ -58,6 +58,7 @@ import {
   type MessWithRole,
 } from '../lib/messService';
 import { appendAuditLog } from '../lib/auditService';
+import { getSafeUiErrorMessage } from '../lib/authErrors';
 import { getLockedMonthToast } from '../lib/monthCloseEngine';
 import { notifyBazarDecision } from '../lib/notificationService';
 import {
@@ -475,7 +476,14 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
       await loadMonthData();
     } catch (err) {
       console.error('Quick reject failed:', err);
-      showToast(bi('বাতিল করা যায়নি। আবার চেষ্টা করুন।', 'Could not cancel. Please try again.'));
+      showToast(
+        getSafeUiErrorMessage(
+          err,
+          bi('বাতিল করা যায়নি। আবার চেষ্টা করুন।', 'Could not cancel. Please try again.'),
+          lang
+        ),
+        'error'
+      );
     } finally {
       setPendingBusyId(null);
     }

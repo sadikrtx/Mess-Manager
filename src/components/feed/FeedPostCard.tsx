@@ -68,6 +68,7 @@ interface FeedPostCardProps {
   onEditFeedPost?: (post: FeedPost) => void;
   onToggleFeedPostStatus?: (post: FeedPost) => void;
   onDeleteFeedPost?: (post: FeedPost) => void;
+  onOpenProfile?: (target: { userId: string; userName: string; subtitle?: string | null }) => void;
 }
 
 function FacilityIcon({ facility }: { facility: ToLetFacility }) {
@@ -116,6 +117,7 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
   onEditFeedPost,
   onToggleFeedPostStatus,
   onDeleteFeedPost,
+  onOpenProfile,
 }) => {
   const { lang, bi } = usePreferences();
   const [photoIdx, setPhotoIdx] = useState(0);
@@ -566,7 +568,27 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
 
         {/* Author + optional mess badge ONLY for tips */}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#5B6B62]">
-          <span className="font-bold text-[#14201A]">{post.authorName}</span>
+          {onOpenProfile && post.authorUid ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenProfile({
+                  userId: post.authorUid,
+                  userName: post.authorName,
+                  subtitle: post.area || null,
+                });
+              }}
+              className="inline-flex items-center gap-1 font-bold text-[#0B5D3B] hover:underline cursor-pointer"
+            >
+              <span className="w-5 h-5 rounded-full bg-[#EAF4EE] text-[#0B5D3B] text-[10px] font-extrabold inline-flex items-center justify-center shrink-0">
+                {(post.authorName || 'U').slice(0, 1).toUpperCase()}
+              </span>
+              <span>{post.authorName}</span>
+            </button>
+          ) : (
+            <span className="font-bold text-[#14201A]">{post.authorName}</span>
+          )}
           {!isLooking && post.authorMessName && (
             <span className="inline-flex items-center gap-1 rounded-md bg-[#EAF4EE] text-[#0B5D3B] px-2 py-0.5 text-[11px] font-bold">
               <Building2 className="w-3 h-3" />

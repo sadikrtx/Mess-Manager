@@ -78,6 +78,7 @@ function resolveTab(paramTab?: string, queryTab?: string | null): AppTab {
 export const AppShellPage: React.FC = () => {
   const { user, profile, authReady, hasPasswordProvider, logout } = useAuth();
   const {
+    messes,
     selectedMess,
     members,
     rooms,
@@ -144,7 +145,19 @@ export const AppShellPage: React.FC = () => {
     if (urlChanged) {
       prevUrlMessRef.current = urlMessId;
       if (urlMessId && urlMessId !== selectedMessId) {
-        void selectMess(urlMessId);
+        const target = messes.find((m) => m.id === urlMessId);
+        if (target && target.myStatus === 'active' && !target.closed) {
+          void selectMess(urlMessId);
+        } else {
+          // Prompt 51: Never switch back into an old mess via URL param
+          const next = new URLSearchParams(searchParams);
+          if (selectedMessId) {
+            next.set('mess', selectedMessId);
+          } else {
+            next.delete('mess');
+          }
+          setSearchParams(next, { replace: true });
+        }
       }
       return;
     }
@@ -171,6 +184,7 @@ export const AppShellPage: React.FC = () => {
     searchParams,
     setSearchParams,
     selectMess,
+    messes,
   ]);
 
   // If redirected from Google-link flow with ?setupPassword=1, open password modal automatically
@@ -545,9 +559,14 @@ export const AppShellPage: React.FC = () => {
 
             {/* Loading Skeleton while resolving user's messes */}
             {messesLoading && !selectedMess ? (
-              <div className="space-y-4 animate-pulse">
-                <div className="h-40 rounded-2xl bg-white border border-[#E3E9E4]" />
-                <div className="h-32 rounded-2xl bg-white border border-[#E3E9E4]" />
+              <div className="space-y-4">
+                <div className="space-y-4 animate-pulse">
+                  <div className="h-40 rounded-2xl bg-white border border-[#E3E9E4]" />
+                  <div className="h-32 rounded-2xl bg-white border border-[#E3E9E4]" />
+                </div>
+                <p className="text-center text-xs font-medium text-[#5B6B62]">
+                  {bi('মেস লোড হচ্ছে…', 'Loading your mess…')}
+                </p>
               </div>
             ) : messesError && !selectedMess ? (
               <section

@@ -12,7 +12,7 @@ import {
   ShoppingBasket,
   X,
 } from 'lucide-react';
-import { useAdminAuth } from '../contexts/AdminAuthContext';
+import { useOptionalAdminAuth } from '../contexts/AdminAuthContext';
 import { useMess } from '../contexts/MessContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { useToast } from '../contexts/ToastContext';
@@ -42,8 +42,8 @@ import {
 export const PriceComparePage: React.FC = () => {
   const navigate = useNavigate();
   const { selectedMess } = useMess();
-  const { adminUser } = useAdminAuth();
-  const isAdmin = Boolean(adminUser);
+  const adminAuth = useOptionalAdminAuth();
+  const isAdmin = Boolean(adminAuth?.adminUser);
   const { lang, bi } = usePreferences();
   const { showToast } = useToast();
 
@@ -58,19 +58,25 @@ export const PriceComparePage: React.FC = () => {
 
   const [entries, setEntries] = useState<MarketPriceEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [search, setSearch] = useState('');
   const [areaFilter, setAreaFilter] = useState('');
   const [suggestions, setSuggestions] = useState<string[]>([]);
 
   useEffect(() => {
     setLoading(true);
+    setLoadError(false);
     const unsub = subscribeMarketPrices({
       includeHidden: isAdmin,
       onData: (list) => {
         setEntries(list);
+        setLoadError(false);
         setLoading(false);
       },
-      onError: () => setLoading(false),
+      onError: () => {
+        setLoadError(true);
+        setLoading(false);
+      },
     });
     return () => unsub();
   }, [isAdmin]);
@@ -191,8 +197,8 @@ export const PriceComparePage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F8F5] dark:bg-[#0D1611] pb-24">
-      <header className="sticky top-0 z-20 bg-[#0B5D3B] dark:bg-[#063D27] text-white shadow-sm">
+    <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] dark:bg-[#0D1611] pb-24">
+      <header className="sticky top-[var(--env-bar-height)] z-20 bg-[#0B5D3B] dark:bg-[#063D27] text-white shadow-sm">
         <div className="max-w-3xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -251,8 +257,21 @@ export const PriceComparePage: React.FC = () => {
         </div>
 
         {loading ? (
-          <div className="rounded-2xl bg-white dark:bg-[#132019] p-10 text-center">
+          <div className="rounded-2xl bg-white dark:bg-[#132019] p-10 text-center space-y-2">
             <Loader2 className="w-6 h-6 animate-spin mx-auto text-[#0B5D3B]" />
+            <p className="text-xs font-medium text-[#5B6B62] dark:text-[#9BB0A3]">
+              {bi('বাজারদর লোড হচ্ছে...', 'Loading market prices...')}
+            </p>
+          </div>
+        ) : loadError ? (
+          <div className="rounded-2xl bg-white dark:bg-[#132019] border border-[#E3E9E4] dark:border-[#24382D] p-8 text-center space-y-2">
+            <ShoppingBasket className="w-9 h-9 mx-auto text-[#DC2626]/70" />
+            <h2 className="text-base font-bold text-[#14201A] dark:text-[#EAF4EE]">
+              {bi('বাজারদর লোড করা যায়নি', 'Could not load market prices')}
+            </h2>
+            <p className="text-xs text-[#5B6B62] dark:text-[#9BB0A3]">
+              {bi('ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।', 'Check your connection and try again.')}
+            </p>
           </div>
         ) : summaries.length === 0 ? (
           <div className="rounded-2xl bg-white dark:bg-[#132019] border border-[#E3E9E4] dark:border-[#24382D] p-8 text-center space-y-2">
@@ -270,6 +289,9 @@ export const PriceComparePage: React.FC = () => {
           <div className="space-y-3">
             {summaries.map((s) => {
               const latest = s.entries[0];
+              if (!latest) return null;
+              const unitLabel = MARKET_PRICE_UNITS[s.unit]?.[lang] ?? s.unit;
+              const displayDate = formatDisplayDate(s.latestDate, lang) || s.latestDate;
               return (
                 <section
                   key={s.key}
@@ -282,7 +304,7 @@ export const PriceComparePage: React.FC = () => {
                           {s.itemName}
                         </h3>
                         <span className="text-[11px] font-semibold text-[#5B6B62] dark:text-[#9BB0A3]">
-                          / {MARKET_PRICE_UNITS[s.unit][lang]}
+                          / {unitLabel}
                         </span>
                         {s.isStale && (
                           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#FFF7ED] text-[#C2410C] text-[10px] font-bold">
@@ -292,7 +314,7 @@ export const PriceComparePage: React.FC = () => {
                         )}
                       </div>
                       <p className="text-[11px] text-[#5B6B62] dark:text-[#9BB0A3] mt-0.5">
-                        {s.area} · {s.latestMarket} · {formatDisplayDate(s.latestDate, lang)}
+                        {s.area} · {s.latestMarket} · {displayDate}
                       </p>
                     </div>
                     <div className="text-right shrink-0">

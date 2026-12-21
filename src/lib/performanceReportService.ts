@@ -24,15 +24,118 @@ import {
   computeMessPerformanceReport,
   computeUserPerformanceReport,
   makePerformanceShareId,
+  type DepositTimingPattern,
   type ManagerReferenceRecord,
+  type MessPerformanceExtra,
   type MessPerformanceReport,
   type PerformanceDisputeField,
   type PerformanceDisputeRecord,
   type PerformanceDisputeStatus,
+  type PerformancePrevMessItem,
   type PerformanceShareRecord,
   type PublicPerformanceBadge,
+  type UserPerformanceExtra,
   type UserPerformanceMetrics,
 } from './performanceReportEngine';
+
+function numOrNull(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+function parseDepositPattern(v: unknown): DepositTimingPattern {
+  return v === 'before_10' || v === 'on_time' || v === 'late' ? v : 'none';
+}
+
+function normalizeUserExtra(raw: unknown): UserPerformanceExtra | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const e = raw as Record<string, unknown>;
+  const prevRaw = Array.isArray(e.prevMesses) ? e.prevMesses : [];
+  const prevMesses: PerformancePrevMessItem[] = prevRaw
+    .slice(0, 10)
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((p) => ({
+      messName: typeof p.messName === 'string' ? p.messName : 'মেস',
+      area: typeof p.area === 'string' ? p.area : '',
+      joinDate: typeof p.joinDate === 'string' ? p.joinDate : '',
+      leaveDate: typeof p.leaveDate === 'string' ? p.leaveDate : null,
+      monthsStayed: typeof p.monthsStayed === 'number' ? p.monthsStayed : 0,
+      role:
+        p.role === 'manager' || p.role === 'co-manager' || p.role === 'helper'
+          ? p.role
+          : 'member',
+      status: p.status === 'left' ? 'left' : 'active',
+      settlementStatus:
+        p.settlementStatus === 'settled' || p.settlementStatus === 'due' || p.settlementStatus === 'unknown'
+          ? p.settlementStatus
+          : 'active',
+      leaveReasonType: typeof p.leaveReasonType === 'string' ? p.leaveReasonType : null,
+    }));
+
+  const pvcRaw = e.prevVsCurrent && typeof e.prevVsCurrent === 'object'
+    ? (e.prevVsCurrent as Record<string, unknown>)
+    : null;
+  const msRaw = e.mgrStats && typeof e.mgrStats === 'object'
+    ? (e.mgrStats as Record<string, unknown>)
+    : {};
+
+  return {
+    avgDepositDay: numOrNull(e.avgDepositDay),
+    depositBefore10Pct: numOrNull(e.depositBefore10Pct),
+    depositPattern: parseDepositPattern(e.depositPattern),
+    advanceRefundsCompleted:
+      typeof e.advanceRefundsCompleted === 'number' ? e.advanceRefundsCompleted : 0,
+    bazarMissedCount: typeof e.bazarMissedCount === 'number' ? e.bazarMissedCount : 0,
+    bazarAccuracyPct: numOrNull(e.bazarAccuracyPct),
+    avgMealsPerMonth: numOrNull(e.avgMealsPerMonth),
+    mealOffPlannedCount:
+      typeof e.mealOffPlannedCount === 'number' ? e.mealOffPlannedCount : 0,
+    mealOffSuddenCount:
+      typeof e.mealOffSuddenCount === 'number' ? e.mealOffSuddenCount : 0,
+    guestMealsHosted: typeof e.guestMealsHosted === 'number' ? e.guestMealsHosted : 0,
+    leavesCount: typeof e.leavesCount === 'number' ? e.leavesCount : 0,
+    bestMemberBadgesCount:
+      typeof e.bestMemberBadgesCount === 'number' ? e.bestMemberBadgesCount : 0,
+    prevMesses,
+    prevVsCurrent: pvcRaw
+      ? {
+          prevDepositPct: numOrNull(pvcRaw.prevDepositPct),
+          currDepositPct: numOrNull(pvcRaw.currDepositPct),
+          prevMealsAvg: numOrNull(pvcRaw.prevMealsAvg),
+          currMealsAvg: numOrNull(pvcRaw.currMealsAvg),
+          prevMealRate: numOrNull(pvcRaw.prevMealRate),
+          currMealRate: numOrNull(pvcRaw.currMealRate),
+        }
+      : null,
+    mgrStats: {
+      complaintsResolved:
+        typeof msRaw.complaintsResolved === 'number' ? msRaw.complaintsResolved : 0,
+      settlementsClean:
+        typeof msRaw.settlementsClean === 'number' ? msRaw.settlementsClean : 0,
+      closedPct: numOrNull(msRaw.closedPct),
+      handoverClean:
+        typeof msRaw.handoverClean === 'boolean' ? msRaw.handoverClean : null,
+    },
+    verified: e.verified === true,
+  };
+}
+
+function normalizeMessExtra(raw: unknown): MessPerformanceExtra | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const e = raw as Record<string, unknown>;
+  return {
+    messAgeMonths: typeof e.messAgeMonths === 'number' ? e.messAgeMonths : 0,
+    avgMealRate: numOrNull(e.avgMealRate),
+    prevAvgMealRate: numOrNull(e.prevAvgMealRate),
+    mealRateTrend:
+      e.mealRateTrend === 'up' || e.mealRateTrend === 'down' || e.mealRateTrend === 'stable'
+        ? e.mealRateTrend
+        : 'none',
+    managerClosedPct: numOrNull(e.managerClosedPct),
+    verified: e.verified === true,
+    totalBeds: numOrNull(e.totalBeds),
+    seatRoomHonest: typeof e.seatRoomHonest === 'boolean' ? e.seatRoomHonest : null,
+  };
+}
 
 function tsMs(val: unknown): number {
   if (val instanceof Timestamp) return val.toMillis();
@@ -107,11 +210,12 @@ function normalizeMetrics(
         ? d.badgeKey
         : 'new_user',
     regeneratedAtMs: tsMs(d.regeneratedAt),
+    ...(normalizeUserExtra(d.extra) ? { extra: normalizeUserExtra(d.extra) } : {}),
   };
 }
 
 function serializeMetrics(m: UserPerformanceMetrics): Record<string, unknown> {
-  return {
+  const base: Record<string, unknown> = {
     userId: m.userId,
     userName: m.userName.slice(0, 100),
     isNewUser: m.isNewUser,
@@ -144,6 +248,27 @@ function serializeMetrics(m: UserPerformanceMetrics): Record<string, unknown> {
     managerReferenceCount: m.managerReferenceCount,
     badgeKey: m.badgeKey,
   };
+  if (m.extra) {
+    base.extra = {
+      avgDepositDay: m.extra.avgDepositDay,
+      depositBefore10Pct: m.extra.depositBefore10Pct,
+      depositPattern: m.extra.depositPattern,
+      advanceRefundsCompleted: m.extra.advanceRefundsCompleted,
+      bazarMissedCount: m.extra.bazarMissedCount,
+      bazarAccuracyPct: m.extra.bazarAccuracyPct,
+      avgMealsPerMonth: m.extra.avgMealsPerMonth,
+      mealOffPlannedCount: m.extra.mealOffPlannedCount,
+      mealOffSuddenCount: m.extra.mealOffSuddenCount,
+      guestMealsHosted: m.extra.guestMealsHosted,
+      leavesCount: m.extra.leavesCount,
+      bestMemberBadgesCount: m.extra.bestMemberBadgesCount,
+      prevMesses: m.extra.prevMesses.slice(0, 10),
+      prevVsCurrent: m.extra.prevVsCurrent,
+      mgrStats: m.extra.mgrStats,
+      verified: m.extra.verified,
+    };
+  }
+  return base;
 }
 
 /**
@@ -176,8 +301,9 @@ export async function regenerateMyPerformanceReport(params: {
     }
   };
 
-  // Count bazar entries, duty reliability, complaints, and manager stats across messes
   let bazarEntriesCount = 0;
+  let bazarRejectedCount = 0;
+  let bazarMissedCount = 0;
   let dutyCompletedCount = 0;
   let dutyAssignedCount = 0;
   let complaintsRaisedCount = 0;
@@ -187,6 +313,18 @@ export async function regenerateMyPerformanceReport(params: {
   let managerMembersHandledCount = 0;
   let managerFoodRatingCount = 0;
   let managerFoodRatingSum = 0;
+  let mgrComplaintsResolved = 0;
+  let mgrSettlementsClean = 0;
+  let mgrHandoverClean: boolean | null = null;
+  let depositDaySum = 0;
+  let depositDayCount = 0;
+  let depositBefore10Count = 0;
+  let advanceRefundsCompleted = 0;
+  let mealOffPlannedCount = 0;
+  let mealOffSuddenCount = 0;
+  let guestMealsHosted = 0;
+  let leavesCount = 0;
+  let bestMemberBadgesCount = 0;
 
   const uniqueMessIds = Array.from(
     new Set(periods.map((p) => p.messId).filter(Boolean))
@@ -198,7 +336,17 @@ export async function regenerateMyPerformanceReport(params: {
         ?? periods.find((p) => p.messId === messId);
       const isMgr = myPeriod?.role === 'manager';
 
-      const [bCount, dStats, cStats] = await Promise.all([
+      const [
+        bStats,
+        dStats,
+        cStats,
+        depStats,
+        advRefunds,
+        mrStats,
+        lvCount,
+        bmCount,
+        gmCount,
+      ] = await Promise.all([
         safeCount(async () => {
           const snap = await getDocs(
             query(
@@ -207,22 +355,46 @@ export async function regenerateMyPerformanceReport(params: {
               limit(200)
             )
           );
-          return snap.docs.filter((d) => d.data().status === 'approved').length;
-        }, 0),
-        safeCount(async () => {
-          const snap = await getDocs(
-            query(
-              collection(db, 'messes', messId, 'duties'),
-              where('assignedMemberId', '==', uid),
-              limit(200)
-            )
-          );
-          let done = 0;
+          let approved = 0;
+          let rejected = 0;
           for (const d of snap.docs) {
-            if (d.data().status === 'done') done++;
+            const st = d.data().status;
+            if (st === 'approved') approved++;
+            else if (st === 'rejected') rejected++;
           }
-          return { assigned: snap.size, done };
-        }, { assigned: 0, done: 0 }),
+          return { approved, rejected };
+        }, { approved: 0, rejected: 0 }),
+        safeCount(async () => {
+          // Real duty collections in Mess Manager: dutyOverrides & bookings
+          const [ovSnap, bkSnap] = await Promise.all([
+            getDocs(query(collection(db, 'messes', messId, 'dutyOverrides'), limit(200))).catch(() => null),
+            getDocs(query(collection(db, 'messes', messId, 'bookings'), limit(200))).catch(() => null),
+          ]);
+          let assigned = 0;
+          let done = 0;
+          let missed = 0;
+          if (ovSnap) {
+            for (const d of ovSnap.docs) {
+              const data = d.data();
+              if (data.assignedMemberId === uid || data.memberId === uid) {
+                assigned++;
+                if (data.status === 'done' || data.completed === true) done++;
+                else if (data.status === 'missed') missed++;
+              }
+            }
+          }
+          if (bkSnap) {
+            for (const d of bkSnap.docs) {
+              const data = d.data();
+              if (data.memberId === uid && data.status !== 'cancelled') {
+                assigned++;
+                if (data.status === 'completed' || data.status === 'done') done++;
+                else if (data.status === 'missed') missed++;
+              }
+            }
+          }
+          return { assigned, done, missed };
+        }, { assigned: 0, done: 0, missed: 0 }),
         safeCount(async () => {
           const snap = await getDocs(
             query(
@@ -237,16 +409,137 @@ export async function regenerateMyPerformanceReport(params: {
           }
           return { total: snap.size, resolved };
         }, { total: 0, resolved: 0 }),
+        safeCount(async () => {
+          const snap = await getDocs(
+            query(
+              collection(db, 'messes', messId, 'deposits'),
+              where('memberId', '==', uid),
+              limit(200)
+            )
+          );
+          let sumDays = 0;
+          let count = 0;
+          let before10 = 0;
+          for (const d of snap.docs) {
+            const data = d.data();
+            if (data.status === 'rejected' || data.voided === true) continue;
+            const dateStr = typeof data.date === 'string' ? data.date : '';
+            const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+            if (!m) continue;
+            const day = Number(m[3]);
+            if (day >= 1 && day <= 31) {
+              sumDays += day;
+              count++;
+              if (day <= 10) before10++;
+            }
+          }
+          return { sumDays, count, before10 };
+        }, { sumDays: 0, count: 0, before10: 0 }),
+        safeCount(async () => {
+          const snap = await getDocs(
+            query(
+              collection(db, 'messes', messId, 'advanceEntries'),
+              where('memberId', '==', uid),
+              limit(80)
+            )
+          );
+          return snap.docs.filter((d) => {
+            const data = d.data();
+            return (
+              data.type === 'refund' ||
+              data.type === 'exit_refund' ||
+              data.kind === 'refund'
+            );
+          }).length;
+        }, 0),
+        safeCount(async () => {
+          const snap = await getDocs(
+            query(
+              collection(db, 'messes', messId, 'mealRequests'),
+              where('memberId', '==', uid),
+              limit(150)
+            )
+          );
+          let planned = 0;
+          let sudden = 0;
+          for (const d of snap.docs) {
+            const data = d.data();
+            if (data.action === 'off' || data.type === 'off' || data.status === 'approved') {
+              const targetDate = typeof data.date === 'string' ? data.date : '';
+              const createdMs = tsMs(data.createdAt);
+              if (targetDate && createdMs > 0) {
+                const targetMs = Date.parse(`${targetDate}T00:00:00+06:00`);
+                if (Number.isFinite(targetMs) && targetMs - createdMs >= 12 * 3600 * 1000) {
+                  planned++;
+                } else {
+                  sudden++;
+                }
+              } else {
+                planned++;
+              }
+            }
+          }
+          return { planned, sudden };
+        }, { planned: 0, sudden: 0 }),
+        safeCount(async () => {
+          const snap = await getDocs(
+            query(
+              collection(db, 'messes', messId, 'leaves'),
+              where('memberId', '==', uid),
+              limit(100)
+            )
+          );
+          return snap.docs.filter((d) => d.data().status !== 'rejected').length;
+        }, 0),
+        safeCount(async () => {
+          const snap = await getDocs(
+            query(collection(db, 'messes', messId, 'bestMemberBadges'), limit(60))
+          );
+          return snap.docs.filter((d) => {
+            const data = d.data();
+            return data.memberId === uid || data.winnerUid === uid || data.winnerId === uid;
+          }).length;
+        }, 0),
+        safeCount(async () => {
+          const snap = await getDocs(
+            query(
+              collection(db, 'messes', messId, 'meals'),
+              where('memberId', '==', uid),
+              limit(250)
+            )
+          );
+          let guests = 0;
+          for (const d of snap.docs) {
+            const data = d.data();
+            if (typeof data.guestMeals === 'number' && data.guestMeals > 0) {
+              guests += data.guestMeals;
+            } else if (typeof data.guest === 'number' && data.guest > 0) {
+              guests += data.guest;
+            }
+          }
+          return guests;
+        }, 0),
       ]);
 
-      bazarEntriesCount += bCount;
+      bazarEntriesCount += bStats.approved;
+      bazarRejectedCount += bStats.rejected;
+      bazarMissedCount += dStats.missed;
       dutyAssignedCount += dStats.assigned;
       dutyCompletedCount += dStats.done;
       complaintsRaisedCount += cStats.total;
       complaintsResolvedCount += cStats.resolved;
+      depositDaySum += depStats.sumDays;
+      depositDayCount += depStats.count;
+      depositBefore10Count += depStats.before10;
+      advanceRefundsCompleted += advRefunds;
+      mealOffPlannedCount += mrStats.planned;
+      mealOffSuddenCount += mrStats.sudden;
+      leavesCount += lvCount;
+      bestMemberBadgesCount += bmCount;
+      guestMealsHosted += gmCount;
 
       if (isMgr) {
-        const [mCount, memCount, rAgg] = await Promise.all([
+        const [mCount, memCount, rAgg, allC, allExits] = await Promise.all([
           safeCount(async () => {
             const snap = await getDocs(
               query(collection(db, 'messes', messId, 'months'), limit(60))
@@ -281,6 +574,21 @@ export async function regenerateMyPerformanceReport(params: {
             }
             return { sum, count };
           }, { sum: 0, count: 0 }),
+          safeCount(async () => {
+            const snap = await getDocs(
+              query(collection(db, 'messes', messId, 'complaints'), limit(120))
+            );
+            return snap.docs.filter((d) => d.data().status === 'resolved').length;
+          }, 0),
+          safeCount(async () => {
+            const snap = await getDocs(
+              query(collection(db, 'messes', messId, 'exitSettlements'), limit(100))
+            );
+            return snap.docs.filter((d) => {
+              const data = d.data();
+              return data.status === 'confirmed' && (typeof data.dueAmount !== 'number' || data.dueAmount <= 0);
+            }).length;
+          }, 0),
         ]);
 
         managerMonthsTracked += mCount.total;
@@ -288,6 +596,12 @@ export async function regenerateMyPerformanceReport(params: {
         managerMembersHandledCount += memCount;
         managerFoodRatingSum += rAgg.sum;
         managerFoodRatingCount += rAgg.count;
+        mgrComplaintsResolved += allC;
+        mgrSettlementsClean += allExits;
+        if (myPeriod?.status === 'left') {
+          const cleanClosed = mCount.total === 0 || mCount.closed >= Math.max(0, mCount.total - 1);
+          mgrHandoverClean = mgrHandoverClean === null ? cleanClosed : mgrHandoverClean && cleanClosed;
+        }
       }
     })
   );
@@ -321,9 +635,25 @@ export async function regenerateMyPerformanceReport(params: {
     managerFoodRatingAvg:
       managerFoodRatingCount > 0 ? managerFoodRatingSum / managerFoodRatingCount : null,
     managerReferenceCount,
+    extraInput: {
+      avgDepositDay: depositDayCount > 0 ? depositDaySum / depositDayCount : null,
+      depositBefore10Pct:
+        depositDayCount > 0 ? (depositBefore10Count / depositDayCount) * 100 : null,
+      advanceRefundsCompleted,
+      bazarMissedCount,
+      bazarRejectedCount,
+      mealOffPlannedCount,
+      mealOffSuddenCount,
+      guestMealsHosted,
+      leavesCount,
+      bestMemberBadgesCount,
+      mgrComplaintsResolved,
+      mgrSettlementsClean,
+      mgrHandoverClean,
+    },
   });
 
-  // Persist automated report & public badge-only doc (non-blocking if offline/rules reject)
+  // Persist automated report & public summary-only performanceBadges/{uid}
   await setDoc(doc(db, 'performanceReports', uid), {
     ...serializeMetrics(report),
     regeneratedAt: serverTimestamp(),
@@ -334,9 +664,18 @@ export async function regenerateMyPerformanceReport(params: {
   const badge = buildPublicBadgeFromReport(report);
   await setDoc(doc(db, 'performanceBadges', uid), {
     userId: badge.userId,
+    userName: badge.userName ?? report.userName.slice(0, 100),
     badgeKey: badge.badgeKey,
     isNewUser: badge.isNewUser,
     managerReferenceCount: badge.managerReferenceCount,
+    monthsStayed: badge.monthsStayed ?? 0,
+    depositOnTimePct: badge.depositOnTimePct ?? null,
+    depositPattern: badge.depositPattern ?? 'none',
+    bazarEntriesCount: badge.bazarEntriesCount ?? 0,
+    avgMealsPerMonth: badge.avgMealsPerMonth ?? null,
+    dutyReliabilityPct: badge.dutyReliabilityPct ?? null,
+    hasManagerRecord: badge.hasManagerRecord === true,
+    verified: badge.verified === true,
     updatedAt: serverTimestamp(),
   }).catch((err) => {
     console.error('Save performanceBadges failed:', err);
@@ -353,6 +692,46 @@ export async function fetchMyPerformanceReport(
   return normalizeMetrics(uid, snap.data() as Record<string, unknown>);
 }
 
+function mapPublicBadge(uid: string, d: Record<string, unknown>): PublicPerformanceBadge {
+  return {
+    userId: uid,
+    userName: typeof d.userName === 'string' ? d.userName : undefined,
+    badgeKey:
+      d.badgeKey === 'trusted_member' ||
+      d.badgeKey === 'verified_history' ||
+      d.badgeKey === 'active_member' ||
+      d.badgeKey === 'record_available'
+        ? d.badgeKey
+        : 'new_user',
+    isNewUser: d.isNewUser === true,
+    managerReferenceCount:
+      typeof d.managerReferenceCount === 'number' ? d.managerReferenceCount : 0,
+    monthsStayed: typeof d.monthsStayed === 'number' ? d.monthsStayed : undefined,
+    depositOnTimePct: numOrNull(d.depositOnTimePct),
+    depositPattern: parseDepositPattern(d.depositPattern),
+    bazarEntriesCount:
+      typeof d.bazarEntriesCount === 'number' ? d.bazarEntriesCount : undefined,
+    avgMealsPerMonth: numOrNull(d.avgMealsPerMonth),
+    dutyReliabilityPct: numOrNull(d.dutyReliabilityPct),
+    hasManagerRecord: d.hasManagerRecord === true,
+    verified: d.verified === true,
+    updatedAtMs: tsMs(d.updatedAt),
+  };
+}
+
+export async function fetchPublicPerformanceSummary(
+  uid: string
+): Promise<PublicPerformanceBadge | null> {
+  if (!uid) return null;
+  try {
+    const snap = await getDoc(doc(db, 'performanceBadges', uid));
+    if (!snap.exists()) return null;
+    return mapPublicBadge(uid, snap.data() as Record<string, unknown>);
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchPerformanceBadgesForUsers(
   uids: ReadonlyArray<string>
 ): Promise<Record<string, PublicPerformanceBadge>> {
@@ -363,21 +742,7 @@ export async function fetchPerformanceBadgesForUsers(
       try {
         const snap = await getDoc(doc(db, 'performanceBadges', uid));
         if (!snap.exists()) return;
-        const d = snap.data() as Record<string, unknown>;
-        result[uid] = {
-          userId: uid,
-          badgeKey:
-            d.badgeKey === 'trusted_member' ||
-            d.badgeKey === 'verified_history' ||
-            d.badgeKey === 'active_member' ||
-            d.badgeKey === 'record_available'
-              ? d.badgeKey
-              : 'new_user',
-          isNewUser: d.isNewUser === true,
-          managerReferenceCount:
-            typeof d.managerReferenceCount === 'number' ? d.managerReferenceCount : 0,
-          updatedAtMs: tsMs(d.updatedAt),
-        };
+        result[uid] = mapPublicBadge(uid, snap.data() as Record<string, unknown>);
       } catch {
         // Ignore single-doc read errors
       }
@@ -708,6 +1073,7 @@ export async function fetchMessPerformanceReport(
           ? d.badgeKey
           : 'new_mess',
       updatedAtMs: tsMs(d.updatedAt),
+      ...(normalizeMessExtra(d.extra) ? { extra: normalizeMessExtra(d.extra) } : {}),
     };
   } catch {
     return null;
@@ -727,17 +1093,36 @@ export async function refreshMessPerformanceReport(params: {
     }
   };
 
-  const [monthsStats, membersStats, ratingStats, exitsCount] = await Promise.all([
+  const [monthsStats, membersStats, ratingStats, exitsCount, totalBeds] = await Promise.all([
     safe(async () => {
       const snap = await getDocs(
         query(collection(db, 'messes', params.messId, 'months'), limit(60))
       );
       let closed = 0;
+      const rates: Array<{ id: string; rate: number }> = [];
       for (const d of snap.docs) {
-        if (d.data().status === 'closed') closed++;
+        const data = d.data();
+        if (data.status === 'closed') closed++;
+        const r =
+          typeof data.mealRate === 'number' && data.mealRate > 0
+            ? data.mealRate
+            : typeof data.finalMealRate === 'number' && data.finalMealRate > 0
+              ? data.finalMealRate
+              : null;
+        if (r !== null) rates.push({ id: d.id, rate: r });
       }
-      return { total: snap.size, closed };
-    }, { total: 0, closed: 0 }),
+      rates.sort((a, b) => a.id.localeCompare(b.id));
+      const recent = rates.slice(-3);
+      const older = rates.slice(0, Math.max(0, rates.length - 3)).slice(-3);
+      const avg = (arr: typeof rates) =>
+        arr.length > 0 ? Math.round(arr.reduce((s, x) => s + x.rate, 0) / arr.length) : null;
+      return {
+        total: snap.size,
+        closed,
+        avgMealRate: avg(recent),
+        prevAvgMealRate: avg(older),
+      };
+    }, { total: 0, closed: 0, avgMealRate: null as number | null, prevAvgMealRate: null as number | null }),
     safe(async () => {
       const snap = await getDocs(
         query(collection(db, 'messes', params.messId, 'members'), limit(200))
@@ -772,7 +1157,41 @@ export async function refreshMessPerformanceReport(params: {
       );
       return snap.docs.filter((d) => d.data().status === 'confirmed').length;
     }, 0),
+    safe(async () => {
+      const snap = await getDocs(
+        query(collection(db, 'messes', params.messId, 'rooms'), limit(100))
+      );
+      if (snap.empty) return null;
+      let beds = 0;
+      for (const d of snap.docs) {
+        const b = d.data().bedCount;
+        if (typeof b === 'number' && b > 0) beds += Math.round(b);
+      }
+      return beds > 0 ? beds : null;
+    }, null as number | null),
   ]);
+
+  let mealRateTrend: MessPerformanceExtra['mealRateTrend'] = 'none';
+  if (monthsStats.avgMealRate !== null && monthsStats.prevAvgMealRate !== null) {
+    const diff = monthsStats.avgMealRate - monthsStats.prevAvgMealRate;
+    mealRateTrend = Math.abs(diff) <= 3 ? 'stable' : diff > 0 ? 'up' : 'down';
+  }
+
+  const managerClosedPct =
+    monthsStats.total > 0
+      ? Math.min(100, Math.round((monthsStats.closed / monthsStats.total) * 100))
+      : null;
+
+  const extra: MessPerformanceExtra = {
+    messAgeMonths: monthsStats.total,
+    avgMealRate: monthsStats.avgMealRate,
+    prevAvgMealRate: monthsStats.prevAvgMealRate,
+    mealRateTrend,
+    managerClosedPct,
+    verified: monthsStats.closed >= 3 && (managerClosedPct ?? 0) >= 80,
+    totalBeds,
+    seatRoomHonest: totalBeds !== null ? membersStats <= totalBeds : null,
+  };
 
   const report = computeMessPerformanceReport({
     messId: params.messId,
@@ -785,6 +1204,7 @@ export async function refreshMessPerformanceReport(params: {
     managerMonthsCount: monthsStats.total,
     activeMembersCount: membersStats,
     completedExitsCount: exitsCount,
+    extra,
   });
 
   await setDoc(doc(db, 'messPerformanceReports', params.messId), {
@@ -800,6 +1220,7 @@ export async function refreshMessPerformanceReport(params: {
     activeMembersCount: report.activeMembersCount,
     completedExitsCount: report.completedExitsCount,
     badgeKey: report.badgeKey,
+    extra,
     updatedAt: serverTimestamp(),
   });
 

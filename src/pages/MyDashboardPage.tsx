@@ -202,7 +202,8 @@ export const MyDashboardPage: React.FC = () => {
   // Sync mess from deep link if needed
   useEffect(() => {
     if (!urlMessId || !selectedMess || urlMessId === selectedMess.id) return;
-    if (messes.some((m) => m.id === urlMessId)) {
+    const target = messes.find((m) => m.id === urlMessId);
+    if (target && target.myStatus === 'active' && !target.closed && !target.deactivated) {
       void selectMess(urlMessId);
     }
   }, [urlMessId, selectedMess, messes, selectMess]);

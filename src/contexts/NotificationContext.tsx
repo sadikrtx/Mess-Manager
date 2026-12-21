@@ -53,7 +53,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
   const { user, profile } = useAuth();
-  const { selectedMess, members, monthsByKey } = useMess();
+  const { selectedMess, archivedMesses, members, monthsByKey } = useMess();
   const { settings } = usePreferences();
 
   const [rawNotifications, setRawNotifications] = useState<UserNotification[]>([]);
@@ -425,17 +425,54 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
     monthsByKey,
   ]);
 
+  const archivedMessIdSet = useMemo(
+    () => new Set(archivedMesses.map((m) => m.id)),
+    [archivedMesses]
+  );
+
   const notifications = useMemo(() => {
     const nowMs = Date.now();
-    return rawNotifications.filter((n) =>
-      shouldShowNotification(
-        n,
-        settings.notifications,
-        settings.notificationDisabledAt,
-        nowMs
-      )
-    );
-  }, [rawNotifications, settings.notifications, settings.notificationDisabledAt]);
+    const seenIds = new Set<string>();
+    const seenKeys = new Set<string>();
+    const result: UserNotification[] = [];
+
+    for (const n of rawNotifications) {
+      if (
+        !shouldShowNotification(
+          n,
+          settings.notifications,
+          settings.notificationDisabledAt,
+          nowMs
+        )
+      ) {
+        continue;
+      }
+      if (seenIds.has(n.id)) continue;
+
+      const targetMessId = n.link.messId || n.messId || '';
+      const isPastMess =
+        Boolean(targetMessId) && archivedMessIdSet.has(targetMessId);
+      // Prompt 51: keep past-mess settlement receipts only; drop noisy operational rows
+      if (isPastMess && n.type !== 'settlement') {
+        continue;
+      }
+
+      const minuteBucket = Math.floor(n.createdAtMs / 60_000);
+      const semanticKey = `${n.type}|${targetMessId}|${n.link.route ?? ''}|${n.titleKey ?? n.title}|${n.body.trim()}|${minuteBucket}`;
+      if (seenKeys.has(semanticKey)) continue;
+
+      seenIds.add(n.id);
+      seenKeys.add(semanticKey);
+      result.push(n);
+    }
+
+    return result;
+  }, [
+    rawNotifications,
+    archivedMessIdSet,
+    settings.notifications,
+    settings.notificationDisabledAt,
+  ]);
 
   const unreadCount = useMemo(
     () => notifications.filter((n) => !n.read).length,

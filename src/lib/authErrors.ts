@@ -217,7 +217,20 @@ export function getSafeUiErrorMessage(
         ? error
         : '';
   const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 220) {
+  if (!trimmed) {
+    return fallback;
+  }
+  const isPermissionDenied =
+    /permission[-_ ]denied|Missing or insufficient permissions/i.test(trimmed);
+  if (isPermissionDenied) {
+    return lang === 'en'
+      ? 'You do not have permission to perform this action.'
+      : 'এই কাজটি করার অনুমতি আপনার নেই।';
+  }
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    return fallback;
+  }
+  if (trimmed.length > 220) {
     return fallback;
   }
   if (TECHNICAL_ERROR_PATTERNS.some((re) => re.test(trimmed))) {

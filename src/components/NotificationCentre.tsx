@@ -60,7 +60,7 @@ function getNotificationIcon(type: NotificationType) {
 
 export const NotificationBell: React.FC = () => {
   const { notifications, unreadCount, markRead, markAllRead } = useNotifications();
-  const { selectMess, selectedMess } = useMess();
+  const { selectMess, selectedMess, archivedMesses } = useMess();
   const { t, lang } = usePreferences();
   const navigate = useNavigate();
 
@@ -95,6 +95,12 @@ export const NotificationBell: React.FC = () => {
       void markRead(item.id);
     }
     const targetMessId = item.link.messId || item.messId;
+    const isOldMess =
+      Boolean(targetMessId) && archivedMesses.some((m) => m.id === targetMessId);
+    if (isOldMess && targetMessId) {
+      navigate(`/app/archive/${targetMessId}`);
+      return;
+    }
     if (targetMessId && targetMessId !== selectedMess?.id) {
       await selectMess(targetMessId);
     }
@@ -180,6 +186,10 @@ export const NotificationBell: React.FC = () => {
               ) : (
                 notifications.map((item) => {
                   const { Icon, tint } = getNotificationIcon(item.type);
+                  const itemMessId = item.link.messId || item.messId;
+                  const isPastMess =
+                    Boolean(itemMessId) &&
+                    archivedMesses.some((m) => m.id === itemMessId);
                   return (
                     <button
                       key={item.id}
@@ -208,8 +218,13 @@ export const NotificationBell: React.FC = () => {
                         <p className="text-xs text-[#5B6B62] mt-0.5 line-clamp-2 leading-relaxed">
                           {item.body}
                         </p>
-                        <div className="text-[11px] font-medium text-[#5B6B62] mt-1 tabular-nums">
-                          {formatRelativeTimeLocalized(item.createdAtMs, lang)}
+                        <div className="flex items-center gap-2 text-[11px] font-medium text-[#5B6B62] mt-1 tabular-nums">
+                          <span>{formatRelativeTimeLocalized(item.createdAtMs, lang)}</span>
+                          {isPastMess && (
+                            <span className="rounded bg-[#F1F5F2] px-1.5 py-0.5 text-[10px] font-semibold text-[#5B6B62]">
+                              {lang === 'en' ? 'Past mess' : 'পুরনো মেস'}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </button>

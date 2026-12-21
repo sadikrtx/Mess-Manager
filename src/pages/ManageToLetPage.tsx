@@ -30,6 +30,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { ToLetEnquiryChatModal } from '../components/ToLetEnquiryChatModal';
+import { getSafeUiErrorMessage } from '../lib/authErrors';
 import { formatDisplayDate, getTodayDhakaYMD } from '../lib/dateUtils';
 import type { ToLetDraftRecord } from '../lib/exitSettlementEngine';
 import { subscribeMessToLetDrafts } from '../lib/exitSettlementService';
@@ -106,11 +107,22 @@ export const ManageToLetPage: React.FC = () => {
   const paramEnquiryId = searchParams.get('enquiry');
 
   const activeMess = useMemo(() => {
+    const usable = messes.filter(
+      (m) => m.myStatus === 'active' && !m.closed && !m.deactivated
+    );
     if (paramMessId) {
-      const match = messes.find((m) => m.id === paramMessId);
+      const match = usable.find((m) => m.id === paramMessId);
       if (match) return match;
     }
-    return selectedMess || messes[0] || null;
+    if (
+      selectedMess &&
+      selectedMess.myStatus === 'active' &&
+      !selectedMess.closed &&
+      !selectedMess.deactivated
+    ) {
+      return selectedMess;
+    }
+    return usable[0] || null;
   }, [messes, paramMessId, selectedMess]);
 
   const isManager =
@@ -119,7 +131,14 @@ export const ManageToLetPage: React.FC = () => {
     !activeMess.deactivated;
 
   useEffect(() => {
-    if (paramMessId && activeMess && activeMess.id === paramMessId && selectedMess?.id !== paramMessId) {
+    if (
+      paramMessId &&
+      activeMess &&
+      activeMess.id === paramMessId &&
+      activeMess.myStatus === 'active' &&
+      !activeMess.closed &&
+      selectedMess?.id !== paramMessId
+    ) {
       selectMess(paramMessId).catch(() => {});
     }
   }, [paramMessId, activeMess, selectedMess?.id, selectMess]);
@@ -338,11 +357,11 @@ export const ManageToLetPage: React.FC = () => {
       }));
     } catch (err) {
       setFormError(
-        err instanceof Error
-          ? err.message
-          : bn
-            ? 'ছবি প্রসেস করা যায়নি।'
-            : 'Could not process image.'
+        getSafeUiErrorMessage(
+          err,
+          bn ? 'ছবি প্রসেস করা যায়নি।' : 'Could not process image.',
+          lang
+        )
       );
     } finally {
       setPhotoBusy(false);
@@ -367,7 +386,7 @@ export const ManageToLetPage: React.FC = () => {
         ? Math.max(1, Number(form.seatsRemaining) || Number(form.seatsTotal) || 1)
         : Math.max(0, Number(form.seatsRemaining) || 0),
     };
-    const errText = validateToLetForm(normalizedForm, lang);
+    const errText = validateToLetForm(normalizedForm, lang, { isDraft: !publishNow });
     if (errText) {
       setFormError(errText);
       return;
@@ -418,11 +437,11 @@ export const ManageToLetPage: React.FC = () => {
       setSheetOpen(false);
     } catch (err) {
       setFormError(
-        err instanceof Error
-          ? err.message
-          : bn
-            ? 'সংরক্ষণ করা যায়নি।'
-            : 'Could not save listing.'
+        getSafeUiErrorMessage(
+          err,
+          bn ? 'সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।' : 'Could not save listing. Please try again.',
+          lang
+        )
       );
     } finally {
       setSaving(false);
@@ -452,11 +471,11 @@ export const ManageToLetPage: React.FC = () => {
       setActiveChatEnquiry({ ...enq, status: 'accepted', contactShared: false });
     } catch (err) {
       showToast(
-        err instanceof Error
-          ? err.message
-          : bn
-            ? 'গ্রহণ করা যায়নি।'
-            : 'Could not accept enquiry.',
+        getSafeUiErrorMessage(
+          err,
+          bn ? 'গ্রহণ করা যায়নি।' : 'Could not accept enquiry.',
+          lang
+        ),
         'err'
       );
     } finally {
@@ -485,11 +504,11 @@ export const ManageToLetPage: React.FC = () => {
       showToast(bn ? 'রিপোর্ট জমা হয়েছে।' : 'Report submitted.');
     } catch (err) {
       showToast(
-        err instanceof Error
-          ? err.message
-          : bn
-            ? 'রিপোর্ট পাঠানো যায়নি।'
-            : 'Failed to submit report.',
+        getSafeUiErrorMessage(
+          err,
+          bn ? 'রিপোর্ট পাঠানো যায়নি।' : 'Failed to submit report.',
+          lang
+        ),
         'err'
       );
     } finally {
@@ -502,19 +521,22 @@ export const ManageToLetPage: React.FC = () => {
 
   if (messesLoading) {
     return (
-      <div className="min-h-screen bg-[#F7F8F5] p-4 dark:bg-slate-950">
+      <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] p-4 dark:bg-slate-950">
         <div className="mx-auto max-w-3xl space-y-3">
           <div className="h-14 animate-pulse rounded-2xl bg-emerald-900/20" />
           <div className="h-36 animate-pulse rounded-2xl bg-white dark:bg-slate-900" />
+          <p className="text-center text-xs font-medium text-[#5B6B62]">
+            {bn ? 'লোড হচ্ছে…' : 'Loading…'}
+          </p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen overflow-x-hidden bg-[#F7F8F5] text-gray-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="min-h-[calc(100dvh-var(--env-bar-height))] overflow-x-hidden bg-[#F7F8F5] text-gray-900 dark:bg-slate-950 dark:text-slate-100">
       {/* Header */}
-      <header className="sticky top-0 z-30 bg-[#0B5D3B] text-white shadow-sm">
+      <header className="sticky top-[var(--env-bar-height)] z-30 bg-[#0B5D3B] text-white shadow-sm">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-2 px-3 py-2.5 sm:px-4">
           <div className="flex min-w-0 items-center gap-2">
             <Link
@@ -902,7 +924,11 @@ export const ManageToLetPage: React.FC = () => {
                                     );
                                   } catch (err) {
                                     showToast(
-                                      err instanceof Error ? err.message : 'Error',
+                                      getSafeUiErrorMessage(
+                                        err,
+                                        bn ? 'পোস্ট প্রকাশ করা যায়নি।' : 'Could not publish listing.',
+                                        lang
+                                      ),
                                       'err'
                                     );
                                   }
@@ -935,7 +961,11 @@ export const ManageToLetPage: React.FC = () => {
                                       showToast(bn ? 'পোস্ট মুছে ফেলা হয়েছে।' : 'Post deleted.');
                                     } catch (err) {
                                       showToast(
-                                        err instanceof Error ? err.message : 'Error',
+                                        getSafeUiErrorMessage(
+                                          err,
+                                          bn ? 'পোস্ট মুছে ফেলা যায়নি।' : 'Could not delete listing.',
+                                          lang
+                                        ),
                                         'err'
                                       );
                                     }

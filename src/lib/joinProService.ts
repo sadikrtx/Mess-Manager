@@ -60,6 +60,8 @@ function mapJoinRequest(id: string, data: Record<string, unknown>): JoinRequestR
     userPhotoURL: typeof data.userPhotoURL === 'string' ? data.userPhotoURL : null,
     note: typeof data.note === 'string' ? data.note : '',
     status,
+    inviteCode:
+      typeof data.inviteCode === 'string' && data.inviteCode ? data.inviteCode : null,
     sourcePostId: typeof data.sourcePostId === 'string' && data.sourcePostId ? data.sourcePostId : null,
     sourceSeatLabel:
       typeof data.sourceSeatLabel === 'string' && data.sourceSeatLabel
@@ -194,8 +196,16 @@ export async function submitMessJoinRequest(params: {
 }): Promise<JoinRequestRecord> {
   const { invite, uid, lang } = params;
   const messId = invite.messId;
+  const cleanInviteCode = (invite.code ?? '').trim().toUpperCase();
+  if (!invite.active || !/^[A-HJ-KM-NP-Z2-9]{6}$/.test(cleanInviteCode)) {
+    throw new Error(
+      lang === 'en'
+        ? 'A valid manager invite link or QR code is required to join.'
+        : 'মেসে যোগ দিতে ম্যানেজারের সক্রিয় আমন্ত্রণ লিংক বা QR কোড প্রয়োজন।'
+    );
+  }
 
-  // 1) Prompt 33: strictly block if user is already active in another mess (NO request created)
+  // 1) Prompt 33/52: strictly block if user is already active in another mess (NO request created)
   await assertNoActiveMessForUser(uid, messId);
 
   // 2) Parallel check: blocked doc, existing request, daily/cooldown limit
@@ -247,6 +257,7 @@ export async function submitMessJoinRequest(params: {
     userPhotoURL: cleanPhotoURL,
     note: cleanNote,
     status: 'pending',
+    inviteCode: cleanInviteCode,
     sourcePostId: cleanPostId,
     sourceSeatLabel: cleanSeatLabel,
     decidedBy: null,
@@ -285,6 +296,7 @@ export async function submitMessJoinRequest(params: {
     userPhotoURL: cleanPhotoURL,
     note: cleanNote,
     status: 'pending',
+    inviteCode: cleanInviteCode,
     sourcePostId: cleanPostId,
     sourceSeatLabel: cleanSeatLabel,
     decidedBy: null,

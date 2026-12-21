@@ -205,7 +205,8 @@ export const MessChatPage: React.FC = () => {
   useEffect(() => {
     if (!urlMessId || messesLoading) return;
     if (selectedMess?.id === urlMessId) return;
-    if (messes.some((m) => m.id === urlMessId)) {
+    const target = messes.find((m) => m.id === urlMessId);
+    if (target && target.myStatus === 'active' && !target.closed && !target.deactivated) {
       void selectMess(urlMessId);
     }
   }, [urlMessId, messesLoading, selectedMess?.id, messes, selectMess]);

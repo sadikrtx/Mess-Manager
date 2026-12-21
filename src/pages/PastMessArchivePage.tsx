@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
+  ArrowRightLeft,
   Copy,
+  Info,
   Loader2,
   Lock,
   MapPin,
@@ -14,18 +16,66 @@ import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { useToast } from '../contexts/ToastContext';
+import { UserPerformanceReportCard } from '../components/PerformanceReportCard';
 import { formatTaka } from '../lib/bazarEngine';
 import { formatDisplayDate, formatMonthYearLabel } from '../lib/dateUtils';
 import { formatDueStatusBadgeText } from '../lib/exitFlowEngine';
 import { formatExitSettlementWhatsAppText } from '../lib/exitSettlementEngine';
 import { getMembershipRoleLabel } from '../lib/membershipPeriodEngine';
-import { computeEntryTotalWeight } from '../lib/mealEngine';
+import {
+  computeMessVsCurrentComparison,
+  type PersonalMonthPoint,
+} from '../lib/personalHistoryEngine';
 import {
   fetchPastMessArchiveData,
+  fetchPersonalCrossMessHistory,
   type PastMessArchiveData,
 } from '../lib/personalHistoryService';
+import type {
+  PerformanceDisputeRecord,
+  UserPerformanceMetrics,
+} from '../lib/performanceReportEngine';
+import {
+  regenerateMyPerformanceReport,
+  subscribeMyPerformanceDisputes,
+} from '../lib/performanceReportService';
 
-type ArchiveTab = 'summary' | 'meals' | 'bazar' | 'deposits' | 'months';
+type ArchiveTab = 'summary' | 'months' | 'report' | 'compare';
+
+function summarizeMessPoints(points: ReadonlyArray<PersonalMonthPoint>): {
+  avgMealRate: number | null;
+  avgMonthlyCost: number | null;
+  totalDeposits: number | null;
+  finesTotal: number | null;
+} {
+  if (points.length === 0) {
+    return {
+      avgMealRate: null,
+      avgMonthlyCost: null,
+      totalDeposits: null,
+      finesTotal: null,
+    };
+  }
+  const ratePts = points.filter((p) => p.mealRate !== null && p.mealRate > 0);
+  const avgMealRate =
+    ratePts.length > 0
+      ? Math.round((ratePts.reduce((s, p) => s + (p.mealRate ?? 0), 0) / ratePts.length) * 100) /
+        100
+      : null;
+  const costPts = points.filter((p) => p.totalPersonalCost > 0);
+  const avgMonthlyCost =
+    costPts.length > 0
+      ? Math.round(costPts.reduce((s, p) => s + p.totalPersonalCost, 0) / costPts.length)
+      : null;
+  const totalDeposits = Math.round(points.reduce((s, p) => s + p.deposits, 0));
+  const finesTotal = Math.round(points.reduce((s, p) => s + p.fines, 0));
+  return {
+    avgMealRate,
+    avgMonthlyCost,
+    totalDeposits: totalDeposits > 0 ? totalDeposits : null,
+    finesTotal,
+  };
+}
 
 export const PastMessArchivePage: React.FC = () => {
   const { messId } = useParams<{ messId: string }>();
@@ -33,8 +83,8 @@ export const PastMessArchivePage: React.FC = () => {
   const periodId = searchParams.get('period');
   const navigate = useNavigate();
 
-  const { user } = useAuth();
-  const { membershipPeriods, messes } = useMess();
+  const { user, profile } = useAuth();
+  const { activeMess, membershipPeriods, messes } = useMess();
   const { lang, bi } = usePreferences();
   const { showToast } = useToast();
 
@@ -42,12 +92,18 @@ export const PastMessArchivePage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<PastMessArchiveData | null>(null);
+  const [allMonthPoints, setAllMonthPoints] = useState<PersonalMonthPoint[]>([]);
+  const [perfReport, setPerfReport] = useState<UserPerformanceMetrics | null>(null);
+  const [perfDisputes, setPerfDisputes] = useState<PerformanceDisputeRecord[]>([]);
 
   const period =
     membershipPeriods.find((p) => p.id === periodId) ??
     membershipPeriods.find((p) => p.messId === messId && p.status === 'left') ??
     null;
   const messMeta = messes.find((m) => m.id === messId) ?? null;
+
+  const displayName =
+    profile?.name || user?.displayName || user?.email?.split('@')[0] || bi('আমি', 'Me');
 
   useEffect(() => {
     if (!user || !messId) {
@@ -58,22 +114,32 @@ export const PastMessArchivePage: React.FC = () => {
     setLoading(true);
     setError(null);
 
-    fetchPastMessArchiveData({
-      messId,
-      uid: user.uid,
-      fallbackJoinDate: period?.joinDate ?? messMeta?.myJoinDate,
-      fallbackLeaveDate: period?.leaveDate ?? messMeta?.myLeaveDate ?? undefined,
-    })
-      .then((res) => {
-        if (!cancelled) setData(res);
+    Promise.all([
+      fetchPastMessArchiveData({
+        messId,
+        uid: user.uid,
+        fallbackJoinDate: period?.joinDate ?? messMeta?.myJoinDate,
+        fallbackLeaveDate: period?.leaveDate ?? messMeta?.myLeaveDate ?? undefined,
+      }),
+      fetchPersonalCrossMessHistory({
+        uid: user.uid,
+        messes,
+        periods: membershipPeriods,
+        lang,
+      }).catch(() => null),
+    ])
+      .then(([res, cross]) => {
+        if (cancelled) return;
+        setData(res);
+        if (cross) setAllMonthPoints(cross.monthlyPoints);
       })
       .catch((err) => {
         if (!cancelled) {
           console.error('Archive load error:', err);
           setError(
             bi(
-              'আর্কাইভের তথ্য লোড করা যায়নি। আপনি এই মেসের সদস্য ছিলেন কি না যাচাই করুন।',
-              'Could not load archive data. Please verify your past membership.'
+              'পুরনো মেসের ইতিহাস লোড করা যায়নি। আপনি এই মেসের সদস্য ছিলেন কি না যাচাই করুন।',
+              'Could not load history data. Please verify your past membership.'
             )
           );
         }
@@ -85,7 +151,36 @@ export const PastMessArchivePage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [user?.uid, messId, period?.id]);
+  }, [user?.uid, messId, period?.id, lang]);
+
+  useEffect(() => {
+    if (!user?.uid) {
+      setPerfDisputes([]);
+      return;
+    }
+    return subscribeMyPerformanceDisputes(user.uid, setPerfDisputes);
+  }, [user?.uid]);
+
+  useEffect(() => {
+    if (!user?.uid || !messId) return;
+    let cancelled = false;
+    regenerateMyPerformanceReport({
+      uid: user.uid,
+      userName: displayName,
+      messes,
+      periods: membershipPeriods,
+      lang,
+    })
+      .then((res) => {
+        if (!cancelled) setPerfReport(res);
+      })
+      .catch(() => {
+        // Non-fatal: history summary still renders
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.uid, messId, messes.length, membershipPeriods.length, lang, displayName]);
 
   const role =
     period?.role ??
@@ -99,6 +194,53 @@ export const PastMessArchivePage: React.FC = () => {
   const dueBadge = settlement
     ? formatDueStatusBadgeText(settlement.finalNetAmount, lang)
     : null;
+
+  const thisMessPoints = useMemo(() => {
+    if (!messId) return [];
+    const byPeriod = period
+      ? allMonthPoints.filter((p) => p.periodId === period.id)
+      : [];
+    return byPeriod.length > 0
+      ? byPeriod
+      : allMonthPoints.filter((p) => p.messId === messId);
+  }, [allMonthPoints, messId, period?.id]);
+
+  const currentMessPoints = useMemo(() => {
+    if (!activeMess || activeMess.id === messId) return [];
+    return allMonthPoints.filter((p) => p.messId === activeMess.id);
+  }, [allMonthPoints, activeMess?.id, messId]);
+
+  const comparisonRows = useMemo(() => {
+    if (!data || !activeMess || activeMess.id === data.messId) return null;
+    const prevAgg = summarizeMessPoints(thisMessPoints);
+    const currAgg = summarizeMessPoints(currentMessPoints);
+    return computeMessVsCurrentComparison({
+      prev: {
+        messName: data.messName,
+        avgMealRate: prevAgg.avgMealRate,
+        avgMonthlyCost: prevAgg.avgMonthlyCost,
+        depositOnTimePct: null,
+        totalDeposits: prevAgg.totalDeposits,
+        finesCount: null,
+        finesTotal: prevAgg.finesTotal,
+        dutyReliabilityPct: null,
+        dutyCompletedCount: null,
+        dutyAssignedCount: null,
+      },
+      curr: {
+        messName: activeMess.name,
+        avgMealRate: currAgg.avgMealRate,
+        avgMonthlyCost: currAgg.avgMonthlyCost,
+        depositOnTimePct: null,
+        totalDeposits: currAgg.totalDeposits,
+        finesCount: null,
+        finesTotal: currAgg.finesTotal,
+        dutyReliabilityPct: null,
+        dutyCompletedCount: null,
+        dutyAssignedCount: null,
+      },
+    });
+  }, [data, activeMess, thisMessPoints, currentMessPoints]);
 
   const handleCopySlip = async () => {
     if (!data || !settlement) return;
@@ -115,11 +257,6 @@ export const PastMessArchivePage: React.FC = () => {
     }
   };
 
-  const totalOwnMeals = data
-    ? Math.round(
-        data.myMeals.reduce((sum, m) => sum + computeEntryTotalWeight(m), 0) * 100
-      ) / 100
-    : 0;
   const totalOwnDeposits = data
     ? Math.round(data.myDeposits.reduce((sum, d) => sum + d.amount, 0))
     : 0;
@@ -133,7 +270,7 @@ export const PastMessArchivePage: React.FC = () => {
 
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] dark:bg-[#0B120E] text-[#14201A] dark:text-[#F0F5F2] flex flex-col">
-      {/* Header */}
+      {/* Header — strictly read-only, zero edit/switch/manager controls */}
       <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white dark:bg-[#131F19] border-b border-[#E3E9E4] dark:border-[#24372D] print:hidden">
         <div className="max-w-3xl mx-auto h-full px-4 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -147,11 +284,13 @@ export const PastMessArchivePage: React.FC = () => {
             </button>
             <div className="min-w-0">
               <h1 className="text-base sm:text-lg font-bold truncate">
-                {data?.messName || period?.messName || bi('আগের মেস', 'Past Mess')}
+                {data?.messName || period?.messName || bi('পুরনো মেস', 'Old Mess')}
               </h1>
               <p className="text-[11px] font-semibold text-[#5B6B62] dark:text-[#9CB0A5] flex items-center gap-1">
-                <Lock className="w-3 h-3" />
-                <span>{bi('আর্কাইভ (শুধু দেখা যাবে)', 'Read-only archive')}</span>
+                <Lock className="w-3 h-3 shrink-0" />
+                <span className="truncate">
+                  {bi('পুরনো মেস — শুধু ইতিহাস দেখা যাবে', 'Old mess — history only')}
+                </span>
               </p>
             </div>
           </div>
@@ -168,12 +307,12 @@ export const PastMessArchivePage: React.FC = () => {
         </div>
       </header>
 
-      <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-5 space-y-4">
+      <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-5 pb-12 space-y-4">
         {loading && (
           <div className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] p-10 flex flex-col items-center gap-2">
             <Loader2 className="w-6 h-6 animate-spin text-[#0B5D3B]" />
-            <span className="text-xs text-[#5B6B62]">
-              {bi('আর্কাইভ লোড হচ্ছে...', 'Loading archive...')}
+            <span className="text-xs text-[#5B6B62] dark:text-[#9CB0A5]">
+              {bi('ইতিহাস লোড হচ্ছে...', 'Loading history...')}
             </span>
           </div>
         )}
@@ -187,7 +326,7 @@ export const PastMessArchivePage: React.FC = () => {
 
         {!loading && !error && data && (
           <>
-            {/* Period Metadata Card */}
+            {/* Period Metadata & Strict Read-Only Banner */}
             <section className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] shadow-soft p-5 space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -195,6 +334,9 @@ export const PastMessArchivePage: React.FC = () => {
                     <h2 className="text-lg sm:text-xl font-bold break-words">
                       {data.messName}
                     </h2>
+                    <span className="rounded-full bg-[#FFF7ED] text-[#C2410C] border border-[#F97316]/25 px-2.5 py-0.5 text-[11px] font-bold">
+                      {bi('পুরনো মেস — শুধু ইতিহাস দেখা যাবে', 'Old mess — history only')}
+                    </span>
                     {data.isMessClosed && (
                       <span className="rounded-full bg-[#F1F5F2] dark:bg-[#1F3128] text-[#5B6B62] dark:text-[#9CB0A5] px-2.5 py-0.5 text-[11px] font-bold">
                         {bi('মেস বন্ধ', 'Closed')}
@@ -202,7 +344,7 @@ export const PastMessArchivePage: React.FC = () => {
                     )}
                   </div>
                   {data.area && (
-                    <p className="text-xs text-[#5B6B62] dark:text-[#9CB0A5] flex items-center gap-1 mt-0.5">
+                    <p className="text-xs text-[#5B6B62] dark:text-[#9CB0A5] flex items-center gap-1 mt-1">
                       <MapPin className="w-3.5 h-3.5" />
                       <span>{data.area}</span>
                     </p>
@@ -227,26 +369,37 @@ export const PastMessArchivePage: React.FC = () => {
                 )}
               </div>
 
-              <div className="rounded-xl bg-[#EAF4EE]/60 dark:bg-[#172B21] px-3.5 py-2 text-xs text-[#0B5D3B] dark:text-[#6EE7B7] flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 shrink-0" />
+              <div className="rounded-xl bg-[#EAF4EE]/60 dark:bg-[#172B21] px-3.5 py-2.5 text-xs text-[#0B5D3B] dark:text-[#6EE7B7] flex items-start gap-2">
+                <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>
                   {bi(
-                    'নিরাপত্তা নীতি: এখানে শুধু আপনার নিজের তথ্য এবং বিদায়ের তারিখ পর্যন্ত রেকর্ড দেখানো হচ্ছে। কোনো পরিবর্তন বা চ্যাট অনুমোদিত নয়।',
-                    'Privacy: Only your own records up to your leave date are shown. Editing and mess chat are disabled.'
+                    'শুধু আপনার নিজের হিসাবের সারসংক্ষেপ, বিদায় স্লিপ ও পারফরম্যান্স রিপোর্ট দেখানো হচ্ছে। কোনো মিল/বাজার/চ্যাট/নোটিশ/সদস্য তালিকা বা ম্যানেজার নিয়ন্ত্রণ এখানে নেই।',
+                    'Only your own account summary, exit slip, and performance report are shown. Meals, bazar, chat, notices, member list, editing, and manager controls are disabled.'
+                  )}
+                </span>
+              </div>
+
+              <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372D] px-3.5 py-2.5 text-xs text-[#5B6B62] dark:text-[#9CB0A5] flex items-start gap-2">
+                <Info className="w-4 h-4 shrink-0 mt-0.5 text-[#F97316]" />
+                <span>
+                  {bi(
+                    'এই মেসে পুনরায় যোগ দিতে হলে প্রথমে বর্তমান চলমান মেস থেকে বিদায় নিন, তারপর এই মেসের ম্যানেজারের শেয়ার করা QR কোড বা ইনভাইট লিংকের মাধ্যমে অনুমোদনসহ নতুন করে আবেদন করুন।',
+                    'To rejoin this mess, first exit your current running mess, then apply again via the manager’s shared QR code or invite link with approval.'
                   )}
                 </span>
               </div>
             </section>
 
-            {/* Sub-tabs (no Chat tab!) */}
+            {/* Strictly read-only tabs: Summary / Month-wise Hisab / Performance Report / Compare */}
             <div className="flex gap-1.5 overflow-x-auto pb-1 print:hidden">
               {(
                 [
-                  { id: 'summary', bn: 'সারসংক্ষেপ', en: 'Summary' },
-                  { id: 'meals', bn: `মিল (${data.myMeals.length})`, en: `Meals (${data.myMeals.length})` },
-                  { id: 'bazar', bn: `বাজার (${data.myBazar.length})`, en: `Bazar (${data.myBazar.length})` },
-                  { id: 'deposits', bn: `জমা (${data.myDeposits.length})`, en: `Deposits (${data.myDeposits.length})` },
-                  { id: 'months', bn: `মাসের হিসাব (${data.sharedMonths.length})`, en: `Months (${data.sharedMonths.length})` },
+                  { id: 'summary', bn: 'সারসংক্ষেপ ও স্লিপ', en: 'Summary & Slip' },
+                  { id: 'months', bn: `মাসওয়ারি হিসাব (${data.sharedMonths.length})`, en: `Months (${data.sharedMonths.length})` },
+                  { id: 'report', bn: 'পারফরম্যান্স রিপোর্ট', en: 'Report' },
+                  ...(comparisonRows
+                    ? ([{ id: 'compare', bn: 'তুলনা (বর্তমান মেস)', en: 'Compare' }] as const)
+                    : []),
                 ] as const
               ).map((item) => (
                 <button
@@ -264,22 +417,16 @@ export const PastMessArchivePage: React.FC = () => {
               ))}
             </div>
 
-            {/* Summary Tab */}
+            {/* Summary & Exit Settlement Slip */}
             {tab === 'summary' && (
               <div className="space-y-4">
                 <div className="grid grid-cols-3 gap-2.5 tabular-nums">
                   <div className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] p-3.5">
                     <div className="text-[11px] font-semibold text-[#5B6B62] dark:text-[#9CB0A5]">
-                      {bi('আমার মোট মিল', 'My Meals')}
-                    </div>
-                    <div className="text-lg font-extrabold mt-0.5">{totalOwnMeals}</div>
-                  </div>
-                  <div className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] p-3.5">
-                    <div className="text-[11px] font-semibold text-[#5B6B62] dark:text-[#9CB0A5]">
                       {bi('আমার জমা', 'My Deposits')}
                     </div>
                     <div className="text-lg font-extrabold text-[#15803D] mt-0.5">
-                      {formatTaka(totalOwnDeposits)}
+                      {totalOwnDeposits > 0 ? formatTaka(totalOwnDeposits) : '—'}
                     </div>
                   </div>
                   <div className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] p-3.5">
@@ -287,7 +434,27 @@ export const PastMessArchivePage: React.FC = () => {
                       {bi('নিজ পকেট বাজার', 'Own Bazar')}
                     </div>
                     <div className="text-lg font-extrabold text-[#F97316] mt-0.5">
-                      {formatTaka(totalOwnBazar)}
+                      {totalOwnBazar > 0 ? formatTaka(totalOwnBazar) : '—'}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] p-3.5">
+                    <div className="text-[11px] font-semibold text-[#5B6B62] dark:text-[#9CB0A5]">
+                      {bi('নিষ্পত্তি ফল', 'Settlement')}
+                    </div>
+                    <div
+                      className={`text-sm sm:text-base font-extrabold mt-1 ${
+                        !settlement
+                          ? 'text-[#5B6B62] dark:text-[#9CB0A5]'
+                          : settlement.finalNetAmount >= 0
+                            ? 'text-[#0B5D3B] dark:text-[#6EE7B7]'
+                            : 'text-[#DC2626]'
+                      }`}
+                    >
+                      {!settlement
+                        ? '—'
+                        : settlement.finalNetAmount >= 0
+                          ? bi(`ফেরত ${formatTaka(settlement.finalNetAmount)}`, `Refund ${formatTaka(settlement.finalNetAmount)}`)
+                          : bi(`বাকি ${formatTaka(Math.abs(settlement.finalNetAmount))}`, `Due ${formatTaka(Math.abs(settlement.finalNetAmount))}`)}
                     </div>
                   </div>
                 </div>
@@ -401,82 +568,11 @@ export const PastMessArchivePage: React.FC = () => {
               </div>
             )}
 
-            {/* Own Meals Tab */}
-            {tab === 'meals' && (
-              <section className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] overflow-hidden">
-                {data.myMeals.length === 0 ? (
-                  <p className="p-6 text-sm text-[#5B6B62] text-center">
-                    {bi('এই সময়কালে কোনো সংরক্ষিত মিল এন্ট্রি নেই।', 'No saved meal entries in this period.')}
-                  </p>
-                ) : (
-                  <div className="divide-y divide-[#E3E9E4] dark:divide-[#24372D] text-sm tabular-nums">
-                    {data.myMeals.map((m) => (
-                      <div key={m.id} className="px-4 py-3 flex items-center justify-between gap-2">
-                        <span className="font-semibold">{formatDisplayDate(m.date, lang)}</span>
-                        <span className="font-bold text-[#0B5D3B] dark:text-[#6EE7B7]">
-                          {computeEntryTotalWeight(m)} {bi('মিল', 'meals')}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
-            )}
-
-            {/* Own Bazar Tab */}
-            {tab === 'bazar' && (
-              <section className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] overflow-hidden">
-                {data.myBazar.length === 0 ? (
-                  <p className="p-6 text-sm text-[#5B6B62] text-center">
-                    {bi('এই সময়কালে আপনার কোনো বাজার এন্ট্রি নেই।', 'No bazar entries recorded under your name.')}
-                  </p>
-                ) : (
-                  <div className="divide-y divide-[#E3E9E4] dark:divide-[#24372D] text-sm tabular-nums">
-                    {data.myBazar.map((b) => (
-                      <div key={b.id} className="px-4 py-3 flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="font-semibold truncate">{b.items || bi('বাজার', 'Bazar')}</div>
-                          <div className="text-xs text-[#5B6B62] dark:text-[#9CB0A5]">
-                            {formatDisplayDate(b.date, lang)} •{' '}
-                            {b.source === 'own' ? bi('নিজের পকেট', 'Own pocket') : bi('মেসের টাকা', 'Mess fund')}
-                          </div>
-                        </div>
-                        <span className="font-bold shrink-0">{formatTaka(b.amount)}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
-            )}
-
-            {/* Own Deposits Tab */}
-            {tab === 'deposits' && (
-              <section className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] overflow-hidden">
-                {data.myDeposits.length === 0 ? (
-                  <p className="p-6 text-sm text-[#5B6B62] text-center">
-                    {bi('এই সময়কালে আপনার কোনো জমা এন্ট্রি নেই।', 'No deposit entries in this period.')}
-                  </p>
-                ) : (
-                  <div className="divide-y divide-[#E3E9E4] dark:divide-[#24372D] text-sm tabular-nums">
-                    {data.myDeposits.map((dep) => (
-                      <div key={dep.id} className="px-4 py-3 flex items-center justify-between gap-2">
-                        <div>
-                          <div className="font-semibold">{formatDisplayDate(dep.date, lang)}</div>
-                          <div className="text-xs text-[#5B6B62] dark:text-[#9CB0A5]">{dep.method}</div>
-                        </div>
-                        <span className="font-bold text-[#15803D]">{formatTaka(dep.amount)}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
-            )}
-
-            {/* Shared Closed Month Summaries Tab (NO other members' private amounts!) */}
+            {/* Month-wise Own হিসাব Summary (no other members' private data!) */}
             {tab === 'months' && (
               <section className="space-y-3">
                 {data.sharedMonths.length === 0 ? (
-                  <div className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] p-6 text-sm text-[#5B6B62] text-center">
+                  <div className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] p-6 text-sm text-[#5B6B62] dark:text-[#9CB0A5] text-center">
                     {bi('এই সময়কালে কোনো বন্ধ মাসের সারসংক্ষেপ নেই।', 'No closed month summaries in this period.')}
                   </div>
                 ) : (
@@ -508,14 +604,14 @@ export const PastMessArchivePage: React.FC = () => {
                                 {snap.mealRate !== null ? `৳${snap.mealRate.toFixed(2)}` : '—'}
                               </span>
                             </div>
-                            <div>
-                              <span className="block text-[#5B6B62] dark:text-[#9CB0A5]">
-                                {bi('মোট মিল (মেস)', 'Mess meals')}
-                              </span>
-                              <span className="font-bold">{snap.totalMeals}</span>
-                            </div>
-                            {myRow && (
+                            {myRow ? (
                               <>
+                                <div>
+                                  <span className="block text-[#5B6B62] dark:text-[#9CB0A5]">
+                                    {bi('আমার মিল', 'My meals')}
+                                  </span>
+                                  <span className="font-bold">{myRow.meals}</span>
+                                </div>
                                 <div>
                                   <span className="block text-[#5B6B62] dark:text-[#9CB0A5]">
                                     {bi('আমার খরচ', 'My cost')}
@@ -533,6 +629,10 @@ export const PastMessArchivePage: React.FC = () => {
                                   </span>
                                 </div>
                               </>
+                            ) : (
+                              <div className="col-span-2 sm:col-span-3 text-[#5B6B62] dark:text-[#9CB0A5]">
+                                {bi('এই মাসে আপনার আলাদা সারি সংরক্ষিত নেই।', 'No personal row recorded for this month.')}
+                              </div>
                             )}
                           </div>
                         )}
@@ -540,6 +640,78 @@ export const PastMessArchivePage: React.FC = () => {
                     );
                   })
                 )}
+              </section>
+            )}
+
+            {/* Own Performance Report (Prompt 41 data, read-only, sharing rules unchanged) */}
+            {tab === 'report' && (
+              <div className="space-y-3">
+                {perfReport ? (
+                  <UserPerformanceReportCard
+                    report={perfReport}
+                    mode="owner"
+                    defaultExpanded
+                    disputes={perfDisputes}
+                  />
+                ) : (
+                  <div className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] p-6 text-sm text-[#5B6B62] dark:text-[#9CB0A5] text-center">
+                    {bi(
+                      'এই সময়কালের জন্য পারফরম্যান্স রিপোর্টের যথেষ্ট তথ্য এখনো পাওয়া যায়নি।',
+                      'Not enough recorded data yet to display a performance report.'
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Side-by-side Previous Mess vs Current Mess Comparison */}
+            {tab === 'compare' && comparisonRows && activeMess && (
+              <section className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] shadow-soft p-5 space-y-3">
+                <div className="flex items-center gap-2">
+                  <ArrowRightLeft className="w-4 h-4 text-[#0B5D3B]" />
+                  <h3 className="text-sm sm:text-base font-bold">
+                    {bi('পুরনো মেস বনাম বর্তমান মেস', 'Old Mess vs Current Mess')}
+                  </h3>
+                </div>
+                <p className="text-xs text-[#5B6B62] dark:text-[#9CB0A5]">
+                  {bi(
+                    'শুধু আসল রেকর্ড দেখানো হয়েছে। যেসব তথ্য সংরক্ষিত নেই সেখানে "—" দেখানো হয়েছে।',
+                    'Real records only. Metrics without recorded data show "—".'
+                  )}
+                </p>
+
+                <div className="grid grid-cols-3 gap-2 text-[11px] font-bold text-[#5B6B62] dark:text-[#9CB0A5] border-b border-[#E3E9E4] dark:border-[#24372D] pb-2">
+                  <span>{bi('বিষয়', 'Metric')}</span>
+                  <span className="truncate">{data.messName}</span>
+                  <span className="truncate text-[#0B5D3B] dark:text-[#6EE7B7]">
+                    {activeMess.name}
+                  </span>
+                </div>
+
+                <div className="divide-y divide-[#E3E9E4] dark:divide-[#24372D] text-xs sm:text-sm tabular-nums">
+                  {comparisonRows.map((row) => (
+                    <div key={row.id} className="py-2.5 grid grid-cols-3 gap-2 items-center">
+                      <span className="font-semibold text-[#5B6B62] dark:text-[#9CB0A5]">
+                        {bi(row.labelBn, row.labelEn)}
+                      </span>
+                      <span className="font-bold">{row.prevText}</span>
+                      <div>
+                        <span className="font-bold">{row.currText}</span>
+                        <span
+                          className={`block text-[10px] font-bold ${
+                            row.tone === 'good'
+                              ? 'text-[#15803D]'
+                              : row.tone === 'bad'
+                                ? 'text-[#DC2626]'
+                                : 'text-[#5B6B62] dark:text-[#9CB0A5]'
+                          }`}
+                        >
+                          {bi(row.diffTextBn, row.diffTextEn)}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </section>
             )}
           </>

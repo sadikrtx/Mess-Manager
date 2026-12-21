@@ -302,6 +302,9 @@ export const DepositsPage: React.FC = () => {
         <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
           <div className="h-6 w-32 rounded-lg bg-[#EAF4EE] animate-pulse" />
         </header>
+        <p className="py-8 text-center text-xs font-medium text-[#5B6B62]">
+          {bi('জমা লোড হচ্ছে…', 'Loading deposits…')}
+        </p>
       </div>
     );
   }
@@ -1033,9 +1036,14 @@ export const DepositsPage: React.FC = () => {
             </div>
           </section>
         ) : loading ? (
-          <div className="space-y-3 animate-pulse">
-            <div className="h-24 rounded-2xl bg-white border border-[#E3E9E4]" />
-            <div className="h-24 rounded-2xl bg-white border border-[#E3E9E4]" />
+          <div className="space-y-3">
+            <div className="space-y-3 animate-pulse">
+              <div className="h-24 rounded-2xl bg-white border border-[#E3E9E4]" />
+              <div className="h-24 rounded-2xl bg-white border border-[#E3E9E4]" />
+            </div>
+            <p className="text-center text-xs font-medium text-[#5B6B62]">
+              {bi('লোড হচ্ছে…', 'Loading…')}
+            </p>
           </div>
         ) : depositDateGroups.length === 0 ? (
           <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-8 text-center flex flex-col items-center">

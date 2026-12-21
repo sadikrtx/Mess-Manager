@@ -88,6 +88,8 @@ import {
   subscribePublishedToLetPosts,
 } from '../../lib/toLetService';
 import { ToLetEnquiryChatModal } from '../ToLetEnquiryChatModal';
+import { MessPerformanceCard } from '../MessPerformanceCard';
+import { PublicProfilePerformanceModal } from '../PublicProfilePerformanceModal';
 import { FeedCommentsSection } from './FeedCommentsSection';
 import {
   FeedEnquiryModal,
@@ -193,6 +195,11 @@ export const FeedHomeView: React.FC = () => {
   const [seatAlerts, setSeatAlerts] = useState<SeatAlertPref[]>([]);
   const [matchPref, setMatchPref] = useState<SeatMatchPref | null>(null);
   const [matchToggleBusy, setMatchToggleBusy] = useState(false);
+  const [profileModalTarget, setProfileModalTarget] = useState<{
+    userId: string;
+    userName: string;
+    subtitle?: string | null;
+  } | null>(null);
   const lastMatchSyncSigRef = React.useRef<string>('');
 
   // Filter & Sort state
@@ -842,6 +849,7 @@ export const FeedHomeView: React.FC = () => {
       }}
       onToggleFeedPostStatus={(post) => void handleToggleFeedPostStatus(post)}
       onDeleteFeedPost={(post) => void handleDeleteFeedPost(post)}
+      onOpenProfile={(target) => setProfileModalTarget(target)}
     />
   );
 
@@ -1694,6 +1702,11 @@ export const FeedHomeView: React.FC = () => {
                       </div>
                     )}
 
+                    <MessPerformanceCard
+                      messId={detailItem.tolet.messId}
+                      messName={detailItem.tolet.messName}
+                    />
+
                     <div className="rounded-xl bg-[#FFF7ED] border border-[#F97316]/25 p-3 text-xs font-medium text-[#C2410C]">
                       {bi(
                         'সুরক্ষা: ম্যানেজারের ফোন নম্বর ও সঠিক বাসার ঠিকানা এখানে লুকানো থাকে — এনকোয়ারি অনুমোদন হলে আনলক হয়।',
@@ -1764,9 +1777,25 @@ export const FeedHomeView: React.FC = () => {
                         ? bi('সিট খুঁজছি', 'Looking for seat')
                         : bi('মেস নোটিশ ও টিপস', 'Mess notice & tips')}
                     </span>
-                    <span className="text-xs font-semibold text-[#5B6B62]">
-                      • {detailItem.post.authorName}
-                    </span>
+                    {detailItem.post.authorUid ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setProfileModalTarget({
+                            userId: detailItem.post.authorUid,
+                            userName: detailItem.post.authorName,
+                            subtitle: detailItem.post.area || null,
+                          })
+                        }
+                        className="text-xs font-bold text-[#0B5D3B] hover:underline cursor-pointer"
+                      >
+                        • {detailItem.post.authorName}
+                      </button>
+                    ) : (
+                      <span className="text-xs font-semibold text-[#5B6B62]">
+                        • {detailItem.post.authorName}
+                      </span>
+                    )}
                     {detailItem.post.type === 'tips' && detailItem.post.authorMessName && (
                       <span className="rounded-md bg-[#EAF4EE] text-[#0B5D3B] px-2 py-0.5 text-[11px] font-bold">
                         {detailItem.post.authorMessName}
@@ -1814,10 +1843,11 @@ export const FeedHomeView: React.FC = () => {
                       : null
                   }
                   onCountChange={(cnt) =>
-                    setCommentCounts((prev) => ({
-                      ...prev,
-                      [detailItem.key]: cnt,
-                    }))
+                    setCommentCounts((prev) =>
+                      prev[detailItem.key] === cnt
+                        ? prev
+                        : { ...prev, [detailItem.key]: cnt }
+                    )
                   }
                   onReportComment={(comment: FeedComment) => {
                     if (!user) {
@@ -2076,6 +2106,15 @@ export const FeedHomeView: React.FC = () => {
             )}
           </span>
         </div>
+      )}
+      {/* Public Profile Performance Summary Modal */}
+      {profileModalTarget && (
+        <PublicProfilePerformanceModal
+          userId={profileModalTarget.userId}
+          userName={profileModalTarget.userName}
+          subtitle={profileModalTarget.subtitle}
+          onClose={() => setProfileModalTarget(null)}
+        />
       )}
     </div>
   );

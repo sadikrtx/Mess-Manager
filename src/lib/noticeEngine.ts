@@ -153,9 +153,20 @@ export function computeNoticeSeenStats(
   members: NoticeMemberRef[]
 ): NoticeSeenStats {
   const seenSet = new Set(notice.seenBy);
-  const eligible = members.filter(
-    (m) => m.status === 'active' && !m.isOffline && typeof m.uid === 'string' && m.uid.length > 0
-  );
+  const seenUids = new Set<string>();
+  const eligible: NoticeMemberRef[] = [];
+  for (const m of members) {
+    if (
+      m.status === 'active' &&
+      !m.isOffline &&
+      typeof m.uid === 'string' &&
+      m.uid.length > 0 &&
+      !seenUids.has(m.uid)
+    ) {
+      seenUids.add(m.uid);
+      eligible.push(m);
+    }
+  }
 
   const seenMembers: NoticeMemberRef[] = [];
   const unseenMembers: NoticeMemberRef[] = [];

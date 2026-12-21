@@ -5,14 +5,14 @@ import {
   BadgeCheck,
   BedDouble,
   CalendarDays,
-  Scale,
-  HandCoins,
-  Check,
+  ChefHat,
   ChevronRight,
   ClipboardList,
   Compass,
   DoorOpen,
+  Droplets,
   FileText,
+  HandCoins,
   History,
   Home,
   Loader2,
@@ -24,6 +24,7 @@ import {
   Plus,
   QrCode,
   ReceiptText,
+  Scale,
   Search,
   Settings,
   ShoppingBasket,
@@ -37,8 +38,7 @@ import {
   Vote,
   Wallet,
   Wrench,
-  ChefHat,
-  Droplets,
+  X,
   Zap,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -55,27 +55,158 @@ import {
 } from '../lib/complaintsEngine';
 import { subscribeMessComplaints } from '../lib/complaintsService';
 import { formatDisplayDate } from '../lib/dateUtils';
+import type { ExitRequestRecord } from '../lib/exitFlowEngine';
+import { subscribeMessExitRequests } from '../lib/exitFlowService';
 import {
   getMembershipRoleLabel,
   resolveEffectivePeriodRole,
+  type MembershipPeriodRole,
 } from '../lib/membershipPeriodEngine';
 import { MESS_CONSTRAINTS, updateMessInfo } from '../lib/messService';
 import { ExitRequestsInboxCard } from './ExitRequestsInboxCard';
 import { MemberExitRequestSheet } from './MemberExitRequestSheet';
-import type { ExitRequestRecord } from '../lib/exitFlowEngine';
-import { subscribeMessExitRequests } from '../lib/exitFlowService';
+
+type TileTone = 'green' | 'orange' | 'sky' | 'red' | 'slate';
+
+interface MoreTile {
+  id: string;
+  label: string;
+  searchText: string;
+  icon: React.ComponentType<{ className?: string }>;
+  tone: TileTone;
+  onClick: () => void;
+  disabled?: boolean;
+  title?: string;
+  badgeText?: string;
+  badgeTone?: 'orange' | 'green' | 'red';
+  badgePulse?: boolean;
+  iconDot?: boolean;
+}
+
+interface GroupedPastMess {
+  messId: string;
+  messName: string;
+  periodId?: string;
+  joinDate: string;
+  leaveDate: string;
+  role: MembershipPeriodRole;
+  count: number;
+}
+
+const TONE_CLASSES: Record<TileTone, string> = {
+  green: 'bg-[#EAF4EE] text-[#0B5D3B] dark:bg-[#173025] dark:text-[#6EE7B7]',
+  orange: 'bg-[#FFF7ED] text-[#EA580C] dark:bg-[#2E2015] dark:text-[#FDBA74]',
+  sky: 'bg-[#E0F2FE] text-[#0369A1] dark:bg-[#122636] dark:text-[#7DD3FC]',
+  red: 'bg-[#FEF2F2] text-[#DC2626] dark:bg-[#31171A] dark:text-[#FCA5A5]',
+  slate: 'bg-[#F1F5F2] text-[#475569] dark:bg-[#1E2C25] dark:text-[#CBD5E1]',
+};
+
+const QUICK_TONE_CLASSES: Record<TileTone, string> = {
+  green:
+    'bg-white dark:bg-[#131F19] border-[#E3E9E4] dark:border-[#24372D] hover:bg-[#EAF4EE]/60 dark:hover:bg-[#172B21]',
+  orange:
+    'bg-white dark:bg-[#131F19] border-[#E3E9E4] dark:border-[#24372D] hover:bg-[#FFF7ED]/70 dark:hover:bg-[#2A1F14]',
+  sky: 'bg-white dark:bg-[#131F19] border-[#E3E9E4] dark:border-[#24372D] hover:bg-[#E0F2FE]/60 dark:hover:bg-[#122636]',
+  red: 'bg-[#FEF2F2]/70 dark:bg-[#2A1416] border-red-200/80 dark:border-red-900/50 hover:bg-[#FEE2E2]/70 dark:hover:bg-[#36181B]',
+  slate:
+    'bg-white dark:bg-[#131F19] border-[#E3E9E4] dark:border-[#24372D] hover:bg-[#F7F8F5] dark:hover:bg-[#1C2D24]',
+};
+
+const BADGE_CLASSES: Record<'orange' | 'green' | 'red', string> = {
+  orange: 'bg-[#F97316] text-white',
+  green: 'bg-[#0B5D3B] text-white dark:bg-[#10B981] dark:text-[#052E16]',
+  red: 'bg-[#DC2626] text-white',
+};
+
+const TileButton: React.FC<{ tile: MoreTile }> = ({ tile }) => {
+  const Icon = tile.icon;
+  return (
+    <button
+      type="button"
+      onClick={tile.onClick}
+      disabled={tile.disabled}
+      title={tile.title}
+      className="relative min-h-[86px] rounded-2xl border border-[#E3E9E4] dark:border-[#24372D] bg-white dark:bg-[#131F19] p-2.5 flex flex-col items-center justify-center gap-1.5 text-center shadow-[0_1px_2px_rgba(11,93,59,0.04)] hover:border-[#0B5D3B]/35 hover:bg-[#F7F8F5] dark:hover:bg-[#192821] active:scale-[0.98] transition-all cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
+    >
+      {tile.badgePulse ? (
+        <span
+          aria-hidden="true"
+          className="absolute top-2 right-2 w-5 h-3.5 rounded-full bg-[#EAF4EE] dark:bg-[#1C3328] animate-pulse"
+        />
+      ) : tile.badgeText ? (
+        <span
+          className={`absolute top-1.5 right-1.5 min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-bold leading-none inline-flex items-center justify-center tabular-nums shadow-xs ${
+            BADGE_CLASSES[tile.badgeTone ?? 'orange']
+          }`}
+        >
+          {tile.badgeText}
+        </span>
+      ) : null}
+
+      <span
+        className={`relative w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
+          TONE_CLASSES[tile.tone]
+        }`}
+      >
+        <Icon className="w-5 h-5" />
+        {tile.iconDot && (
+          <span
+            aria-hidden="true"
+            className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#0B5D3B] text-white border-2 border-white dark:border-[#131F19] flex items-center justify-center"
+          >
+            <BadgeCheck className="w-2.5 h-2.5" />
+          </span>
+        )}
+      </span>
+
+      <span className="text-[12px] sm:text-[13px] font-semibold text-[#14201A] dark:text-[#EDF4F0] leading-tight line-clamp-2 max-w-full">
+        {tile.label}
+      </span>
+    </button>
+  );
+};
+
+const GroupSection: React.FC<{
+  title: string;
+  count?: number;
+  tiles: MoreTile[];
+  children?: React.ReactNode;
+}> = ({ title, count, tiles, children }) => {
+  if (tiles.length === 0 && !children) return null;
+  return (
+    <section className="space-y-2.5">
+      <div className="flex items-center justify-between px-1">
+        <h2 className="text-[13px] font-bold tracking-wide text-[#45564D] dark:text-[#A3B8AD]">
+          {title}
+        </h2>
+        {typeof count === 'number' && count > 0 && (
+          <span className="text-[11px] font-semibold text-[#5B6B62] dark:text-[#8DA297] tabular-nums">
+            {count}
+          </span>
+        )}
+      </div>
+      {tiles.length > 0 && (
+        <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+          {tiles.map((tile) => (
+            <TileButton key={tile.id} tile={tile} />
+          ))}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+};
 
 export const MoreTabView: React.FC = () => {
   const { user, profile } = useAuth();
   const {
-    messes,
     archivedMesses,
     membershipPeriods,
     selectedMess,
+    activeMess,
     members,
     rooms,
     membersLoading,
-    selectMess,
     patchLocalMess,
     refreshMesses,
     refreshMembers,
@@ -85,6 +216,7 @@ export const MoreTabView: React.FC = () => {
   const { showToast } = useToast();
   const navigate = useNavigate();
 
+  const [searchQuery, setSearchQuery] = useState('');
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState('');
   const [editArea, setEditArea] = useState('');
@@ -179,13 +311,6 @@ export const MoreTabView: React.FC = () => {
     return () => unsub();
   }, [selectedMess?.id, selectedMess?.myStatus, selectedMess?.myRole, user?.uid]);
 
-  const handleSwitchMess = async (messId: string, messName: string) => {
-    if (selectedMess?.id === messId) return;
-    await selectMess(messId);
-    navigate(`/app/more?mess=${messId}`, { replace: true });
-    showToast(bi(`মেস বদলানো হয়েছে: ${messName}`, `Switched mess: ${messName}`));
-  };
-
   const handleOpenEdit = () => {
     if (!selectedMess) return;
     if (!isOnline) {
@@ -195,6 +320,7 @@ export const MoreTabView: React.FC = () => {
     setEditName(selectedMess.name);
     setEditArea(selectedMess.area);
     setEditError(null);
+    setSearchQuery('');
     setEditing(true);
   };
 
@@ -265,9 +391,7 @@ export const MoreTabView: React.FC = () => {
 
   const messQuery = selectedMess ? `?mess=${selectedMess.id}` : '';
   const isActiveManager = Boolean(
-    selectedMess &&
-      selectedMess.myRole === 'manager' &&
-      selectedMess.myStatus === 'active'
+    selectedMess && selectedMess.myRole === 'manager' && selectedMess.myStatus === 'active'
   );
   const isManagerOrHelper = Boolean(
     selectedMess &&
@@ -279,22 +403,65 @@ export const MoreTabView: React.FC = () => {
     [complaintTickets]
   );
 
-  const pastPeriods = useMemo(
-    () => membershipPeriods.filter((p) => p.status === 'left'),
-    [membershipPeriods]
-  );
+  // Deduplicate old messes by messId so each past mess shows cleanly once (Prompt 51 & 54)
+  const groupedPastMesses = useMemo<GroupedPastMess[]>(() => {
+    const byMessId = new Map<string, GroupedPastMess>();
+    const rawPeriods = membershipPeriods.filter((p) => p.status === 'left');
+    const seenExact = new Set<string>();
+
+    const uniquePeriods = rawPeriods.filter((p) => {
+      const key = `${p.messId}|${p.joinDate || ''}|${p.leaveDate || ''}`;
+      if (seenExact.has(key)) return false;
+      seenExact.add(key);
+      return true;
+    });
+
+    if (uniquePeriods.length > 0) {
+      const sorted = [...uniquePeriods].sort((a, b) =>
+        (b.leaveDate || b.joinDate || '').localeCompare(a.leaveDate || a.joinDate || '')
+      );
+      for (const period of sorted) {
+        const existing = byMessId.get(period.messId);
+        if (existing) {
+          existing.count += 1;
+          continue;
+        }
+        const matchingArchived = archivedMesses.find((m) => m.id === period.messId);
+        byMessId.set(period.messId, {
+          messId: period.messId,
+          messName: period.messName || matchingArchived?.name || bi('পুরনো মেস', 'Old mess'),
+          periodId: period.id,
+          joinDate: period.joinDate || '',
+          leaveDate: period.leaveDate || '',
+          role: period.role,
+          count: 1,
+        });
+      }
+      return Array.from(byMessId.values());
+    }
+
+    for (const mess of archivedMesses) {
+      if (byMessId.has(mess.id)) continue;
+      byMessId.set(mess.id, {
+        messId: mess.id,
+        messName: mess.name || bi('পুরনো মেস', 'Old mess'),
+        joinDate: mess.myJoinDate || '',
+        leaveDate: mess.myLeaveDate || '',
+        role: resolveEffectivePeriodRole(mess.myRole, mess.myIsHelper),
+        count: 1,
+      });
+    }
+    return Array.from(byMessId.values());
+  }, [membershipPeriods, archivedMesses, bi]);
+
   const activePeriod = useMemo(
     () =>
       selectedMess
-        ? membershipPeriods.find(
-            (p) => p.messId === selectedMess.id && p.status === 'active'
-          ) ?? null
+        ? membershipPeriods.find((p) => p.messId === selectedMess.id && p.status === 'active') ??
+          null
         : null,
     [membershipPeriods, selectedMess]
   );
-  const currentEffectiveRole = selectedMess
-    ? resolveEffectivePeriodRole(selectedMess.myRole, selectedMess.myIsHelper)
-    : 'member';
   const currentJoinDate = activePeriod?.joinDate || selectedMess?.myJoinDate || '';
   const myMemberDoc = useMemo(
     () => (user ? members.find((m) => m.uid === user.uid) ?? null : null),
@@ -305,1203 +472,1050 @@ export const MoreTabView: React.FC = () => {
       user
         ? exitRequests.find(
             (r) =>
-              r.memberUid === user.uid &&
-              (r.status === 'pending' || r.status === 'returned')
+              r.memberUid === user.uid && (r.status === 'pending' || r.status === 'returned')
           ) ?? null
         : null,
     [exitRequests, user]
   );
 
+  const currentActiveMess =
+    activeMess ||
+    (selectedMess &&
+    selectedMess.myStatus === 'active' &&
+    !selectedMess.closed &&
+    !selectedMess.deactivated
+      ? selectedMess
+      : null);
+
+  // Build grouped tile definitions (memoized for instant rendering & search)
+  const {
+    quickLinks,
+    managementTiles,
+    accountTiles,
+    communityTiles,
+    serviceTiles,
+    settingsTiles,
+    searchableExtras,
+  } = useMemo(() => {
+    const qLinks: MoreTile[] = [];
+    const mgmt: MoreTile[] = [];
+    const accts: MoreTile[] = [];
+    const comm: MoreTile[] = [];
+    const svcs: MoreTile[] = [];
+    const sets: MoreTile[] = [];
+    const extras: MoreTile[] = [];
+
+    if (selectedMess) {
+      if (selectedMess.myStatus === 'active' && !selectedMess.deactivated) {
+        qLinks.push({
+          id: 'chat',
+          label: t('more.chat'),
+          searchText: 'চ্যাট গ্রুপ chat group message মেসেজ talk',
+          icon: MessageCircle,
+          tone: 'green',
+          badgePulse: !chatUnread.ready,
+          badgeText:
+            chatUnread.ready && chatUnread.unreadCount > 0
+              ? chatUnread.hasMoreThanLimit
+                ? '50+'
+                : String(chatUnread.unreadCount)
+              : undefined,
+          badgeTone: 'orange',
+          onClick: () =>
+            navigate(`/app/chat${messQuery}`, {
+              state: { backTo: `/app/more${messQuery}` },
+            }),
+        });
+      }
+
+      qLinks.push({
+        id: 'notices',
+        label: t('more.notices'),
+        searchText: 'নোটিশ notice announcement ঘোষণা board',
+        icon: Megaphone,
+        tone: 'orange',
+        onClick: () => navigate(`/app/notices${messQuery}`),
+      });
+
+      qLinks.push({
+        id: 'members',
+        label: t('more.members'),
+        searchText: 'সদস্য সদস্যরা members people তালিকা list',
+        icon: Users,
+        tone: 'green',
+        badgeText: activeMemberCount > 0 ? String(activeMemberCount) : undefined,
+        badgeTone: 'green',
+        onClick: () => navigate(`/app/members${messQuery}`),
+      });
+
+      if (selectedMess.myStatus === 'active' && !selectedMess.deactivated) {
+        qLinks.push({
+          id: 'emergency',
+          label: bi('জরুরি', 'Emergency'),
+          searchText: 'জরুরি সাহায্য sos emergency hospital ডাক্তার পুলিশ অসুস্থ ছুটি',
+          icon: Siren,
+          tone: 'red',
+          onClick: () => navigate(`/app/emergency${messQuery}`),
+        });
+      }
+
+      // Group 1: মেস পরিচালনা
+      mgmt.push({
+        id: 'my-dashboard',
+        label: bi('আমার স্ক্রিন', 'My Dashboard'),
+        searchText: 'আমার স্ক্রিন ড্যাশবোর্ড my dashboard balance হিসাব মিল জমা',
+        icon: User,
+        tone: 'green',
+        onClick: () => navigate(`/app/my${messQuery}`),
+      });
+
+      mgmt.push({
+        id: 'rooms',
+        label: t('more.rooms'),
+        searchText: 'রুম সিট room seat bed বিছানা',
+        icon: BedDouble,
+        tone: 'orange',
+        badgeText: rooms.length > 0 ? String(rooms.length) : undefined,
+        badgeTone: 'orange',
+        onClick: () => navigate(`/app/rooms${messQuery}`),
+      });
+
+      mgmt.push({
+        id: 'agreements',
+        label: bi('চুক্তিপত্র', 'Agreements'),
+        searchText: 'ডিজিটাল চুক্তিপত্র চুক্তি agreement pdf নিয়ম ভাড়া terms',
+        icon: FileText,
+        tone: 'green',
+        onClick: () => {
+          const target =
+            !isActiveManager && myMemberDoc
+              ? `/app/members/${myMemberDoc.id}${messQuery}#agreement`
+              : `/app/members${messQuery}`;
+          navigate(target);
+        },
+      });
+
+      if (selectedMess.myStatus === 'active') {
+        mgmt.push({
+          id: 'duty',
+          label: t('more.duty'),
+          searchText: 'ডিউটি রোস্টার duty roster কাজ পালা',
+          icon: ClipboardList,
+          tone: 'green',
+          onClick: () => navigate(`/app/duty${messQuery}`),
+        });
+
+        mgmt.push({
+          id: 'meetings',
+          label: t('more.meetings'),
+          searchText: 'মিটিং সভা meeting schedule সিদ্ধান্ত link',
+          icon: Video,
+          tone: 'green',
+          onClick: () =>
+            navigate(`/app/meetings${messQuery}`, {
+              state: { backTo: `/app/more${messQuery}` },
+            }),
+        });
+      }
+
+      if (!selectedMess.deactivated) {
+        mgmt.push({
+          id: 'polls',
+          label: t('more.polls'),
+          searchText: 'ভোট মতামত নির্বাচন poll survey election',
+          icon: Vote,
+          tone: 'orange',
+          onClick: () =>
+            navigate(`/app/polls${messQuery}`, {
+              state: { backTo: `/app/more${messQuery}` },
+            }),
+        });
+      }
+
+      if (selectedMess.myStatus === 'active' && !selectedMess.deactivated) {
+        mgmt.push({
+          id: 'visitor-log',
+          label: bi('অতিথি লগ', 'Visitor Log'),
+          searchText: 'অতিথি গেস্ট লগ visitor guest মেহমান',
+          icon: UserCheck,
+          tone: 'green',
+          onClick: () => navigate(`/app/visitor-log${messQuery}`),
+        });
+
+        mgmt.push({
+          id: 'complaints',
+          label: bi('অভিযোগ ও মেরামত', 'Complaints'),
+          searchText: 'অভিযোগ মেরামত সমস্যা complaint maintenance repair ticket পানি বিদ্যুৎ',
+          icon: Wrench,
+          tone: 'orange',
+          badgePulse: isManagerOrHelper && !complaintsReady,
+          badgeText:
+            isManagerOrHelper && complaintsReady && openComplaintCount > 0
+              ? String(openComplaintCount)
+              : undefined,
+          badgeTone: 'orange',
+          onClick: () => navigate(`/app/complaints${messQuery}`),
+        });
+      }
+
+      if (selectedMess.myStatus === 'active') {
+        mgmt.push({
+          id: 'menu',
+          label: bi('খাবারের মেনু', 'Food Menu'),
+          searchText: 'খাবারের মেনু রেটিং খাবার menu food rating বিশেষ খাবার',
+          icon: UtensilsCrossed,
+          tone: 'orange',
+          onClick: () =>
+            navigate(`/app/menu${messQuery}`, {
+              state: { backTo: `/app/more${messQuery}` },
+            }),
+        });
+      }
+
+      // Group 2: হিসাব ও রিপোর্ট
+      accts.push({
+        id: 'report',
+        label: t('more.report'),
+        searchText: 'রিপোর্ট মাসিক প্রতিবেদন report pdf summary',
+        icon: FileText,
+        tone: 'orange',
+        onClick: () => navigate(`/app/report${messQuery}`),
+      });
+
+      accts.push({
+        id: 'deposits',
+        label: t('more.deposits'),
+        searchText: 'জমা টাকা ডিপোজিট deposit payment trxid',
+        icon: Wallet,
+        tone: 'green',
+        onClick: () => navigate(`/app/deposits${messQuery}`),
+      });
+
+      accts.push({
+        id: 'fixed-costs',
+        label: t('more.fixedCosts'),
+        searchText: 'ফিক্সড খরচ স্থায়ী ভাড়া ইন্টারনেট গ্যাস fixed cost bill',
+        icon: ReceiptText,
+        tone: 'orange',
+        onClick: () => navigate(`/app/fixed-costs${messQuery}`),
+      });
+
+      accts.push({
+        id: 'utility-meters',
+        label: bi('মিটার বিল ভাগ', 'Meter Split'),
+        searchText: 'মিটার বিল বিদ্যুৎ গ্যাস পানি utility meter reading split',
+        icon: Zap,
+        tone: 'orange',
+        onClick: () => navigate(`/app/utility-meters${messQuery}`),
+      });
+
+      accts.push({
+        id: 'cook-salary',
+        label: bi('বুয়ার বেতন', 'Cook Salary'),
+        searchText: 'বুয়া খালা রান্নার বেতন হাজিরা cook salary attendance advance',
+        icon: ChefHat,
+        tone: 'green',
+        onClick: () => navigate(`/app/cook-salary${messQuery}`),
+      });
+
+      accts.push({
+        id: 'comparison',
+        label: bi('তুলনা', 'Comparison'),
+        searchText: 'তুলনা মাসিক তুলনা comparison chart graph',
+        icon: Scale,
+        tone: 'green',
+        onClick: () => navigate(`/app/comparison${messQuery}`),
+      });
+
+      accts.push({
+        id: 'settle-up',
+        label: bi('মিটমাট ও বাকি', 'Settle-up'),
+        searchText: 'মিটমাট বাকি রিমাইন্ডার পাওনা দেনা settle up due reminder',
+        icon: HandCoins,
+        tone: 'orange',
+        onClick: () => navigate(`/app/settle-up${messQuery}`),
+      });
+    }
+
+    // Group 3: কমিউনিটি ও বাজার
+    comm.push({
+      id: 'feed',
+      label: bi('মেস ফিড', 'Mess Feed'),
+      searchText: 'মেস ফিড পোস্ট টিপস কমিউনিটি feed community tips seat',
+      icon: Compass,
+      tone: 'green',
+      onClick: () => navigate(`/app/feed${messQuery}`),
+    });
+
+    if (selectedMess) {
+      comm.push({
+        id: 'bazar-booking',
+        label: t('more.bazarBooking'),
+        searchText: 'বাজার বুকিং ক্যালেন্ডার bazar booking shopper schedule',
+        icon: CalendarDays,
+        tone: 'orange',
+        onClick: () => navigate(`/app/bazar-booking${messQuery}`),
+      });
+
+      comm.push({
+        id: 'inventory',
+        label: bi('মজুদ ও বাজার', 'Stock & List'),
+        searchText: 'মজুদ বাজার তালিকা রান্নাঘর inventory stock shopping list',
+        icon: Package,
+        tone: 'green',
+        onClick: () =>
+          navigate(`/app/inventory${messQuery}`, {
+            state: { backTo: `/app/more${messQuery}` },
+          }),
+      });
+
+      comm.push({
+        id: 'price-compare',
+        label: bi('বাজারদর তুলনা', 'Price Compare'),
+        searchText: 'বাজারদর দাম তুলনা মার্কেট price compare market',
+        icon: ShoppingBasket,
+        tone: 'orange',
+        onClick: () => navigate(`/app/price-compare${messQuery}`),
+      });
+    }
+
+    comm.push({
+      id: 'find-seat',
+      label: bi('সিট খুঁজুন', 'Find Seat'),
+      searchText: 'সিট খুঁজুন খালি রুম টু-লেট find seat vacant to-let',
+      icon: Search,
+      tone: 'orange',
+      onClick: () => navigate('/find-seat'),
+    });
+
+    if (selectedMess && isActiveManager && !selectedMess.deactivated) {
+      comm.push({
+        id: 'post-to-let',
+        label: bi('সিট খালি পোস্ট', 'Post Seat'),
+        searchText: 'সিট খালি পোস্ট টু-লেট ভাড়া post vacant seat to-let',
+        icon: DoorOpen,
+        tone: 'green',
+        onClick: () => navigate(`/app/to-let${messQuery}`),
+      });
+    }
+
+    // Group 4: সেবা ও সুবিধা
+    if (selectedMess) {
+      svcs.push({
+        id: 'water-wifi-keys',
+        label: bi('পানি, WiFi ও চাবি', 'Water, WiFi & Keys'),
+        searchText: 'পানি মোটর ওয়াইফাই পাসওয়ার্ড চাবি water wifi password keys',
+        icon: Droplets,
+        tone: 'sky',
+        onClick: () => navigate(`/app/water-wifi-keys${messQuery}`),
+      });
+
+      svcs.push({
+        id: 'calendar',
+        label: bi('নামাজ ও ছুটি', 'Prayer & Holidays'),
+        searchText: 'নামাজ ছুটি ক্যালেন্ডার রমজান ঈদ prayer holiday calendar ramadan',
+        icon: CalendarDays,
+        tone: 'green',
+        onClick: () => navigate(`/app/calendar${messQuery}`),
+      });
+    }
+
+    // Group 5: সেটিংস (all settings grouped together at bottom)
+    sets.push({
+      id: 'app-settings',
+      label: t('settings.title'),
+      searchText: 'অ্যাপ সেটিংস ভাষা থিম ডার্ক মোড মোবাইল যাচাই settings language dark mode',
+      icon: SlidersHorizontal,
+      tone: 'slate',
+      iconDot: Boolean(profile?.phoneVerified),
+      onClick: () => navigate(`/app/settings${messQuery}`),
+    });
+
+    if (selectedMess) {
+      sets.push({
+        id: 'meal-settings',
+        label: t('more.mealSettings'),
+        searchText: 'মিল সেটিংস কাটঅফ সময় meal settings cutoff',
+        icon: Settings,
+        tone: 'green',
+        onClick: () => navigate(`/app/meal-settings${messQuery}`),
+      });
+
+      sets.push({
+        id: 'bazar-settings',
+        label: t('more.bazarSettings'),
+        searchText: 'বাজার সেটিংস bazar settings shopper',
+        icon: ShoppingBasket,
+        tone: 'orange',
+        onClick: () => navigate(`/app/bazar-settings${messQuery}`),
+      });
+
+      if (isActiveManager) {
+        sets.push({
+          id: 'edit-mess',
+          label: t('more.editMess'),
+          searchText: 'মেসের তথ্য বদলান নাম এলাকা edit mess name area',
+          icon: Pencil,
+          tone: 'green',
+          disabled: !isOnline,
+          title: !isOnline ? t('common.offlineDisabled') : undefined,
+          onClick: handleOpenEdit,
+        });
+      }
+    }
+
+    // Extra routes reachable via search as well as their dedicated cards below
+    extras.push({
+      id: 'my-history',
+      label: bi('আমার ইতিহাস', 'My History'),
+      searchText: 'আমার ইতিহাস পুরনো মেস টাইমলাইন pdf csv my history archive',
+      icon: History,
+      tone: 'green',
+      onClick: () => navigate('/app/my-history'),
+    });
+
+    if (selectedMess) {
+      extras.push({
+        id: 'month-history',
+        label: t('more.history'),
+        searchText: 'মাসওয়ারি হিসাব ইতিহাস পুরনো মাস history months past',
+        icon: History,
+        tone: 'slate',
+        onClick: () => navigate(`/app/history${messQuery}`),
+      });
+    }
+
+    if (!currentActiveMess) {
+      extras.push({
+        id: 'create-mess',
+        label: t('more.createMess'),
+        searchText: 'নতুন মেস তৈরি create mess new',
+        icon: Plus,
+        tone: 'green',
+        onClick: () => navigate('/app/create-mess'),
+      });
+      extras.push({
+        id: 'join-mess',
+        label: t('more.joinMess'),
+        searchText: 'আমন্ত্রণে যোগ দিন কিউআর join mess invite qr',
+        icon: QrCode,
+        tone: 'orange',
+        onClick: () => navigate('/app/join'),
+      });
+    }
+
+    return {
+      quickLinks: qLinks,
+      managementTiles: mgmt,
+      accountTiles: accts,
+      communityTiles: comm,
+      serviceTiles: svcs,
+      settingsTiles: sets,
+      searchableExtras: extras,
+    };
+  }, [
+    selectedMess,
+    currentActiveMess,
+    messQuery,
+    isActiveManager,
+    isManagerOrHelper,
+    isOnline,
+    myMemberDoc,
+    activeMemberCount,
+    rooms.length,
+    chatUnread.ready,
+    chatUnread.unreadCount,
+    chatUnread.hasMoreThanLimit,
+    complaintsReady,
+    openComplaintCount,
+    profile?.phoneVerified,
+    t,
+    bi,
+    navigate,
+  ]);
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const isSearching = normalizedQuery.length > 0;
+
+  const filteredResults = useMemo(() => {
+    if (!isSearching) return [];
+    const all = [
+      ...quickLinks,
+      ...managementTiles,
+      ...accountTiles,
+      ...communityTiles,
+      ...serviceTiles,
+      ...searchableExtras,
+      ...settingsTiles,
+    ];
+    return all.filter(
+      (item) =>
+        item.label.toLowerCase().includes(normalizedQuery) ||
+        item.searchText.toLowerCase().includes(normalizedQuery)
+    );
+  }, [
+    isSearching,
+    normalizedQuery,
+    quickLinks,
+    managementTiles,
+    accountTiles,
+    communityTiles,
+    serviceTiles,
+    searchableExtras,
+    settingsTiles,
+  ]);
+
+  const roleLabel = selectedMess
+    ? selectedMess.myRole === 'manager'
+      ? t('role.manager')
+      : selectedMess.myIsHelper
+        ? t('role.helper')
+        : t('role.member')
+    : null;
+
+  const quickGridCols =
+    quickLinks.length >= 4
+      ? 'grid-cols-4'
+      : quickLinks.length === 3
+        ? 'grid-cols-3'
+        : 'grid-cols-2';
+
   return (
-    <div className="space-y-6">
-      {/* 0a. Featured Mess Feed Entry (Always accessible for all audiences) */}
-      <section>
-        <button
-          type="button"
-          onClick={() => navigate(`/app/feed${messQuery}`)}
-          className="w-full rounded-2xl bg-gradient-to-r from-[#0B5D3B] to-[#063D27] text-white p-4 sm:p-5 flex items-center justify-between gap-3 text-left shadow-soft hover:opacity-95 transition-opacity cursor-pointer"
-        >
-          <span className="flex items-center gap-3.5 min-w-0">
-            <span className="w-11 h-11 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
-              <Compass className="w-5 h-5 text-[#FDBA74]" />
-            </span>
-            <span className="min-w-0">
-              <span className="flex items-center gap-2">
-                <span className="text-[16px] font-bold leading-snug">
-                  {bi('মেস ফিড', 'Mess Feed')}
-                </span>
-                <span className="rounded-md bg-[#F97316] px-2 py-0.5 text-[10px] font-bold text-white">
-                  {bi('সিট ও টিপস', 'Seats & Tips')}
-                </span>
-              </span>
-              <span className="block text-xs text-white/85 mt-0.5 truncate">
-                {bi(
-                  'খালি সিট/রুম, "সিট খুঁজছি" পোস্ট ও মেস টিপস',
-                  'Vacant seats, looking posts & mess tips'
-                )}
-              </span>
-            </span>
-          </span>
-          <ChevronRight className="w-5 h-5 text-white/85 shrink-0" />
-        </button>
-      </section>
-
-      {/* 0. App Settings (Always accessible even without a mess) */}
-      <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
-        <button
-          type="button"
-          onClick={() => navigate(`/app/settings${messQuery}`)}
-          className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-        >
-          <span className="flex items-center gap-3 min-w-0">
-            <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
-              <SlidersHorizontal className="w-5 h-5" />
-            </span>
-            <span className="flex items-center gap-2 min-w-0">
-              <span className="block text-[15px] font-bold text-[#14201A]">
-                {t('settings.title')}
-              </span>
-              {profile?.phoneVerified && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-[#0B5D3B] text-white px-2 py-0.5 text-[10px] font-bold shrink-0">
-                  <BadgeCheck className="w-3 h-3" />
-                  <span>{bi('মোবাইল যাচাইকৃত', 'Verified')}</span>
-                </span>
-              )}
-            </span>
-          </span>
-          <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-        </button>
-      </section>
-
-      {/* 1. Selected Mess Management Links */}
-      {selectedMess && (
-        <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft divide-y divide-[#E3E9E4] overflow-hidden">
-          <button
-            type="button"
-            onClick={() => navigate(`/app/my${messQuery}`)}
-            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
-                <User className="w-5 h-5" />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-[15px] font-bold text-[#14201A]">
-                  {bi('আমার স্ক্রিন', 'My Dashboard')}
-                </span>
-                <span className="block text-xs font-medium text-[#5B6B62]">
-                  {bi('আমার হিসাব, মিল, বাজার ও জমা', 'My balance, meals, bazar & deposits')}
-                </span>
-              </span>
-            </span>
-            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-          </button>
-
-          {selectedMess.verified && (
-            <div className="px-5 py-2.5 bg-[#EAF4EE]/70 flex items-center gap-2 text-xs text-[#063D27] font-semibold">
-              <BadgeCheck className="w-4 h-4 text-[#0B5D3B] shrink-0" />
-              <span>{bi('অ্যাডমিন যাচাইকৃত মেস (Verified Mess)', 'Admin Verified Mess')}</span>
-            </div>
-          )}
-          {!selectedMess.verified && selectedMess.verifiedReason && isActiveManager && (
-            <div className="px-5 py-2.5 bg-[#FFF7ED] flex items-start gap-2 text-xs text-[#9A3412]">
-              <AlertCircle className="w-4 h-4 text-[#F97316] shrink-0 mt-0.5" />
-              <span>
-                <strong>{bi('মেস যাচাইকৃত ব্যাজ বাতিল:', 'Verified badge revoked:')}</strong>{' '}
-                {selectedMess.verifiedReason}
-              </span>
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={() => {
-              const target =
-                !isActiveManager && myMemberDoc
-                  ? `/app/members/${myMemberDoc.id}${messQuery}#agreement`
-                  : `/app/members${messQuery}`;
-              navigate(target);
-            }}
-            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
-                <FileText className="w-5 h-5" />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-[15px] font-bold text-[#14201A]">
-                  {bi('ডিজিটাল চুক্তিপত্র', 'Digital Agreements')}
-                </span>
-                <span className="block text-xs font-medium text-[#5B6B62]">
-                  {isActiveManager
-                    ? bi('সদস্যদের ভাড়া ও নিয়মের চুক্তি ও PDF', 'Member terms, confirmations & PDF')
-                    : bi('আপনার চুক্তিপত্র দেখুন ও নিশ্চিত করুন', 'Review & confirm your agreement')}
-                </span>
-              </span>
-            </span>
-            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate(`/app/members${messQuery}`)}
-            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
-                <Users className="w-5 h-5" />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-[15px] font-bold text-[#14201A]">
-                  {t('more.members')}
-                </span>
-                <span className="block text-xs font-medium text-[#5B6B62] tabular-nums">
-                  {bi(`সক্রিয় ${activeMemberCount} জন`, `${activeMemberCount} active`)}
-                </span>
-              </span>
-            </span>
-            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate(`/app/rooms${messQuery}`)}
-            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
-                <BedDouble className="w-5 h-5" />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-[15px] font-bold text-[#14201A]">
-                  {t('more.rooms')}
-                </span>
-                {rooms.length > 0 && (
-                  <span className="block text-xs font-medium text-[#5B6B62] tabular-nums">
-                    {bi(`${rooms.length} টি`, `${rooms.length}`)}
-                  </span>
-                )}
-              </span>
-            </span>
-            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate(`/app/notices${messQuery}`)}
-            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
-                <Megaphone className="w-5 h-5" />
-              </span>
-              <span className="block text-[15px] font-bold text-[#14201A]">
-                {t('more.notices')}
-              </span>
-            </span>
-            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-          </button>
-
-          {selectedMess.myStatus === 'active' && !selectedMess.deactivated && (
-            <button
-              type="button"
-              onClick={() =>
-                navigate(`/app/chat${messQuery}`, {
-                  state: { backTo: `/app/more${messQuery}` },
-                })
-              }
-              className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-3 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
-                  <MessageCircle className="w-5 h-5" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-[15px] font-bold text-[#14201A]">
-                    {t('more.chat')}
-                  </span>
-                  <span className="block text-xs font-medium text-[#5B6B62]">
-                    {selectedMess.chatEnabled === false
-                      ? bi('চ্যাট বন্ধ আছে', 'Chat disabled')
-                      : selectedMess.chatManagerOnly
-                        ? bi('শুধু ম্যানেজার লিখবেন', 'Manager-only mode')
-                        : bi('মেস সদস্যদের গ্রুপ চ্যাট', 'Mess group chat')}
-                  </span>
-                </span>
-              </span>
-              <span className="flex items-center gap-2 shrink-0">
-                {!chatUnread.ready ? (
-                  <span className="w-8 h-5 rounded-full bg-[#EAF4EE] animate-pulse" />
-                ) : chatUnread.unreadCount > 0 ? (
-                  <span className="rounded-full bg-[#F97316] text-white px-2.5 py-0.5 text-xs font-bold tabular-nums">
-                    {chatUnread.hasMoreThanLimit ? '50+' : chatUnread.unreadCount}
-                  </span>
-                ) : null}
-                <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-              </span>
-            </button>
-          )}
-
-          {!selectedMess.deactivated && (
-            <button
-              type="button"
-              onClick={() =>
-                navigate(`/app/polls${messQuery}`, {
-                  state: { backTo: `/app/more${messQuery}` },
-                })
-              }
-              className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-3 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
-                  <Vote className="w-5 h-5" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-[15px] font-bold text-[#14201A]">
-                    {t('more.polls')}
-                  </span>
-                  <span className="block text-xs font-medium text-[#5B6B62]">
-                    {bi('ভোট, মতামত ও ম্যানেজার নির্বাচন', 'Polls & manager election')}
-                  </span>
-                </span>
-              </span>
-              <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-            </button>
-          )}
-
-          {selectedMess.myStatus === 'active' && (
-            <button
-              type="button"
-              onClick={() =>
-                navigate(`/app/meetings${messQuery}`, {
-                  state: { backTo: `/app/more${messQuery}` },
-                })
-              }
-              className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-3 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
-                  <Video className="w-5 h-5" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-[15px] font-bold text-[#14201A]">
-                    {t('more.meetings')}
-                  </span>
-                  <span className="block text-xs font-medium text-[#5B6B62]">
-                    {bi('সময়সূচি, যোগ দেওয়ার লিংক ও সিদ্ধান্ত', 'Schedule, join link & minutes')}
-                  </span>
-                </span>
-              </span>
-              <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-            </button>
-          )}
-
-          {selectedMess.myStatus === 'active' && (
-            <button
-              type="button"
-              onClick={() => navigate(`/app/duty${messQuery}`)}
-              className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-3 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
-                  <ClipboardList className="w-5 h-5" />
-                </span>
-                <span className="block text-[15px] font-bold text-[#14201A]">
-                  {t('more.duty')}
-                </span>
-              </span>
-              <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-            </button>
-          )}
-
-          {selectedMess.myStatus === 'active' && (
-            <button
-              type="button"
-              onClick={() =>
-                navigate(`/app/menu${messQuery}`, {
-                  state: { backTo: `/app/more${messQuery}` },
-                })
-              }
-              className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-3 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
-                  <UtensilsCrossed className="w-5 h-5" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-[15px] font-bold text-[#14201A]">
-                    {bi('খাবারের মেনু ও রেটিং', 'Menu & Food Ratings')}
-                  </span>
-                  <span className="block text-xs font-medium text-[#5B6B62]">
-                    {bi(
-                      'সাপ্তাহিক মেনু, বিশেষ খাবার ও গোপন রেটিং',
-                      'Weekly menu, special meals & anonymous ratings'
+    <div className="space-y-5 pb-4">
+      {/* 1. Compact Profile / Active Mess Hero Card */}
+      <section className="rounded-2xl bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white p-4 shadow-soft overflow-hidden">
+        {selectedMess ? (
+          <div className="space-y-2.5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+                  <Home className="w-5 h-5 text-white" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h1 className="text-[17px] font-bold leading-snug truncate max-w-[200px] sm:max-w-[340px]">
+                      {selectedMess.name}
+                    </h1>
+                    {selectedMess.verified && (
+                      <span
+                        title={bi('অ্যাডমিন যাচাইকৃত মেস', 'Admin Verified Mess')}
+                        className="inline-flex items-center gap-0.5 rounded-md bg-white/20 px-1.5 py-0.5 text-[10px] font-bold text-[#BBF7D0] shrink-0"
+                      >
+                        <BadgeCheck className="w-3 h-3" />
+                        <span>{bi('যাচাইকৃত', 'Verified')}</span>
+                      </span>
                     )}
-                  </span>
-                </span>
-              </span>
-              <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => navigate(`/app/bazar-booking${messQuery}`)}
-            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
-                <CalendarDays className="w-5 h-5" />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-[15px] font-bold text-[#14201A]">
-                  {t('more.bazarBooking')}
-                </span>
-                <span className="block text-xs font-medium text-[#5B6B62]">
-                  {bi('ক্যালেন্ডার ও আগাম বুকিং', 'Calendar & upcoming shoppers')}
-                </span>
-              </span>
-            </span>
-            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              navigate(`/app/inventory${messQuery}`, {
-                state: { backTo: `/app/more${messQuery}` },
-              })
-            }
-            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
-                <Package className="w-5 h-5" />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-[15px] font-bold text-[#14201A]">
-                  {bi('মজুদ ও বাজার তালিকা', 'Kitchen Stock & Shopping List')}
-                </span>
-                <span className="block text-xs font-medium text-[#5B6B62]">
-                  {bi(
-                    'রান্নাঘরের মজুদ, কম হলে সতর্কতা ও বাজারের লিস্ট',
-                    'Pantry stock, low-stock alerts & smart shopping list'
-                  )}
-                </span>
-              </span>
-            </span>
-            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-          </button>
-
-          {isActiveManager && !selectedMess.deactivated && (
-            <button
-              type="button"
-              onClick={() => navigate(`/app/to-let${messQuery}`)}
-              className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-3 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
-                  <DoorOpen className="w-5 h-5" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-[15px] font-bold text-[#14201A]">
-                    {bi('সিট খালি পোস্ট', 'Post Vacant Seat')}
-                  </span>
-                  <span className="block text-xs font-medium text-[#5B6B62]">
-                    {bi(
-                      'ফ্রি To-Let পোস্ট দিন ও জিজ্ঞাসার উত্তর দিন',
-                      'Publish free To-Let posts & reply to enquiries'
-                    )}
-                  </span>
-                </span>
-              </span>
-              <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => navigate('/find-seat')}
-            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
-                <Search className="w-5 h-5" />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-[15px] font-bold text-[#14201A]">
-                  {bi('সিট খুঁজুন', 'Find a Seat')}
-                </span>
-                <span className="block text-xs font-medium text-[#5B6B62]">
-                  {bi(
-                    'এলাকা ও ভাড়া অনুযায়ী খালি মেস সিট/রুম খুঁজুন',
-                    'Browse vacant mess seats & rooms by area and rent'
-                  )}
-                </span>
-              </span>
-            </span>
-            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-          </button>
-
-          {selectedMess.myStatus === 'active' && !selectedMess.deactivated && (
-            <button
-              type="button"
-              onClick={() => navigate(`/app/complaints${messQuery}`)}
-              className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-3 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
-                  <Wrench className="w-5 h-5" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-[15px] font-bold text-[#14201A]">
-                    {bi('অভিযোগ ও মেরামত', 'Complaints & Maintenance')}
-                  </span>
-                  <span className="block text-xs font-medium text-[#5B6B62]">
-                    {bi(
-                      'পানি, বিদ্যুৎ, ওয়াইফাই সমস্যা ও মেরামত খরচ',
-                      'Water, power, WiFi tickets & repair costs'
-                    )}
-                  </span>
-                </span>
-              </span>
-              <span className="flex items-center gap-2 shrink-0">
-                {isManagerOrHelper &&
-                  (!complaintsReady ? (
-                    <span className="w-8 h-5 rounded-full bg-[#FFF7ED] animate-pulse" />
-                  ) : openComplaintCount > 0 ? (
-                    <span className="rounded-full bg-[#F97316] text-white px-2.5 py-0.5 text-xs font-bold tabular-nums">
-                      {openComplaintCount}
-                    </span>
-                  ) : null)}
-                <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-              </span>
-            </button>
-          )}
-
-          {selectedMess.myStatus === 'active' && !selectedMess.deactivated && (
-            <button
-              type="button"
-              onClick={() => navigate(`/app/emergency${messQuery}`)}
-              className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-3 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-[#FEF2F2] text-[#DC2626] flex items-center justify-center shrink-0">
-                  <Siren className="w-5 h-5" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-[15px] font-bold text-[#14201A]">
-                    {bi('জরুরি সাহায্য ও তথ্য', 'Emergency Help & Contacts')}
-                  </span>
-                  <span className="block text-xs font-medium text-[#5B6B62]">
-                    {bi(
-                      'SOS সতর্কবার্তা, জরুরি যোগাযোগ, অসুস্থ ছুটি ও হাসপাতাল নম্বর',
-                      'SOS alert, emergency contacts, sick leave & hospital numbers'
-                    )}
-                  </span>
-                </span>
-              </span>
-              <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-            </button>
-          )}
-
-          {selectedMess.myStatus === 'active' && !selectedMess.deactivated && (
-            <button
-              type="button"
-              onClick={() => navigate(`/app/visitor-log${messQuery}`)}
-              className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-3 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
-                  <UserCheck className="w-5 h-5" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-[15px] font-bold text-[#14201A]">
-                    {bi('অতিথি লগ', 'Visitor Log')}
-                  </span>
-                  <span className="block text-xs font-medium text-[#5B6B62]">
-                    {bi(
-                      'অতিথির প্রবেশ-বিদায় ও অতিথি মিল যোগ',
-                      'Guest check-in/out & quick guest meal link'
-                    )}
-                  </span>
-                </span>
-              </span>
-              <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => navigate(`/app/deposits${messQuery}`)}
-            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
-                <Wallet className="w-5 h-5" />
-              </span>
-              <span className="block text-[15px] font-bold text-[#14201A]">
-                {t('more.deposits')}
-              </span>
-            </span>
-            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate(`/app/fixed-costs${messQuery}`)}
-            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
-                <ReceiptText className="w-5 h-5" />
-              </span>
-              <span className="block text-[15px] font-bold text-[#14201A]">
-                {t('more.fixedCosts')}
-              </span>
-            </span>
-            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate(`/app/utility-meters${messQuery}`)}
-            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
-                <Zap className="w-5 h-5" />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-[15px] font-bold text-[#14201A]">
-                  {bi('মিটার বিল ভাগ', 'Utility Meter Split')}
-                </span>
-                <span className="block text-xs font-medium text-[#5B6B62]">
-                  {bi(
-                    'বিদ্যুৎ, গ্যাস, পানি মিটার রিডিং ও বিল ভাগ',
-                    'Electricity, gas & water meter bill split'
-                  )}
-                </span>
-              </span>
-            </span>
-            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate(`/app/cook-salary${messQuery}`)}
-            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
-                <ChefHat className="w-5 h-5" />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-[15px] font-bold text-[#14201A]">
-                  {bi('বুয়ার বেতন ও হাজিরা', 'Cook Salary & Attendance')}
-                </span>
-                <span className="block text-xs font-medium text-[#5B6B62]">
-                  {bi(
-                    'দৈনিক হাজিরা, অগ্রিম, কর্তন ও বেতন হিসাব ভাগ',
-                    'Daily attendance, advances, deduction & salary split'
-                  )}
-                </span>
-              </span>
-            </span>
-            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate(`/app/water-wifi-keys${messQuery}`)}
-            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#E0F2FE] text-[#0369A1] flex items-center justify-center shrink-0">
-                <Droplets className="w-5 h-5" />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-[15px] font-bold text-[#14201A]">
-                  {bi('পানি, WiFi ও চাবি', 'Water, WiFi & Keys')}
-                </span>
-                <span className="block text-xs font-medium text-[#5B6B62]">
-                  {bi(
-                    'মোটর ডিউটি, WiFi বিল ও পাসওয়ার্ড, চাবি হস্তান্তর',
-                    'Motor duty, WiFi password & bill, key handover'
-                  )}
-                </span>
-              </span>
-            </span>
-            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate(`/app/price-compare${messQuery}`)}
-            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
-                <ShoppingBasket className="w-5 h-5" />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-[15px] font-bold text-[#14201A]">
-                  {bi('বাজারদর তুলনা', 'Bazar Price Comparison')}
-                </span>
-                <span className="block text-xs font-medium text-[#5B6B62]">
-                  {bi(
-                    'এলাকার পণ্যের সর্বশেষ ও গড় দাম (পরিচয় গোপন)',
-                    'Area latest & average prices (anonymous)'
-                  )}
-                </span>
-              </span>
-            </span>
-            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate(`/app/calendar${messQuery}`)}
-            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
-                <CalendarDays className="w-5 h-5" />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-[15px] font-bold text-[#14201A]">
-                  {bi('নামাজ ও ছুটির ক্যালেন্ডার', 'Prayer & Holiday Calendar')}
-                </span>
-                <span className="block text-xs font-medium text-[#5B6B62]">
-                  {bi(
-                    'নামাজের সময়, সরকারি/ঈদ ছুটি, মেস বন্ধ ও রমজান মোড',
-                    'Prayer times, BD holidays, mess closures & Ramadan'
-                  )}
-                </span>
-              </span>
-            </span>
-            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate(`/app/meal-settings${messQuery}`)}
-            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
-                <Settings className="w-5 h-5" />
-              </span>
-              <span className="block text-[15px] font-bold text-[#14201A]">
-                {t('more.mealSettings')}
-              </span>
-            </span>
-            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate(`/app/bazar-settings${messQuery}`)}
-            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
-                <ShoppingBasket className="w-5 h-5" />
-              </span>
-              <span className="block text-[15px] font-bold text-[#14201A]">
-                {t('more.bazarSettings')}
-              </span>
-            </span>
-            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate(`/app/report${messQuery}`)}
-            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
-                <FileText className="w-5 h-5" />
-              </span>
-              <span className="block text-[15px] font-bold text-[#14201A]">
-                {t('more.report')}
-              </span>
-            </span>
-            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate(`/app/history${messQuery}`)}
-            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
-                <History className="w-5 h-5" />
-              </span>
-              <span className="block text-[15px] font-bold text-[#14201A]">
-                {t('more.history')}
-              </span>
-            </span>
-            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate(`/app/comparison${messQuery}`)}
-            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
-                <Scale className="w-5 h-5" />
-              </span>
-              <span className="block text-[15px] font-bold text-[#14201A]">
-                {bi('তুলনা', 'Comparison')}
-              </span>
-            </span>
-            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate(`/app/settle-up${messQuery}`)}
-            className="w-full min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
-                <HandCoins className="w-5 h-5" />
-              </span>
-              <span className="block text-[15px] font-bold text-[#14201A]">
-                {bi('মিটমাট ও বাকি রিমাইন্ডার', 'Settle-up & due reminders')}
-              </span>
-            </span>
-            <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-          </button>
-        </section>
-      )}
-
-      {/* 2. আমার মেস Section */}
-      {messes.length > 0 && (
-        <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#E3E9E4] flex items-center justify-between">
-            <h2 className="text-base sm:text-lg font-bold text-[#14201A]">
-              {t('more.myMesses')}
-            </h2>
-            <span className="text-xs font-semibold text-[#5B6B62] tabular-nums">
-              {bi(`${messes.length} টি`, `${messes.length}`)}
-            </span>
-          </div>
-
-          <div className="divide-y divide-[#E3E9E4]">
-            {messes.map((mess) => {
-              const isSelected = selectedMess?.id === mess.id;
-              const isManager = mess.myRole === 'manager';
-              const isLeft = mess.myStatus === 'left';
-              const count = isSelected ? activeMemberCount : mess.memberCount;
-
-              return (
-                <button
-                  key={mess.id}
-                  type="button"
-                  onClick={() => void handleSwitchMess(mess.id, mess.name)}
-                  className={`w-full px-5 py-4 text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
-                    isSelected ? 'bg-[#EAF4EE]/60' : 'hover:bg-[#F7F8F5]'
-                  }`}
-                >
-                  <div className="min-w-0 flex items-center gap-3">
-                    <div
-                      className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                        isSelected
-                          ? 'bg-[#0B5D3B] text-white'
-                          : 'bg-[#F7F8F5] text-[#0B5D3B] border border-[#E3E9E4]'
-                      }`}
-                    >
-                      <Home className="w-5 h-5" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-base font-bold text-[#14201A] truncate">
-                          {mess.name}
-                        </span>
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                            isManager
-                              ? 'bg-[#FFF7ED] text-[#F97316] border border-[#F97316]/25'
-                              : 'bg-[#F7F8F5] text-[#5B6B62] border border-[#E3E9E4]'
-                          }`}
-                        >
-                          {isManager ? t('role.manager') : t('role.member')}
-                        </span>
-                        {!isManager && mess.myIsHelper && !isLeft && (
-                          <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] border border-[#0B5D3B]/20 px-2.5 py-0.5 text-[11px] font-semibold">
-                            {t('role.helper')}
-                          </span>
-                        )}
-                        {isLeft && (
-                          <span className="rounded-full bg-[#F1F5F2] text-[#5B6B62] px-2.5 py-0.5 text-[11px] font-semibold">
-                            {bi('ছেড়ে গেছেন', 'Left')}
-                          </span>
-                        )}
-                      </div>
-                      <div className="mt-0.5 text-xs sm:text-sm text-[#5B6B62] tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                        <span>{bi(`সদস্য: ${count} জন`, `Members: ${count}`)}</span>
-                        {mess.myJoinDate && (
-                          <span>
-                            • {bi('যোগ:', 'Joined:')} {formatDisplayDate(mess.myJoinDate, lang)}
-                          </span>
-                        )}
-                      </div>
-                    </div>
                   </div>
-
-                  {isSelected && (
-                    <span
-                      aria-label={bi('নির্বাচিত মেস', 'Selected mess')}
-                      className="w-7 h-7 rounded-full bg-[#0B5D3B] text-white flex items-center justify-center shrink-0"
-                    >
-                      <Check className="w-4 h-4" strokeWidth={2.5} />
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* 2a. Pending Member Exit Requests Inbox (Manager only) */}
-      {selectedMess && isActiveManager && user && (
-        <ExitRequestsInboxCard
-          mess={selectedMess}
-          members={members}
-          rooms={rooms}
-          requests={exitRequests}
-          managerUid={user.uid}
-          managerName={profile?.name || user.displayName || bi('ম্যানেজার', 'Manager')}
-          onUpdated={() => {
-            void refreshMembers(selectedMess.id);
-            void refreshMesses(selectedMess.id);
-          }}
-        />
-      )}
-
-      {/* 2b. Current Membership, Personal History & Past Messes Archive (Prompt 33 & 34) */}
-      <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#E3E9E4] flex items-center justify-between gap-2">
-            <h2 className="text-base sm:text-lg font-bold text-[#14201A]">
-              {bi('সদস্যপদ ও পূর্বের মেস', 'Membership & Past Messes')}
-            </h2>
-            {pastPeriods.length > 0 && (
-              <span className="text-xs font-semibold text-[#5B6B62] tabular-nums">
-                {bi(`পূর্বের ${pastPeriods.length} টি`, `${pastPeriods.length} past`)}
-              </span>
-            )}
-          </div>
-
-          {selectedMess && (
-            <div className="px-5 py-4 bg-[#EAF4EE]/45 border-b border-[#E3E9E4] flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-[#0B5D3B]">
-                  {selectedMess.myStatus === 'active'
-                    ? bi('বর্তমান মেস', 'Current mess')
-                    : bi('আর্কাইভ মেস (শুধু দেখা যাবে)', 'Archived mess (read-only)')}
-                </div>
-                <div className="mt-0.5 text-base font-bold text-[#14201A] break-words">
-                  {selectedMess.name}
-                </div>
-                <div className="mt-1 text-xs text-[#5B6B62] tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                  {currentJoinDate && (
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-white/85 tabular-nums">
+                    {roleLabel && (
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                          selectedMess.myRole === 'manager'
+                            ? 'bg-[#F97316] text-white'
+                            : 'bg-white/15 text-white'
+                        }`}
+                      >
+                        {roleLabel}
+                      </span>
+                    )}
                     <span>
-                      {bi('যোগদান:', 'Joined:')} {formatDisplayDate(currentJoinDate, lang)}
+                      {bi(`${activeMemberCount} জন সদস্য`, `${activeMemberCount} members`)}
                     </span>
-                  )}
-                  {selectedMess.myStatus === 'left' && selectedMess.myLeaveDate && (
-                    <span>
-                      • {bi('বিদায়:', 'Left:')} {formatDisplayDate(selectedMess.myLeaveDate, lang)}
-                    </span>
-                  )}
+                    {currentJoinDate && (
+                      <span className="text-white/75">
+                        • {bi('যোগ:', 'Joined:')} {formatDisplayDate(currentJoinDate, lang)}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
-              <span
-                className={`rounded-full px-3 py-1 text-xs font-bold shrink-0 ${
-                  currentEffectiveRole === 'manager'
-                    ? 'bg-[#FFF7ED] text-[#C2410C] border border-[#F97316]/30'
-                    : currentEffectiveRole === 'co-manager'
-                      ? 'bg-[#EAF4EE] text-[#0B5D3B] border border-[#0B5D3B]/25'
-                      : 'bg-white text-[#5B6B62] border border-[#E3E9E4]'
-                }`}
+
+              {selectedMess.myStatus === 'active' && (
+                <span className="rounded-md bg-white/15 border border-white/20 px-2 py-0.5 text-[10px] font-bold text-[#D1FAE5] shrink-0">
+                  {bi('সক্রিয়', 'Active')}
+                </span>
+              )}
+            </div>
+
+            {!selectedMess.verified && selectedMess.verifiedReason && isActiveManager && (
+              <div className="rounded-xl bg-[#FFF7ED] text-[#9A3412] px-3 py-2 flex items-start gap-2 text-xs">
+                <AlertCircle className="w-4 h-4 text-[#F97316] shrink-0 mt-0.5" />
+                <span>
+                  <strong>{bi('যাচাইকৃত ব্যাজ বাতিল:', 'Verified badge revoked:')}</strong>{' '}
+                  {selectedMess.verifiedReason}
+                </span>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+              <User className="w-5 h-5 text-white" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <h1 className="text-[17px] font-bold leading-snug truncate">
+                  {profile?.name || user?.displayName || bi('আমার অ্যাকাউন্ট', 'My Account')}
+                </h1>
+                {profile?.phoneVerified && (
+                  <BadgeCheck className="w-4 h-4 text-[#BBF7D0] shrink-0" />
+                )}
+              </div>
+              <p className="text-xs text-white/80 mt-0.5">
+                {bi('বর্তমানে কোনো সক্রিয় মেস নেই', 'No active mess right now')}
+              </p>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* 2. Instant Search Box */}
+      <div className="relative">
+        <Search className="w-4 h-4 text-[#5B6B62] dark:text-[#8DA297] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          type="search"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder={bi('খুঁজুন... (যেমন: রিপোর্ট, WiFi, বাজার)', 'Search... (e.g. Report, WiFi, Bazar)')}
+          aria-label={bi('অপশন খুঁজুন', 'Search options')}
+          className="w-full min-h-[46px] pl-10 pr-10 rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] text-[14px] text-[#14201A] dark:text-[#F0F5F2] placeholder:text-[#7A8A81] dark:placeholder:text-[#6E8278] focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15 shadow-[0_1px_2px_rgba(11,93,59,0.03)]"
+        />
+        {isSearching && (
+          <button
+            type="button"
+            onClick={() => setSearchQuery('')}
+            aria-label={bi('সার্চ মুছুন', 'Clear search')}
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full hover:bg-[#EAF4EE] dark:hover:bg-[#1D3027] text-[#5B6B62] dark:text-[#9CB0A5] flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+
+      {/* Filtered Search Results View */}
+      {isSearching ? (
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-[13px] font-bold text-[#45564D] dark:text-[#A3B8AD]">
+              {bi('খুঁজে পাওয়া অপশন', 'Search results')}
+            </h2>
+            <span className="text-[11px] font-semibold text-[#5B6B62] dark:text-[#8DA297] tabular-nums">
+              {filteredResults.length}
+            </span>
+          </div>
+          {filteredResults.length > 0 ? (
+            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+              {filteredResults.map((tile) => (
+                <TileButton key={`search-${tile.id}`} tile={tile} />
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] p-6 text-center space-y-2.5">
+              <p className="text-sm font-semibold text-[#45564D] dark:text-[#CBD5CE]">
+                {bi('কোনো অপশন পাওয়া যায়নি', 'No matching option found')}
+              </p>
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="min-h-[38px] px-4 rounded-xl bg-[#EAF4EE] dark:bg-[#173025] text-[#0B5D3B] dark:text-[#6EE7B7] text-xs font-bold cursor-pointer"
               >
-                {getMembershipRoleLabel(currentEffectiveRole, lang)}
-              </span>
+                {bi('সব অপশন দেখুন', 'Show all options')}
+              </button>
             </div>
           )}
+        </section>
+      ) : (
+        <>
+          {/* 3. Top Quick-Link Row (চ্যাট, নোটিশ, সদস্য, জরুরি) */}
+          {quickLinks.length > 0 && (
+            <section aria-label={bi('দ্রুত লিংক', 'Quick links')}>
+              <div className={`grid ${quickGridCols} gap-2`}>
+                {quickLinks.map((tile) => {
+                  const Icon = tile.icon;
+                  return (
+                    <button
+                      key={tile.id}
+                      type="button"
+                      onClick={tile.onClick}
+                      className={`relative min-h-[76px] rounded-2xl border p-2 flex flex-col items-center justify-center gap-1.5 text-center shadow-[0_1px_2px_rgba(11,93,59,0.04)] active:scale-[0.97] transition-all cursor-pointer ${
+                        QUICK_TONE_CLASSES[tile.tone]
+                      }`}
+                    >
+                      {tile.badgePulse ? (
+                        <span
+                          aria-hidden="true"
+                          className="absolute top-1.5 right-1.5 w-4 h-3.5 rounded-full bg-[#EAF4EE] dark:bg-[#1C3328] animate-pulse"
+                        />
+                      ) : tile.badgeText ? (
+                        <span
+                          className={`absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold leading-none inline-flex items-center justify-center tabular-nums ${
+                            BADGE_CLASSES[tile.badgeTone ?? 'orange']
+                          }`}
+                        >
+                          {tile.badgeText}
+                        </span>
+                      ) : null}
+                      <span
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                          TONE_CLASSES[tile.tone]
+                        }`}
+                      >
+                        <Icon className="w-[18px] h-[18px]" />
+                      </span>
+                      <span className="text-[12px] font-bold text-[#14201A] dark:text-[#EDF4F0] leading-tight line-clamp-1">
+                        {tile.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
-          {pastPeriods.length > 0 ? (
-            <div className="divide-y divide-[#E3E9E4]">
-              {pastPeriods.map((period) => {
-                const matchingArchived = archivedMesses.find((m) => m.id === period.messId);
-                return (
+          {/* 4. Grouped Icon-Grid Sections */}
+          <GroupSection
+            title={bi('মেস পরিচালনা', 'Mess Management')}
+            tiles={managementTiles}
+          />
+
+          <GroupSection
+            title={bi('হিসাব ও রিপোর্ট', 'Accounts & Reports')}
+            tiles={accountTiles}
+          />
+
+          <GroupSection
+            title={bi('কমিউনিটি ও বাজার', 'Community & Market')}
+            tiles={communityTiles}
+          />
+
+          <GroupSection
+            title={bi('সেবা ও সুবিধা', 'Services & Utilities')}
+            tiles={serviceTiles}
+          />
+
+          {/* Manager-only Pending Member Exit Requests Inbox */}
+          {selectedMess && isActiveManager && user && (
+            <ExitRequestsInboxCard
+              mess={selectedMess}
+              members={members}
+              rooms={rooms}
+              requests={exitRequests}
+              managerUid={user.uid}
+              managerName={profile?.name || user.displayName || bi('ম্যানেজার', 'Manager')}
+              onUpdated={() => {
+                void refreshMembers(selectedMess.id);
+                void refreshMesses(selectedMess.id);
+              }}
+            />
+          )}
+
+          {/* 5. Merged History & Read-Only Previous Messes (Prompt 51) */}
+          <section className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] shadow-soft overflow-hidden">
+            <div className="px-4 py-3.5 border-b border-[#E3E9E4] dark:border-[#24372D] flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-[14px] font-bold text-[#14201A] dark:text-[#F0F5F2]">
+                  {bi('আমার ইতিহাস ও পুরনো মেস', 'My History & Past Messes')}
+                </h2>
+                <p className="text-[11px] font-medium text-[#5B6B62] dark:text-[#9CB0A5]">
+                  {bi('পুরনো মেস — শুধু ইতিহাস দেখা যাবে', 'Old mess — read-only history')}
+                </p>
+              </div>
+              {groupedPastMesses.length > 0 && (
+                <span className="rounded-md bg-[#F1F5F2] dark:bg-[#1C2D24] px-2 py-0.5 text-[11px] font-bold text-[#45564D] dark:text-[#A3B8AD] tabular-nums">
+                  {bi(
+                    `পূর্বের ${groupedPastMesses.length} টি`,
+                    `${groupedPastMesses.length} past`
+                  )}
+                </span>
+              )}
+            </div>
+
+            {groupedPastMesses.length > 0 ? (
+              <div className="divide-y divide-[#E3E9E4] dark:divide-[#24372D]">
+                {groupedPastMesses.map((item) => (
                   <div
-                    key={period.id}
-                    className="px-5 py-3.5 flex items-center justify-between gap-3"
+                    key={item.messId}
+                    className="px-4 py-3 flex items-center justify-between gap-3"
                   >
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-sm font-bold text-[#14201A] truncate">
-                          {period.messName || matchingArchived?.name || bi('পূর্বের মেস', 'Past mess')}
+                        <span className="text-[13px] font-bold text-[#14201A] dark:text-[#F0F5F2] truncate">
+                          {item.messName}
                         </span>
-                        <span className="rounded-full bg-[#F1F5F2] text-[#5B6B62] px-2 py-0.5 text-[11px] font-semibold">
-                          {bi('আর্কাইভ', 'Read-only')}
+                        <span className="rounded-md bg-[#F1F5F2] dark:bg-[#1C2D24] text-[#5B6B62] dark:text-[#9CB0A5] px-1.5 py-0.5 text-[10px] font-semibold">
+                          {bi('শুধু ইতিহাস', 'History only')}
                         </span>
+                        {item.count > 1 && (
+                          <span className="rounded-md bg-[#EAF4EE] dark:bg-[#173025] text-[#0B5D3B] dark:text-[#6EE7B7] px-1.5 py-0.5 text-[10px] font-bold tabular-nums">
+                            {bi(`${item.count} মেয়াদ`, `${item.count} stays`)}
+                          </span>
+                        )}
                       </div>
-                      <div className="mt-0.5 text-xs text-[#5B6B62] tabular-nums">
-                        {formatDisplayDate(period.joinDate, lang)} —{' '}
-                        {period.leaveDate
-                          ? formatDisplayDate(period.leaveDate, lang)
-                          : bi('আগে', 'Earlier')}{' '}
-                        • {getMembershipRoleLabel(period.role, lang)}
+                      <div className="mt-0.5 text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] tabular-nums">
+                        {item.joinDate ? formatDisplayDate(item.joinDate, lang) : '—'} —{' '}
+                        {item.leaveDate ? formatDisplayDate(item.leaveDate, lang) : bi('আগে', 'Earlier')}{' '}
+                        • {getMembershipRoleLabel(item.role, lang)}
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() =>
-                        navigate(`/app/archive/${period.messId}?period=${period.id}`)
+                        navigate(
+                          item.periodId
+                            ? `/app/archive/${item.messId}?period=${item.periodId}`
+                            : `/app/archive/${item.messId}`
+                        )
                       }
-                      className="min-h-[38px] px-3 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-xs font-semibold text-[#0B5D3B] shrink-0 cursor-pointer"
+                      className="min-h-[36px] px-3 rounded-xl border border-[#E3E9E4] dark:border-[#24372D] hover:bg-[#EAF4EE] dark:hover:bg-[#172B21] text-[11px] font-bold text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0 cursor-pointer"
                     >
-                      {bi('আর্কাইভ', 'Archive')}
+                      {bi('ইতিহাস দেখুন', 'View')}
                     </button>
                   </div>
-                );
-              })}
-            </div>
-          ) : archivedMesses.length > 0 ? (
-            <div className="divide-y divide-[#E3E9E4]">
-              {archivedMesses.map((mess) => (
-                <div
-                  key={mess.id}
-                  className="px-5 py-3.5 flex items-center justify-between gap-3"
+                ))}
+              </div>
+            ) : (
+              <div className="px-4 py-3 text-xs text-[#5B6B62] dark:text-[#9CB0A5]">
+                {bi('পুরনো কোনো মেসের ইতিহাস নেই।', 'No past mess history yet.')}
+              </div>
+            )}
+
+            {groupedPastMesses.length > 0 && (
+              <div className="px-4 py-2 bg-[#F7F8F5] dark:bg-[#0D1612] border-t border-[#E3E9E4] dark:border-[#24372D] text-[11px] text-[#5B6B62] dark:text-[#9CB0A5]">
+                {bi(
+                  'পুরনো মেসে সরাসরি ফিরে যাওয়া যাবে না। পুনরায় যোগ দিতে বর্তমান মেস থেকে বিদায় নিয়ে ম্যানেজারের QR কোড বা ইনভাইট লিংকের মাধ্যমে অনুমোদনসহ আবেদন করতে হবে।',
+                  'You cannot switch back into an old mess. To rejoin, exit your current mess first and apply again using the manager’s QR code or invite link with approval.'
+                )}
+              </div>
+            )}
+
+            {/* Merged Personal History & Mess Monthly History links */}
+            <div
+              className={`border-t border-[#E3E9E4] dark:border-[#24372D] grid ${
+                selectedMess ? 'grid-cols-2 divide-x divide-[#E3E9E4] dark:divide-[#24372D]' : 'grid-cols-1'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => navigate('/app/my-history')}
+                className="min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[#F7F8F5] dark:hover:bg-[#192821] transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <span className="w-8 h-8 rounded-xl bg-[#EAF4EE] dark:bg-[#173025] text-[#0B5D3B] dark:text-[#6EE7B7] flex items-center justify-center shrink-0">
+                    <History className="w-4 h-4" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-[12px] font-bold text-[#14201A] dark:text-[#F0F5F2] leading-tight truncate">
+                      {bi('আমার ইতিহাস', 'My History')}
+                    </span>
+                    <span className="block text-[10px] text-[#5B6B62] dark:text-[#9CB0A5] truncate">
+                      {bi('টাইমলাইন ও PDF', 'Timeline & PDF')}
+                    </span>
+                  </span>
+                </span>
+                <ChevronRight className="w-4 h-4 text-[#5B6B62] dark:text-[#8DA297] shrink-0" />
+              </button>
+
+              {selectedMess && (
+                <button
+                  type="button"
+                  onClick={() => navigate(`/app/history${messQuery}`)}
+                  className="min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[#F7F8F5] dark:hover:bg-[#192821] transition-colors cursor-pointer"
                 >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-sm font-bold text-[#14201A] truncate">
-                        {mess.name}
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span className="w-8 h-8 rounded-xl bg-[#F1F5F2] dark:bg-[#1E2C25] text-[#475569] dark:text-[#CBD5E1] flex items-center justify-center shrink-0">
+                      <CalendarDays className="w-4 h-4" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-[12px] font-bold text-[#14201A] dark:text-[#F0F5F2] leading-tight truncate">
+                        {bi('হিসাব ইতিহাস', 'Month History')}
                       </span>
-                      <span className="rounded-full bg-[#F1F5F2] text-[#5B6B62] px-2 py-0.5 text-[11px] font-semibold">
-                        {bi('আর্কাইভ', 'Read-only')}
+                      <span className="block text-[10px] text-[#5B6B62] dark:text-[#9CB0A5] truncate">
+                        {bi('মাসওয়ারি রিপোর্ট', 'Past months')}
                       </span>
-                    </div>
-                    <div className="mt-0.5 text-xs text-[#5B6B62] tabular-nums">
-                      {mess.myJoinDate ? formatDisplayDate(mess.myJoinDate, lang) : '—'} —{' '}
-                      {mess.myLeaveDate ? formatDisplayDate(mess.myLeaveDate, lang) : bi('বিদায়', 'Left')}{' '}
-                      •{' '}
-                      {getMembershipRoleLabel(
-                        resolveEffectivePeriodRole(mess.myRole, mess.myIsHelper),
-                        lang
-                      )}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/app/archive/${mess.id}`)}
-                    className="min-h-[38px] px-3 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-xs font-semibold text-[#0B5D3B] shrink-0 cursor-pointer"
-                  >
-                    {bi('আর্কাইভ', 'Archive')}
-                  </button>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="px-5 py-3.5 text-xs text-[#5B6B62]">
-              {bi(
-                'পূর্বের কোনো মেসের ইতিহাস নেই।',
-                'No past mess history yet.'
+                    </span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-[#5B6B62] dark:text-[#8DA297] shrink-0" />
+                </button>
               )}
             </div>
-          )}
+          </section>
 
-          {/* Personal History (আমার ইতিহাস) & Leave Mess (বিদায় নিন) actions */}
-          <div className="border-t border-[#E3E9E4] divide-y divide-[#E3E9E4]">
-            <button
-              type="button"
-              onClick={() => navigate('/app/my-history')}
-              className="w-full min-h-[56px] px-5 py-3 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-3 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
-                  <History className="w-5 h-5" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-[15px] font-bold text-[#14201A]">
-                    {bi('আমার ইতিহাস', 'My History')}
-                  </span>
-                  <span className="block text-xs font-medium text-[#5B6B62]">
+          {/* 6. Create Mess + Join Mess (ONLY when NOT active in any mess — Prompt 52) */}
+          {(() => {
+            if (currentActiveMess) {
+              const isCurrentMgr = currentActiveMess.myRole === 'manager';
+              const myActiveMemId =
+                members.find((m) => m.uid === user?.uid && m.status === 'active')?.id ?? user?.uid;
+              return (
+                <section
+                  role="note"
+                  className="rounded-2xl bg-[#FFF7ED] dark:bg-[#2A1D12] border border-[#F97316]/30 dark:border-[#F97316]/40 shadow-soft p-4 space-y-2.5"
+                >
+                  <p className="text-[12px] font-semibold text-[#9A3412] dark:text-[#FDBA74] leading-relaxed">
                     {bi(
-                      'টাইমলাইন, গড় মিল রেট ও PDF/CSV এক্সপোর্ট',
-                      'Timeline, meal rate trends & PDF/CSV export'
+                      `আপনি এখন «${currentActiveMess.name}» মেসে সক্রিয় আছেন। একই সময়ে একটি মেসেই থাকা যাবে — নতুন মেস তৈরি করতে বা অন্য মেসের আমন্ত্রণ গ্রহণ করতে হলে আগে বর্তমান মেসের বিদায় হিসাব সম্পন্ন করুন।`,
+                      `You are currently active in "${currentActiveMess.name}". Only one active mess is allowed — complete exit settlement from your current mess before creating a new mess or accepting another manager's invite.`
                     )}
-                  </span>
-                </span>
-              </span>
-              <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-            </button>
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate(
+                        isCurrentMgr
+                          ? `/app/polls?mess=${encodeURIComponent(currentActiveMess.id)}&tab=election`
+                          : myActiveMemId
+                            ? `/app/members/${encodeURIComponent(myActiveMemId)}?mess=${encodeURIComponent(currentActiveMess.id)}`
+                            : `/app/my?mess=${encodeURIComponent(currentActiveMess.id)}`
+                      )
+                    }
+                    className="min-h-[38px] px-3.5 rounded-xl bg-white dark:bg-[#19231E] border border-[#F97316]/35 text-[#C2410C] dark:text-[#FDBA74] text-xs font-bold inline-flex items-center gap-1.5 hover:bg-[#FFEDD5]/60 dark:hover:bg-[#352417] transition-colors cursor-pointer"
+                  >
+                    <LogOut className="w-4 h-4 shrink-0" />
+                    <span>
+                      {isCurrentMgr
+                        ? bi('দায়িত্ব হস্তান্তর ও বিদায় প্রক্রিয়া', 'Handover & exit process')
+                        : bi('বিদায় প্রক্রিয়া শুরু করুন', 'Start exit process')}
+                    </span>
+                  </button>
+                </section>
+              );
+            }
+            return (
+              <section className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => navigate('/app/create-mess')}
+                  className="min-h-[78px] rounded-2xl bg-[#0B5D3B] hover:bg-[#063D27] text-white p-3.5 flex flex-col items-center justify-center gap-1.5 shadow-soft transition-colors cursor-pointer"
+                >
+                  <Plus className="w-5 h-5" />
+                  <span className="text-[13px] font-bold">{t('more.createMess')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/app/join')}
+                  className="min-h-[78px] rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] hover:bg-[#F7F8F5] dark:hover:bg-[#192821] text-[#14201A] dark:text-[#F0F5F2] p-3.5 flex flex-col items-center justify-center gap-1.5 shadow-soft transition-colors cursor-pointer"
+                >
+                  <QrCode className="w-5 h-5 text-[#F97316]" />
+                  <span className="text-[13px] font-bold">{t('more.joinMess')}</span>
+                </button>
+              </section>
+            );
+          })()}
 
-            {selectedMess && selectedMess.myStatus === 'active' && myMemberDoc && (
+          {/* 7. Settings Group (all settings items together at bottom) */}
+          <GroupSection title={bi('সেটিংস', 'Settings')} tiles={settingsTiles}>
+            {selectedMess && isActiveManager && editing && (
+              <form
+                onSubmit={handleSaveEdit}
+                noValidate
+                className="mt-2.5 rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] shadow-soft p-4 sm:p-5 space-y-4"
+              >
+                <h3 className="text-[15px] font-bold text-[#14201A] dark:text-[#F0F5F2]">
+                  {t('more.editMess')}
+                </h3>
+
+                {editError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl bg-[#FEF2F2] dark:bg-[#31171A] border border-[#DC2626]/20 p-3 text-sm text-[#DC2626] dark:text-[#FCA5A5] flex items-start gap-2"
+                  >
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{editError}</span>
+                  </div>
+                )}
+
+                <div>
+                  <label
+                    htmlFor="edit-mess-name"
+                    className="block text-sm font-semibold text-[#14201A] dark:text-[#EDF4F0] mb-1.5"
+                  >
+                    {bi('মেসের নাম', 'Mess name')}
+                  </label>
+                  <input
+                    id="edit-mess-name"
+                    type="text"
+                    required
+                    maxLength={MESS_CONSTRAINTS.NAME_MAX}
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    disabled={saving}
+                    className="w-full min-h-[46px] px-3.5 rounded-xl bg-white dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372D] text-[#14201A] dark:text-[#F0F5F2] text-base focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="edit-mess-area"
+                    className="block text-sm font-semibold text-[#14201A] dark:text-[#EDF4F0] mb-1.5"
+                  >
+                    {bi('এলাকা / ঠিকানা', 'Area / address')}
+                  </label>
+                  <input
+                    id="edit-mess-area"
+                    type="text"
+                    maxLength={MESS_CONSTRAINTS.AREA_MAX}
+                    value={editArea}
+                    onChange={(e) => setEditArea(e.target.value)}
+                    disabled={saving}
+                    className="w-full min-h-[46px] px-3.5 rounded-xl bg-white dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372D] text-[#14201A] dark:text-[#F0F5F2] text-base focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
+                  />
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                  <button
+                    type="submit"
+                    disabled={saving || !isOnline}
+                    className="flex-1 min-h-[46px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
+                  >
+                    {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+                    <span>{t('common.save')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={handleCancelEdit}
+                    className="flex-1 min-h-[46px] px-5 rounded-xl border border-[#E3E9E4] dark:border-[#24372D] hover:bg-[#F7F8F5] dark:hover:bg-[#192821] text-[#14201A] dark:text-[#F0F5F2] font-semibold text-sm transition-colors cursor-pointer"
+                  >
+                    {t('common.cancel')}
+                  </button>
+                </div>
+              </form>
+            )}
+          </GroupSection>
+
+          {/* 8. Separate Red Exit Action at Very Bottom */}
+          {selectedMess && selectedMess.myStatus === 'active' && myMemberDoc && (
+            <section className="pt-2">
               <button
                 type="button"
                 onClick={() => setExitSheetOpen(true)}
-                className="w-full min-h-[56px] px-5 py-3 flex items-center justify-between gap-3 text-left hover:bg-[#FEF2F2]/60 transition-colors cursor-pointer"
+                className="w-full min-h-[58px] rounded-2xl bg-[#FEF2F2]/80 dark:bg-[#2A1416] border border-red-200 dark:border-red-900/50 px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[#FEE2E2]/80 dark:hover:bg-[#36181B] active:scale-[0.99] transition-all cursor-pointer"
               >
                 <span className="flex items-center gap-3 min-w-0">
-                  <span className="w-9 h-9 rounded-xl bg-[#FEF2F2] text-[#DC2626] flex items-center justify-center shrink-0">
+                  <span className="w-10 h-10 rounded-xl bg-white dark:bg-[#3A1C1F] text-[#DC2626] dark:text-[#FCA5A5] border border-red-200/70 dark:border-red-800/40 flex items-center justify-center shrink-0">
                     <LogOut className="w-5 h-5" />
                   </span>
                   <span className="min-w-0">
-                    <span className="block text-[15px] font-bold text-[#DC2626]">
+                    <span className="block text-[14px] font-bold text-[#DC2626] dark:text-[#FCA5A5]">
                       {bi('বিদায় নিন', 'Leave Mess')}
                     </span>
-                    <span className="block text-xs font-medium text-[#5B6B62]">
+                    <span className="block text-[11px] font-medium text-[#7F1D1D]/80 dark:text-[#FCA5A5]/75 truncate">
                       {myOpenExitReq?.status === 'pending'
                         ? bi('অনুরোধ পর্যালোচনার অপেক্ষায়', 'Exit request pending review')
                         : myOpenExitReq?.status === 'returned'
                           ? bi('সংশোধনের জন্য ফেরত পাঠানো হয়েছে', 'Sent back — tap to revise')
-                          : bi('চূড়ান্ত হিসাব দেখে বিদায় অনুরোধ পাঠান', 'Preview settlement slip & request exit')}
+                          : bi(
+                              'চূড়ান্ত হিসাব দেখে বিদায় অনুরোধ পাঠান',
+                              'Preview settlement slip & request exit'
+                            )}
                     </span>
                   </span>
                 </span>
-                <ChevronRight className="w-5 h-5 text-[#DC2626] shrink-0" />
+                <ChevronRight className="w-5 h-5 text-[#DC2626] dark:text-[#FCA5A5] shrink-0" />
               </button>
-            )}
-          </div>
-      </section>
-
-      {/* 3. Two Action Rows: Create Mess + Join Mess */}
-      <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft divide-y divide-[#E3E9E4] overflow-hidden">
-        <button
-          type="button"
-          onClick={() => navigate('/app/create-mess')}
-          className="w-full min-h-[58px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-        >
-          <span className="flex items-center gap-3 min-w-0">
-            <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
-              <Plus className="w-5 h-5" />
-            </span>
-            <span className="text-[15px] font-semibold text-[#14201A]">
-              {t('more.createMess')}
-            </span>
-          </span>
-          <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => navigate('/app/join')}
-          className="w-full min-h-[58px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
-        >
-          <span className="flex items-center gap-3 min-w-0">
-            <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
-              <QrCode className="w-5 h-5" />
-            </span>
-            <span className="text-[15px] font-semibold text-[#14201A]">
-              {t('more.joinMess')}
-            </span>
-          </span>
-          <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-        </button>
-      </section>
-
-      {/* 4. Active Manager Only: মেসের তথ্য বদলান */}
-      {selectedMess && isActiveManager && (
-        <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
-          {!editing ? (
-            <button
-              type="button"
-              onClick={handleOpenEdit}
-              disabled={!isOnline}
-              title={!isOnline ? t('common.offlineDisabled') : undefined}
-              className="w-full min-h-[58px] px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
-            >
-              <span className="flex items-center gap-3 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center shrink-0">
-                  <Pencil className="w-4 h-4" />
-                </span>
-                <span className="text-[15px] font-semibold text-[#14201A]">
-                  {t('more.editMess')}
-                </span>
-              </span>
-              <ChevronRight className="w-5 h-5 text-[#5B6B62] shrink-0" />
-            </button>
-          ) : (
-            <form onSubmit={handleSaveEdit} noValidate className="p-5 sm:p-6 space-y-4">
-              <h2 className="text-base sm:text-lg font-bold text-[#14201A]">
-                {t('more.editMess')}
-              </h2>
-
-              {editError && (
-                <div
-                  role="alert"
-                  className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3 text-sm text-[#DC2626] flex items-start gap-2"
-                >
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{editError}</span>
-                </div>
-              )}
-
-              <div>
-                <label
-                  htmlFor="edit-mess-name"
-                  className="block text-sm font-semibold text-[#14201A] mb-1.5"
-                >
-                  {bi('মেসের নাম', 'Mess name')}
-                </label>
-                <input
-                  id="edit-mess-name"
-                  type="text"
-                  required
-                  maxLength={MESS_CONSTRAINTS.NAME_MAX}
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  disabled={saving}
-                  className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-[#14201A] text-base focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="edit-mess-area"
-                  className="block text-sm font-semibold text-[#14201A] mb-1.5"
-                >
-                  {bi('এলাকা / ঠিকানা', 'Area / address')}
-                </label>
-                <input
-                  id="edit-mess-area"
-                  type="text"
-                  maxLength={MESS_CONSTRAINTS.AREA_MAX}
-                  value={editArea}
-                  onChange={(e) => setEditArea(e.target.value)}
-                  disabled={saving}
-                  className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-[#14201A] text-base focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
-                />
-              </div>
-
-              <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
-                <button
-                  type="submit"
-                  disabled={saving || !isOnline}
-                  className="flex-1 min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
-                >
-                  {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <span>{t('common.save')}</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={handleCancelEdit}
-                  className="flex-1 min-h-[48px] px-5 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-base transition-colors cursor-pointer"
-                >
-                  {t('common.cancel')}
-                </button>
-              </div>
-            </form>
+            </section>
           )}
-        </section>
+        </>
       )}
 
       {/* Member Exit Request Sheet (Prompt 34) */}

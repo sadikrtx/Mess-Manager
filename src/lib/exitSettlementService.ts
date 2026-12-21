@@ -593,7 +593,7 @@ export async function confirmMemberExitSettlement(params: {
     memberName: params.member.name.slice(0, 100),
     roomId: params.preview.previousRoomId,
     roomName: params.preview.previousRoomName,
-    bed: params.preview.previousBed,
+    bed: params.preview.previousBed ?? '',
     monthlyRentEstimate: params.preview.estimatedSeatRent,
     availableFrom: availDate,
     title: `${params.messName}: ${seatDesc} খালি আছে (খসড়া)`.slice(0, 160),

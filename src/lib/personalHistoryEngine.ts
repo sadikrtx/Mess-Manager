@@ -606,3 +606,198 @@ export function buildPersonalHistoryCsv(params: {
   // UTF-8 BOM for proper Bangla rendering in Excel/Sheets
   return `\uFEFF${rows.join('\n')}`;
 }
+
+export interface MessComparisonInput {
+  messName: string;
+  avgMealRate: number | null;
+  avgMonthlyCost: number | null;
+  depositOnTimePct: number | null;
+  totalDeposits: number | null;
+  finesCount: number | null;
+  finesTotal: number | null;
+  dutyReliabilityPct: number | null;
+  dutyCompletedCount: number | null;
+  dutyAssignedCount: number | null;
+}
+
+export interface MessComparisonRow {
+  id: 'mealRate' | 'monthlyCost' | 'deposit' | 'fines' | 'duty';
+  labelBn: string;
+  labelEn: string;
+  prevText: string;
+  currText: string;
+  diffTextBn: string;
+  diffTextEn: string;
+  tone: 'good' | 'bad' | 'neutral';
+}
+
+/**
+ * Prompt 51: Side-by-side comparison between a previous mess and the current
+ * active mess using REAL records only. Missing metrics show '—' honestly;
+ * differences are only computed when both sides have recorded data.
+ */
+export function computeMessVsCurrentComparison(params: {
+  prev: MessComparisonInput;
+  curr: MessComparisonInput;
+}): MessComparisonRow[] {
+  const { prev, curr } = params;
+
+  const numDiff = (
+    p: number | null,
+    c: number | null,
+    opts: { unitPrefix?: string; unitSuffix?: string; decimals?: number; lowerIsBetter?: boolean }
+  ): Pick<MessComparisonRow, 'diffTextBn' | 'diffTextEn' | 'tone'> => {
+    if (p === null || c === null || !Number.isFinite(p) || !Number.isFinite(c)) {
+      return {
+        diffTextBn: 'তুলনার তথ্য নেই',
+        diffTextEn: 'Not enough data',
+        tone: 'neutral',
+      };
+    }
+    const d = c - p;
+    const dec = opts.decimals ?? 0;
+    const eps = dec > 0 ? 0.01 : 0.5;
+    if (Math.abs(d) < eps) {
+      return { diffTextBn: 'কোনো পার্থক্য নেই', diffTextEn: 'No change', tone: 'neutral' };
+    }
+    const sign = d > 0 ? '+' : '−';
+    const absStr = `${opts.unitPrefix ?? ''}${Math.abs(d).toFixed(dec)}${opts.unitSuffix ?? ''}`;
+    const isGood = opts.lowerIsBetter ? d < 0 : d > 0;
+    return {
+      diffTextBn: `${sign}${absStr}`,
+      diffTextEn: `${sign}${absStr}`,
+      tone: isGood ? 'good' : 'bad',
+    };
+  };
+
+  // 1. Meal rate
+  const mrPrev = prev.avgMealRate;
+  const mrCurr = curr.avgMealRate;
+  const mealRateRow: MessComparisonRow = {
+    id: 'mealRate',
+    labelBn: 'গড় মিল রেট',
+    labelEn: 'Avg meal rate',
+    prevText: mrPrev !== null ? `৳${mrPrev.toFixed(2)}` : '—',
+    currText: mrCurr !== null ? `৳${mrCurr.toFixed(2)}` : '—',
+    ...numDiff(mrPrev, mrCurr, { unitPrefix: '৳', decimals: 2, lowerIsBetter: true }),
+  };
+
+  // 2. Monthly cost
+  const mcPrev = prev.avgMonthlyCost;
+  const mcCurr = curr.avgMonthlyCost;
+  const monthlyCostRow: MessComparisonRow = {
+    id: 'monthlyCost',
+    labelBn: 'মাসিক খরচ',
+    labelEn: 'Monthly cost',
+    prevText: mcPrev !== null ? formatTaka(mcPrev) : '—',
+    currText: mcCurr !== null ? formatTaka(mcCurr) : '—',
+    ...numDiff(mcPrev, mcCurr, { unitPrefix: '৳', decimals: 0, lowerIsBetter: true }),
+  };
+
+  // 3. Deposit behaviour (on-time % if tracked, else total deposit recorded)
+  const useDepPct = prev.depositOnTimePct !== null || curr.depositOnTimePct !== null;
+  const depositRow: MessComparisonRow = useDepPct
+    ? {
+        id: 'deposit',
+        labelBn: 'জমার আচরণ (সময়মতো)',
+        labelEn: 'Deposit behaviour',
+        prevText: prev.depositOnTimePct !== null ? `${prev.depositOnTimePct}%` : '—',
+        currText: curr.depositOnTimePct !== null ? `${curr.depositOnTimePct}%` : '—',
+        ...numDiff(prev.depositOnTimePct, curr.depositOnTimePct, {
+          unitSuffix: '%',
+          decimals: 0,
+          lowerIsBetter: false,
+        }),
+      }
+    : {
+        id: 'deposit',
+        labelBn: 'মোট জমা',
+        labelEn: 'Total deposits',
+        prevText: prev.totalDeposits !== null ? formatTaka(prev.totalDeposits) : '—',
+        currText: curr.totalDeposits !== null ? formatTaka(curr.totalDeposits) : '—',
+        ...numDiff(prev.totalDeposits, curr.totalDeposits, {
+          unitPrefix: '৳',
+          decimals: 0,
+          lowerIsBetter: false,
+        }),
+      };
+
+  // 4. Fines
+  const fPrev = prev.finesTotal ?? prev.finesCount;
+  const fCurr = curr.finesTotal ?? curr.finesCount;
+  const useFineAmt = prev.finesTotal !== null || curr.finesTotal !== null;
+  const finesRow: MessComparisonRow = {
+    id: 'fines',
+    labelBn: 'জরিমানা',
+    labelEn: 'Fines',
+    prevText: useFineAmt
+      ? prev.finesTotal !== null
+        ? formatTaka(prev.finesTotal)
+        : '—'
+      : prev.finesCount !== null
+        ? `${prev.finesCount}`
+        : '—',
+    currText: useFineAmt
+      ? curr.finesTotal !== null
+        ? formatTaka(curr.finesTotal)
+        : '—'
+      : curr.finesCount !== null
+        ? `${curr.finesCount}`
+        : '—',
+    ...numDiff(fPrev, fCurr, {
+      unitPrefix: useFineAmt ? '৳' : '',
+      decimals: 0,
+      lowerIsBetter: true,
+    }),
+  };
+
+  // 5. Duty
+  const useDutyPct = prev.dutyReliabilityPct !== null || curr.dutyReliabilityPct !== null;
+  const dutyRow: MessComparisonRow = useDutyPct
+    ? {
+        id: 'duty',
+        labelBn: 'বাজার ও ডিউটি',
+        labelEn: 'Bazar & duty',
+        prevText:
+          prev.dutyReliabilityPct !== null
+            ? `${prev.dutyReliabilityPct}%`
+            : prev.dutyCompletedCount !== null
+              ? `${prev.dutyCompletedCount}`
+              : '—',
+        currText:
+          curr.dutyReliabilityPct !== null
+            ? `${curr.dutyReliabilityPct}%`
+            : curr.dutyCompletedCount !== null
+              ? `${curr.dutyCompletedCount}`
+              : '—',
+        ...numDiff(prev.dutyReliabilityPct, curr.dutyReliabilityPct, {
+          unitSuffix: '%',
+          decimals: 0,
+          lowerIsBetter: false,
+        }),
+      }
+    : {
+        id: 'duty',
+        labelBn: 'বাজার ও ডিউটি',
+        labelEn: 'Bazar & duty',
+        prevText:
+          prev.dutyCompletedCount !== null
+            ? prev.dutyAssignedCount
+              ? `${prev.dutyCompletedCount}/${prev.dutyAssignedCount}`
+              : `${prev.dutyCompletedCount}`
+            : '—',
+        currText:
+          curr.dutyCompletedCount !== null
+            ? curr.dutyAssignedCount
+              ? `${curr.dutyCompletedCount}/${curr.dutyAssignedCount}`
+              : `${curr.dutyCompletedCount}`
+            : '—',
+        ...numDiff(prev.dutyCompletedCount, curr.dutyCompletedCount, {
+          decimals: 0,
+          lowerIsBetter: false,
+        }),
+      };
+
+  return [mealRateRow, monthlyCostRow, depositRow, finesRow, dutyRow];
+}
+

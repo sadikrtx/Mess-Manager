@@ -161,7 +161,7 @@ service cloud.firestore {
     }
     function selfJoinBase(mid, memId, r) {
       return memId == uid() && mine('uid') && inc().role == r && iF('isOffline')
-        && inA() && nJA() && noActiveMess(uid()) && lockedToMid(uid(), mid);
+        && inA() && nJA() && nal(uid(), mid);
     }
     function strMax(val, max) {
       return val is string && val.size() <= max;
@@ -210,6 +210,9 @@ service cloud.firestore {
     }
     function canRead(mid) {
       return signedIn() && (isMember(mid) || platformAdmin());
+    }
+    function canReadActive(mid) {
+      return signedIn() && (activeMember(mid) || platformAdmin());
     }
     function inSt(s) {
       return inc().status == s;
@@ -366,6 +369,8 @@ service cloud.firestore {
     function exSch() { return exSt('scheduled'); }
     function exAcc() { return exSt('accepted'); }
     function dmInc(m) { return dataMess(inc(), m); }
+    function tcu() { return tCU(inc()); }
+    function tcr() { return tCr(inc()); }
     function isNew() { return resource == null; }
     function iSz(n) { return inc().size() == n; }
     function srIn(k, a, b) { return strRange(inc()[k], a, b); }
@@ -382,6 +387,21 @@ service cloud.firestore {
     function otIn(k) { return onTs(inc(), k); }
     function viIn(k) { return validId(inc()[k]); }
     function osIn(k, n) { return onStr(inc(), k, n); }
+    function o1(k) { return osIn(k, 100); }
+    function o2(k) { return osIn(k, 200); }
+    function o3(k) { return osIn(k, 300); }
+    function s18(k) { return srIn(k, 1, 80); }
+    function s28(k) { return srIn(k, 2, 80); }
+    function nal(u, m) { return noActiveMess(u) && lockedToMid(u, m); }
+    function m20(k) { return smIn(k, 200); }
+    function m80(k) { return smIn(k, 80); }
+    function s33(k) { return srIn(k, 3, 300); }
+    function o8(k) { return osIn(k, 80); }
+    function m16(k) { return smIn(k, 160); }
+    function m30(k) { return smIn(k, 300); }
+    function m12(k) { return smIn(k, 120); }
+    function s124(k) { return srIn(k, 1, 24); }
+    function o16(k) { return osIn(k, 160); }
     function inS() { return inc().status; }
     function exS() { return exc().status; }
     function onIn(k) { return optNull(inc(), k); }
@@ -408,7 +428,7 @@ service cloud.firestore {
     function dmoEx(m) { return isDateMonthOpen(m, exD()); }
     function vmkIn() { return validMonthKey(inc().monthKey); }
     function pfIn() { return iIn('paidFrom', ['fund', 'manager', 'member']); }
-    function n200In() { return smIn('note', 200); }
+    function n200In() { return m20('note'); }
     function ouIn() { return oiIn('updatedBy') && onIn('updatedAt'); }
     function umIn() { return inUb() && nowTs('updatedAt'); }
     function otU(d) { return onTs(d, 'updatedAt'); }
@@ -555,7 +575,7 @@ service cloud.firestore {
       let m = memData(mid, memId);
       return !memExists(mid, memId)
         || m.get('isOffline', false) == true
-        || m.uid == null;
+        || m.get('uid', null) == null;
     }
 
     function messManagerInactive30d(mid) {
@@ -676,6 +696,12 @@ service cloud.firestore {
         && invite.messId == mid
         && messAfter(mid).memberCount == mess.memberCount + 1
         && inviteAfter(mess.inviteCode).data.memberCount == invite.memberCount + 1;
+    }
+    function validJoinInvite(mid) {
+      let c = inc().get('inviteCode', '');
+      let p = topP('invites', c);
+      let ms = messData(mid);
+      return validInviteCode(c) && ms.inviteEnabled == true && ms.inviteCode == c && exists(p) && get(p).data.messId == mid && get(p).data.active == true;
     }
     function canClaimOfflineMember(mid, memberUid, data) {
       let claim = get(topP('claimCodes', data.claimedFromCode)).data;
@@ -889,7 +915,7 @@ service cloud.firestore {
         && inc().email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
         && onUrl(inc(), 'photoURL')
         && ni2(inc(), 'lastMessId', 'activeMessId')
-        && tCr(inc())
+        && tcr()
         && iIn('language', ['bn', 'en'])
         && (onIn('settings') || (iM('settings')
         && keysOnly(inc().settings, ['language', 'theme', 'notifications', 'notificationDisabledAt'])
@@ -909,7 +935,7 @@ service cloud.firestore {
         && onBool(inc(), 'deactivated') && onBool(inc(), 'feedBanned') && onBool(inc(), 'phoneVerified')
         && ns2(inc(), 300, 'deactivatedReason', 'feedBanReason')
         && ot3(inc(), 'deactivatedAt', 'lastActiveAt', 'feedBannedAt')
-        && otIn('phoneVerifiedAt') && osIn('phoneLast4', 4) && osIn('phoneRevokedReason', 200)
+        && otIn('phoneVerifiedAt') && osIn('phoneLast4', 4) && o2('phoneRevokedReason')
         && ns2(inc(), 254, 'deactivatedBy', 'feedBannedBy'))
         && (isNew()
           ? (uid() == userId
@@ -926,7 +952,7 @@ service cloud.firestore {
         allow read: if ownOrPlat(userId);
         allow create, update: if signedIn()
           && (koM(inc(), ['role', 'joinedAt', 'status', 'joinDate', 'leaveDate'])
-        && dataMess(inc(), mid)
+        && dmInc(mid)
         && iIn('role', ['manager', 'member'])
         && tfIn('joinedAt')
         && (!('status' in inc()) || inS() in alst())
@@ -937,6 +963,7 @@ service cloud.firestore {
             ? ((!messExists(mid) || messActive(mid))
               && nJA()
               && memberExistsAfter(mid, userId)
+              && (!inA() || (nal(userId, mid)))
               && ((uid() == userId && isUserActive(userId)) || (mgrOrHelper(mid) && joinReqApprovedAfter(mid, userId))))
             : ((onlyChg(['role']) && (platformMgrOrSuper() || handoverSwapUser(mid, userId)))
               || (ocS(['leaveDate'])
@@ -957,10 +984,10 @@ service cloud.firestore {
         && vyIn('joinDate')
         && onYmd(inc(), 'leaveDate')
         && inS() in alst()
-        && tCU(inc())
+        && tcu()
         && (iE('status', 'active') ? iN('leaveDate') : iNN('leaveDate')))
           && (isNew()
-            ? (validId(pid) && tsCU() && ((isOwner(userId) && isUserActive(userId)) || mgrActive(inM()) || (mgrOrHelper(inM()) && joinReqApprovedAfter(inM(), userId))))
+            ? (validId(pid) && tsCU() && (!inA() || (nal(userId, inM()))) && ((isOwner(userId) && isUserActive(userId)) || mgrActive(inM()) || (mgrOrHelper(inM()) && joinReqApprovedAfter(inM(), userId))))
             : (exA() && nUp() && ((isOwner(userId) && isUserActive(userId)) || mgrActive(exM())) && ((inL() && ocUS(['leaveDate'])) || onlyChgU(['role']))));
       }
       match /toLetEnquiryGuards/{postId} {
@@ -999,7 +1026,7 @@ service cloud.firestore {
       match /seatAlerts/{aid} {
         allow read, delete: if isOwner(userId);
         allow create: if isOwner(userId) && iSz(5)
-          && srIn('area', 2, 80) && inc().type in stypes()
+          && s28('area') && inc().type in stypes()
           && onNumR(inc(), 'maxRent', 1, 500000) && iB('active') && nCr();
       }
       match /seatMatchPrefs/{pid} {
@@ -1049,7 +1076,7 @@ service cloud.firestore {
         || (!isMember(mid) && isUserActive(uid()) && msAct && exc().inviteEnabled == true && notJoinBlocked(mid, uid()) && ocMC() && incMC() && memberExistsAfter(mid, uid()) && memberAfter(mid, uid()).role == 'member')
         || (platformMgrOrSuper() && (
           platFlag('deactivated', 'deactivatedReason', 'deactivatedAt', 'deactivatedBy', 500)
-          || (onlyChg(['verified', 'verifiedReason', 'verifiedAt', 'verifiedByEmail']) && iB('verified') && nowTs('verifiedAt') && inc().verifiedByEmail == authEmailLower() && srIn('verifiedReason', 3, 300))));
+          || (onlyChg(['verified', 'verifiedReason', 'verifiedAt', 'verifiedByEmail']) && iB('verified') && nowTs('verifiedAt') && inc().verifiedByEmail == authEmailLower() && s33('verifiedReason'))));
     }
     match /messes/{mid} {
       allow get: if canRead(mid);
@@ -1060,7 +1087,7 @@ service cloud.firestore {
         && smIn('area', 150)
         && irIn('monthStartDay', 1, 28)
         && iCr(inc())
-        && tCr(inc())
+        && tcr()
         && validInviteCode(inc().inviteCode)
         && iB('inviteEnabled')
         && irIn('memberCount', 0, 10000)
@@ -1090,7 +1117,7 @@ service cloud.firestore {
         && ob5(inc(), 'deactivated', 'chatEnabled', 'chatManagerOnly', 'pollMemberCreate', 'closed')
         && onBool(inc(), 'joinApprovalRequired') && onBool(inc(), 'verified')
         && ns2(inc(), 300, 'deactivatedReason', 'verifiedReason')
-        && osIn('closedReason', 100)
+        && o1('closedReason')
         && ot3(inc(), 'deactivatedAt', 'lastActivityAt', 'managerLastActiveAt')
         && ot2(inc(), 'closedAt', 'verifiedAt')
         && ns2(inc(), 254, 'deactivatedBy', 'verifiedByEmail')
@@ -1114,6 +1141,7 @@ service cloud.firestore {
         && (inc().financeAlertState.cap100MonthKey == null || (inc().financeAlertState.cap100MonthKey is string && inc().financeAlertState.cap100MonthKey.size() == 7)))))
         && (isNew()
           ? (isUserActive(uid())
+            && nal(uid(), mid)
             && (!('deactivated' in inc()) || iF('deactivated'))
             && on3('deactivatedReason', 'deactivatedAt', 'deactivatedBy')
             && mCr()
@@ -1126,8 +1154,8 @@ service cloud.firestore {
           : canUpdateMess(mid));
       match /members/{memId} {
         allow get: if signedIn()
-          && (memId == uid() || isMember(mid) || platformAdmin());
-        allow list: if canRead(mid);
+          && (memId == uid() || activeMember(mid) || platformAdmin());
+        allow list: if canReadActive(mid);
         allow create, update: if signedIn()
           && (koCU(inc(), ['uid', 'name', 'role', 'mobile', 'photoURL', 'status', 'isOffline', 'roomId', 'bed', 'joinDate', 'leaveDate', 'joinedAt', 'appJoinedAt', 'activeClaimCode', 'claimedFromCode', 'previousMemberId', 'isHelper', 'helperAssignedBy', 'helperAssignedAt', 'dueReminderOptOut'])
         && (iN('uid') || (inc().uid == memId && viIn('uid')))
@@ -1142,7 +1170,7 @@ service cloud.firestore {
         && onYmd(inc(), 'leaveDate')
         && (!('joinedAt' in inc()) || tfIn('joinedAt'))
         && ot2(inc(), 'appJoinedAt', 'helperAssignedAt')
-        && (!('createdAt' in inc()) || tCr(inc()))
+        && (!('createdAt' in inc()) || tcr())
         && (!('updatedAt' in inc()) || tsU(inc()))
         && onCode(inc(), 'activeClaimCode')
         && onCode(inc(), 'claimedFromCode'))
@@ -1154,8 +1182,8 @@ service cloud.firestore {
                 || (messActive(mid) && (
                   (selfJoinBase(mid, memId, 'member') && messExists(mid) && canJoinMessWithActiveInvite(mid))
                   || (isManager(mid) && iN('uid') && iE('role', 'member') && iT('isOffline') && inA() && tsCU() && vyIn('joinDate'))
-                  || (memId == uid() && (inL() || (noActiveMess(uid()) && lockedToMid(uid(), mid))) && 'claimedFromCode' in inc() && validInviteCode(inc().claimedFromCode) && nowTs('appJoinedAt') && nUp() && claimExists(inc().claimedFromCode) && canClaimOfflineMember(mid, memId, inc()))
-                  || (mgrOrHelper(mid) && inc().uid == memId && iE('role', 'member') && iF('isOffline') && inA() && noActiveMess(memId) && lockedToMid(memId, mid) && joinReqApprovedAfter(mid, memId) && nJA() && tsCU())
+                  || (memId == uid() && (inL() || (nal(uid(), mid))) && 'claimedFromCode' in inc() && validInviteCode(inc().claimedFromCode) && nowTs('appJoinedAt') && nUp() && claimExists(inc().claimedFromCode) && canClaimOfflineMember(mid, memId, inc()))
+                  || (mgrOrHelper(mid) && inc().uid == memId && iE('role', 'member') && iF('isOffline') && inA() && nal(memId, mid) && joinReqApprovedAfter(mid, memId) && nJA() && tsCU())
                 ))
               ))
             : (nUp() && (
@@ -1189,10 +1217,10 @@ service cloud.firestore {
           && (get((ccExP())).data.messId == mid && get((ccExP())).data.memberId == memId && get((ccExP())).data.used == false && get((ccExP())).data.expiresAt > request.time && getAfter((ccExP())).data.used == true) && memberExistsAfter(mid, uid());
       }
       match /rooms/{roomId} {
-        allow read: if canRead(mid);
+        allow read: if canReadActive(mid);
         allow write: if mgrActive(mid)
           && (request.method == 'delete' || ((iSz(4)
-        && srIn('name', 1, 80) && irIn('bedCount', 1, 20) && tCU(inc())) && (isNew() ? (tsCU()) : (nUp() && onlyChgU(['name', 'bedCount'])))));
+        && s18('name') && irIn('bedCount', 1, 20) && tcu()) && (isNew() ? (tsCU()) : (nUp() && onlyChgU(['name', 'bedCount'])))));
       }
     function agConfOk(f, byF, atF, otherF, st) {
       return !exc()[f] && inc()[f] == true && mineTs(byF, atF) && inSt(exc()[otherF] ? 'confirmed' : st) && ocUS([f, byF, atF]);
@@ -1206,13 +1234,13 @@ service cloud.firestore {
     }
       match /agreements/{aid} {
         allow read: if signedIn() && (isManager(mid) || exMU() || platformAdmin());
-        allow create, update: if activeUser() && (iSz(26) && dataMess(inc(), mid) && id2(inc(), 'memberId', 'managerUid') && nm3(inc(), 'messName', 'memberName', 'managerName')
+        allow create, update: if activeUser() && (iSz(26) && dmInc(mid) && id2(inc(), 'memberId', 'managerUid') && nm3(inc(), 'messName', 'memberName', 'managerName')
         && ni2(inc(), 'memberUid', 'previousAgreementId') && irIn('version', 1, 100)
         && inS() in ['draft', 'awaiting_member', 'awaiting_manager', 'confirmed', 'superseded']
         && nrIn('monthlyRent', 0, 1000000) && nr0(inc(), 'advanceAmount') && smIn('seatLabel', 100)
         && srIn('mealSystem', 1, 300) && srIn('rulesText', 3, 1500) && irIn('noticePeriodDays', 0, 90)
-        && vyIn('effectiveFrom') && osIn('changeNote', 300) && bl2(inc(), 'managerConfirmed', 'memberConfirmed')
-        && ni2(inc(), 'managerConfirmedBy', 'memberConfirmedBy') && ot2(inc(), 'managerConfirmedAt', 'memberConfirmedAt') && tCU(inc())) && nUp()
+        && vyIn('effectiveFrom') && o3('changeNote') && bl2(inc(), 'managerConfirmed', 'memberConfirmed')
+        && ni2(inc(), 'managerConfirmedBy', 'memberConfirmedBy') && ot2(inc(), 'managerConfirmedAt', 'memberConfirmedAt') && tcu()) && nUp()
           && (isNew()
             ? (isManager(mid) && inDft() && !inc().managerConfirmed && !inc().memberConfirmed && nCr())
             : agUpdOk(mid));
@@ -1221,11 +1249,11 @@ service cloud.firestore {
         allow read: if isManager(mid) || (isMember(mid) && uid() == u);
         allow delete: if canAccess(mid) && uid() == u;
         allow create, update: if canAccess(mid) && uid() == u && iSz(5)
-          && srIn('name', 2, 80) && srIn('relation', 2, 40) && srIn('phone', 6, 20)
+          && s28('name') && srIn('relation', 2, 40) && srIn('phone', 6, 20)
           && iIn('bloodGroup', ['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']) && nowTs('updatedAt');
       }
       match /emergencyCooldowns/{u} {
-        allow get: if isOwner(u);
+        allow get: if isOwner(u) && activeMember(mid);
         allow create, update: if canAccess(mid) && uid() == u && iSz(2)
           && idIn('lastAlertId') && nowTs('lastSentAt')
           && (isNew() || request.time >= exc().lastSentAt + duration.value(10, 'm'));
@@ -1238,18 +1266,18 @@ service cloud.firestore {
           && iE('resolvedNote', '') && getAfter(messSubP(mid, 'emergencyCooldowns', uid())).data.lastAlertId == aid;
         allow update: if mgrActive(mid) && exA() && inSt('resolved')
           && mRs() && name100(inc(), 'resolvedByName')
-          && smIn('resolvedNote', 200) && ocS(['resolvedBy', 'resolvedByName', 'resolvedAt', 'resolvedNote']);
+          && m20('resolvedNote') && ocS(['resolvedBy', 'resolvedByName', 'resolvedAt', 'resolvedNote']);
       }
       match /emergencyNumbers/{nid} {
         allow read: if canAccess(mid);
         allow delete: if mgrActive(mid);
         allow create: if mgrActive(mid) && iSz(7) && dmInc(mid)
-          && srIn('label', 2, 80) && srIn('phone', 3, 20)
+          && s28('label') && srIn('phone', 3, 20)
           && iIn('category', ['hospital', 'ambulance', 'police', 'fire', 'other'])
-          && smIn('note', 160) && mCr();
+          && m16('note') && mCr();
       }
       match /utilityMeters/{meterId} {
-        allow read: if canRead(mid);
+        allow read: if canReadActive(mid);
         allow create, update: if mgrOrHelper(mid) && messActive(mid) && iSz(21)
           && dmInc(mid) && inc().fixedCostId == meterId
           && iIn('type', ['electricity', 'gas', 'water'])
@@ -1262,10 +1290,10 @@ service cloud.firestore {
           && (isNew() ? (mCr() && ouIn() && name100(inc(), 'createdByName')) : (moEx(mid) && stampU()));
       }
       match /cooks/{cookId} {
-        allow read: if canRead(mid);
+        allow read: if canReadActive(mid);
         allow create, update: if mgrActive(mid) && dmInc(mid)
           && koIn(['messId', 'name', 'monthlySalary', 'joinDate', 'leftDate', 'weeklyOffDay', 'deductionRule', 'fixedDailyRate', 'status', 'note', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'])
-          && srIn('name', 2, 80) && nrIn('monthlySalary', 1, 1000000)
+          && s28('name') && nrIn('monthlySalary', 1, 1000000)
           && vyIn('joinDate') && (onIn('leftDate') || vyIn('leftDate'))
           && irIn('weeklyOffDay', 0, 6) && iIn('deductionRule', ['none', 'per_day_30', 'per_day_month', 'fixed_per_day'])
           && nrIn('fixedDailyRate', 0, 100000) && inS() in ['active', 'replaced'] && n200In()
@@ -1277,18 +1305,18 @@ service cloud.firestore {
           && inc().cookId == cookId && smIn('phone', 24) && umIn();
       }
       match /cookAttendance/{attId} {
-        allow read: if canRead(mid);
+        allow read: if canReadActive(mid);
         allow create, update: if mgrActive(mid) && iSz(8) && dmInc(mid)
           && idIn('cookId') && vyIn('date') && attId == inc().date + '_' + inc().cookId
           && vmkIn() && moIn(mid)
-          && inS() in ['present', 'absent', 'off'] && smIn('note', 120)
+          && inS() in ['present', 'absent', 'off'] && m12('note')
           && umIn()
           && (isNew() || moEx(mid));
       }
       match /cookPayments/{payId} {
-        allow read: if canRead(mid);
+        allow read: if canReadActive(mid);
         allow create, update: if mgrActive(mid) && iSz(16) && dmInc(mid)
-          && idIn('cookId') && srIn('cookName', 2, 80) && iIn('kind', ['advance', 'salary'])
+          && idIn('cookId') && s28('cookName') && iIn('kind', ['advance', 'salary'])
           && vDtIn() && vmkIn() && moIn(mid)
           && nrIn('amount', 1, 1000000) && iIn('method', ['cash', 'bkash', 'nagad', 'bank', 'other'])
           && pfIn() && oiIn('paidByMemberId') && n200In()
@@ -1296,23 +1324,23 @@ service cloud.firestore {
           && (isNew() ? (mCr() && ouIn()) : (moEx(mid) && inc().kind == exc().kind && stampU()));
       }
       match /waterSettings/{sid} {
-        allow read: if canRead(mid);
+        allow read: if canReadActive(mid);
         allow create, update: if mgrActive(mid) && sid == 'config' && iSz(7) && dmInc(mid)
           && iL('times') && inc().times.size() <= 8 && iL('rotationMemberIds') && inc().rotationMemberIds.size() <= 60
           && (iE('rotationStartDate', '') || vyIn('rotationStartDate'))
           && iB('reminderEnabled') && n200In() && umIn();
       }
       match /waterLogs/{logId} {
-        allow read: if canRead(mid);
+        allow read: if canReadActive(mid);
         allow create: if amMa(mid) && iSz(8) && dmInc(mid)
           && vyIn('date') && inS() in ['on', 'off'] && inc().actorUid == uid()
-          && idIn('actorMemberId') && srIn('actorName', 1, 80) && smIn('note', 160) && nCr();
+          && idIn('actorMemberId') && s18('actorName') && m16('note') && nCr();
       }
       match /wifiCredentials/{wid} {
         allow read: if activeMember(mid);
         allow create, update: if mgrActive(mid) && wid == 'config' && iSz(8) && dmInc(mid)
-          && srIn('ssid', 1, 80) && smIn('password', 120) && smIn('provider', 80)
-          && smIn('packageInfo', 120) && nrIn('monthlyBill', 0, 100000) && umIn();
+          && s18('ssid') && m12('password') && m80('provider')
+          && m12('packageInfo') && nrIn('monthlyBill', 0, 100000) && umIn();
       }
       match /wifiBills/{billId} {
         allow read: if activeMember(mid);
@@ -1325,22 +1353,22 @@ service cloud.firestore {
       match /keys/{keyId} {
         allow read: if activeMember(mid);
         allow create: if mgrActive(mid) && iSz(10) && dmInc(mid)
-          && srIn('label', 2, 80) && iIn('keyType', ['main', 'room', 'gate', 'other'])
-          && oiIn('roomId') && oiIn('holderMemberId') && smIn('holderName', 80)
-          && inS() in ['ok', 'lost'] && smIn('managerNote', 200) && umIn();
+          && s28('label') && iIn('keyType', ['main', 'room', 'gate', 'other'])
+          && oiIn('roomId') && oiIn('holderMemberId') && m80('holderName')
+          && inS() in ['ok', 'lost'] && m20('managerNote') && umIn();
         allow update: if amMa(mid) && iSz(10) && dmInc(mid) && umIn()
-          && ((isManager(mid) && srIn('label', 2, 80) && iIn('keyType', ['main', 'room', 'gate', 'other'])
-            && oiIn('roomId') && oiIn('holderMemberId') && smIn('holderName', 80)
-            && inS() in ['ok', 'lost'] && smIn('managerNote', 200))
+          && ((isManager(mid) && s28('label') && iIn('keyType', ['main', 'room', 'gate', 'other'])
+            && oiIn('roomId') && oiIn('holderMemberId') && m80('holderName')
+            && inS() in ['ok', 'lost'] && m20('managerNote'))
           || (iE('status', 'lost') && onlyChg(['status', 'updatedBy', 'updatedAt']))
           || (iE('status', 'ok') && onlyChg(['holderMemberId', 'holderName', 'status', 'updatedBy', 'updatedAt'])));
       }
       match /keyHandovers/{hid} {
         allow read: if activeMember(mid);
         allow create: if amMa(mid) && iSz(14) && dmInc(mid)
-          && idIn('keyId') && srIn('keyLabel', 2, 80) && oiIn('fromMemberId')
-          && smIn('fromName', 80) && idIn('toMemberId') && srIn('toName', 1, 80)
-          && oiIn('toUid') && inP() && smIn('note', 160) && mCr()
+          && idIn('keyId') && s28('keyLabel') && oiIn('fromMemberId')
+          && m80('fromName') && idIn('toMemberId') && s18('toName')
+          && oiIn('toUid') && inP() && m16('note') && mCr()
           && onIn('confirmedBy') && onIn('confirmedAt');
         allow update: if amMa(mid) && exP() && inc().confirmedBy == uid()
           && nowTs('confirmedAt') && onlyChg(['status', 'confirmedBy', 'confirmedAt'])
@@ -1348,7 +1376,7 @@ service cloud.firestore {
             || (inSt('cancelled') && (isManager(mid) || exc().createdBy == uid())));
       }
       match /bestMemberBadges/{monthKey} {
-        allow read: if canRead(mid);
+        allow read: if canReadActive(mid);
         allow create: if mgrActive(mid) && validMonthKey(monthKey) && iSz(8) && dmInc(mid)
           && inc().monthKey == monthKey
           && iL('winnerMemberIds') && inc().winnerMemberIds.size() >= 1 && inc().winnerMemberIds.size() <= 100
@@ -1357,21 +1385,21 @@ service cloud.firestore {
         allow update, delete: if false;
       }
       match /messClosures/{closureId} {
-        allow read: if canRead(mid);
+        allow read: if canReadActive(mid);
         allow create: if mgrActive(mid) && validId(closureId) && iSz(8) && dmInc(mid)
-          && srIn('title', 2, 80) && vyIn('startDate') && vyIn('endDate')
+          && s28('title') && vyIn('startDate') && vyIn('endDate')
           && inc().endDate >= inc().startDate && iB('skipBazarDuty')
           && srIn('createdByName', 1, 100) && mCr();
         allow delete: if mgrActive(mid);
       }
       match /calendarSettings/{docId} {
-        allow read: if canRead(mid);
+        allow read: if canReadActive(mid);
         allow create, update: if mgrActive(mid) && docId == 'main' && iSz(10) && dmInc(mid)
           && iB('enabled') && (iN('startDate') || vyIn('startDate'))
           && (iN('endDate') || vyIn('endDate'))
           && (iN('startDate') || iN('endDate') || inc().endDate >= inc().startDate)
-          && srIn('sehriLabelBn', 1, 24) && srIn('iftarLabelBn', 1, 24)
-          && srIn('dinnerLabelBn', 1, 24) && iM('weights')
+          && s124('sehriLabelBn') && s124('iftarLabelBn')
+          && s124('dinnerLabelBn') && iM('weights')
           && validMealWeight(inc().weights.breakfast) && validMealWeight(inc().weights.lunch)
           && validMealWeight(inc().weights.dinner) && mine('updatedBy') && nUp();
       }
@@ -1403,7 +1431,7 @@ service cloud.firestore {
             (isMH && (
               ((exApp() || exP()) && smSt() && ocUB(['date', 'memberId', 'amount', 'items', 'source', 'note', 'receiptUrl', 'stockLinks', 'stockApplied']))
               || (trans('pending', 'approved') && mine('approvedBy') && ocUSUB(['stockApplied', 'approvedBy']))
-              || (trans('pending', 'rejected') && ocUSV(['stockApplied']))
+              || ((exP() || exApp()) && inSt('rejected') && ocUSV(['stockApplied']))
               || ((exApp() || exP()) && inVd() && ocUSV(['stockApplied']))
             ))
             || (!isMH && exCB() && exMM() && mMI() && timestampToDhakaYMD(exCr()) == td && recent && smSt() && (reqApp ? exP() : exApp()) && ocUB(['date', 'amount', 'items', 'source', 'note', 'receiptUrl']))
@@ -1476,7 +1504,7 @@ service cloud.firestore {
           );
       }
       match /mealPlans/{planId} {
-        allow read: if canRead(mid);
+        allow read: if canReadActive(mid);
         allow create, update: if canAccess(mid)
           && (koMCUSN(inc(), ['memberId', 'weekly', 'effectiveFrom', 'decidedBy', 'decidedByName'])
         && iMC(inc())
@@ -1490,26 +1518,26 @@ service cloud.firestore {
         && inS() in ['active', 'superseded', 'pending', 'rejected']
         && smCN(inc())
         && (iN('decidedBy') || idIn('decidedBy'))
-        && osIn('decidedByName', 100))
+        && o1('decidedByName'))
           && canWriteMealPlan(mid);
       }
       match /leaves/{leaveId} {
-        allow read: if canRead(mid);
+        allow read: if canReadActive(mid);
         allow create, update: if canAccess(mid)
           && (koMCUSN(inc(), ['memberId', 'fromDate', 'toDate', 'appliesFrom', 'reason', 'decidedBy', 'decidedByName'])
         && iMC(inc())
         && ym2(inc(), 'fromDate', 'toDate') && vyIn('appliesFrom')
         && inc().toDate >= inc().fromDate
         && inc().appliesFrom >= inc().fromDate
-        && smIn('reason', 300)
+        && m30('reason')
         && inS() in parc()
         && smCN(inc())
         && (iN('decidedBy') || idIn('decidedBy'))
-        && osIn('decidedByName', 100))
+        && o1('decidedByName'))
           && (isNew() ? (inM() == mid && mCr() && inMem(mid) && ((roleMgr(mid) && inS() in ['approved', 'pending']) || (mMI() && inP() && inc().fromDate >= todayYMD()))) : (ocUS(dbN()) && (roleMgr(mid) || (exMM() && exS() in ['pending', 'approved'] && inC() && exc().toDate >= todayYMD()))));
       }
       match /fines/{fineId} {
-        allow read: if canRead(mid);
+        allow read: if canReadPriv(mid);
         allow create, update: if canAccess(mid)
           && (koMCUSN(inc(), kMD(fnK()))
         && iMC(inc())
@@ -1518,12 +1546,12 @@ service cloud.firestore {
         && inc().amount <= 1000000
         && srIn('reason', 1, 200)
         && vDtIn()
-        && smIn('note', 300)
+        && m30('note')
         && inS() in ['active', 'waived']
         && smCN(inc())
         && oiIn('waivedBy')
-        && osIn('waivedByName', 100)
-        && osIn('waiveReason', 300)
+        && o1('waivedByName')
+        && o3('waiveReason')
         && (iN('waivedAtMs') || inc().waivedAtMs is int)
         && listMax(inc().comments, 50))
           && (isNew() ? (roleMgr(mid) && inM() == mid && mCr() && inA() && inc().comments.size() == 0 && dmoIn(mid) && inMem(mid)) : (dmoEx(mid) && ((roleMgr(mid) && ocUS(fnK())) || (exMM() && onlyChgU(['comments']) && inc().comments.size() == exc().comments.size() + 1))));
@@ -1535,8 +1563,8 @@ service cloud.firestore {
         && vDtIn() && inc().date <= todayYMD() && iMC(inc()) && numPos(inc(), 'amount', 10000000)
         && srIn('items', 1, 500) && iIn('source', ['fund', 'own']) && oNote(inc())
         && (onIn('receiptUrl') || mediaUrl(inc().receiptUrl))
-        && inS() in ['approved', 'pending', 'void', 'rejected'] && tCr(inc())
-        && ni2(inc(), 'updatedBy', 'approvedBy') && otU(inc()) && osIn('voidReason', 200)
+        && inS() in ['approved', 'pending', 'void', 'rejected'] && tcr()
+        && ni2(inc(), 'updatedBy', 'approvedBy') && otU(inc()) && o2('voidReason')
         && (onIn('stockLinks') || (listMax(inc().stockLinks, 20) && (inc().stockLinks.size() == 0 || (inc().stockLinks[0] is map && inc().stockLinks[0].size() == 4
         && validId(inc().stockLinks[0].itemId) && strRange(inc().stockLinks[0].itemName, 1, 80)
         && numPos(inc().stockLinks[0], 'qty', 10000) && inc().stockLinks[0].unit is string && inc().stockLinks[0].unit in iunits()))))
@@ -1546,13 +1574,13 @@ service cloud.firestore {
           && canWriteBazar(mid);
       }
       match /shoppingList/{itemId} {
-        allow read: if isMember(mid);
+        allow read: if activeMember(mid);
         allow write: if canAccess(mid) && (request.method == 'delete'
           ? (roleMgrOrHelper(mid) || exMine('addedBy'))
           : ((koIn(['createdAt', 'text', 'done', 'addedBy', 'addedByName', 'quantityNote', 'sourceItemId', 'suggestedQty', 'doneBy', 'doneByName', 'doneAt'])
-        && srIn('text', 1, 150) && osIn('quantityNote', 80) && ni2(inc(), 'sourceItemId', 'doneBy')
+        && srIn('text', 1, 150) && o8('quantityNote') && ni2(inc(), 'sourceItemId', 'doneBy')
         && onPos(inc(), 'suggestedQty', 10000) && iB('done') && idIn('addedBy')
-        && name100(inc(), 'addedByName') && tCr(inc()) && osIn('doneByName', 100) && otIn('doneAt')) && (isNew() ? (iF('done') && mineTs('addedBy', 'createdAt') && on3('doneBy', 'doneByName', 'doneAt')) : (onlyChg(['done', 'doneBy', 'doneByName', 'doneAt']) && ((iT('done') && mineTs('doneBy', 'doneAt')) || (iF('done') && iN('doneBy') && iN('doneAt')))))));
+        && name100(inc(), 'addedByName') && tcr() && o1('doneByName') && otIn('doneAt')) && (isNew() ? (iF('done') && mineTs('addedBy', 'createdAt') && on3('doneBy', 'doneByName', 'doneAt')) : (onlyChg(['done', 'doneBy', 'doneByName', 'doneAt']) && ((iT('done') && mineTs('doneBy', 'doneAt')) || (iF('done') && iN('doneBy') && iN('doneAt')))))));
       }
       match /deposits/{depositId} {
         allow read: if canReadDated(mid);
@@ -1565,7 +1593,7 @@ service cloud.firestore {
           && (isNew() ? (inF() && mCr() && onUV()) : (exCnf() && stampU() && dmoEx(mid) && ((inF() && ocUB(['memberId', 'amount', 'date', 'method', 'trxId', 'duplicateTrxReason', 'note'])) || (inVd() && ocUSV([])))));
       }
       match /depositRequests/{requestId} {
-        allow read: if canRead(mid);
+        allow read: if canReadActive(mid);
         allow create, update: if canAccess(mid)
           && (koIn(['memberId', 'amount', 'date', 'method', 'status', 'createdBy', 'createdAt', 'trxId', 'note', 'decidedBy', 'decidedAt', 'depositId'])
         && depCore(inc()) && inS() in pcr()
@@ -1577,7 +1605,7 @@ service cloud.firestore {
         allow create, update: if (mgrActive(mid) || (mgrOrHelper(mid) && messActive(mid) && iIn('category', ['electricity', 'gas', 'water']) && getAfter(messSubP(mid, 'utilityMeters', costId)).data.totalBill == inc().amount))
           && (koCU(inc(), ['monthKey', 'createdBy', 'category', 'amount', 'paidFrom', 'splitRule', 'shares', 'recurring', 'status', 'customName', 'paidByMemberId', 'roomAmounts', 'paidDate', 'note', 'updatedBy', 'voidReason', 'linkedComplaintId', 'linkedComplaintTitle'])
         && iIn('category', ['rent', 'gas', 'electricity', 'wifi', 'bua', 'water', 'garbage', 'other'])
-        && osIn('customName', 80)
+        && o8('customName')
         && numPos(inc(), 'amount', 10000000)
         && vMk(inc())
         && pfIn()
@@ -1591,10 +1619,10 @@ service cloud.firestore {
         && (onIn('paidDate') || (vyIn('paidDate') && inc().paidDate <= todayYMD()))
         && oNote(inc())
         && iCr(inc())
-        && tCr(inc())
+        && tcr()
         && ni2(inc(), 'updatedBy', 'linkedComplaintId')
         && otU(inc())
-        && osIn('voidReason', 200)
+        && o2('voidReason')
         && osIn('linkedComplaintTitle', 120))
           && moIn(mid)
           && ( inc().paidFrom != 'member' || memExists(mid, inc().paidByMemberId) )
@@ -1620,7 +1648,7 @@ service cloud.firestore {
         && nn0(inc().snapshot, 'totalPabe') && nn0(inc().snapshot, 'totalDibe')
         && inc().snapshot.members is list && inc().snapshot.members.size() >= 1 && inc().snapshot.members.size() <= 200
         && inc().snapshot.members[0] is map && 'memberId' in inc().snapshot.members[0] && idF(inc().snapshot.members[0], 'memberId')))
-        && (onIn('reopenReason') || (srIn('reopenReason', 3, 300)))
+        && (onIn('reopenReason') || (s33('reopenReason')))
         && iL('history')
         && inc().history.size() >= 1
         && inc().history.size() <= 50
@@ -1630,7 +1658,7 @@ service cloud.firestore {
           && (isNew() ? (inSt('closed') && inc().version == 1 && mineTs('closedBy', 'closedAt') && iM('snapshot') && inc().history.size() == 1 && on3('reopenReason', 'reopenedAt', 'reopenedBy')) : ( (trans('closed', 'open') && isMonthOpen(mid, nextMonthKey(monthKey)) && sameField('version') && inc().reopenReason is string && inc().reopenReason.size() >= 3 && mineTs('reopenedBy', 'reopenedAt') && inc().history.size() == exc().history.size() && ocUS(['reopenReason', 'reopenedBy', 'reopenedAt', 'history'])) || (trans('open', 'closed') && inc1('version') && mineTs('closedBy', 'closedAt') && iM('snapshot') && inc().history.size() == exc().history.size() + 1 && onIn('reopenReason') && ocUS(['closedAt', 'closedBy', 'closedByName', 'snapshot', 'version', 'reopenReason', 'reopenedBy', 'reopenedAt', 'history'])) ));
       }
       match /auditLog/{logId} {
-        allow read: if isMember(mid)
+        allow read: if activeMember(mid)
           && (
             isManager(mid)
             || exc().type in ['month', 'settings', 'notice', 'duty', 'chat', 'poll', 'meeting', 'menu', 'inventory', 'complaint', 'visitor']
@@ -1656,7 +1684,7 @@ service cloud.firestore {
           );
       }
       match /notices/{noticeId} {
-        allow read: if canRead(mid);
+        allow read: if canReadActive(mid);
         allow create, update: if (koCU(inc(), kCBN(['title', 'body', 'pinned', 'deleted', 'seenBy', 'expiresAt', 'source', 'senderName', 'broadcastId']))
         && stT(inc())
         && srIn('body', 1, 2000)
@@ -1667,7 +1695,7 @@ service cloud.firestore {
         && oiIn('broadcastId')
         && iCr(inc())
         && nmC(inc())
-        && tCr(inc())
+        && tcr()
         && otU(inc())
         && listMax(inc().seenBy, 200)
         && (inc().seenBy.size() == 0 || validId(inc().seenBy[0])))
@@ -1709,7 +1737,7 @@ service cloud.firestore {
           && (isNew() ? (roleMgr(mid) || (iT('done') && mine('doneBy') && mMI() && inc().skippedMemberIds.size() == 0) || (iF('done') && inc().skippedMemberIds.size() == 1 && uid() in inc().skippedMemberIds)) : (same2('date', 'type') && (roleMgr(mid) || (exMM() && ((same2('memberId', 'skippedMemberIds') && iT('done') && mine('doneBy') && ocUB(['done', 'doneBy'])) || (iF('done') && !(uid() in exc().skippedMemberIds) && uid() in inc().skippedMemberIds && inc().skippedMemberIds.size() == exc().skippedMemberIds.size() + 1 && inc().skippedMemberIds.hasAll(exc().skippedMemberIds) && ocUB(['memberId', 'skippedMemberIds', 'done', 'doneBy', 'note'])))))));
       }
       match /closedMonthFlags/{flagId} {
-        allow read: if isMember(mid);
+        allow read: if activeMember(mid);
         allow create, update: if canAccess(mid)
           && (keysOnly(inc(), kMD(['createdAt', 'entryType', 'clientEntryId', 'targetMonthKey', 'memberName', 'summary', 'payloadJson', 'flaggedLabel', 'status', 'createdBy', 'amount', 'resolutionReason', 'resolvedBy', 'resolvedByName', 'resolvedAt']))
         && iIn('entryType', ['bazar', 'depositRequest', 'meal'])
@@ -1723,11 +1751,11 @@ service cloud.firestore {
         && srIn('payloadJson', 2, 2000)
         && srIn('flaggedLabel', 1, 120)
         && inS() in ['pending', 'accepted_next_month', 'voided']
-        && osIn('resolutionReason', 300)
+        && o3('resolutionReason')
         && oiIn('resolvedBy')
-        && osIn('resolvedByName', 100)
+        && o1('resolvedByName')
         && otIn('resolvedAt')
-        && tCr(inc()))
+        && tcr())
           && (isNew() ? (
             mCr()
             && inP()
@@ -1738,7 +1766,7 @@ service cloud.firestore {
             && exP()
             && (inSt('accepted_next_month') || inSt('voided'))
             && mRs()
-            && srIn('resolutionReason', 3, 300)
+            && s33('resolutionReason')
             && ocS(['resolutionReason', 'resolvedBy', 'resolvedByName', 'resolvedAt'])
           ));
       }
@@ -1773,21 +1801,21 @@ service cloud.firestore {
           ));
     }
       match /bookings/{bookingId} {
-        allow read: if isMember(mid);
+        allow read: if activeMember(mid);
         allow create, update: if canAccess(mid)
           && (koCU(inc(), kMD(['status', 'createdBy', 'updatedBy', 'note', 'estimatedAmount', 'bazarEntryId', 'lastSwapId', 'cancelledBy', 'cancelledAt']))
         && vDtIn()
         && id3(inc(), 'memberId', 'createdBy', 'updatedBy')
-        && osIn('note', 160)
+        && o16('note')
         && onNumR(inc(), 'estimatedAmount', 0, 500000)
         && inS() in ['booked', 'done', 'cancelled']
         && ni3(inc(), 'bazarEntryId', 'lastSwapId', 'cancelledBy')
-        && tCU(inc())
+        && tcu()
         && otIn('cancelledAt'))
           && canWriteBooking(mid, bookingId);
       }
       match /bookingSwaps/{swapId} {
-        allow read: if isMember(mid);
+        allow read: if activeMember(mid);
         allow create, update: if canAccess(mid)
           && (koIn(['createdAt', 'fromBookingId', 'toBookingId', 'fromMemberId', 'toMemberId', 'fromDate', 'toDate', 'status', 'createdBy', 'decidedBy', 'decidedAt'])
         && id4(inc(), 'fromBookingId', 'toBookingId', 'fromMemberId', 'toMemberId') && idIn('createdBy')
@@ -1795,7 +1823,7 @@ service cloud.firestore {
         && inc().fromMemberId != inc().toMemberId
         && ym2(inc(), 'fromDate', 'toDate')
         && inS() in ['pending', 'accepted', 'rejected', 'cancelled']
-        && tCr(inc())
+        && tcr()
         && oiIn('decidedBy')
         && otIn('decidedAt'))
           && (isNew() ? (
@@ -1810,7 +1838,7 @@ service cloud.firestore {
           ));
       }
       match /bookingNudges/{dateYMD} {
-        allow read: if isMember(mid);
+        allow read: if activeMember(mid);
         allow create: if validYMD(dateYMD)
           && canAccess(mid)
           && (iSz(4)
@@ -1818,7 +1846,7 @@ service cloud.firestore {
         && inc().date == dateYMD
         && idIn('nudgedByUid')
         && name100(inc(), 'nudgedByName')
-        && tCr(inc()))
+        && tcr())
           && dateYMD == tomorrowYMD()
           && mineTs('nudgedByUid', 'createdAt');
       }
@@ -1861,7 +1889,7 @@ service cloud.firestore {
       );
     }
       match /mealRequests/{requestId} {
-        allow read: if canRead(mid);
+        allow read: if canReadActive(mid);
         allow create, update: if canAccess(mid)
           && (koIn(['createdAt', 'memberId', 'memberName', 'requesterUid', 'requesterName', 'type', 'startDate', 'endDate', 'meals', 'guestCount', 'status', 'autoApproved', 'reason', 'decidedBy', 'decidedByName', 'decidedAt', 'rejectReason'])
         && id2(inc(), 'memberId', 'requesterUid') && nm2(inc(), 'memberName', 'requesterName')
@@ -1869,13 +1897,13 @@ service cloud.firestore {
         && ym2(inc(), 'startDate', 'endDate') && inc().endDate >= inc().startDate && inc().endDate <= maxFutureYMD()
         && listMax(inc().meals, 3) && inc().meals.size() >= 1 && (inc().meals[0] in bld())
         && irIn('guestCount', 0, 50) && (inc().type != 'guest' || inc().guestCount >= 1)
-        && osIn('reason', 240) && osIn('rejectReason', 200)
+        && osIn('reason', 240) && o2('rejectReason')
         && inS() in ['pending', 'approved', 'rejected', 'cancelled', 'expired']
-        && iB('autoApproved') && onDec(inc()) && tCr(inc()))
+        && iB('autoApproved') && onDec(inc()) && tcr())
           && canWriteMealRequest(mid);
       }
       match /surveys/{surveyId} {
-        allow read: if canRead(mid);
+        allow read: if canReadActive(mid);
         allow create, update: if validYMD(surveyId)
           && canAccess(mid)
           && (keysOnly(inc(), kCBN(['createdAt', 'date', 'autoTriggered', 'replies', 'lastReminderAt', 'lastReminderBy']))
@@ -1885,7 +1913,7 @@ service cloud.firestore {
         && iCr(inc())
         && nmC(inc())
         && iB('autoTriggered')
-        && tCr(inc())
+        && tcr()
         && otIn('lastReminderAt')
         && oiIn('lastReminderBy')
         && iM('replies')
@@ -1901,7 +1929,7 @@ service cloud.firestore {
         allow read: if canAccess(mid);
         allow create, update: if canAccess(mid)
           && (koMC(inc(), ['senderId', 'senderName', 'text', 'mentions', 'pinned', 'deleted', 'imageUrl', 'replyToId', 'replyPreview', 'pinnedBy', 'pinnedAt', 'editedAt', 'deletedBy', 'deletedAt'])
-        && dataMess(inc(), mid)
+        && dmInc(mid)
         && idIn('senderId')
         && name100(inc(), 'senderName')
         && inc().text is string
@@ -1917,7 +1945,7 @@ service cloud.firestore {
         && (inc().mentions.size() == 0 || validId(inc().mentions[0]))
         && bl2(inc(), 'pinned', 'deleted')
         && ot3(inc(), 'pinnedAt', 'editedAt', 'deletedAt')
-        && tCr(inc())
+        && tcr()
         && (iT('deleted') ? (iE('text', '') && onIn('imageUrl') && iF('pinned')) : (inc().text.size() >= 1 || ('imageUrl' in inc() && iNN('imageUrl')))))
           && (isNew() ? (
             mineTs('senderId', 'createdAt')
@@ -1963,7 +1991,7 @@ service cloud.firestore {
         allow create, update: if memId == uid()
           && canAccess(mid)
           && (koM(inc(), ['memberId', 'uid', 'lastReadAt', 'lastReadMessageId'])
-        && dataMess(inc(), mid)
+        && dmInc(mid)
         && inc().memberId == memId
         && inc().uid == memId
         && tfIn('lastReadAt')
@@ -1975,7 +2003,7 @@ service cloud.firestore {
         allow write: if canAccess(mid) && (request.method == 'delete'
           ? (exc().totalVotes == 0 && (roleMgr(mid) || exCB()))
           : ((koMCUSN(inc(), ['type', 'question', 'options', 'optionCounts', 'totalVotes', 'multi', 'secret', 'resultVisibility', 'allowVoteChange', 'deadlineAt', 'isTie', 'inactiveTriggered', 'templateKey', 'quorum', 'effectiveFrom', 'quorumMet', 'winnerOptionId', 'winnerUid', 'runnerUpUid', 'cancelReason', 'lastReminderAt', 'lastReminderBy', 'closedAt', 'closedBy'])
-        && dataMess(inc(), mid)
+        && dmInc(mid)
         && iIn('type', ['general', 'election'])
         && (onIn('templateKey') || iIn('templateKey', ['next_manager', 'special_meal', 'bazar_budget', 'meeting_time']))
         && srIn('question', 1, 200)
@@ -1994,7 +2022,7 @@ service cloud.firestore {
         && onBoolN(inc(), 'quorumMet')
         && osIn('winnerOptionId', 64)
         && ni4(inc(), 'winnerUid', 'runnerUpUid', 'lastReminderBy', 'closedBy')
-        && osIn('cancelReason', 200)
+        && o2('cancelReason')
         && ot2(inc(), 'lastReminderAt', 'closedAt')
         && iCr(inc())
         && nmC(inc())) && canWritePoll(mid, pollId)));
@@ -2035,7 +2063,7 @@ service cloud.firestore {
       match /handovers/{handoverId} {
         allow read: if activeMember(mid);
         allow create, update: if handoverId == 'active' && canAccess(mid) && (koMC(inc(), ['type', 'fromUid', 'fromName', 'toUid', 'toName', 'status', 'createdBy', 'pollId', 'effectiveFrom', 'respondedAt', 'completedAt', 'declinedReason'])
-        && dataMess(inc(), mid)
+        && dmInc(mid)
         && iIn('type', ['election', 'election_runnerup', 'direct'])
         && oiIn('pollId')
         && id3(inc(), 'fromUid', 'toUid', 'createdBy')
@@ -2043,9 +2071,9 @@ service cloud.firestore {
         && inc().toUid != inc().fromUid
         && onYmd(inc(), 'effectiveFrom')
         && inS() in ['pending', 'scheduled', 'completed', 'declined', 'cancelled']
-        && tCr(inc())
+        && tcr()
         && ot2(inc(), 'respondedAt', 'completedAt')
-        && osIn('declinedReason', 200))
+        && o2('declinedReason'))
           && (((isNew() || exS() in ['completed', 'declined', 'cancelled']) && (mCr() && (
         (roleMgr(mid) && iIn('type', ['direct', 'election_runnerup']) && inP() && mine('fromUid') && !offlineMember(mid, inc().toUid))
         || (validElectionWinnerAuthorization(mid, inc()) && (
@@ -2064,7 +2092,7 @@ service cloud.firestore {
         allow read: if activeMember(mid);
         allow create: if canAccess(mid)
           && (koM(inc(), ['fromUid', 'fromName', 'toUid', 'toName', 'reasonType', 'changedBy', 'changedAt', 'pollId', 'effectiveFrom'])
-        && dataMess(inc(), mid)
+        && dmInc(mid)
         && id3(inc(), 'fromUid', 'toUid', 'changedBy')
         && nm2(inc(), 'fromName', 'toName')
         && inc().toUid != inc().fromUid
@@ -2097,7 +2125,7 @@ service cloud.firestore {
           && (roleMgr(mid) || uid() in exc().inviteeIds);
         allow create, update: if canAccess(mid)
           && (koMCUSN(inc(), ['date', 'title', 'timeHHMM', 'durationMinutes', 'startsAt', 'endsAt', 'type', 'agenda', 'inviteeMode', 'inviteeIds', 'isElectionTemplate', 'recurrence', 'rsvps', 'offlineStatuses', 'joinClicks', 'meetingLink', 'provider', 'place', 'mapLink', 'linkedPollId', 'seriesId', 'seriesIndex', 'seriesTotal', 'cancelReason', 'cancelledBy', 'cancelledAt', 'minutes', 'lastReminderAt', 'lastReminderBy'])
-        && dataMess(inc(), mid) && stT(inc()) && vDtIn() && validHHMM(inc().timeHHMM)
+        && dmInc(mid) && stT(inc()) && vDtIn() && validHHMM(inc().timeHHMM)
         && irIn('durationMinutes', 15, 360) && ts3(inc(), 'startsAt', 'endsAt', 'createdAt') && tsU(inc())
         && inc().endsAt > inc().startsAt && iIn('type', ['online', 'in_person'])
         && (iE('type', 'online') ? ('meetingLink' in inc() && validHttpsUrl(inc().meetingLink) && 'provider' in inc() && iIn('provider', ['meet', 'zoom', 'whatsapp', 'teams', 'other']) && on2('place', 'mapLink')) : ('place' in inc() && srIn('place', 1, 200) && onUrl(inc(), 'mapLink') && on2('meetingLink', 'provider')))
@@ -2109,7 +2137,7 @@ service cloud.firestore {
         && iB('isElectionTemplate') && iIn('recurrence', ['none', 'weekly', 'monthly'])
         && onIntR(inc(), 'seriesIndex', 0, 20) && onIntR(inc(), 'seriesTotal', 1, 20)
         && inS() in ['scheduled', 'done', 'cancelled']
-        && osIn('cancelReason', 200) && ot2(inc(), 'cancelledAt', 'lastReminderAt')
+        && o2('cancelReason') && ot2(inc(), 'cancelledAt', 'lastReminderAt')
         && mapMax(inc().rsvps, 100) && mapMax(inc().offlineStatuses, 100) && mapMax(inc().joinClicks, 100)
         && (onIn('minutes') || (iM('minutes')
         && keysOnly(inc().minutes, ['decisions', 'actions', 'linkedPollQuestion', 'linkedPollSummary', 'publishedAt', 'publishedBy', 'publishedByName', 'updatedAt', 'updatedBy'])
@@ -2139,7 +2167,7 @@ service cloud.firestore {
                     || (iNN('minutes') && ocUS(['minutes']))))
                 || (trans('scheduled', 'cancelled')
                   && mCn()
-                  && srIn('cancelReason', 3, 300)
+                  && s33('cancelReason')
                   && ocUS(['cancelReason', 'cancelledBy', 'cancelledAt']))
                 || (exSch()
                   && nowTs('lastReminderAt')
@@ -2170,9 +2198,9 @@ service cloud.firestore {
             );
           allow create, update: if canAccess(mid)
             && (koMC(inc(), ['meetingId', 'authorUid', 'authorName', 'text', 'status', 'declineNote', 'decidedBy', 'decidedByName', 'decidedAt'])
-        && dataMess(inc(), mid) && inc().meetingId == meetingId && idIn('authorUid') && name100(inc(), 'authorName')
+        && dmInc(mid) && inc().meetingId == meetingId && idIn('authorUid') && name100(inc(), 'authorName')
         && srIn('text', 1, 200) && inS() in ['pending', 'approved', 'declined']
-        && osIn('declineNote', 160) && onDec(inc()) && tCr(inc()))
+        && o16('declineNote') && onDec(inc()) && tcr())
             && (isNew() ? (
               !offlineMember(mid, uid())
               && mAU()
@@ -2198,14 +2226,14 @@ service cloud.firestore {
           && (isManager(mid) || isPartySide(exc(), 'fromMemberId', 'fromMemberUid') || isPartySide(exc(), 'toMemberId', 'toMemberUid'));
         allow create, update: if canAccess(mid)
           && (koMCUSN(inc(), ['monthKey', 'date', 'fromMemberId', 'fromMemberName', 'toMemberId', 'toMemberName', 'toIsOffline', 'amount', 'method', 'note', 'fromMemberUid', 'toMemberUid', 'confirmedBy', 'confirmedByName', 'confirmedAt', 'rejectedReason'])
-        && dataMess(inc(), mid) && vMk(inc()) && id2(inc(), 'fromMemberId', 'createdBy')
+        && dmInc(mid) && vMk(inc()) && id2(inc(), 'fromMemberId', 'createdBy')
         && ni3(inc(), 'fromMemberUid', 'toMemberUid', 'confirmedBy')
         && nm3(inc(), 'fromMemberName', 'toMemberName', 'createdByName')
         && st2(inc(), 'toMemberId', 'method') && st2(inc(), 'note', 'status')
         && (iE('toMemberId', 'fund') || idIn('toMemberId')) && iB('toIsOffline')
         && nrIn('amount', 1, 500000) && iIn('method', ['cash', 'bkash', 'nagad', 'bank', 'other'])
         && vDtIn() && inc().note.size() <= 200 && inS() in pcr()
-        && osIn('confirmedByName', 100) && otIn('confirmedAt') && osIn('rejectedReason', 200) && tCU(inc()))
+        && o1('confirmedByName') && otIn('confirmedAt') && o2('rejectedReason') && tcu())
           && (isNew() ? (
             mCB() && tsCU() && inc().fromMemberId != inc().toMemberId
             && (
@@ -2223,7 +2251,7 @@ service cloud.firestore {
         allow read: if isManager(mid);
         allow create: if mgrActive(mid)
           && (koM(inc(), ['monthKey', 'memberId', 'memberName', 'dueAmount', 'channel', 'messageText', 'sentBy', 'sentByName', 'sentAt', 'memberUid'])
-        && dataMess(inc(), mid)
+        && dmInc(mid)
         && vMk(inc())
         && id2(inc(), 'memberId', 'sentBy')
         && oiIn('memberUid')
@@ -2234,11 +2262,11 @@ service cloud.firestore {
           && mineTs('sentBy', 'sentAt');
       }
       match /menu/{docId} {
-        allow read: if canRead(mid);
+        allow read: if canReadActive(mid);
         allow create, update: if docId == 'weekly'
           && mgrAccess(mid)
           && (iSz(5)
-        && dataMess(inc(), mid)
+        && dmInc(mid)
         && iM('days')
         && inc().days.size() == 7
         && validMenuDay(inc().days.sat)
@@ -2254,21 +2282,21 @@ service cloud.firestore {
           && stampU();
       }
       match /menuOverrides/{dateYMD} {
-        allow read: if canRead(mid);
+        allow read: if canReadActive(mid);
         allow write: if validYMD(dateYMD)
           && mgrAccess(mid)
           && (request.method == 'delete' || ((koM(inc(), ['date', 'specialFlags', 'updatedBy', 'updatedByName', 'updatedAt', 'breakfast', 'lunch', 'dinner', 'note', 'linkedPollId'])
-        && dataMess(inc(), mid)
+        && dmInc(mid)
         && vDtIn()
         && inc().date == dateYMD
-        && ns2(inc(), 160, 'breakfast', 'lunch') && osIn('dinner', 160)
+        && ns2(inc(), 160, 'breakfast', 'lunch') && o16('dinner')
         && iM('specialFlags') && inc().specialFlags.size() == 3
         && bl3(inc().specialFlags, 'breakfast', 'lunch', 'dinner')
         && onNt(inc()) && oiIn('linkedPollId')
         && idU(inc()) && nmU(inc()) && tsU(inc())) && stampU()));
       }
       match /foodRatings/{ratingId} {
-        allow read: if canRead(mid);
+        allow read: if canReadActive(mid);
         allow create, update: if canAccess(mid)
           && !offlineMember(mid, uid())
           && validFoodRatingAggregate(inc(), mid, ratingId)
@@ -2286,19 +2314,19 @@ service cloud.firestore {
         && inc().stars is int
         && inc().stars >= 1
         && inc().stars <= 5
-        && osIn('comment', 200)
+        && o2('comment')
         && oiIn('commentId')
-        && tCU(inc()))
+        && tcu())
             && existsAfter(messSubP(mid, 'foodRatings', ratingId))
             && (isNew() ? (tsCU()) : (same2('uid', 'createdAt') && nUp()));
         }
       }
       match /inventory/{itemId} {
-        allow read: if canRead(mid);
+        allow read: if canReadActive(mid);
         allow write: if mgrAccess(mid)
           && (request.method == 'delete' || ((koMCU(inc(), ['name', 'category', 'unit', 'quantity', 'threshold', 'lowAlertSent', 'createdBy', 'updatedBy', 'updatedByName', 'approxUnitPrice'])
-        && dataMess(inc(), mid)
-        && srIn('name', 1, 80)
+        && dmInc(mid)
+        && s18('name')
         && iIn('category', ['rice_dal', 'oil_spice', 'eggs_fresh', 'gas_fuel', 'other'])
         && inc().unit in iunits()
         && nrIn('quantity', 0, 100000)
@@ -2306,58 +2334,32 @@ service cloud.firestore {
         && onPos(inc(), 'approxUnitPrice', 1000000)
         && iB('lowAlertSent')
         && id2(inc(), 'createdBy', 'updatedBy')
-        && tCU(inc())
+        && tcu()
         && nmU(inc()))
             && (isNew() ? (mCr() && stampU()) : (same3('messId', 'createdBy', 'createdAt') && stampU()))));
         match /logs/{logId} {
-          allow read: if canRead(mid);
+          allow read: if canReadActive(mid);
           allow create: if mgrAccess(mid)
             && (reqOpt(inc(), ['messId', 'reason', 'createdAt'], ['itemId', 'itemName', 'direction', 'delta', 'previousQty', 'nextQty', 'unit', 'actorUid', 'actorName', 'bazarEntryId'])
-        && dataMess(inc(), mid)
+        && dmInc(mid)
         && id2(inc(), 'itemId', 'actorUid')
         && inc().itemId == itemId
-        && srIn('itemName', 1, 80)
+        && s18('itemName')
         && iIn('direction', ['in', 'out'])
         && nrIn('delta', 0, 100000)
         && nrIn('previousQty', 0, 100000)
         && nrIn('nextQty', 0, 100000)
         && inc().unit in iunits()
-        && osIn('reason', 200)
+        && o2('reason')
         && oiIn('bazarEntryId')
         && name100(inc(), 'actorName')
-        && tCr(inc()))
+        && tcr())
             && mineTs('actorUid', 'createdAt');
         }
       }
-    function canWriteComplaint(mid) {
-      let isMH = roleMgrOrHelper(mid);
-      let isMgr = roleMgr(mid);
-      return isNew()
-        ? (mine('enteredByUid') && tsCU() && inOpn()
-            && on7('assignedToType', 'assignedToMemberId', 'assignedToUid', 'assignedToName', 'expectedDate', 'resolutionNote', 'resolvedByUid') && on2('resolvedByName', 'resolvedAt')
-            && iF('raiserConfirmed')
-            && on5('raiserConfirmedBy', 'raiserConfirmedAt', 'repairCost', 'linkedFixedCostId', 'linkedFixedCostMonthKey')
-            && iF('linkedFixedCostVoided') && onIn('linkedFixedCostVoidReason')
-            && memExists(mid, inc().raisedByMemberId)
-            && ((iF('enteredForOffline') && mine('raisedByUid'))
-              || (isMH && iT('enteredForOffline') && onIn('raisedByUid') && offlineMember(mid, inc().raisedByMemberId))))
-        : (nUp() && (
-            (isMH && ocUS(['assignedToType', 'assignedToMemberId', 'assignedToUid', 'assignedToName', 'expectedDate', 'resolutionNote', 'resolvedByUid', 'resolvedByName', 'resolvedAt', 'repairCost', 'linkedFixedCostId', 'linkedFixedCostMonthKey', 'linkedFixedCostVoided', 'linkedFixedCostVoidReason'])
-              && (smSt() || (exOpn() && (inSt('in_progress') || inSt('resolved'))) || trans('in_progress', 'resolved') || trans('resolved', 'in_progress'))
-              && (inS() != 'resolved' || (tfIn('resolvedAt') && idIn('resolvedByUid')))
-              && (!('linkedFixedCostId' in inc()) || iN('linkedFixedCostId') || isMgr)
-              && (!inc().linkedFixedCostVoided || exc().linkedFixedCostVoided == true || isMgr))
-            || (exSt('resolved') && exc().raiserConfirmed == false && iT('raiserConfirmed')
-              && mineTs('raiserConfirmedBy', 'raiserConfirmedAt')
-              && onlyChgU(['raiserConfirmed', 'raiserConfirmedBy', 'raiserConfirmedAt'])
-              && (exMine('raisedByUid') || (exc().enteredForOffline == true && isMH)))
-          ));
-    }
-      match /complaints/{complaintId} {
-        allow read: if canRead(mid);
-        allow create, update: if canAccess(mid)
-          && (koMCU(inc(), ['title', 'description', 'category', 'urgency', 'status', 'raisedByMemberId', 'raisedByName', 'enteredByUid', 'enteredForOffline', 'raiserConfirmed', 'linkedFixedCostVoided', 'photoUrl', 'raisedByUid', 'assignedToType', 'assignedToMemberId', 'assignedToUid', 'assignedToName', 'expectedDate', 'resolutionNote', 'resolvedByUid', 'resolvedByName', 'resolvedAt', 'raiserConfirmedBy', 'raiserConfirmedAt', 'repairCost', 'linkedFixedCostId', 'linkedFixedCostMonthKey', 'linkedFixedCostVoidReason'])
-        && dataMess(inc(), mid)
+    function validComplaintFields(mid) {
+      return koMCU(inc(), ['title', 'description', 'category', 'urgency', 'status', 'raisedByMemberId', 'raisedByName', 'enteredByUid', 'enteredForOffline', 'raiserConfirmed', 'linkedFixedCostVoided', 'photoUrl', 'raisedByUid', 'assignedToType', 'assignedToMemberId', 'assignedToUid', 'assignedToName', 'expectedDate', 'resolutionNote', 'resolvedByUid', 'resolvedByName', 'resolvedAt', 'raiserConfirmedBy', 'raiserConfirmedAt', 'repairCost', 'linkedFixedCostId', 'linkedFixedCostMonthKey', 'linkedFixedCostVoidReason'])
+        && dmInc(mid)
         && srIn('title', 1, 120)
         && smIn('description', 1000)
         && iIn('category', ['water', 'electricity', 'wifi', 'cleaning', 'cooking', 'room', 'other'])
@@ -2372,16 +2374,46 @@ service cloud.firestore {
         && numPos(inc().repairCost, 'amount', 10000000) && inc().repairCost.payer in ['fund', 'member', 'landlord']
         && onId(inc().repairCost, 'payerMemberId') && onStr(inc().repairCost, 'payerMemberName', 100) && inc().repairCost.fixedCostCreated is bool
         && (inc().repairCost.payer != 'member' || (inc().repairCost.payerMemberId is string && validId(inc().repairCost.payerMemberId)))))
-        && onMk(inc(), 'linkedFixedCostMonthKey') && osIn('linkedFixedCostVoidReason', 200)
-        && tCU(inc()))
-          && canWriteComplaint(mid);
+        && onMk(inc(), 'linkedFixedCostMonthKey') && o2('linkedFixedCostVoidReason')
+        && tcu();
+    }
+    function canCreateComplaint(mid) {
+      let isMH = roleMgrOrHelper(mid);
+      return mine('enteredByUid') && tsCU() && inOpn()
+        && on7('assignedToType', 'assignedToMemberId', 'assignedToUid', 'assignedToName', 'expectedDate', 'resolutionNote', 'resolvedByUid') && on2('resolvedByName', 'resolvedAt')
+        && iF('raiserConfirmed')
+        && on5('raiserConfirmedBy', 'raiserConfirmedAt', 'repairCost', 'linkedFixedCostId', 'linkedFixedCostMonthKey')
+        && iF('linkedFixedCostVoided') && onIn('linkedFixedCostVoidReason')
+        && memExists(mid, inc().raisedByMemberId)
+        && ((iF('enteredForOffline') && mine('raisedByUid') && (inc().raisedByMemberId == uid() || memData(mid, inc().raisedByMemberId).get('uid', null) == uid()))
+          || (isMH && iT('enteredForOffline') && onIn('raisedByUid') && offlineMember(mid, inc().raisedByMemberId)));
+    }
+    function canUpdateComplaint(mid) {
+      let isMH = roleMgrOrHelper(mid);
+      let isMgr = roleMgr(mid);
+      return nUp() && (
+        (isMH && ocUS(['assignedToType', 'assignedToMemberId', 'assignedToUid', 'assignedToName', 'expectedDate', 'resolutionNote', 'resolvedByUid', 'resolvedByName', 'resolvedAt', 'repairCost', 'linkedFixedCostId', 'linkedFixedCostMonthKey', 'linkedFixedCostVoided', 'linkedFixedCostVoidReason'])
+          && (smSt() || (exOpn() && (inSt('in_progress') || inSt('resolved'))) || trans('in_progress', 'resolved') || trans('resolved', 'in_progress') || trans('in_progress', 'open') || trans('resolved', 'open'))
+          && (inS() != 'resolved' || (tfIn('resolvedAt') && idIn('resolvedByUid')))
+          && (!('linkedFixedCostId' in inc()) || iN('linkedFixedCostId') || isMgr)
+          && (!inc().linkedFixedCostVoided || exc().linkedFixedCostVoided == true || isMgr))
+        || (exSt('resolved') && exc().raiserConfirmed == false && iT('raiserConfirmed')
+          && mineTs('raiserConfirmedBy', 'raiserConfirmedAt')
+          && onlyChgU(['raiserConfirmed', 'raiserConfirmedBy', 'raiserConfirmedAt'])
+          && (exMine('raisedByUid') || (exc().enteredForOffline == true && isMH)))
+      );
+    }
+      match /complaints/{complaintId} {
+        allow read: if canReadActive(mid);
+        allow create, update: if canAccess(mid) && validComplaintFields(mid)
+          && (isNew() ? canCreateComplaint(mid) : canUpdateComplaint(mid));
         match /notes/{noteId} {
-          allow read: if canRead(mid);
+          allow read: if canReadActive(mid);
           allow create: if canAccess(mid)
             && (iSz(8)
-        && dataMess(inc(), mid) && inc().complaintId == complaintId && srIn('text', 1, 500)
+        && dmInc(mid) && inc().complaintId == complaintId && srIn('text', 1, 500)
         && iIn('kind', ['progress', 'comment', 'system']) && idIn('authorUid')
-        && name100(inc(), 'authorName') && iIn('authorRole', ['manager', 'helper', 'member']) && tCr(inc()))
+        && name100(inc(), 'authorName') && iIn('authorRole', ['manager', 'helper', 'member']) && tcr())
             && mineTs('authorUid', 'createdAt')
             && (
               roleMgrOrHelper(mid)
@@ -2394,16 +2426,16 @@ service cloud.firestore {
         }
       }
       match /visitorLogs/{logId} {
-        allow read: if isMember(mid);
+        allow read: if activeMember(mid);
         allow create, update: if canAccess(mid)
           && (koMCU(inc(), ['date', 'guestName', 'hostMemberId', 'hostName', 'inTime', 'overnight', 'guestMealLinked', 'createdBy', 'createdByName', 'updatedBy', 'hostUid', 'outTime', 'outDate', 'note', 'guestMealDate', 'guestMealType', 'guestMealEntryId', 'guestMealRequestId'])
-        && dataMess(inc(), mid) && nm3(inc(), 'guestName', 'hostName', 'createdByName')
+        && dmInc(mid) && nm3(inc(), 'guestName', 'hostName', 'createdByName')
         && id3(inc(), 'hostMemberId', 'createdBy', 'updatedBy') && ni3(inc(), 'hostUid', 'guestMealEntryId', 'guestMealRequestId')
         && vDtIn() && validHHMM(inc().inTime)
         && (onIn('outTime') || validHHMM(inc().outTime))
         && onYmd(inc(), 'outDate') && bl2(inc(), 'overnight', 'guestMealLinked')
         && onNt(inc()) && onYmd(inc(), 'guestMealDate')
-        && (onIn('guestMealType') || inc().guestMealType in bld()) && tCU(inc()))
+        && (onIn('guestMealType') || inc().guestMealType in bld()) && tcu())
           && memExists(mid, inc().hostMemberId)
           && (isNew()
             ? (mCB() && mUB() && tsCU() && iF('guestMealLinked') && on4('guestMealDate', 'guestMealType', 'guestMealEntryId', 'guestMealRequestId') && (roleMgrOrHelper(mid) || (mine('hostUid') && memData(mid, inc().hostMemberId).uid == uid())))
@@ -2413,7 +2445,7 @@ service cloud.firestore {
         allow read: if canReadPriv(mid);
         allow create, update: if mgrActive(mid)
           && (koMCUS(inc(), kMD(['memberName', 'totalHeld', 'originalAmount', 'refundedTotal', 'reversedTotal', 'method', 'updatedBy', 'memberUid', 'trxId', 'note']))
-        && dataMess(inc(), mid)
+        && dmInc(mid)
         && id3(inc(), 'memberId', 'createdBy', 'updatedBy')
         && inc().memberId == memId
         && oiIn('memberUid')
@@ -2425,14 +2457,14 @@ service cloud.firestore {
         && onTrx(inc())
         && vDtIn()
         && oNote(inc())
-        && tCU(inc()))
+        && tcu())
           && (isNew() ? (memExists(mid, memId) && mCB() && mUB() && tsCU()) : (same4('messId', 'memberId', 'createdBy', 'createdAt') && stampU()));
       }
       match /advanceEntries/{entryId} {
         allow read: if canReadPriv(mid);
         allow create: if mgrActive(mid)
           && (koMC(inc(), kCBN(['memberId', 'date', 'type', 'amount', 'signedDelta', 'method', 'memberUid', 'trxId', 'note', 'reason', 'reversesEntryId', 'settlementId']))
-        && dataMess(inc(), mid)
+        && dmInc(mid)
         && iMC(inc())
         && ni3(inc(), 'memberUid', 'reversesEntryId', 'settlementId')
         && st2(inc(), 'type', 'method')
@@ -2446,7 +2478,7 @@ service cloud.firestore {
         && ns2(inc(), 300, 'note', 'reason')
         && (inc().type != 'reversal' || (srIn('reason', 2, 300) && idIn('reversesEntryId')))
         && nmC(inc())
-        && tCr(inc()))
+        && tcr())
           && inMem(mid)
           && mCr();
       }
@@ -2457,7 +2489,7 @@ service cloud.firestore {
         && validExitBase(inc(), mid)
         && idIn('confirmedBy') && name100(inc(), 'confirmedByName')
         && ni5(inc(), 'memberUid', 'toLetDraftId', 'memberConfirmedBy', 'undoneBy', 'exitRequestId')
-        && osIn('undoneReason', 300) && osIn('undoneByName', 100)
+        && o3('undoneReason') && o1('undoneByName')
         && inS() in ['confirmed', 'undone'] && tfIn('confirmedAt')
         && iB('memberConfirmed') && ot2(inc(), 'memberConfirmedAt', 'undoneAt'))
           && (isNew() ? (
@@ -2505,7 +2537,7 @@ service cloud.firestore {
         allow create, update: if canAccess(mid) && (keysOnly(inc(), exitBaseKeys().concat(['memberUid', 'dueAmount', 'paymentStatus', 'autoConfirmDays', 'autoConfirmAt', 'requestedBy', 'requestedAt', 'reason', 'fixedProRataNote', 'previousRoomId', 'previousRoomName', 'estimatedSeatRent', 'managerNote', 'settlementId', 'decidedBy', 'decidedByName', 'decidedAt']))
         && validExitBase(inc(), mid)
         && id2(inc(), 'memberUid', 'requestedBy') && ni2(inc(), 'settlementId', 'decidedBy')
-        && osIn('decidedByName', 100) && osIn('managerNote', 300)
+        && o1('decidedByName') && o3('managerNote')
         && nr0(inc(), 'dueAmount') && iIn('paymentStatus', ['settled', 'due'])
         && onNumR(inc(), 'estimatedSeatRent', 0, 1000000)
         && inS() in ['pending', 'returned', 'confirmed', 'auto_confirmed', 'cancelled']
@@ -2530,25 +2562,25 @@ service cloud.firestore {
         allow read: if isManager(mid);
         allow write: if mgrActive(mid)
           && (request.method == 'delete' || ((koMCUS(inc(), ['settlementId', 'memberId', 'memberName', 'bed', 'availableFrom', 'title', 'note', 'roomId', 'roomName', 'monthlyRentEstimate', 'publishedPostId'])
-        && dataMess(inc(), mid)
+        && dmInc(mid)
         && id3(inc(), 'settlementId', 'memberId', 'createdBy')
         && nmM(inc())
         && ni2(inc(), 'roomId', 'publishedPostId')
-        && osIn('roomName', 100)
-        && smIn('bed', 40)
+        && o1('roomName')
+        && osIn('bed', 40)
         && onNumR(inc(), 'monthlyRentEstimate', 0, 1000000)
         && vyIn('availableFrom')
         && srIn('title', 1, 160)
-        && smIn('note', 500)
+        && osIn('note', 500)
         && inS() in ['draft', 'published', 'cancelled']
-        && tCU(inc()))
-            && (isNew() ? (inDft() && mCB() && tsCU()) : (nUp() && ocUS(['title', 'note', 'monthlyRentEstimate', 'availableFrom', 'publishedPostId'])))));
+        && tcu())
+            && (isNew() ? (inDft() && mCB() && tsCU()) : (nUp() && ocUS(['title', 'note', 'bed', 'roomId', 'roomName', 'monthlyRentEstimate', 'availableFrom', 'publishedPostId'])))));
       }
       match /expenseComments/{commentId} {
-        allow read: if canRead(mid);
+        allow read: if canReadActive(mid);
         allow create, update: if canAccess(mid)
           && (koMCU(inc(), ['entryType', 'entryId', 'text', 'authorUid', 'authorName', 'resolved', 'hidden', 'deleted', 'parentId', 'resolvedBy', 'resolvedAt', 'hiddenReason', 'hiddenBy', 'hiddenAt', 'editedAt'])
-        && dataMess(inc(), mid)
+        && dmInc(mid)
         && iIn('entryType', ['bazar', 'deposit', 'fixed'])
         && id2(inc(), 'entryId', 'authorUid')
         && name100(inc(), 'authorName')
@@ -2556,7 +2588,7 @@ service cloud.firestore {
         && bl3(inc(), 'resolved', 'hidden', 'deleted')
         && (inc().deleted ? iE('text', '') : inc().text.size() >= 1)
         && ni3(inc(), 'parentId', 'resolvedBy', 'hiddenBy')
-        && osIn('hiddenReason', 200)
+        && o2('hiddenReason')
         && ot3(inc(), 'resolvedAt', 'hiddenAt', 'editedAt')
         && ts2(inc(), 'createdAt', 'updatedAt'))
           && (isNew() ? (
@@ -2579,22 +2611,25 @@ service cloud.firestore {
       match /joinRequests/{reqUid} {
         allow get: if signedIn() && (uid() == reqUid || (isMember(mid) && roleMgrOrHelper(mid)));
         allow list: if isMember(mid) && roleMgrOrHelper(mid);
-        allow create, update: if activeUser() && messActive(mid) && (koMCU(inc(), ['userId', 'userName', 'note', 'status', 'userPhotoURL', 'sourcePostId', 'sourceSeatLabel', 'decidedBy', 'decidedByName', 'rejectReason', 'decidedAt'])
-        && dataMess(inc(), mid) && inc().userId == reqUid && name100(inc(), 'userName') && smIn('note', 240)
-        && inS() in parc() && tCU(inc())
-        && osIn('userPhotoURL', 2048) && oiIn('sourcePostId') && osIn('sourceSeatLabel', 80)
-        && onDec(inc()) && osIn('rejectReason', 200))
-          && (isNew()
-            ? (reqUid == uid() && !isMember(mid) && noActiveMess(uid()) && notJoinBlocked(mid, uid()) && inP() && tsCU())
-            : (nUp() && (
+        allow create, update: if activeUser() && messActive(mid) && (koMCU(inc(), ['userId', 'userName', 'note', 'status', 'inviteCode', 'userPhotoURL', 'sourcePostId', 'sourceSeatLabel', 'decidedBy', 'decidedByName', 'rejectReason', 'decidedAt'])
+        && dmInc(mid) && inc().userId == reqUid && name100(inc(), 'userName') && smIn('note', 240)
+        && inS() in parc() && tcu()
+        && osIn('inviteCode', 20)
+        && osIn('userPhotoURL', 2048) && oiIn('sourcePostId') && o8('sourceSeatLabel')
+        && onDec(inc()) && o2('rejectReason'))
+          && (
+            (reqUid == uid() && inP() && noActiveMess(uid()) && notJoinBlocked(mid, uid()) && validJoinInvite(mid)
+              && (isNew() ? (!isMember(mid) && tsCU()) : (nUp() && same2('messId', 'userId') && (exSt('rejected') || exSt('cancelled')) && nowTs('createdAt'))))
+            || (!isNew() && nUp() && (
               (mgrOrHelper(mid) && exP() && (inApp() || inRej()) && mine('decidedBy') && nDA() && onlyChgU(rkeys()))
-              || (reqUid == uid() && same2('messId', 'userId') && ((exP() && inC() && ocUS([])) || ((exSt('rejected') || exSt('cancelled')) && inP() && noActiveMess(uid()) && notJoinBlocked(mid, uid()) && nowTs('createdAt')))))));
+              || (reqUid == uid() && same2('messId', 'userId') && exP() && inC() && ocUS([]))))
+          );
       }
       match /blockedJoinUsers/{bUid} {
         allow get: if isManager(mid) || (signedIn() && uid() == bUid);
         allow list: if isManager(mid);
         allow write: if mgrActive(mid) && (request.method == 'delete' || (validId(bUid) && (iSz(6)
-        && inc().userId == bUid && nm2(inc(), 'userName', 'blockedByName') && idIn('blockedBy') && smIn('reason', 200) && tCr(inc())) && mineTs('blockedBy', 'createdAt')));
+        && inc().userId == bUid && nm2(inc(), 'userName', 'blockedByName') && idIn('blockedBy') && m20('reason') && tcr()) && mineTs('blockedBy', 'createdAt')));
       }
       match /toLetStats/{postId} {
         allow read: if isManager(mid) || platformAdmin();
@@ -2628,8 +2663,8 @@ service cloud.firestore {
         ? (isManager(exM()) && messActive(exM()))
         : ((koMC(inc(), ['messName', 'area', 'memberCount', 'active', 'managerName', 'vacantSeats', 'approvalRequired'])
         && idIn('messId') && name100(inc(), 'messName') && smIn('area', 150)
-        && irIn('memberCount', 0, 10000) && iB('active') && tCr(inc())
-        && osIn('managerName', 100) && onIntR(inc(), 'vacantSeats', 0, 1000) && onBool(inc(), 'approvalRequired')) && (isNew() ? invCrOk(code) : invUpOk())));
+        && irIn('memberCount', 0, 10000) && iB('active') && tcr()
+        && o1('managerName') && onIntR(inc(), 'vacantSeats', 0, 1000) && onBool(inc(), 'approvalRequired')) && (isNew() ? invCrOk(code) : invUpOk())));
     }
     match /claimCodes/{code} {
       allow get: if signedIn() && validInviteCode(code);
@@ -2683,7 +2718,7 @@ service cloud.firestore {
         && iIn('action', ['login_success', 'login_denied', 'logout', 'mess_deactivate', 'mess_reactivate', 'manager_transfer', 'user_deactivate', 'user_reactivate', 'broadcast_send', 'broadcast_cancel', 'app_update_save', 'staff_add', 'staff_toggle', 'staff_remove', 'tolet_verify', 'tolet_unverify', 'tolet_hide', 'tolet_unhide', 'tolet_remove', 'feed_hide', 'feed_restore', 'feed_remove', 'feed_comment_hide', 'feed_comment_restore', 'feed_user_warn', 'feed_user_ban', 'feed_user_unban', 'mess_verify', 'mess_verify_revoke', 'report_review', 'report_dismiss'])
         && iIn('targetType', ['auth', 'mess', 'user', 'broadcast', 'settings', 'staff', 'tolet', 'feed'])
         && osIn('targetId', 254)
-        && osIn('reason', 300)
+        && o3('reason')
         && osIn('details', 500))
         && nowTs('at')
         && request.auth.token.email is string
@@ -2723,7 +2758,7 @@ service cloud.firestore {
         && listMax(inc().targetMessIds, 500)
         && (inc().targetMessIds.size() == 0 || validId(inc().targetMessIds[0]))
         && srIn('createdByEmail', 3, 254)
-        && tCr(inc())
+        && tcr()
         && iB('active')
         && otIn('cancelledAt')
         && osIn('cancelledByEmail', 254))
@@ -2749,7 +2784,7 @@ service cloud.firestore {
         && oiIn('messId')
         && iIn('type', ['notice', 'bazar', 'deposit', 'duty', 'month', 'member', 'meal', 'chat', 'poll', 'meeting', 'settlement', 'complaint', 'tolet'])
         && inc().category in ncats()
-        && srIn('titleKey', 1, 80)
+        && s18('titleKey')
         && srIn('title', 1, 160)
         && srIn('body', 1, 400)
         && iM('link')
@@ -2757,7 +2792,7 @@ service cloud.firestore {
         && strRange(inc().link.tab, 1, 40)
         && onStr(inc().link, 'route', 120)
         && ni2(inc().link, 'entryId', 'messId')
-        && iB('read') && tCr(inc())) && (isNew() ? (
+        && iB('read') && tcr()) && (isNew() ? (
           isUserActive(uid())
           && mine('actorId')
           && iF('read')
@@ -2791,8 +2826,8 @@ service cloud.firestore {
         ? mgrActive(exM())
         : (validId(postId) && (koMCU(inc(), ['messName', 'ownerUid', 'type', 'area', 'monthlyRent', 'advance', 'availableFrom', 'facilities', 'preferredMemberType', 'description', 'photos', 'seatsTotal', 'seatsRemaining', 'status', 'verified', 'verifiedByEmail', 'verifiedAt', 'moderatedReason', 'moderatedByEmail', 'moderatedAt', 'sourceDraftId', 'publishedAt', 'expiresAt', 'lastRenewedAt'])
         && id2(inc(), 'messId', 'ownerUid') && name100(inc(), 'messName')
-        && iIn('type', ['seat', 'room']) && srIn('area', 1, 80)
-        && numPos(inc(), 'monthlyRent', 500000) && nrIn('advance', 0, 1000000)
+        && iIn('type', ['seat', 'room']) && s18('area')
+        && ((inDft() && nrIn('monthlyRent', 0, 500000)) || numPos(inc(), 'monthlyRent', 500000)) && nrIn('advance', 0, 1000000)
         && vyIn('availableFrom') && listMax(inc().facilities, 8)
         && (inc().facilities.size() == 0 || inc().facilities[0] in ['wifi', 'meal_included', 'no_meal', 'attached_bath', 'balcony', 'lift', 'gas', 'water_24h'])
         && iIn('preferredMemberType', ['working', 'student', 'all']) && smIn('description', 1000)
@@ -2801,10 +2836,10 @@ service cloud.firestore {
         && inc().seatsRemaining <= inc().seatsTotal
         && inS() in ['draft', 'published', 'paused', 'closed', 'hidden', 'removed']
         && iB('verified') && ns2(inc(), 254, 'verifiedByEmail', 'moderatedByEmail')
-        && osIn('moderatedReason', 300) && oiIn('sourceDraftId')
+        && o3('moderatedReason') && oiIn('sourceDraftId')
         && ot3(inc(), 'verifiedAt', 'moderatedAt', 'lastRenewedAt') && ot2(inc(), 'publishedAt', 'expiresAt')
         && (inS() != 'published' || (inc().seatsRemaining >= 1 && ts2(inc(), 'publishedAt', 'expiresAt') && inc().expiresAt <= request.time + duration.value(31, 'd')))
-        && tCU(inc())) && (isNew() ? (
+        && tcu()) && (isNew() ? (
           mgrActive(inM())
           && notFeedBanned()
           && mine('ownerUid')
@@ -2835,7 +2870,7 @@ service cloud.firestore {
               && ocUS(['seatsRemaining']))
             || (platformMgrOrSuper() && (
               (onlyChgU(['verified', 'verifiedByEmail', 'verifiedAt']) && iB('verified') && inc().verifiedByEmail == authEmailLower() && (iT('verified') ? nowTs('verifiedAt') : iN('verifiedAt')))
-              || (onlyChgU(modKeys()) && inS() in ['published', 'hidden', 'removed'] && inc().moderatedByEmail == authEmailLower() && nowTs('moderatedAt') && (inPub() || srIn('moderatedReason', 3, 300)))
+              || (onlyChgU(modKeys()) && inS() in ['published', 'hidden', 'removed'] && inc().moderatedByEmail == authEmailLower() && nowTs('moderatedAt') && (inPub() || s33('moderatedReason')))
             ))
           )
         )));
@@ -2845,20 +2880,23 @@ service cloud.firestore {
       allow write: if request.method == 'delete'
         ? mgrActive(exM())
         : (validId(postId) && (iSz(6)
-        && id2(inc(), 'messId', 'ownerUid') && srIn('exactAddress', 3, 300)
-        && srIn('phone', 6, 30) && tCU(inc())) && mgrActive(inM())
+        && id2(inc(), 'messId', 'ownerUid')
+        && ((existsAfter(topP('toLetPosts', postId)) && getAfter(topP('toLetPosts', postId)).data.status != 'published')
+          ? (m30('exactAddress') && smIn('phone', 30))
+          : (s33('exactAddress') && srIn('phone', 6, 30)))
+        && tcu()) && mgrActive(inM())
           && (isNew() ? (mine('ownerUid') && tsCU()) : (same3('messId', 'ownerUid', 'createdAt') && nUp())));
     }
     match /toLetEnquiries/{enquiryId} {
       allow read: if signedIn() && isEnqPart(exc());
       allow create, update: if activeUser() && validId(enquiryId) && (koMCU(inc(), ['postId', 'messName', 'postArea', 'postType', 'postOwnerUid', 'enquirerUid', 'enquirerName', 'message', 'status', 'targetType', 'postTitle', 'seekerUid', 'managerUid', 'enquirerPhone', 'contactShared', 'contactSharedAt', 'revealedAddress', 'revealedPhone', 'decisionReason', 'joinOfferStatus', 'joinOfferInviteCode', 'blockedByManager', 'unreadByManager', 'unreadBySeeker', 'decidedBy', 'decidedAt', 'lastMessageText', 'lastMessageAt', 'lastMessageSenderUid'])
         && id4(inc(), 'postId', 'messId', 'postOwnerUid', 'enquirerUid') && nm2(inc(), 'messName', 'enquirerName')
-        && srIn('postArea', 1, 80) && iIn('postType', ['seat', 'room', 'looking'])
+        && s18('postArea') && iIn('postType', ['seat', 'room', 'looking'])
         && inS() in ['pending', 'accepted', 'declined', 'withdrawn']
         && srIn('message', 1, 500) && ns2(inc(), 30, 'enquirerPhone', 'revealedPhone')
         && ns2(inc(), 300, 'revealedAddress', 'decisionReason') && ob2(inc(), 'contactShared', 'blockedByManager')
         && ni2(inc(), 'decidedBy', 'lastMessageSenderUid') && ot3(inc(), 'contactSharedAt', 'decidedAt', 'lastMessageAt')
-        && osIn('lastMessageText', 200) && tCU(inc()))
+        && o2('lastMessageText') && tcu())
         && (isNew()
           ? (notFeedBanned() && mine('enquirerUid') && tsCU() && noEnqContact() && (
             (inP() && on4('revealedAddress', 'revealedPhone', 'decidedBy', 'decidedAt') && on3('lastMessageText', 'lastMessageAt', 'lastMessageSenderUid') && (exists((tlInP())) && get((tlInP())).data.status == 'published' && get((tlInP())).data.messId == inM() && get((tlInP())).data.ownerUid == inc().postOwnerUid) && inc().enquirerUid != inc().postOwnerUid && existsAfter(userSubP(uid(), 'toLetEnquiryGuards', inc().postId)) && existsAfter(userSubP(uid(), 'toLetDailyLimits', todayYMD())))
@@ -2868,9 +2906,9 @@ service cloud.firestore {
                 onlyChg(['unreadByManager'])
                 || (messActive(exM()) && nUp() && (
                   (mDec() && noEnqContact() && ocDec(['contactShared', 'revealedAddress', 'revealedPhone', 'unreadBySeeker', 'decisionReason', 'blockedByManager'])
-                    && (trans('pending', 'accepted') || (exS() in ['pending', 'accepted'] && inDcl() && srIn('decisionReason', 3, 300))))
+                    && (trans('pending', 'accepted') || (exS() in ['pending', 'accepted'] && inDcl() && s33('decisionReason'))))
                   || (exAcc() && (
-                    (iT('contactShared') && nowTs('contactSharedAt') && srIn('revealedAddress', 3, 300) && srIn('revealedPhone', 6, 30) && onlyChgU(['contactShared', 'contactSharedAt', 'revealedAddress', 'revealedPhone', 'unreadBySeeker']))
+                    (iT('contactShared') && nowTs('contactSharedAt') && s33('revealedAddress') && srIn('revealedPhone', 6, 30) && onlyChgU(['contactShared', 'contactSharedAt', 'revealedAddress', 'revealedPhone', 'unreadBySeeker']))
                     || (iE('joinOfferStatus', 'offered') && onlyChgU(['joinOfferStatus', 'joinOfferInviteCode', 'unreadBySeeker']))
                   ))
                 ))
@@ -2891,7 +2929,7 @@ service cloud.firestore {
           && (koIn(['createdAt', 'enquiryId', 'senderId', 'senderName', 'text', 'deleted', 'editedAt', 'deletedBy', 'deletedAt'])
         && id2(inc(), 'enquiryId', 'senderId') && inc().enquiryId == enquiryId && name100(inc(), 'senderName')
         && smIn('text', 2000) && iB('deleted') && oiIn('deletedBy')
-        && ot2(inc(), 'editedAt', 'deletedAt') && tCr(inc())
+        && ot2(inc(), 'editedAt', 'deletedAt') && tcr()
         && (iT('deleted') ? iE('text', '') : inc().text.size() >= 1))
           && (isNew() ? (
             mine('senderId')
@@ -2924,9 +2962,9 @@ service cloud.firestore {
       allow read: if platformAdmin() || (signedIn() && exMine('reporterUid'));
       allow create, update: if activeUser() && (koMC(inc(), ['targetType', 'targetId', 'postId', 'messName', 'postArea', 'reason', 'reporterUid', 'reporterName', 'status', 'reviewedByEmail', 'reviewedAt'])
         && iIn('targetType', ['post', 'enquiry', 'looking', 'tips', 'comment']) && id4(inc(), 'targetId', 'postId', 'messId', 'reporterUid')
-        && nm2(inc(), 'messName', 'reporterName') && srIn('postArea', 1, 80) && srIn('reason', 3, 400)
+        && nm2(inc(), 'messName', 'reporterName') && s18('postArea') && srIn('reason', 3, 400)
         && inS() in ['open', 'reviewed', 'dismissed'] && osIn('reviewedByEmail', 254)
-        && otIn('reviewedAt') && tCr(inc()))
+        && otIn('reviewedAt') && tcr())
         && (isNew()
           ? (mine('reporterUid') && inOpn() && on2('reviewedByEmail', 'reviewedAt') && nCr()
             && ((iIn('targetType', ['post', 'enquiry']) && exists(tlInP()) && (inc().targetType != 'enquiry' || (exists((teInP())) && (get((teInP())).data.postOwnerUid == uid() || get((teInP())).data.enquirerUid == uid() || isManager(inM())))))
@@ -2951,7 +2989,7 @@ service cloud.firestore {
             && iSz(14)
             && inc().targetType in tlp() && id2(inc(), 'targetId', 'postOwnerUid') && oiIn('parentId')
             && mAU() && name100(inc(), 'authorName') && inc().authorRole in uroles()
-            && osIn('authorMessName', 100) && srIn('text', 1, 600)
+            && o1('authorMessName') && srIn('text', 1, 600)
             && inDF() && iF('hidden') && iN('hiddenReason') && tsCU())
           : (nUp() && (
             (exAU() && exc().hidden == false && inDF() && srIn('text', 1, 600) && onlyChgU(['text']))
@@ -2966,27 +3004,29 @@ service cloud.firestore {
     }
     function perfBadges() { return ['new_user', 'trusted_member', 'verified_history', 'active_member', 'record_available']; }
     function validPerfMetrics(m) {
+      let fs = m.managerFeedbackSummary;
+      let ex = m.get('extra', {});
       return m is map && idF(m, 'userId') && name100(m, 'userName') && bl2(m, 'isNewUser', 'hasManagerRecord')
         && onNumR(m, 'depositOnTimePct', 0, 100) && onNumR(m, 'dutyReliabilityPct', 0, 100)
         && numR(m, 'totalMesses', 0, 500) && numR(m, 'monthsStayed', 0, 1200)
         && numR(m, 'outstandingDueTotal', 0, 10000000) && numR(m, 'managerReferenceCount', 0, 500)
-        && m.managerFeedbackSummary is map && m.managerFeedbackSummary.size() == 2
-        && numR(m.managerFeedbackSummary, 'ratingCount', 0, 100000) && onNumR(m.managerFeedbackSummary, 'avgRating', 0, 5)
-        && m.badgeKey in perfBadges();
+        && fs is map && fs.size() == 2 && numR(fs, 'ratingCount', 0, 100000) && onNumR(fs, 'avgRating', 0, 5)
+        && m.badgeKey in perfBadges() && ex is map && ex.size() <= 16;
     }
     match /performanceReports/{userId} {
       allow read: if isOwner(userId) || platformAdmin();
-      allow create, update: if isOwner(userId) && inc().userId == userId && iSz(29) && validPerfMetrics(inc()) && nowTs('regeneratedAt');
+      allow create, update: if isOwner(userId) && inc().userId == userId && inc().size() in [29, 30] && validPerfMetrics(inc()) && nowTs('regeneratedAt');
     }
     match /performanceBadges/{userId} {
       allow read: if signedIn();
-      allow create, update: if isOwner(userId) && iSz(5)
+      allow create, update: if isOwner(userId) && inc().size() <= 14
+        && keysOnly(inc(), ['userId', 'userName', 'badgeKey', 'isNewUser', 'managerReferenceCount', 'monthsStayed', 'depositOnTimePct', 'depositPattern', 'bazarEntriesCount', 'avgMealsPerMonth', 'dutyReliabilityPct', 'hasManagerRecord', 'verified', 'updatedAt'])
         && inc().userId == userId && iB('isNewUser') && nrIn('managerReferenceCount', 0, 500) && inc().badgeKey in perfBadges() && nUp();
     }
     match /performanceShares/{shareId} {
       allow read: if signedIn() && (exMine('applicantUid') || platformAdmin() || (mgrActive(exM()) && exA()));
       allow create, update: if activeUser() && (isNew()
-        ? (mine('applicantUid') && inA() && iSz(9) && idIn('messId') && name100(inc(), 'applicantName') && oiIn('requestId') && iN('decisionReason') && iN('decidedAt') && nowTs('consentedAt') && inc().snapshot.userId == uid() && inc().snapshot.size() == 28 && validPerfMetrics(inc().snapshot))
+        ? (mine('applicantUid') && inA() && iSz(9) && idIn('messId') && name100(inc(), 'applicantName') && oiIn('requestId') && iN('decisionReason') && iN('decidedAt') && nowTs('consentedAt') && inc().snapshot.userId == uid() && inc().snapshot.size() in [28, 29] && validPerfMetrics(inc().snapshot))
         : (exA() && inSt('expired') && (exMine('applicantUid') || mgrActive(exM())) && iIn('decisionReason', ['approved', 'rejected', 'withdrawn', 'expired']) && nDA() && ocS(['decisionReason', 'decidedAt'])));
     }
     match /performanceDisputes/{disputeId} {
@@ -3007,8 +3047,8 @@ service cloud.firestore {
     }
     match /messPerformanceReports/{messId} {
       allow read: if true;
-      allow create, update: if mgrActive(messId) && iSz(13) && inM() == messId
-        && name100(inc(), 'messName') && smIn('area', 80) && onNumR(inc(), 'foodRatingAvg', 0, 5)
+      allow create, update: if mgrActive(messId) && inc().size() in [13, 14] && inc().get('extra', {}) is map && inM() == messId
+        && name100(inc(), 'messName') && m80('area') && onNumR(inc(), 'foodRatingAvg', 0, 5)
         && onNumR(inc(), 'hisabClarityPct', 0, 100) && nrIn('foodRatingCount', 0, 100000)
         && nrIn('closedMonthsCount', 0, 1000) && nrIn('totalMonthsTracked', 0, 1000) && nrIn('activeMembersCount', 0, 1000)
         && iIn('badgeKey', ['verified_mess', 'transparent_mess', 'new_mess']) && nUp();
@@ -3030,7 +3070,7 @@ service cloud.firestore {
       allow create: if activeUser() && myMM(false)
         && iSz(10) && srIn('area', 2, 60) && srIn('itemName', 2, 60) && srIn('normalizedItem', 2, 60)
         && iIn('unit', ['kg', 'liter', 'dozen', 'piece', 'pack']) && nrIn('price', 1, 100000)
-        && srIn('marketName', 2, 80) && vyIn('date') && inc().date <= todayYMD()
+        && s28('marketName') && vyIn('date') && inc().date <= todayYMD()
         && iF('hidden') && inc().reportCount == 0 && nCr();
       allow update: if activeUser() && (
         (myMM(false) && inc1('reportCount') && onlyChg(['reportCount']))

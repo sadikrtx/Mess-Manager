@@ -8,6 +8,66 @@ export type PerformanceBadgeKey =
   | 'active_member'
   | 'record_available';
 
+export type DepositTimingPattern = 'before_10' | 'on_time' | 'late' | 'none';
+
+export interface PerformancePrevMessItem {
+  messName: string;
+  area: string;
+  joinDate: string;
+  leaveDate: string | null;
+  monthsStayed: number;
+  role: 'manager' | 'co-manager' | 'helper' | 'member';
+  status: 'active' | 'left';
+  settlementStatus: 'active' | 'settled' | 'due' | 'unknown';
+  leaveReasonType?: string | null;
+}
+
+export interface PerformancePrevVsCurrent {
+  prevDepositPct: number | null;
+  currDepositPct: number | null;
+  prevMealsAvg: number | null;
+  currMealsAvg: number | null;
+  prevMealRate: number | null;
+  currMealRate: number | null;
+}
+
+export interface PerformanceManagerExtras {
+  complaintsResolved: number;
+  settlementsClean: number;
+  closedPct: number | null;
+  handoverClean: boolean | null;
+}
+
+export interface UserPerformanceExtra {
+  avgDepositDay: number | null;
+  depositBefore10Pct: number | null;
+  depositPattern: DepositTimingPattern;
+  advanceRefundsCompleted: number;
+  bazarMissedCount: number;
+  bazarAccuracyPct: number | null;
+  avgMealsPerMonth: number | null;
+  mealOffPlannedCount: number;
+  mealOffSuddenCount: number;
+  guestMealsHosted: number;
+  leavesCount: number;
+  bestMemberBadgesCount: number;
+  prevMesses: PerformancePrevMessItem[];
+  prevVsCurrent: PerformancePrevVsCurrent | null;
+  mgrStats: PerformanceManagerExtras;
+  verified: boolean;
+}
+
+export interface MessPerformanceExtra {
+  messAgeMonths: number;
+  avgMealRate: number | null;
+  prevAvgMealRate: number | null;
+  mealRateTrend: 'up' | 'down' | 'stable' | 'none';
+  managerClosedPct: number | null;
+  verified: boolean;
+  totalBeds: number | null;
+  seatRoomHonest: boolean | null;
+}
+
 export interface UserPerformanceMetrics {
   userId: string;
   userName: string;
@@ -50,13 +110,23 @@ export interface UserPerformanceMetrics {
   managerReferenceCount: number;
   badgeKey: PerformanceBadgeKey;
   regeneratedAtMs: number;
+  extra?: UserPerformanceExtra;
 }
 
 export interface PublicPerformanceBadge {
   userId: string;
+  userName?: string;
   badgeKey: PerformanceBadgeKey;
   isNewUser: boolean;
   managerReferenceCount: number;
+  monthsStayed?: number;
+  depositOnTimePct?: number | null;
+  depositPattern?: DepositTimingPattern;
+  bazarEntriesCount?: number;
+  avgMealsPerMonth?: number | null;
+  dutyReliabilityPct?: number | null;
+  hasManagerRecord?: boolean;
+  verified?: boolean;
   updatedAtMs: number;
 }
 
@@ -126,6 +196,7 @@ export interface MessPerformanceReport {
   completedExitsCount: number;
   badgeKey: 'verified_mess' | 'transparent_mess' | 'new_mess';
   updatedAtMs: number;
+  extra?: MessPerformanceExtra;
 }
 
 export const PERFORMANCE_BADGE_META: Record<
@@ -280,6 +351,21 @@ export function computeUserPerformanceReport(params: {
   managerFoodRatingCount: number;
   managerFoodRatingAvg: number | null;
   managerReferenceCount: number;
+  extraInput?: {
+    avgDepositDay: number | null;
+    depositBefore10Pct: number | null;
+    advanceRefundsCompleted: number;
+    bazarMissedCount: number;
+    bazarRejectedCount: number;
+    mealOffPlannedCount: number;
+    mealOffSuddenCount: number;
+    guestMealsHosted: number;
+    leavesCount: number;
+    bestMemberBadgesCount: number;
+    mgrComplaintsResolved: number;
+    mgrSettlementsClean: number;
+    mgrHandoverClean: boolean | null;
+  };
   nowMs?: number;
 }): UserPerformanceMetrics {
   const { timeline, monthlyPoints, analytics } = params;
@@ -338,6 +424,129 @@ export function computeUserPerformanceReport(params: {
     managerReferenceCount: params.managerReferenceCount,
   });
 
+  // Build automated factual extra metrics (no private chat/phone/address/ledger)
+  const ei = params.extraInput;
+  const avgDepositDay =
+    ei && ei.avgDepositDay !== null && Number.isFinite(ei.avgDepositDay)
+      ? Math.max(1, Math.min(31, Math.round(ei.avgDepositDay * 10) / 10))
+      : null;
+  const depositBefore10Pct =
+    ei && ei.depositBefore10Pct !== null && Number.isFinite(ei.depositBefore10Pct)
+      ? Math.max(0, Math.min(100, Math.round(ei.depositBefore10Pct)))
+      : null;
+
+  let depositPattern: DepositTimingPattern = 'none';
+  if (depositBefore10Pct !== null && depositBefore10Pct >= 70) {
+    depositPattern = 'before_10';
+  } else if (depositOnTimePct !== null && depositOnTimePct >= 75) {
+    depositPattern = 'on_time';
+  } else if (totalDepositMonthsTracked > 0) {
+    depositPattern = 'late';
+  }
+
+  const bazarRejected = ei ? Math.max(0, Math.round(ei.bazarRejectedCount)) : 0;
+  const bazarTotalReviewed = params.bazarEntriesCount + bazarRejected;
+  const bazarAccuracyPct =
+    bazarTotalReviewed > 0
+      ? Math.round((params.bazarEntriesCount / bazarTotalReviewed) * 100)
+      : null;
+
+  const monthsWithMeals = monthlyPoints.filter((p) => p.meals > 0);
+  const avgMealsPerMonth =
+    monthsWithMeals.length > 0
+      ? Math.round(
+          (monthsWithMeals.reduce((s, p) => s + p.meals, 0) / monthsWithMeals.length) * 10
+        ) / 10
+      : null;
+
+  const prevMesses: PerformancePrevMessItem[] = timeline.slice(0, 10).map((t) => ({
+    messName: (t.messName || 'মেস').trim().slice(0, 60),
+    area: (t.area || '').trim().slice(0, 40),
+    joinDate: t.joinDate,
+    leaveDate: t.leaveDate,
+    monthsStayed: Math.max(0, Math.round(t.monthsStayed * 10) / 10),
+    role: t.role,
+    status: t.status,
+    settlementStatus: t.settlementStatus,
+    leaveReasonType: t.settlement?.leaveDate
+      ? t.settlementStatus === 'settled'
+        ? 'settled_exit'
+        : t.settlementStatus === 'due'
+          ? 'due_exit'
+          : 'left'
+      : t.status === 'left'
+        ? 'left'
+        : null,
+  }));
+
+  // Compare previous vs current period when user has at least 2 months or 2 periods
+  const sortedPoints = [...monthlyPoints].sort((a, b) => a.monthKey.localeCompare(b.monthKey));
+  let prevVsCurrent: PerformancePrevVsCurrent | null = null;
+  if (sortedPoints.length >= 2) {
+    const split = Math.max(1, Math.floor(sortedPoints.length / 2));
+    const prevPts = sortedPoints.slice(0, split);
+    const currPts = sortedPoints.slice(split);
+    const calcDepPct = (pts: ReadonlyArray<PersonalMonthPoint>): number | null => {
+      const tr = pts.filter((p) => p.totalPersonalCost > 0 || p.deposits > 0 || p.ownBazar > 0);
+      if (tr.length === 0) return null;
+      const ok = tr.filter(
+        (p) => p.deposits + p.ownBazar > 0 && p.deposits + p.ownBazar >= Math.round(p.totalPersonalCost * 0.9)
+      ).length;
+      return Math.round((ok / tr.length) * 100);
+    };
+    const calcAvgMeals = (pts: ReadonlyArray<PersonalMonthPoint>): number | null => {
+      const m = pts.filter((p) => p.meals > 0);
+      if (m.length === 0) return null;
+      return Math.round((m.reduce((s, p) => s + p.meals, 0) / m.length) * 10) / 10;
+    };
+    const calcAvgRate = (pts: ReadonlyArray<PersonalMonthPoint>): number | null => {
+      const r = pts.filter((p) => p.mealRate !== null && p.mealRate > 0);
+      if (r.length === 0) return null;
+      return Math.round(r.reduce((s, p) => s + (p.mealRate ?? 0), 0) / r.length);
+    };
+    prevVsCurrent = {
+      prevDepositPct: calcDepPct(prevPts),
+      currDepositPct: calcDepPct(currPts),
+      prevMealsAvg: calcAvgMeals(prevPts),
+      currMealsAvg: calcAvgMeals(currPts),
+      prevMealRate: calcAvgRate(prevPts),
+      currMealRate: calcAvgRate(currPts),
+    };
+  }
+
+  const mgrClosedPct =
+    params.managerMonthsTracked > 0
+      ? Math.min(100, Math.round((params.managerMonthsClosedOnTime / params.managerMonthsTracked) * 100))
+      : null;
+
+  const verified =
+    params.managerReferenceCount > 0 ||
+    (leftPeriods.length > 0 && outstandingDueExitsCount === 0 && settledExitsCount > 0);
+
+  const extra: UserPerformanceExtra = {
+    avgDepositDay,
+    depositBefore10Pct,
+    depositPattern,
+    advanceRefundsCompleted: ei ? Math.max(0, Math.round(ei.advanceRefundsCompleted)) : 0,
+    bazarMissedCount: ei ? Math.max(0, Math.round(ei.bazarMissedCount)) : 0,
+    bazarAccuracyPct,
+    avgMealsPerMonth,
+    mealOffPlannedCount: ei ? Math.max(0, Math.round(ei.mealOffPlannedCount)) : 0,
+    mealOffSuddenCount: ei ? Math.max(0, Math.round(ei.mealOffSuddenCount)) : 0,
+    guestMealsHosted: ei ? Math.max(0, Math.round(ei.guestMealsHosted)) : 0,
+    leavesCount: ei ? Math.max(0, Math.round(ei.leavesCount)) : 0,
+    bestMemberBadgesCount: ei ? Math.max(0, Math.round(ei.bestMemberBadgesCount)) : 0,
+    prevMesses,
+    prevVsCurrent,
+    mgrStats: {
+      complaintsResolved: ei ? Math.max(0, Math.round(ei.mgrComplaintsResolved)) : 0,
+      settlementsClean: ei ? Math.max(0, Math.round(ei.mgrSettlementsClean)) : 0,
+      closedPct: mgrClosedPct,
+      handoverClean: ei ? ei.mgrHandoverClean : null,
+    },
+    verified,
+  };
+
   return {
     userId: params.userId,
     userName: (params.userName || 'ব্যবহারকারী').trim().slice(0, 100),
@@ -375,6 +584,7 @@ export function computeUserPerformanceReport(params: {
     managerReferenceCount: Math.max(0, Math.round(params.managerReferenceCount)),
     badgeKey,
     regeneratedAtMs: params.nowMs ?? Date.now(),
+    extra,
   };
 }
 
@@ -383,11 +593,55 @@ export function buildPublicBadgeFromReport(
 ): PublicPerformanceBadge {
   return {
     userId: report.userId,
+    userName: report.userName.slice(0, 100),
     badgeKey: report.badgeKey,
     isNewUser: report.isNewUser,
     managerReferenceCount: report.managerReferenceCount,
+    monthsStayed: report.monthsStayed,
+    depositOnTimePct: report.depositOnTimePct,
+    depositPattern: report.extra?.depositPattern ?? 'none',
+    bazarEntriesCount: report.bazarEntriesCount,
+    avgMealsPerMonth: report.extra?.avgMealsPerMonth ?? null,
+    dutyReliabilityPct: report.dutyReliabilityPct,
+    hasManagerRecord: report.hasManagerRecord,
+    verified: report.extra?.verified ?? report.managerReferenceCount > 0,
     updatedAtMs: report.regeneratedAtMs,
   };
+}
+
+export function getDepositPatternLabel(
+  pattern: DepositTimingPattern | undefined,
+  lang: AppLanguage
+): string {
+  switch (pattern) {
+    case 'before_10':
+      return lang === 'en'
+        ? 'Usually pays before the 10th'
+        : 'সাধারণত ১০ তারিখের আগেই টাকা দেন';
+    case 'on_time':
+      return lang === 'en' ? 'Regular monthly deposits' : 'নিয়মিত মাসিক জমা';
+    case 'late':
+      return lang === 'en' ? 'Mixed / delayed deposit pattern' : 'মিশ্র / দেরিতে জমার ধরণ';
+    default:
+      return lang === 'en' ? 'No deposit timing data yet' : 'জমার সময়ের পর্যাপ্ত তথ্য নেই';
+  }
+}
+
+export function getTrustFormulaLines(lang: AppLanguage): string[] {
+  if (lang === 'en') {
+    return [
+      'Trusted member: 3+ months stayed, ≥80% on-time deposits, 0 unpaid exit dues, 0 fines.',
+      'Verified history: At least 1 previous manager reference confirmation with 0 unpaid exit dues.',
+      'Active member: Active mess record exists without completed exits yet.',
+      'All metrics are computed strictly from real app records — nobody can manually edit scores.',
+    ];
+  }
+  return [
+    'বিশ্বস্ত সদস্য: কমপক্ষে ৩ মাস অবস্থান, ≥৮০% সময়মতো জমা, প্রস্থানে কোনো বকেয়া নেই এবং ০ জরিমানা।',
+    'যাচাইকৃত ইতিহাস: অন্তত ১ জন পূর্ববর্তী ম্যানেজারের নিশ্চিতকরণ ও প্রস্থানে ০ বকেয়া।',
+    'সক্রিয় সদস্য: চলমান মেসের বাস্তব রেকর্ড আছে, এখনো প্রস্থান সম্পন্ন হয়নি।',
+    'সব সংখ্যা কেবল আসল রেকর্ড থেকে স্বয়ংক্রিয়ভাবে গণনা হয় — কেউ হাতে এডিট করতে পারেন না।',
+  ];
 }
 
 /**
@@ -405,6 +659,7 @@ export function computeMessPerformanceReport(params: {
   managerMonthsCount: number;
   activeMembersCount: number;
   completedExitsCount: number;
+  extra?: MessPerformanceExtra;
   nowMs?: number;
 }): MessPerformanceReport {
   const foodRatingAvg =
@@ -441,6 +696,7 @@ export function computeMessPerformanceReport(params: {
     completedExitsCount: Math.max(0, Math.round(params.completedExitsCount)),
     badgeKey,
     updatedAtMs: params.nowMs ?? Date.now(),
+    ...(params.extra ? { extra: params.extra } : {}),
   };
 }
 

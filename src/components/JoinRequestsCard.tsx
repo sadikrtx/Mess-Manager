@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Loader2,
+  ShieldAlert,
   ShieldOff,
   UserCheck,
   X,
@@ -62,6 +63,7 @@ export const JoinRequestsCard: React.FC<JoinRequestsCardProps> = ({
   const [rejectReason, setRejectReason] = useState('');
   const [showBlocked, setShowBlocked] = useState(false);
   const [sharesByUid, setSharesByUid] = useState<Record<string, PerformanceShareRecord>>({});
+  const [sharesLoading, setSharesLoading] = useState(false);
 
   useEffect(() => {
     if (!canManageRequests) return;
@@ -74,26 +76,35 @@ export const JoinRequestsCard: React.FC<JoinRequestsCardProps> = ({
   }, [mess.id, isManager]);
 
   useEffect(() => {
-    if (!isManager) return;
+    if (!isManager) {
+      setSharesLoading(false);
+      return;
+    }
     const pendingUids = requests.filter((r) => r.status === 'pending').map((r) => r.userId);
     if (pendingUids.length === 0) {
       setSharesByUid({});
+      setSharesLoading(false);
       return;
     }
     let active = true;
+    setSharesLoading(true);
     Promise.all(
       pendingUids.map(async (uid) => {
         const share = await fetchActivePerformanceShareForManager(mess.id, uid);
         return [uid, share] as const;
       })
-    ).then((pairs) => {
-      if (!active) return;
-      const next: Record<string, PerformanceShareRecord> = {};
-      for (const [uid, share] of pairs) {
-        if (share) next[uid] = share;
-      }
-      setSharesByUid(next);
-    });
+    )
+      .then((pairs) => {
+        if (!active) return;
+        const next: Record<string, PerformanceShareRecord> = {};
+        for (const [uid, share] of pairs) {
+          if (share) next[uid] = share;
+        }
+        setSharesByUid(next);
+      })
+      .finally(() => {
+        if (active) setSharesLoading(false);
+      });
     return () => {
       active = false;
     };
@@ -108,6 +119,26 @@ export const JoinRequestsCard: React.FC<JoinRequestsCardProps> = ({
 
   const handleApprove = async (req: JoinRequestRecord) => {
     if (busyId || !isOnline) return;
+    if (!isManager) {
+      showToast(
+        bi(
+          'চূড়ান্ত অনুমোদনের আগে ম্যানেজারকে আবেদনকারীর পারফরম্যান্স রিপোর্ট যাচাই করতে হবে।',
+          'The manager must review the consented performance report before final approval.'
+        ),
+        'error'
+      );
+      return;
+    }
+    if (!sharesByUid[req.userId]) {
+      showToast(
+        bi(
+          'আবেদনকারী পারফরম্যান্স রিপোর্ট দেখার সম্মতি দেননি — অনুমোদন স্থগিত রাখা হয়েছে।',
+          'Applicant has not consented to share their performance report — approval is blocked.'
+        ),
+        'error'
+      );
+      return;
+    }
     setBusyId(req.id);
     try {
       await approveJoinRequest({
@@ -170,19 +201,9 @@ export const JoinRequestsCard: React.FC<JoinRequestsCardProps> = ({
         delete next[req.userId];
         return next;
       });
-      await expirePerformanceShareOnDecision({
-        messId: mess.id,
-        applicantUid: req.userId,
-        decision: 'rejected',
-      });
-      setSharesByUid((prev) => {
-        const next = { ...prev };
-        delete next[req.userId];
-        return next;
-      });
       setRejectingId(null);
       setRejectReason('');
-      showToast(bi('অনুরোধ প্রত্যাখ্যান করা হয়েছে।', 'Join request rejected.'));
+      showToast(bi('অনুরোধ প্রত্যাখ্যান করা হয়েছে এবং রিপোর্ট দেখার অনুমতি শেষ হয়েছে।', 'Join request rejected and report access expired.'));
     } catch {
       showToast(bi('প্রত্যাখ্যান করা যায়নি।', 'Could not reject request.'), 'error');
     } finally {
@@ -202,6 +223,16 @@ export const JoinRequestsCard: React.FC<JoinRequestsCardProps> = ({
         actorUid,
         actorName,
         rejectPendingRequest: req.status === 'pending',
+      });
+      await expirePerformanceShareOnDecision({
+        messId: mess.id,
+        applicantUid: req.userId,
+        decision: 'rejected',
+      });
+      setSharesByUid((prev) => {
+        const next = { ...prev };
+        delete next[req.userId];
+        return next;
       });
       setRejectingId(null);
       setRejectReason('');
@@ -295,11 +326,36 @@ export const JoinRequestsCard: React.FC<JoinRequestsCardProps> = ({
                   <UserPerformanceReportCard
                     report={sharesByUid[req.userId].snapshot}
                     mode="manager_application"
+                    defaultExpanded={true}
                     expiresNote={bi(
-                      'সিদ্ধান্ত (অনুমোদন/প্রত্যাখ্যান) হলেই এই রিপোর্ট দেখার অনুমতি শেষ হবে।',
-                      'Access automatically expires after approve/reject decision.'
+                      'সিদ্ধান্ত (অনুমোদন/প্রত্যাখ্যান) হলেই এই রিপোর্ট দেখার অনুমতি স্বয়ংক্রিয়ভাবে শেষ হবে।',
+                      'Access automatically expires right after approve/reject decision.'
                     )}
                   />
+                )}
+
+                {isManager && !sharesLoading && !sharesByUid[req.userId] && (
+                  <div
+                    role="alert"
+                    className="rounded-xl bg-[#FFF7ED] dark:bg-orange-950/35 border border-[#F97316]/35 p-3 text-xs text-[#C2410C] dark:text-[#FDBA74] flex items-start gap-2"
+                  >
+                    <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>
+                      {bi(
+                        'আবেদনকারী পারফরম্যান্স রিপোর্ট দেখার সম্মতি দেননি — চূড়ান্ত অনুমোদনের আগে সম্মতি ও রিপোর্ট প্রয়োজন। আপনি চাইলে প্রত্যাখ্যান করতে পারেন।',
+                        'Applicant has not consented to share their performance report — consent is required before approval. You may still reject.'
+                      )}
+                    </span>
+                  </div>
+                )}
+
+                {!isManager && (
+                  <p className="rounded-xl bg-[#F7F8F5] dark:bg-slate-800 px-3 py-2 text-[11px] text-[#5B6B62] dark:text-slate-300">
+                    {bi(
+                      'চূড়ান্ত অনুমোদন কেবল মেস ম্যানেজার আবেদনকারীর সম্মতিযুক্ত রিপোর্ট দেখে করতে পারবেন।',
+                      'Final approval is restricted to the mess manager after reviewing the consented report.'
+                    )}
+                  </p>
                 )}
 
                 {isRejectOpen ? (
@@ -352,9 +408,15 @@ export const JoinRequestsCard: React.FC<JoinRequestsCardProps> = ({
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      disabled={isBusy || !isOnline}
+                      disabled={
+                        isBusy ||
+                        !isOnline ||
+                        !isManager ||
+                        sharesLoading ||
+                        !sharesByUid[req.userId]
+                      }
                       onClick={() => void handleApprove(req)}
-                      className="min-h-[42px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                      className="min-h-[42px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                     >
                       {isBusy ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />

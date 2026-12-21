@@ -435,12 +435,12 @@ export const InviteCard: React.FC<InviteCardProps> = ({
           <p className="mt-2.5 text-[11px] font-medium text-[#5B6B62]">
             {mess.joinApprovalRequired !== false
               ? bi(
-                  'নিরাপত্তা: নতুন সদস্যরা QR/লিংক থেকে যোগদানের অনুরোধ পাঠাবেন, আপনি অনুমোদন করলে তবেই যুক্ত হবেন।',
-                  'Security: QR/link visitors send a join request and only join after your approval.'
+                  'নিরাপত্তা: শুধুমাত্র আপনার শেয়ার করা QR/আমন্ত্রণ লিংক দিয়ে আবেদন করা যাবে এবং আপনার অনুমোদন ছাড়া কেউ যুক্ত হতে পারবে না।',
+                  'Security: Only people with your shared QR/invite link can accept, and nobody joins without your approval.'
                 )
               : bi(
-                  'অটো-অ্যাপ্রুভাল চালু আছে: QR/লিংক দিয়ে সরাসরি যোগ দিতে পারবেন।',
-                  'Auto-approve is ON: visitors can join directly via QR/link.'
+                  'অটো-অ্যাপ্রুভাল চালু আছে: শুধুমাত্র আপনার শেয়ার করা QR/লিংক দিয়ে সরাসরি যোগ দিতে পারবেন।',
+                  'Auto-approve is ON: visitors can join directly only with your shared QR/link.'
                 )}
           </p>
 

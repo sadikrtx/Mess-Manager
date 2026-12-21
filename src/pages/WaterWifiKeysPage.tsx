@@ -614,9 +614,9 @@ export const WaterWifiKeysPage: React.FC = () => {
   const pendingHandovers = handovers.filter((h) => h.status === 'pending');
 
   return (
-    <div className="min-h-screen bg-[#F7F8F5] dark:bg-[#0D1611] pb-24">
+    <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] dark:bg-[#0D1611] pb-24">
       {/* Header */}
-      <header className="sticky top-0 z-20 bg-[#0B5D3B] dark:bg-[#063D27] text-white shadow-sm">
+      <header className="sticky top-[var(--env-bar-height)] z-20 bg-[#0B5D3B] dark:bg-[#063D27] text-white shadow-sm">
         <div className="max-w-3xl mx-auto px-4 py-3.5 flex items-center gap-3">
           <button
             type="button"

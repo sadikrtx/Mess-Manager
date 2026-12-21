@@ -3,6 +3,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  getDocsFromServer,
   increment,
   limit,
   onSnapshot,
@@ -284,6 +285,20 @@ function buildExpiryTimestamp(days: number = TOLET_EXPIRY_DAYS): Timestamp {
 // Public Browse Reads (NO login required)
 // ============================================================================
 
+function buildPublicToLetList(
+  docs: ReadonlyArray<{ id: string; data: () => Record<string, unknown> }>
+): ToLetPost[] {
+  const nowMs = Date.now();
+  const list = docs
+    .map((d) => mapToLetPost(d.id, d.data()))
+    .filter((p) => p.seatsRemaining >= 1 && !isToLetPostExpired(p, nowMs));
+  list.sort(
+    (a, b) =>
+      (b.publishedAtMs || b.updatedAtMs) - (a.publishedAtMs || a.updatedAtMs)
+  );
+  return list;
+}
+
 export function subscribePublishedToLetPosts(
   onData: (posts: ToLetPost[]) => void,
   onError?: (err: unknown) => void
@@ -293,25 +308,91 @@ export function subscribePublishedToLetPosts(
     where('status', '==', 'published'),
     limit(150)
   );
-  return onSnapshot(
-    q,
-    (snap) => {
-      const nowMs = Date.now();
-      const list = snap.docs
-        .map((d) => mapToLetPost(d.id, d.data() as Record<string, unknown>))
-        .filter((p) => p.seatsRemaining >= 1 && !isToLetPostExpired(p, nowMs));
-      list.sort(
-        (a, b) =>
-          (b.publishedAtMs || b.updatedAtMs) - (a.publishedAtMs || a.updatedAtMs)
+
+  let disposed = false;
+  let serverConfirmed = false;
+  let hasEmittedData = false;
+  let lastError: unknown = null;
+
+  const emitList = (list: ToLetPost[], fromServer: boolean) => {
+    if (disposed) return;
+    if (fromServer) {
+      serverConfirmed = true;
+      lastError = null;
+    }
+    hasEmittedData = true;
+    onData(list);
+  };
+
+  // Authoritative server read first so multi-tab cache timing never returns stale empty lists on reload
+  getDocsFromServer(q)
+    .then((snap) => {
+      if (disposed) return;
+      emitList(
+        buildPublicToLetList(snap.docs as ReadonlyArray<{ id: string; data: () => Record<string, unknown> }>),
+        true
       );
-      onData(list);
+    })
+    .catch((err) => {
+      if (disposed) return;
+      lastError = err;
+      // Only fall back to default getDocs if server fetch failed (e.g. offline)
+      getDocs(q)
+        .then((snap) => {
+          if (disposed || serverConfirmed) return;
+          const list = buildPublicToLetList(
+            snap.docs as ReadonlyArray<{ id: string; data: () => Record<string, unknown> }>
+          );
+          if (list.length > 0) {
+            emitList(list, false);
+          } else if (onError) {
+            onError(err);
+          }
+        })
+        .catch(() => {
+          if (!disposed && !serverConfirmed && !hasEmittedData && onError) {
+            onError(err);
+          }
+        });
+    });
+
+  const unsub = onSnapshot(
+    q,
+    { includeMetadataChanges: true },
+    (snap) => {
+      if (disposed) return;
+      const fromCache = snap.metadata.fromCache;
+      const list = buildPublicToLetList(
+        snap.docs as ReadonlyArray<{ id: string; data: () => Record<string, unknown> }>
+      );
+
+      // Ignore empty cache-only snapshots before server confirms zero — prevents cards flashing/vanishing on reload
+      if (fromCache && list.length === 0 && !serverConfirmed) {
+        return;
+      }
+
+      // Do not overwrite confirmed server results with an empty cache snapshot
+      if (fromCache && serverConfirmed && list.length === 0) {
+        return;
+      }
+
+      emitList(list, !fromCache);
     },
     (err) => {
       console.error('Public toLetPosts listener error:', err);
-      if (onError) onError(err);
-      onData([]);
+      if (disposed) return;
+      lastError = err;
+      // Never wipe already-loaded listings on a transient listener error
+      if (!serverConfirmed && !hasEmittedData && onError) {
+        onError(lastError);
+      }
     }
   );
+
+  return () => {
+    disposed = true;
+    unsub();
+  };
 }
 
 export async function fetchPublishedToLetPostById(
@@ -1106,7 +1187,7 @@ export async function offerJoinFromEnquiry(params: {
       actorUid: params.managerUid,
       messId: params.enquiry.messId,
       titleKey: 'tolet_join_offered',
-      body: `${params.enquiry.messName} আপনাকে মেসে যোগদানের অনুরোধ পাঠানোর অনুমতি দিয়েছে।`,
+      body: `${params.enquiry.messName} আপনাকে মেসে যোগদানের আমন্ত্রণ কোড পাঠিয়েছে।`,
       entryId: params.enquiry.id,
       route: `/app/feed`,
     });

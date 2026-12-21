@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -11,6 +11,7 @@ import {
   Flag,
   Home,
   Inbox,
+  Loader2,
   MapPin,
   MessageCircle,
   Phone,
@@ -76,6 +77,7 @@ export const ToLetSearchPage: React.FC = () => {
   const [posts, setPosts] = useState<ToLetPost[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const [filter, setFilter] = useState<ToLetSearchFilter>(() => ({
     ...DEFAULT_TOLET_FILTER,
     queryText: searchParams.get('q') ?? '',
@@ -83,6 +85,8 @@ export const ToLetSearchPage: React.FC = () => {
   const [showFilters, setShowFilters] = useState(false);
   const [showAlertSheet, setShowAlertSheet] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
+  const bnRef = useRef(bn);
+  bnRef.current = bn;
 
   const [selectedPost, setSelectedPost] = useState<ToLetPost | null>(null);
   const [detailPhotoIdx, setDetailPhotoIdx] = useState(0);
@@ -128,14 +132,14 @@ export const ToLetSearchPage: React.FC = () => {
       () => {
         setLoading(false);
         setLoadError(
-          bn
+          bnRef.current
             ? 'এই মুহূর্তে খালি সিটের তালিকা লোড করা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।'
             : 'Could not load listings right now. Check your connection and try again.'
         );
       }
     );
     return () => unsub();
-  }, [bn]);
+  }, [reloadNonce]);
 
   // Dynamic SEO for shareable /find-seat/:postId route (strictly NO phone or exact address)
   useEffect(() => {
@@ -371,10 +375,13 @@ export const ToLetSearchPage: React.FC = () => {
     (filter.preferredMemberType !== 'all' ? 1 : 0) +
     filter.facilities.length;
 
+  const collapseControlsOnMobile =
+    !loading && filteredPosts.length === 0 && !showFilters;
+
   return (
-    <div className="min-h-screen overflow-x-hidden bg-[#F7F8F5] text-gray-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="min-h-[calc(100dvh-var(--env-bar-height))] overflow-x-hidden bg-[#F7F8F5] text-gray-900 dark:bg-slate-950 dark:text-slate-100">
       {/* Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-emerald-900/10 bg-[#0B5D3B] text-white shadow-sm">
+      <header className="sticky top-[var(--env-bar-height)] z-30 border-b border-emerald-900/10 bg-[#0B5D3B] text-white shadow-sm">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-3 py-2.5 sm:px-4">
           <div className="flex min-w-0 items-center gap-2">
             <Link
@@ -440,9 +447,42 @@ export const ToLetSearchPage: React.FC = () => {
       </header>
 
       <main className="mx-auto max-w-5xl px-3 pb-16 pt-4 sm:px-4">
-        {/* Search & Quick Filter Bar */}
+        {/* Search & Quick Filter Bar (collapses to one 'ফিল্টার' button on mobile when zero results) */}
         <section className="rounded-2xl bg-white p-3 shadow-sm dark:bg-slate-900 sm:p-4">
-          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          {collapseControlsOnMobile && (
+            <div className="flex items-center justify-between gap-2 sm:hidden">
+              <button
+                type="button"
+                onClick={() => setShowFilters(true)}
+                className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border px-4 text-sm font-semibold transition cursor-pointer ${
+                  activeFilterCount > 0
+                    ? 'border-[#0B5D3B] bg-[#0B5D3B] text-white'
+                    : 'border-gray-200 bg-[#F7F8F5] text-gray-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100'
+                }`}
+              >
+                <SlidersHorizontal className="h-4 w-4" />
+                <span>{bn ? 'ফিল্টার' : 'Filters'}</span>
+                {activeFilterCount > 0 && (
+                  <span className="rounded-full bg-[#F97316] px-1.5 text-[11px] font-bold text-white tabular-nums">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
+              {activeFilterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="min-h-[44px] shrink-0 rounded-xl px-3 text-xs font-bold text-[#F97316] hover:bg-orange-50 dark:hover:bg-orange-950/40 cursor-pointer"
+                >
+                  {bn ? 'রিসেট' : 'Reset'}
+                </button>
+              )}
+            </div>
+          )}
+
+          <div
+            className={`${collapseControlsOnMobile ? 'hidden sm:flex' : 'flex'} flex-col gap-2.5 sm:flex-row sm:items-center`}
+          >
             <div className="relative flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
               <input
@@ -501,7 +541,9 @@ export const ToLetSearchPage: React.FC = () => {
           </div>
 
           {/* Gazipur Area Quick Chips */}
-          <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1">
+          <div
+            className={`${collapseControlsOnMobile ? 'hidden sm:flex' : 'flex'} mt-3 gap-1.5 overflow-x-auto pb-1`}
+          >
             <button
               type="button"
               onClick={() => setFilter((prev) => ({ ...prev, area: 'all' }))}
@@ -686,9 +728,16 @@ export const ToLetSearchPage: React.FC = () => {
         {loadError && (
           <div
             role="alert"
-            className="mt-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700 dark:border-red-900 dark:bg-red-950/60 dark:text-red-300"
+            className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700 dark:border-red-900 dark:bg-red-950/60 dark:text-red-300"
           >
-            {loadError}
+            <span>{loadError}</span>
+            <button
+              type="button"
+              onClick={() => setReloadNonce((n) => n + 1)}
+              className="min-h-[34px] rounded-xl bg-red-700 px-3 text-xs font-bold text-white cursor-pointer"
+            >
+              {bn ? 'আবার চেষ্টা করুন' : 'Retry'}
+            </button>
           </div>
         )}
 
@@ -697,8 +746,8 @@ export const ToLetSearchPage: React.FC = () => {
           <p className="text-xs font-semibold text-gray-600 dark:text-slate-400">
             {loading
               ? bn
-                ? 'লোড হচ্ছে...'
-                : 'Loading...'
+                ? 'লোড হচ্ছে…'
+                : 'Loading…'
               : bn
                 ? `${filteredPosts.length}টি খালি সিট/রুম পাওয়া গেছে`
                 : `${filteredPosts.length} vacant seat/room listing${filteredPosts.length === 1 ? '' : 's'}`}
@@ -710,21 +759,11 @@ export const ToLetSearchPage: React.FC = () => {
 
         {/* Listings Grid */}
         {loading ? (
-          <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {[1, 2, 3].map((i) => (
-              <div
-                key={i}
-                className="overflow-hidden rounded-2xl bg-white shadow-sm dark:bg-slate-900"
-              >
-                <div className="h-44 animate-pulse bg-gray-200 dark:bg-slate-800" />
-                <div className="space-y-2 p-3.5">
-                  <div className="h-5 w-1/2 animate-pulse rounded bg-gray-200 dark:bg-slate-800" />
-                  <div className="h-4 w-3/4 animate-pulse rounded bg-gray-100 dark:bg-slate-800" />
-                </div>
-              </div>
-            ))}
+          <div className="mt-3 flex items-center justify-center gap-2 rounded-2xl border border-gray-200 bg-white px-6 py-12 text-sm font-semibold text-gray-600 shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+            <Loader2 className="h-4 w-4 animate-spin text-[#0B5D3B]" />
+            <span>{bn ? 'লোড হচ্ছে…' : 'Loading…'}</span>
           </div>
-        ) : filteredPosts.length === 0 ? (
+        ) : loadError && filteredPosts.length === 0 ? null : filteredPosts.length === 0 ? (
           <div className="mt-6 rounded-3xl border border-dashed border-gray-300 bg-white px-6 py-12 text-center shadow-sm dark:border-slate-700 dark:bg-slate-900">
             <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-[#0B5D3B] dark:bg-emerald-950/60 dark:text-emerald-400">
               <Home className="h-7 w-7" />
@@ -994,7 +1033,7 @@ export const ToLetSearchPage: React.FC = () => {
                             )
                           }
                           className="absolute left-2 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-white"
-                          aria-label="Prev"
+                          aria-label={bn ? 'আগের ছবি' : 'Prev'}
                         >
                           <ChevronLeft className="h-5 w-5" />
                         </button>
@@ -1004,7 +1043,7 @@ export const ToLetSearchPage: React.FC = () => {
                             setDetailPhotoIdx((i) => (i + 1) % selectedPost.photos.length)
                           }
                           className="absolute right-2 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-white"
-                          aria-label="Next"
+                          aria-label={bn ? 'পরের ছবি' : 'Next'}
                         >
                           <ChevronRight className="h-5 w-5" />
                         </button>
