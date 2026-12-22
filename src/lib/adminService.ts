@@ -22,8 +22,11 @@ import {
 import { adminDb as db, db as mainDb } from './firebase';
 import {
   APP_VERSION,
+  isGmailAddress,
   isSuperAdminEmail,
+  maskEmailForDisplay,
   normalizeAdminEmail,
+  SUPER_ADMIN_EMAILS,
   type PlatformAdminRole,
   type PlatformStaffRole,
 } from './adminConfig';
@@ -175,6 +178,18 @@ export function hasValidAdminSession(uid: string): boolean {
 // Admin Identity & Allowlist Verification
 // ============================================================================
 
+export interface SuperAdminConfigState {
+  activeEmail: string;
+  previousEmail: string | null;
+  transferredAtMs: number | null;
+  pendingTargetEmail: string | null;
+  pendingRequestedBy: string | null;
+  pendingRequestedAtMs: number | null;
+  pendingExpiresAtMs: number | null;
+  updatedByEmail: string;
+  updatedAtMs: number | null;
+}
+
 export type AdminAccessResolution =
   | {
       allowed: true;
@@ -183,15 +198,76 @@ export type AdminAccessResolution =
     }
   | {
       allowed: false;
-      reasonCode: 'no_email' | 'email_unverified' | 'not_allowlisted' | 'staff_inactive';
+      reasonCode:
+        | 'no_email'
+        | 'email_unverified'
+        | 'not_allowlisted'
+        | 'staff_inactive'
+        | 'transferred_out'
+        | 'pending_super_admin_transfer'
+        | 'firestore_unavailable';
       email: string;
       message: string;
+      pendingTransfer?: {
+        requestedBy: string;
+        expiresAtMs: number;
+      };
     };
 
 export function isAuthUserEmailVerified(user: User): boolean {
   if (user.emailVerified) return true;
   // Google sign-in accounts are always verified by Google
   return user.providerData.some((p) => p.providerId === 'google.com');
+}
+
+function getFirestoreErrorCode(err: unknown): string {
+  if (
+    err &&
+    typeof err === 'object' &&
+    'code' in err &&
+    typeof (err as { code?: unknown }).code === 'string'
+  ) {
+    return (err as { code: string }).code;
+  }
+  return '';
+}
+
+export async function fetchSuperAdminConfig(): Promise<SuperAdminConfigState | null> {
+  try {
+    const snap = await getDocFromServer(doc(db, 'platformSettings', 'superAdminConfig'));
+    if (!snap.exists()) return null;
+    const raw = snap.data();
+    const activeEmail = normalizeAdminEmail(
+      typeof raw.activeEmail === 'string' ? raw.activeEmail : ''
+    );
+    if (!activeEmail) return null;
+    const tsMs = (v: unknown): number | null =>
+      v instanceof Timestamp ? v.toMillis() : null;
+    return {
+      activeEmail,
+      previousEmail:
+        typeof raw.previousEmail === 'string' && raw.previousEmail
+          ? normalizeAdminEmail(raw.previousEmail)
+          : null,
+      transferredAtMs: tsMs(raw.transferredAt),
+      pendingTargetEmail:
+        typeof raw.pendingTargetEmail === 'string' && raw.pendingTargetEmail
+          ? normalizeAdminEmail(raw.pendingTargetEmail)
+          : null,
+      pendingRequestedBy:
+        typeof raw.pendingRequestedBy === 'string' && raw.pendingRequestedBy
+          ? normalizeAdminEmail(raw.pendingRequestedBy)
+          : null,
+      pendingRequestedAtMs: tsMs(raw.pendingRequestedAt),
+      pendingExpiresAtMs: tsMs(raw.pendingExpiresAt),
+      updatedByEmail: normalizeAdminEmail(
+        typeof raw.updatedByEmail === 'string' ? raw.updatedByEmail : ''
+      ),
+      updatedAtMs: tsMs(raw.updatedAt),
+    };
+  } catch {
+    return null;
+  }
 }
 
 export async function resolveAdminAccess(
@@ -205,7 +281,7 @@ export async function resolveAdminAccess(
       allowed: false,
       reasonCode: 'no_email',
       email: '',
-      message: 'অনুমতি নেই।',
+      message: 'এই অ্যাকাউন্টে কোনো ইমেইল ঠিকানা পাওয়া যায়নি।',
     };
   }
 
@@ -219,7 +295,10 @@ export async function resolveAdminAccess(
     };
   }
 
-  if (isSuperAdminEmail(email)) {
+  const supConfig = await fetchSuperAdminConfig();
+  const activeSuperEmail = supConfig?.activeEmail || null;
+
+  if (activeSuperEmail ? email === activeSuperEmail : isSuperAdminEmail(email)) {
     return {
       allowed: true,
       role: 'super_admin',
@@ -227,15 +306,42 @@ export async function resolveAdminAccess(
     };
   }
 
+  if (
+    supConfig?.pendingTargetEmail &&
+    supConfig.pendingTargetEmail === email &&
+    supConfig.pendingExpiresAtMs &&
+    supConfig.pendingExpiresAtMs > Date.now()
+  ) {
+    return {
+      allowed: false,
+      reasonCode: 'pending_super_admin_transfer',
+      email,
+      message:
+        'আপনার নামে একটি সুপার অ্যাডমিন হস্তান্তর অপেক্ষমাণ আছে। নিচের ভেরিফিকেশন কোড দিয়ে নিশ্চিত করুন।',
+      pendingTransfer: {
+        requestedBy: supConfig.pendingRequestedBy || activeSuperEmail || SUPER_ADMIN_EMAILS[0],
+        expiresAtMs: supConfig.pendingExpiresAtMs,
+      },
+    };
+  }
+
   try {
     const staffRef = doc(db, 'platformAdmins', email);
     const snap = await getDoc(staffRef);
     if (!snap.exists()) {
+      if (activeSuperEmail && isSuperAdminEmail(email)) {
+        return {
+          allowed: false,
+          reasonCode: 'transferred_out',
+          email,
+          message: `সুপার অ্যাডমিন অ্যাক্সেস ${maskEmailForDisplay(activeSuperEmail)}-এ হস্তান্তর করা হয়েছে।`,
+        };
+      }
       return {
         allowed: false,
         reasonCode: 'not_allowlisted',
         email,
-        message: 'অনুমতি নেই।',
+        message: `${email} অনুমোদিত অ্যাডমিন তালিকায় নেই।`,
       };
     }
     const data = snap.data();
@@ -244,7 +350,7 @@ export async function resolveAdminAccess(
         allowed: false,
         reasonCode: 'staff_inactive',
         email,
-        message: 'অনুমতি নেই। আপনার স্টাফ অ্যাক্সেস নিষ্ক্রিয় করা হয়েছে।',
+        message: 'আপনার স্টাফ অ্যাডমিন অ্যাক্সেস নিষ্ক্রিয় করা হয়েছে।',
       };
     }
     const staffRole: PlatformStaffRole =
@@ -254,18 +360,31 @@ export async function resolveAdminAccess(
       role: staffRole,
       email,
     };
-  } catch {
+  } catch (err) {
+    const code = getFirestoreErrorCode(err);
+    if (code === 'unavailable' || code === 'deadline-exceeded') {
+      return {
+        allowed: false,
+        reasonCode: 'firestore_unavailable',
+        email,
+        message:
+          'সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।',
+      };
+    }
     return {
       allowed: false,
       reasonCode: 'not_allowlisted',
       email,
-      message: 'অনুমতি নেই।',
+      message: `${email} অনুমোদিত অ্যাডমিন তালিকায় নেই।`,
     };
   }
 }
 
-export async function touchStaffLastLogin(emailLower: string): Promise<void> {
-  if (isSuperAdminEmail(emailLower)) return;
+export async function touchStaffLastLogin(
+  emailLower: string,
+  role?: PlatformAdminRole
+): Promise<void> {
+  if (role === 'super_admin' || isSuperAdminEmail(emailLower)) return;
   try {
     await updateDoc(doc(db, 'platformAdmins', emailLower), {
       lastLoginAt: serverTimestamp(),
@@ -1479,8 +1598,10 @@ export async function addPlatformStaff(params: {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     throw new Error('সঠিক ইমেইল ঠিকানা লিখুন।');
   }
-  if (isSuperAdminEmail(email)) {
-    throw new Error('এই ইমেইলটি ইতিমধ্যেই সুপার অ্যাডমিন তালিকায় আছে।');
+  const supConfig = await fetchSuperAdminConfig();
+  const activeSuperEmail = supConfig?.activeEmail || null;
+  if (activeSuperEmail ? email === activeSuperEmail : isSuperAdminEmail(email)) {
+    throw new Error('এই ইমেইলটি ইতিমধ্যেই সুপার অ্যাডমিন হিসেবে সক্রিয় আছে।');
   }
   const actorEmail = normalizeAdminEmail(params.actorEmail);
   const ref = doc(db, 'platformAdmins', email);
@@ -1504,6 +1625,184 @@ export async function addPlatformStaff(params: {
     targetType: 'staff',
     targetId: email,
     details: `রোল: ${params.role === 'manager' ? 'ব্যবস্থাপক' : 'সহায়ক'}`,
+  });
+}
+
+// ============================================================================
+// Verified Super Admin Transfer (UID & member/mess data unchanged)
+// ============================================================================
+
+async function sha256Hex(input: string): Promise<string> {
+  if (typeof window === 'undefined' || !window.crypto?.subtle) {
+    throw new Error('এই ব্রাউজারে নিরাপদ ক্রিপ্টো ভেরিফিকেশন সমর্থিত নয়।');
+  }
+  const encoded = new TextEncoder().encode(input);
+  const digest = await window.crypto.subtle.digest('SHA-256', encoded);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function generateTransferVerificationCode(): string {
+  const bytes = new Uint32Array(1);
+  if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+    window.crypto.getRandomValues(bytes);
+  } else {
+    bytes[0] = Math.floor(Math.random() * 1_000_000);
+  }
+  return String((bytes[0] % 900_000) + 100_000);
+}
+
+export async function initiateSuperAdminTransfer(params: {
+  currentEmail: string;
+  targetEmail: string;
+}): Promise<{
+  verificationCode: string;
+  targetEmail: string;
+  expiresAtMs: number;
+}> {
+  const currentEmail = normalizeAdminEmail(params.currentEmail);
+  const targetEmail = normalizeAdminEmail(params.targetEmail);
+
+  if (!isGmailAddress(targetEmail)) {
+    throw new Error('নতুন সুপার অ্যাডমিনের জন্য সঠিক Gmail (@gmail.com) ঠিকানা লিখুন।');
+  }
+  if (targetEmail === currentEmail) {
+    throw new Error('বর্তমান এবং নতুন সুপার অ্যাডমিন ইমেইল আলাদা হতে হবে।');
+  }
+
+  const verificationCode = generateTransferVerificationCode();
+  const codeHash = await sha256Hex(`${targetEmail}:${verificationCode}`);
+  const expiresAtMs = Date.now() + 24 * 60 * 60 * 1000;
+  const expiresTs = Timestamp.fromMillis(expiresAtMs);
+
+  const existing = await fetchSuperAdminConfig();
+  const cfgRef = doc(db, 'platformSettings', 'superAdminConfig');
+  const secRef = doc(db, 'platformSettings', 'superAdminTransferSecret');
+
+  const batch = writeBatch(db);
+  batch.set(cfgRef, {
+    activeEmail: currentEmail,
+    previousEmail: existing?.previousEmail ?? null,
+    transferredAt: existing?.transferredAtMs
+      ? Timestamp.fromMillis(existing.transferredAtMs)
+      : null,
+    pendingTargetEmail: targetEmail,
+    pendingRequestedBy: currentEmail,
+    pendingRequestedAt: serverTimestamp(),
+    pendingExpiresAt: expiresTs,
+    verificationProofHash: null,
+    updatedByEmail: currentEmail,
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(secRef, {
+    targetEmail,
+    codeHash,
+    requestedBy: currentEmail,
+    expiresAt: expiresTs,
+    updatedAt: serverTimestamp(),
+  });
+  await batch.commit();
+
+  await appendPlatformAudit({
+    actorEmail: currentEmail,
+    action: 'super_admin_transfer_request',
+    targetType: 'staff',
+    targetId: targetEmail,
+    details: `${currentEmail} → ${targetEmail} হস্তান্তর কোড তৈরি হয়েছে`,
+  });
+
+  return { verificationCode, targetEmail, expiresAtMs };
+}
+
+export async function cancelSuperAdminTransfer(actorEmail: string): Promise<void> {
+  const email = normalizeAdminEmail(actorEmail);
+  const existing = await fetchSuperAdminConfig();
+  const cfgRef = doc(db, 'platformSettings', 'superAdminConfig');
+  const secRef = doc(db, 'platformSettings', 'superAdminTransferSecret');
+
+  const batch = writeBatch(db);
+  batch.set(cfgRef, {
+    activeEmail: existing?.activeEmail || email,
+    previousEmail: existing?.previousEmail ?? null,
+    transferredAt: existing?.transferredAtMs
+      ? Timestamp.fromMillis(existing.transferredAtMs)
+      : null,
+    pendingTargetEmail: null,
+    pendingRequestedBy: null,
+    pendingRequestedAt: null,
+    pendingExpiresAt: null,
+    verificationProofHash: null,
+    updatedByEmail: email,
+    updatedAt: serverTimestamp(),
+  });
+  batch.delete(secRef);
+  await batch.commit();
+
+  await appendPlatformAudit({
+    actorEmail: email,
+    action: 'super_admin_transfer_cancel',
+    targetType: 'staff',
+    targetId: existing?.pendingTargetEmail ?? null,
+    details: 'সুপার অ্যাডমিন হস্তান্তর অনুরোধ বাতিল করা হয়েছে',
+  });
+}
+
+export async function acceptSuperAdminTransfer(params: {
+  targetEmail: string;
+  verificationCode: string;
+}): Promise<void> {
+  const targetEmail = normalizeAdminEmail(params.targetEmail);
+  const cleanCode = params.verificationCode.trim().replace(/\s+/g, '');
+  if (!/^\d{6}$/.test(cleanCode)) {
+    throw new Error('৬ অঙ্কের সঠিক ভেরিফিকেশন কোড লিখুন।');
+  }
+
+  const existing = await fetchSuperAdminConfig();
+  if (!existing || existing.pendingTargetEmail !== targetEmail) {
+    throw new Error('এই Gmail-এর নামে কোনো সক্রিয় সুপার অ্যাডমিন হস্তান্তর অনুরোধ নেই।');
+  }
+  if (!existing.pendingExpiresAtMs || existing.pendingExpiresAtMs <= Date.now()) {
+    throw new Error('ভেরিফিকেশন কোডের মেয়াদ শেষ হয়েছে। বর্তমান সুপার অ্যাডমিনের কাছ থেকে নতুন কোড নিন।');
+  }
+
+  const verificationProofHash = await sha256Hex(`${targetEmail}:${cleanCode}`);
+  const cfgRef = doc(db, 'platformSettings', 'superAdminConfig');
+
+  try {
+    await updateDoc(cfgRef, {
+      activeEmail: targetEmail,
+      previousEmail: existing.activeEmail,
+      transferredAt: serverTimestamp(),
+      pendingTargetEmail: null,
+      pendingRequestedBy: null,
+      pendingRequestedAt: null,
+      pendingExpiresAt: null,
+      verificationProofHash,
+      updatedByEmail: targetEmail,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    const code = getFirestoreErrorCode(err);
+    if (code === 'permission-denied') {
+      throw new Error('ভেরিফিকেশন কোড মেলেনি বা মেয়াদ শেষ হয়েছে।');
+    }
+    throw err;
+  }
+
+  // Clean up one-time secret after becoming Super Admin (best-effort)
+  try {
+    await deleteDoc(doc(db, 'platformSettings', 'superAdminTransferSecret'));
+  } catch {
+    // ignore non-fatal cleanup failure
+  }
+
+  await appendPlatformAudit({
+    actorEmail: targetEmail,
+    action: 'super_admin_transfer_accept',
+    targetType: 'staff',
+    targetId: targetEmail,
+    details: `${existing.activeEmail} → ${targetEmail} (UID ও মেস ডেটা অপরিবর্তিত)`,
   });
 }
 

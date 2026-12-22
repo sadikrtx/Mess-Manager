@@ -60,6 +60,11 @@ export function isSuperAdminEmail(email?: string | null): boolean {
   );
 }
 
+export function isGmailAddress(email?: string | null): boolean {
+  const normalized = normalizeAdminEmail(email);
+  return /^[^\s@]+@(gmail|googlemail)\.com$/.test(normalized);
+}
+
 /**
  * Partially masks an email for display (e.g. "ow***@example.com").
  */

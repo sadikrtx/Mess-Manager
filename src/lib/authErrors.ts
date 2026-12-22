@@ -92,19 +92,60 @@ export function mapAuthError(
           : 'অনেকবার চেষ্টা করা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।',
       };
 
+    case 'auth/unauthorized-domain': {
+      const host =
+        typeof window !== 'undefined' && window.location?.hostname
+          ? window.location.hostname
+          : '';
+      return {
+        message: en
+          ? `This domain${host ? ` (${host})` : ''} is not authorized in Firebase Auth. Add it under Firebase Console → Authentication → Settings → Authorized domains.`
+          : `এই ডোমেইনটি${host ? ` (${host})` : ''} Firebase Auth-এ অনুমোদিত নয়। Firebase Console → Authentication → Settings → Authorized domains-এ "${host || 'এই ডোমেইন'}" যোগ করুন।`,
+      };
+    }
+
+    case 'auth/operation-not-supported-in-this-environment':
+      return {
+        message: en
+          ? 'Google pop-up sign-in is blocked in this browser/frame. Use redirect sign-in instead.'
+          : 'এই ব্রাউজার বা প্রিভিউ ফ্রেমে Google পপ-আপ সমর্থিত নয়। নিচের রিডাইরেক্ট বাটন দিয়ে লগইন করুন।',
+      };
+
+    case 'auth/web-storage-unsupported':
+      return {
+        message: en
+          ? 'Browser storage or cookies are disabled. Enable cookies/storage and try again.'
+          : 'ব্রাউজারের স্টোরেজ বা কুকি বন্ধ থাকায় লগইন সেশন রাখা যায়নি। কুকি চালু করে আবার চেষ্টা করুন।',
+      };
+
+    case 'auth/internal-error':
+      return {
+        message: en
+          ? 'Firebase Auth encountered an internal error. Please refresh and try again.'
+          : 'Firebase লগইনে সাময়িক সমস্যা হয়েছে। পেজ রিফ্রেশ করে আবার চেষ্টা করুন।',
+      };
+
+    case 'auth/invalid-api-key':
+    case 'auth/app-not-authorized':
+      return {
+        message: en
+          ? `Firebase project configuration error (${code}). Please verify API key and app config.`
+          : `Firebase কনফিগারেশনে সমস্যা হয়েছে (${code})। প্রজেক্ট সেটিংস যাচাই করুন।`,
+      };
+
     case 'auth/popup-closed-by-user':
     case 'auth/cancelled-popup-request':
       return {
         message: en
-          ? 'Google sign-in did not complete. Please try again.'
-          : 'Google লগইন সম্পন্ন হয়নি। আবার চেষ্টা করুন।',
+          ? 'Google sign-in window closed before completing. Try again or use redirect sign-in.'
+          : 'Google লগইন উইন্ডো সম্পূর্ণ হওয়ার আগেই বন্ধ হয়ে গেছে। আবার চেষ্টা করুন অথবা রিডাইরেক্ট দিয়ে লগইন করুন।',
       };
 
     case 'auth/popup-blocked':
       return {
         message: en
-          ? 'Pop-up was blocked by your browser. Allow pop-ups and try again.'
-          : 'ব্রাউজার পপ-আপ ব্লক করেছে। পপ-আপ অনুমতি দিয়ে আবার চেষ্টা করুন।',
+          ? 'Pop-up was blocked by your browser. Allow pop-ups or use redirect sign-in.'
+          : 'ব্রাউজার পপ-আপ ব্লক করেছে। পপ-আপ অনুমতি দিন অথবা রিডাইরেক্ট দিয়ে লগইন করুন।',
       };
 
     case 'auth/requires-recent-login':
@@ -115,18 +156,24 @@ export function mapAuthError(
       };
 
     case 'auth/provider-already-linked':
+      return {
+        message: en
+          ? 'This sign-in method is already linked to your account.'
+          : 'এই লগইন পদ্ধতিটি আগে থেকেই আপনার অ্যাকাউন্টে যুক্ত আছে।',
+      };
+
     case 'auth/credential-already-in-use':
       return {
         message: en
-          ? 'A password is already set on this account.'
-          : 'এই অ্যাকাউন্টে আগে থেকেই পাসওয়ার্ড সেট করা আছে।',
+          ? 'This Google or email credential is already linked to another account.'
+          : 'এই Google বা ইমেইল অ্যাকাউন্টটি ইতিমধ্যেই অন্য অ্যাকাউন্টের সাথে যুক্ত আছে।',
       };
 
     case 'auth/operation-not-allowed':
       return {
         message: en
-          ? 'This sign-in method is not enabled yet. Continue with Google.'
-          : 'এই লগইন পদ্ধতিটি এখনো চালু হয়নি। Google দিয়ে চালিয়ে যান।',
+          ? 'This sign-in method is not enabled in Firebase Console (Authentication → Sign-in method).'
+          : 'Firebase Console-এ এই লগইন পদ্ধতিটি চালু করা নেই (Authentication → Sign-in method থেকে চালু করুন)।',
       };
 
     case 'auth/user-disabled':
@@ -146,10 +193,65 @@ export function mapAuthError(
       }
       return {
         message: en
-          ? 'Could not complete that action. Please try again.'
-          : 'কাজটি সম্পন্ন করা যায়নি। আবার চেষ্টা করুন।',
+          ? `Could not complete that action${code ? ` (${code})` : ''}. Please try again.`
+          : `কাজটি সম্পন্ন করা যায়নি${code ? ` (${code})` : ''}। আবার চেষ্টা করুন।`,
       };
   }
+}
+
+export interface AdminAuthMappedError {
+  code: string;
+  message: string;
+  isUnauthorizedDomain: boolean;
+  unauthorizedHost: string;
+  suggestRedirect: boolean;
+  suggestGoogleLogin: boolean;
+}
+
+export function mapAdminAuthError(
+  error: unknown,
+  context: 'google' | 'login' | 'reset' | 'password' | 'link',
+  lang: 'bn' | 'en' = 'bn'
+): AdminAuthMappedError {
+  const code = extractAuthCode(error);
+  const en = lang === 'en';
+  const host =
+    typeof window !== 'undefined' && window.location?.hostname
+      ? window.location.hostname
+      : '';
+
+  if (
+    context === 'login' &&
+    (code === 'auth/invalid-credential' ||
+      code === 'auth/invalid-login-credentials' ||
+      code === 'auth/wrong-password' ||
+      code === 'auth/user-not-found')
+  ) {
+    return {
+      code,
+      message: en
+        ? 'Email or password did not match. If this admin email uses Google only, sign in with Google first and set a password in Admin Security — or send a password reset email.'
+        : 'ইমেইল বা পাসওয়ার্ড মেলেনি। এই অ্যাকাউন্টটি শুধু Google দিয়ে খোলা থাকলে আগে Google দিয়ে লগইন করে স্টাফ ও নিরাপত্তা থেকে পাসওয়ার্ড সেট করুন, অথবা পাসওয়ার্ড রিসেট ইমেইল পাঠান।',
+      isUnauthorizedDomain: false,
+      unauthorizedHost: host,
+      suggestRedirect: false,
+      suggestGoogleLogin: true,
+    };
+  }
+
+  const base = mapAuthError(error, context === 'link' ? 'password' : context, lang);
+  return {
+    code,
+    message: base.message,
+    isUnauthorizedDomain: code === 'auth/unauthorized-domain',
+    unauthorizedHost: host,
+    suggestRedirect:
+      code === 'auth/popup-blocked' ||
+      code === 'auth/operation-not-supported-in-this-environment' ||
+      code === 'auth/popup-closed-by-user' ||
+      code === 'auth/cancelled-popup-request',
+    suggestGoogleLogin: Boolean(base.suggestGoogleLink),
+  };
 }
 
 const TECHNICAL_ERROR_PATTERNS = [
@@ -181,33 +283,7 @@ export function getSafeUiErrorMessage(
 
   const code = extractAuthCode(error);
   if (code.startsWith('auth/')) {
-    if (lang === 'en') {
-      switch (code) {
-        case 'auth/wrong-password':
-          return 'Incorrect password. Please try again.';
-        case 'auth/user-not-found':
-          return 'No account found with this email.';
-        case 'auth/invalid-credential':
-        case 'auth/invalid-login-credentials':
-          return 'Incorrect email or password.';
-        case 'auth/invalid-email':
-          return 'Please enter a valid email address.';
-        case 'auth/network-request-failed':
-          return 'No internet connection. Please try again.';
-        case 'auth/too-many-requests':
-          return 'Too many attempts. Please wait a moment and try again.';
-        case 'auth/popup-closed-by-user':
-        case 'auth/cancelled-popup-request':
-          return 'Google sign-in was cancelled. Please try again.';
-        case 'auth/popup-blocked':
-          return 'Pop-up blocked by browser. Allow pop-ups and try again.';
-        case 'auth/user-disabled':
-          return 'This account is temporarily disabled.';
-        default:
-          return fallback;
-      }
-    }
-    return mapAuthError(error, 'login').message;
+    return mapAuthError(error, 'login', lang).message;
   }
 
   const raw =

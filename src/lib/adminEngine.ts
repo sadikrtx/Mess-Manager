@@ -19,6 +19,9 @@ export type PlatformAuditAction =
   | 'staff_add'
   | 'staff_toggle'
   | 'staff_remove'
+  | 'super_admin_transfer_request'
+  | 'super_admin_transfer_cancel'
+  | 'super_admin_transfer_accept'
   | 'tolet_verify'
   | 'tolet_unverify'
   | 'tolet_hide'
@@ -62,6 +65,9 @@ export const PLATFORM_AUDIT_ACTION_LABELS: Record<PlatformAuditAction, string> =
   staff_add: 'নতুন স্টাফ যোগ করা হয়েছে',
   staff_toggle: 'স্টাফ স্ট্যাটাস পরিবর্তন',
   staff_remove: 'স্টাফ সরানো হয়েছে',
+  super_admin_transfer_request: 'সুপার অ্যাডমিন হস্তান্তর অনুরোধ',
+  super_admin_transfer_cancel: 'সুপার অ্যাডমিন হস্তান্তর বাতিল',
+  super_admin_transfer_accept: 'সুপার অ্যাডমিন হস্তান্তর গৃহীত',
   tolet_verify: 'সিট পোস্ট যাচাই করা হয়েছে',
   tolet_unverify: 'সিট পোস্টের যাচাই সরানো হয়েছে',
   tolet_hide: 'সিট পোস্ট লুকানো হয়েছে',

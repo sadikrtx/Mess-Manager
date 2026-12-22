@@ -94,6 +94,12 @@ export const AdminShellPage: React.FC = () => {
       if (cancelled) return;
       if (!res.allowed) {
         clearAdminSession(user.uid);
+        if (res.reasonCode === 'pending_super_admin_transfer') {
+          if (!cancelled) {
+            setGate({ status: 'redirect_login' });
+          }
+          return;
+        }
         if (res.email && loggedDeniedRef.current !== `${user.uid}:${res.reasonCode}`) {
           loggedDeniedRef.current = `${user.uid}:${res.reasonCode}`;
           void appendPlatformAudit({

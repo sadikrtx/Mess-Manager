@@ -1,7 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  ArrowRightLeft,
+  Check,
+  Copy,
   FileClock,
+  KeyRound,
   Loader2,
   Lock,
   Plus,
@@ -10,12 +14,13 @@ import {
   Trash2,
   UserCheck,
 } from 'lucide-react';
+import { useAdminAuth } from '../../contexts/AdminAuthContext';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useToast } from '../../contexts/ToastContext';
 import {
   getAdminRoleLabel,
-  maskEmailForDisplay,
-  SUPER_ADMIN_EMAILS,
+  isGmailAddress,
+  normalizeAdminEmail,
   type PlatformStaffRole,
 } from '../../lib/adminConfig';
 import {
@@ -24,14 +29,19 @@ import {
 } from '../../lib/adminEngine';
 import {
   addPlatformStaff,
+  cancelSuperAdminTransfer,
   fetchPlatformAuditLogs,
   fetchPlatformStaff,
+  fetchSuperAdminConfig,
+  initiateSuperAdminTransfer,
   removePlatformStaff,
   togglePlatformStaffActive,
   type PlatformAuditItem,
   type PlatformStaffMember,
+  type SuperAdminConfigState,
 } from '../../lib/adminService';
-import { getSafeUiErrorMessage } from '../../lib/authErrors';
+import { getSafeUiErrorMessage, mapAdminAuthError } from '../../lib/authErrors';
+import { AdminAccountModal } from './AdminAccountModal';
 
 interface AdminStaffTabProps {
   actorEmail: string;
@@ -55,9 +65,30 @@ function formatMsDateTime(ms: number | null): string {
 }
 
 export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({ actorEmail }) => {
+  const {
+    hasGoogleProvider,
+    hasPasswordProvider,
+    reauthenticateAdminWithGoogle,
+    reauthenticateAdminWithPassword,
+  } = useAdminAuth();
   const { lang } = usePreferences();
   const bn = lang !== 'en';
   const { showToast } = useToast();
+
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
+
+  // Super Admin config & verified transfer state
+  const [supConfig, setSupConfig] = useState<SuperAdminConfigState | null>(null);
+  const [transferTargetEmail, setTransferTargetEmail] = useState('');
+  const [transferPassword, setTransferPassword] = useState('');
+  const [transferBusy, setTransferBusy] = useState(false);
+  const [transferError, setTransferError] = useState<string | null>(null);
+  const [issuedCodeInfo, setIssuedCodeInfo] = useState<{
+    code: string;
+    targetEmail: string;
+    expiresAtMs: number;
+  } | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
 
   const [staff, setStaff] = useState<PlatformStaffMember[]>([]);
   const [staffLoading, setStaffLoading] = useState(true);
@@ -82,6 +113,11 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({ actorEmail }) => {
   const [auditFilter, setAuditFilter] = useState<
     'all' | PlatformAuditTargetType
   >('all');
+
+  const loadSupConfig = async () => {
+    const cfg = await fetchSuperAdminConfig();
+    setSupConfig(cfg);
+  };
 
   const loadStaff = async () => {
     setStaffLoading(true);
@@ -110,9 +146,97 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({ actorEmail }) => {
   };
 
   useEffect(() => {
+    void loadSupConfig();
     void loadStaff();
     void loadAudit(50);
   }, []);
+
+  const activeSuperAdminEmail = supConfig?.activeEmail || normalizeAdminEmail(actorEmail);
+
+  const handleInitiateTransfer = async (verifyMethod: 'google' | 'password') => {
+    if (transferBusy) return;
+    setTransferError(null);
+    const targetClean = normalizeAdminEmail(transferTargetEmail);
+    if (!isGmailAddress(targetClean)) {
+      setTransferError(
+        bn
+          ? 'নতুন সুপার অ্যাডমিনের জন্য সঠিক Gmail (@gmail.com) ঠিকানা লিখুন।'
+          : 'Enter a valid Gmail (@gmail.com) address for the new Super Admin.'
+      );
+      return;
+    }
+    if (targetClean === activeSuperAdminEmail) {
+      setTransferError(
+        bn
+          ? 'বর্তমান এবং নতুন সুপার অ্যাডমিন ইমেইল আলাদা হতে হবে।'
+          : 'Target Gmail must be different from the current Super Admin email.'
+      );
+      return;
+    }
+    if (verifyMethod === 'password' && !transferPassword) {
+      setTransferError(
+        bn ? 'যাচাইয়ের জন্য বর্তমান পাসওয়ার্ড লিখুন।' : 'Enter your current password to verify.'
+      );
+      return;
+    }
+
+    setTransferBusy(true);
+    try {
+      if (verifyMethod === 'google') {
+        await reauthenticateAdminWithGoogle();
+      } else {
+        await reauthenticateAdminWithPassword(transferPassword);
+      }
+
+      const issued = await initiateSuperAdminTransfer({
+        currentEmail: activeSuperAdminEmail,
+        targetEmail: targetClean,
+      });
+
+      setIssuedCodeInfo({
+        code: issued.verificationCode,
+        targetEmail: issued.targetEmail,
+        expiresAtMs: issued.expiresAtMs,
+      });
+      setTransferTargetEmail('');
+      setTransferPassword('');
+      showToast(bn ? 'ভেরিফিকেশন কোড তৈরি হয়েছে ✓' : 'Verification code generated ✓');
+      await Promise.all([loadSupConfig(), loadAudit(auditLimit)]);
+    } catch (err) {
+      const mapped = mapAdminAuthError(err, verifyMethod === 'google' ? 'google' : 'password', lang);
+      const rawMsg = err instanceof Error && !('code' in err) ? err.message : '';
+      setTransferError(rawMsg || mapped.message);
+    } finally {
+      setTransferBusy(false);
+    }
+  };
+
+  const handleCancelTransfer = async () => {
+    if (transferBusy) return;
+    setTransferBusy(true);
+    setTransferError(null);
+    try {
+      await cancelSuperAdminTransfer(activeSuperAdminEmail);
+      setIssuedCodeInfo(null);
+      showToast(bn ? 'হস্তান্তর অনুরোধ বাতিল করা হয়েছে।' : 'Transfer request cancelled.');
+      await Promise.all([loadSupConfig(), loadAudit(auditLimit)]);
+    } catch (err) {
+      setTransferError(getSafeUiErrorMessage(err, 'হস্তান্তর বাতিল করা যায়নি।', lang));
+    } finally {
+      setTransferBusy(false);
+    }
+  };
+
+  const handleCopyTransferCode = async () => {
+    if (!issuedCodeInfo) return;
+    try {
+      await navigator.clipboard.writeText(issuedCodeInfo.code);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   const handleAddStaff = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -205,44 +329,234 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({ actorEmail }) => {
         <button
           type="button"
           onClick={() => {
+            void loadSupConfig();
             void loadStaff();
             void loadAudit(auditLimit);
           }}
           className="min-h-[40px] px-3.5 rounded-xl bg-white hover:bg-[#EAF4EE] border border-[#E3E9E4] text-sm font-semibold text-[#14201A] inline-flex items-center gap-1.5 cursor-pointer"
         >
           <RefreshCw className="w-4 h-4 text-[#0B5D3B]" />
-          <span>রিফ্রেশ</span>
+          <span>{bn ? 'রিফ্রেশ' : 'Refresh'}</span>
         </button>
       </div>
 
-      {/* Super Admin Config Card */}
-      <section className="rounded-2xl bg-[#063D27] text-white p-5 space-y-3 shadow-soft">
-        <div className="flex items-center gap-2">
-          <Lock className="w-4 h-4 text-[#FDBA74]" />
-          <h2 className="text-base font-bold">সুপার অ্যাডমিন (কোড কনফিগারেশন)</h2>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {SUPER_ADMIN_EMAILS.map((email) => (
-            <span
-              key={email}
-              className="rounded-xl bg-white/10 border border-white/15 px-3 py-1.5 text-xs font-semibold tabular-nums"
-            >
-              {maskEmailForDisplay(email)}
+      {/* Super Admin Security + Password / Provider Linking + Transfer */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <section className="lg:col-span-5 rounded-2xl bg-[#063D27] text-white p-5 space-y-4 shadow-soft">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Lock className="w-4 h-4 text-[#FDBA74]" />
+              <h2 className="text-base font-bold">
+                {bn ? 'সুপার অ্যাডমিন ও সাইন-ইন নিরাপত্তা' : 'Super Admin & Sign-In'}
+              </h2>
+            </div>
+            <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-[#FDBA74]">
+              Super Admin
             </span>
-          ))}
-        </div>
-        <p className="text-xs text-white/80 leading-relaxed">
-          নিরাপত্তার কারণে সুপার অ্যাডমিন ইমেইল ইউআই থেকে যোগ বা বাদ দেওয়া যায় না। পরিবর্তনের জন্য{' '}
-          <code className="bg-white/15 px-1.5 py-0.5 rounded">
-            src/lib/adminConfig.ts
-          </code>{' '}
-          এবং{' '}
-          <code className="bg-white/15 px-1.5 py-0.5 rounded">
-            firestore.rules
-          </code>{' '}
-          আপডেট করে ডিপ্লয় করতে হবে।
-        </p>
-      </section>
+          </div>
+
+          <div className="rounded-xl bg-white/10 border border-white/15 p-3 space-y-1">
+            <div className="text-[11px] text-white/75 font-medium">
+              {bn ? 'সক্রিয় সুপার অ্যাডমিন Gmail' : 'Active Super Admin Gmail'}
+            </div>
+            <div className="text-sm font-bold break-all">{activeSuperAdminEmail}</div>
+            {supConfig?.previousEmail && (
+              <div className="text-[11px] text-white/70">
+                {bn ? 'পূর্বের অ্যাডমিন: ' : 'Previous: '}
+                {supConfig.previousEmail}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <span className="rounded-xl bg-white/10 border border-white/15 px-2.5 py-1 text-xs font-semibold">
+              Google: {hasGoogleProvider ? (bn ? 'যুক্ত ✓' : 'Linked ✓') : (bn ? 'যুক্ত নয়' : 'Not linked')}
+            </span>
+            <span className="rounded-xl bg-white/10 border border-white/15 px-2.5 py-1 text-xs font-semibold">
+              {bn ? 'পাসওয়ার্ড: ' : 'Password: '}
+              {hasPasswordProvider ? (bn ? 'সেট আছে ✓' : 'Set ✓') : (bn ? 'সেট নেই' : 'Not set')}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setAccountModalOpen(true)}
+            className="w-full min-h-[42px] px-4 rounded-xl bg-white text-[#063D27] hover:bg-[#EAF4EE] text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          >
+            <KeyRound className="w-4 h-4" />
+            <span>
+              {bn
+                ? hasPasswordProvider && hasGoogleProvider
+                  ? 'পাসওয়ার্ড বদলান ও লিংক দেখুন'
+                  : 'পাসওয়ার্ড সেট / Google লিংক করুন'
+                : 'Manage password & Google link'}
+            </span>
+          </button>
+        </section>
+
+        {/* Verified Super Admin Transfer Card */}
+        <section className="lg:col-span-7 rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-[#14201A] flex items-center gap-2">
+                <ArrowRightLeft className="w-4 h-4 text-[#0B5D3B]" />
+                <span>
+                  {bn ? 'অন্য Gmail-এ সুপার অ্যাডমিন হস্তান্তর' : 'Transfer Super Admin to Another Gmail'}
+                </span>
+              </h2>
+              <p className="text-xs text-[#5B6B62] mt-1 leading-relaxed">
+                {bn
+                  ? 'যাচাইকৃত কোডের মাধ্যমে নতুন Gmail-এ মালিকানা হস্তান্তর হবে। কোনো মেস, সদস্য বা UID ডেটা বদলাবে না।'
+                  : 'Transfers Super Admin to a verified Gmail using a one-time code. All mess, member, and UID data stay unchanged.'}
+              </p>
+            </div>
+          </div>
+
+          {transferError && (
+            <div
+              role="alert"
+              className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/25 p-3 text-xs font-semibold text-[#DC2626] flex items-start gap-2"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{transferError}</span>
+            </div>
+          )}
+
+          {issuedCodeInfo && (
+            <div className="rounded-xl bg-[#EAF4EE] border border-[#0B5D3B]/30 p-4 space-y-2.5">
+              <div className="text-xs font-bold text-[#063D27]">
+                {bn
+                  ? `${issuedCodeInfo.targetEmail}-এর জন্য ভেরিফিকেশন কোড তৈরি হয়েছে (মেয়াদ ২৪ ঘণ্টা):`
+                  : `Verification code generated for ${issuedCodeInfo.targetEmail} (valid 24h):`}
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="px-4 py-2 rounded-xl bg-white border border-[#0B5D3B]/25 text-xl font-extrabold tracking-[0.25em] text-[#063D27] tabular-nums select-all">
+                  {issuedCodeInfo.code}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyTransferCode()}
+                  className="min-h-[42px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {copiedCode ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                  <span>{copiedCode ? (bn ? 'কপি হয়েছে' : 'Copied') : (bn ? 'কোড কপি' : 'Copy code')}</span>
+                </button>
+              </div>
+              <p className="text-xs text-[#14201A]/80 leading-relaxed">
+                {bn
+                  ? `নতুন মালিককে ${issuedCodeInfo.targetEmail} দিয়ে /admin/login-এ লগইন করে এই ৬ অঙ্কের কোডটি দিতে বলুন। গ্রহণ করার সাথে সাথে সুপার অ্যাডমিন নতুন Gmail-এ চলে যাবে।`
+                  : `Ask the new owner to sign into /admin/login as ${issuedCodeInfo.targetEmail} and enter this 6-digit code to accept.`}
+              </p>
+            </div>
+          )}
+
+          {supConfig?.pendingTargetEmail &&
+          supConfig.pendingExpiresAtMs &&
+          supConfig.pendingExpiresAtMs > Date.now() ? (
+            <div className="rounded-xl bg-[#FFFBEB] border border-[#D97706]/30 p-4 space-y-3">
+              <div className="text-xs sm:text-sm font-bold text-[#92400E]">
+                {bn ? 'অপেক্ষমাণ হস্তান্তর অনুরোধ' : 'Pending Super Admin transfer'}
+              </div>
+              <div className="text-xs text-[#78350F] space-y-1">
+                <div>
+                  {bn ? 'নতুন Gmail: ' : 'Target Gmail: '}
+                  <strong className="break-all">{supConfig.pendingTargetEmail}</strong>
+                </div>
+                <div>
+                  {bn ? 'মেয়াদ শেষ: ' : 'Expires: '}
+                  {formatMsDateTime(supConfig.pendingExpiresAtMs)}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={transferBusy}
+                onClick={() => void handleCancelTransfer()}
+                className="min-h-[40px] px-4 rounded-xl border border-[#DC2626]/30 bg-white hover:bg-[#FEF2F2] text-[#DC2626] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                {transferBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{bn ? 'অপেক্ষমাণ হস্তান্তর বাতিল করুন' : 'Cancel pending transfer'}</span>
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div>
+                <label
+                  htmlFor="super-transfer-email"
+                  className="block text-xs font-semibold text-[#14201A] mb-1"
+                >
+                  {bn ? 'নতুন সুপার অ্যাডমিন Gmail' : 'New Super Admin Gmail'}
+                </label>
+                <input
+                  id="super-transfer-email"
+                  type="email"
+                  value={transferTargetEmail}
+                  onChange={(e) => setTransferTargetEmail(e.target.value)}
+                  disabled={transferBusy}
+                  placeholder="newowner@gmail.com"
+                  className="w-full min-h-[42px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-sm focus:outline-none focus:border-[#0B5D3B]"
+                />
+              </div>
+
+              {hasPasswordProvider && (
+                <div>
+                  <label
+                    htmlFor="super-transfer-pass"
+                    className="block text-xs font-semibold text-[#14201A] mb-1"
+                  >
+                    {bn
+                      ? 'বর্তমান পাসওয়ার্ড (পাসওয়ার্ড দিয়ে যাচাই করতে)'
+                      : 'Current password (to verify with password)'}
+                  </label>
+                  <input
+                    id="super-transfer-pass"
+                    type="password"
+                    autoComplete="current-password"
+                    value={transferPassword}
+                    onChange={(e) => setTransferPassword(e.target.value)}
+                    disabled={transferBusy}
+                    placeholder="••••••••"
+                    className="w-full min-h-[42px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-sm focus:outline-none focus:border-[#0B5D3B]"
+                  />
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-2">
+                {hasGoogleProvider && (
+                  <button
+                    type="button"
+                    disabled={transferBusy}
+                    onClick={() => void handleInitiateTransfer('google')}
+                    className="min-h-[42px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                  >
+                    {transferBusy && <Loader2 className="w-4 h-4 animate-spin" />}
+                    <span>
+                      {bn
+                        ? 'Google যাচাই করে হস্তান্তর কোড তৈরি করুন'
+                        : 'Verify via Google & create transfer code'}
+                    </span>
+                  </button>
+                )}
+
+                {hasPasswordProvider && (
+                  <button
+                    type="button"
+                    disabled={transferBusy}
+                    onClick={() => void handleInitiateTransfer('password')}
+                    className="min-h-[42px] px-4 rounded-xl border border-[#0B5D3B] text-[#0B5D3B] hover:bg-[#EAF4EE] text-xs sm:text-sm font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                  >
+                    {transferBusy && <Loader2 className="w-4 h-4 animate-spin" />}
+                    <span>
+                      {bn
+                        ? 'পাসওয়ার্ড যাচাই করে কোড তৈরি করুন'
+                        : 'Verify via password & create code'}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
 
       {/* Staff Management: Add + List */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -551,6 +865,10 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({ actorEmail }) => {
           </div>
         </div>
       )}
+      <AdminAccountModal
+        open={accountModalOpen}
+        onClose={() => setAccountModalOpen(false)}
+      />
     </div>
   );
 };
