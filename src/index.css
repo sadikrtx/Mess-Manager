@@ -29,7 +29,7 @@
 
 html {
   scroll-behavior: smooth;
-  scroll-padding-top: calc(var(--env-bar-height) + 76px);
+  scroll-padding-top: calc(var(--env-bar-height) + 88px);
   font-family: "Inter", "Hind Siliguri", system-ui, -apple-system, sans-serif;
   background-color: #F7F8F5;
   color: #14201A;

@@ -15,6 +15,7 @@ import {
 
 export type MealType = 'breakfast' | 'lunch' | 'dinner';
 export type MealWeight = 0 | 0.5 | 1 | 1.5 | 2;
+export type MealMode = 'auto' | 'manual';
 
 export const ALLOWED_MEAL_WEIGHTS: readonly MealWeight[] = [0, 0.5, 1, 1.5, 2];
 export const MAX_FUTURE_MEAL_DAYS = 30;
@@ -57,6 +58,10 @@ export interface MealSettings {
   planSelfEdit: boolean;
   /** Prompt 23: fixed-cost share on leave days — 'count' (default) or 'prorata' */
   leaveFixedCost: 'count' | 'prorata';
+  /** Prompt 82/84: 'auto' (default ON unless off/leave/plan) or 'manual' (default OFF unless turned ON) */
+  mealMode: MealMode;
+  /** Prompt 82/84: show optional daily meal comment box for members (default ON) */
+  allowMemberMealComment: boolean;
 }
 
 export interface MealGuests {
@@ -167,6 +172,8 @@ export const DEFAULT_MEAL_SETTINGS: MealSettings = {
   surveyAutoTimeHHMM: '21:00',
   planSelfEdit: true,
   leaveFixedCost: 'count',
+  mealMode: 'auto',
+  allowMemberMealComment: true,
 };
 
 export const MEAL_LABELS: Record<MealType, { full: string; short: string }> = {
@@ -217,6 +224,8 @@ export function normalizeMealSettings(raw?: unknown): MealSettings {
       surveyAutoTimeHHMM: DEFAULT_MEAL_SETTINGS.surveyAutoTimeHHMM,
       planSelfEdit: DEFAULT_MEAL_SETTINGS.planSelfEdit,
       leaveFixedCost: DEFAULT_MEAL_SETTINGS.leaveFixedCost,
+      mealMode: DEFAULT_MEAL_SETTINGS.mealMode,
+      allowMemberMealComment: DEFAULT_MEAL_SETTINGS.allowMemberMealComment,
     };
   }
 
@@ -289,6 +298,14 @@ export function normalizeMealSettings(raw?: unknown): MealSettings {
       obj.leaveFixedCost === 'prorata' || obj.leaveFixedCost === 'count'
         ? obj.leaveFixedCost
         : DEFAULT_MEAL_SETTINGS.leaveFixedCost,
+    mealMode:
+      obj.mealMode === 'manual' || obj.mealMode === 'auto'
+        ? obj.mealMode
+        : DEFAULT_MEAL_SETTINGS.mealMode,
+    allowMemberMealComment:
+      typeof obj.allowMemberMealComment === 'boolean'
+        ? obj.allowMemberMealComment
+        : DEFAULT_MEAL_SETTINGS.allowMemberMealComment,
   };
 }
 
@@ -512,11 +529,12 @@ export function resolveMemberDayMeal(
     };
   }
 
-  // Default-ON when no document and no standing plan exists
+  // Default state: 'auto' => ON, 'manual' => OFF when no document/leave/standing plan exists
+  const defaultOn = settings.mealMode !== 'manual';
   const defaultState = {
-    breakfast: settings.breakfastEnabled,
-    lunch: true,
-    dinner: true,
+    breakfast: defaultOn && settings.breakfastEnabled,
+    lunch: defaultOn,
+    dinner: defaultOn,
     guests: { breakfast: 0, lunch: 0, dinner: 0 },
     weightsUsed: { ...settings.weights },
   };

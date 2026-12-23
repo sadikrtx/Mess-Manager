@@ -136,7 +136,7 @@ export const MealSettingsPage: React.FC = () => {
       const updated = await updateMessMealSettings(selectedMess.id, draft);
       patchLocalMess(selectedMess.id, { mealSettings: updated });
       const summarize = (s: MealSettings) =>
-        `সকাল: ${s.breakfastEnabled ? 'চালু' : 'বন্ধ'}, ওজন (${s.weights.breakfast}/${s.weights.lunch}/${s.weights.dinner}), সময় (${s.cutoffs.breakfast}/${s.cutoffs.lunch}/${s.cutoffs.dinner}), অনুরোধ অনুমোদন: ${s.requireApprovalForRequests ? 'হ্যাঁ' : 'না'}, অতিথি সীমা: ${s.autoApproveGuestMax}, স্বয়ংক্রিয় জরিপ: ${s.surveyAutoEnabled ? s.surveyAutoTimeHHMM : 'বন্ধ'}`;
+        `মোড: ${s.mealMode === 'manual' ? 'ম্যানুয়াল' : 'অটো'}, মন্তব্য বক্স: ${s.allowMemberMealComment ? 'চালু' : 'বন্ধ'}, সকাল: ${s.breakfastEnabled ? 'চালু' : 'বন্ধ'}, ওজন (${s.weights.breakfast}/${s.weights.lunch}/${s.weights.dinner}), সময় (${s.cutoffs.breakfast}/${s.cutoffs.lunch}/${s.cutoffs.dinner}), অনুরোধ অনুমোদন: ${s.requireApprovalForRequests ? 'হ্যাঁ' : 'না'}, অতিথি সীমা: ${s.autoApproveGuestMax}, স্বয়ংক্রিয় জরিপ: ${s.surveyAutoEnabled ? s.surveyAutoTimeHHMM : 'বন্ধ'}`;
       void appendAuditLog(selectedMess.id, {
         actorUid: user.uid,
         actorName: profile?.name || user.displayName || 'ম্যানেজার',
@@ -196,6 +196,29 @@ export const MealSettingsPage: React.FC = () => {
         {!isActiveManager ? (
           /* Read-Only View for Non-Manager Members */
           <div className="space-y-4">
+            <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft divide-y divide-[#E3E9E4] overflow-hidden">
+              <div className="px-5 py-3.5 flex items-center justify-between gap-3">
+                <span className="text-sm font-semibold text-[#14201A]">
+                  {bi(lang, 'মিল এন্ট্রি মোড', 'Meal entry mode')}
+                </span>
+                <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-3 py-1 text-xs font-bold">
+                  {savedSettings.mealMode === 'manual'
+                    ? bi(lang, 'ম্যানুয়াল (ডিফল্ট বন্ধ)', 'Manual (default OFF)')
+                    : bi(lang, 'অটো (ডিফল্ট চালু)', 'Auto (default ON)')}
+                </span>
+              </div>
+              <div className="px-5 py-3.5 flex items-center justify-between gap-3">
+                <span className="text-sm font-semibold text-[#14201A]">
+                  {bi(lang, 'সদস্যদের মিল মন্তব্য বক্স', 'Member meal comment box')}
+                </span>
+                <span className="text-xs font-bold text-[#0B5D3B]">
+                  {savedSettings.allowMemberMealComment !== false
+                    ? bi(lang, 'চালু', 'On')
+                    : bi(lang, 'বন্ধ', 'Off')}
+                </span>
+              </div>
+            </section>
+
             <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft divide-y divide-[#E3E9E4] overflow-hidden">
               <div className="px-5 py-4 flex items-center gap-2">
                 <Scale className="w-5 h-5 text-[#0B5D3B]" />
@@ -327,6 +350,104 @@ export const MealSettingsPage: React.FC = () => {
                 <span>{formError}</span>
               </div>
             )}
+
+            {/* Meal Entry Mode Selector (Auto / Manual) + Member Comment Box */}
+            <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 space-y-4">
+              <div>
+                <h2 className="text-base font-bold text-[#14201A]">
+                  {bi(lang, 'মিল এন্ট্রি মোড', 'Meal entry mode')}
+                </h2>
+                <p className="mt-0.5 text-xs text-[#5B6B62]">
+                  {bi(
+                    lang,
+                    'অটো: না বদলালে সবার মিল চালু থাকবে। ম্যানুয়াল: চালু না করা পর্যন্ত মিল বন্ধ থাকবে।',
+                    'Auto: meals stay ON unless turned off. Manual: meals stay OFF until turned on.'
+                  )}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {(['auto', 'manual'] as const).map((mode) => {
+                  const active = draft.mealMode === mode;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      disabled={saving || !isOnline}
+                      onClick={() => setDraft((prev) => ({ ...prev, mealMode: mode }))}
+                      aria-pressed={active}
+                      className={`min-h-[60px] px-4 py-3 rounded-xl border text-left transition-colors disabled:opacity-55 cursor-pointer ${
+                        active
+                          ? 'bg-[#EAF4EE] border-[#0B5D3B] text-[#063D27]'
+                          : 'bg-[#F7F8F5] border-[#E3E9E4] text-[#14201A] hover:bg-[#EAF4EE]/60'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-bold">
+                          {mode === 'auto'
+                            ? bi(lang, 'অটো (Auto)', 'Auto')
+                            : bi(lang, 'ম্যানুয়াল (Manual)', 'Manual')}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            active
+                              ? 'bg-[#0B5D3B] text-white'
+                              : 'bg-white border border-[#D8E2DC] text-[#5B6B62]'
+                          }`}
+                        >
+                          {active
+                            ? bi(lang, 'নির্বাচিত', 'Selected')
+                            : mode === 'auto'
+                              ? bi(lang, 'ডিফল্ট চালু', 'Default ON')
+                              : bi(lang, 'ডিফল্ট বন্ধ', 'Default OFF')}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-[#5B6B62]">
+                        {mode === 'auto'
+                          ? bi(lang, 'নিয়মিত মেসের জন্য — শুধু অফ করলেই বন্ধ হবে', 'Best for regular messes — toggle off when absent')
+                          : bi(lang, 'যাঁরা প্রতিদিন আলাদা মিল অন করেন তাঁদের জন্য', 'Best when members opt in each day')}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-between gap-3 pt-3 border-t border-[#E3E9E4]">
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-[#14201A]">
+                    {bi(lang, 'সদস্যদের মিল মন্তব্য বক্স', 'Member meal comment box')}
+                  </div>
+                  <div className="text-xs text-[#5B6B62]">
+                    {bi(
+                      lang,
+                      'মিল পাতায় সদস্যরা ছোট নোট লিখতে পারবেন (যেমন: দেরিতে খাব, ডিম ছাড়া)।',
+                      'Members can leave a short daily note (e.g. eating late, no egg).'
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={draft.allowMemberMealComment}
+                  disabled={saving || !isOnline}
+                  onClick={() =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      allowMemberMealComment: !prev.allowMemberMealComment,
+                    }))
+                  }
+                  className={`min-h-[44px] min-w-[82px] px-3 rounded-xl font-bold text-sm transition-colors shrink-0 disabled:opacity-55 cursor-pointer ${
+                    draft.allowMemberMealComment
+                      ? 'bg-[#0B5D3B] text-white'
+                      : 'bg-[#F1F5F2] text-[#5B6B62] border border-[#D8E2DC]'
+                  }`}
+                >
+                  {draft.allowMemberMealComment
+                    ? bi(lang, 'চালু', 'On')
+                    : bi(lang, 'বন্ধ', 'Off')}
+                </button>
+              </div>
+            </section>
 
             {/* Breakfast Enable Toggle */}
             <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 flex items-center justify-between gap-4">

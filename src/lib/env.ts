@@ -58,7 +58,7 @@ export function detectEnvironment(hostnameOverride?: string): AppEnvironment {
 
 export const APP_ENV: AppEnvironment = detectEnvironment();
 export const IS_TEST_ENV: boolean = APP_ENV === 'test';
-export const ENV_BAR_HEIGHT_PX = IS_TEST_ENV ? 28 : 0;
+export const ENV_BAR_HEIGHT_PX = IS_TEST_ENV ? 32 : 0;
 
 /**
  * Formats document.title with the [TEST] prefix in test/preview environments.

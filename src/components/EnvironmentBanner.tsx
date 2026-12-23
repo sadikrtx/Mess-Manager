@@ -24,9 +24,9 @@ export const EnvironmentBanner: React.FC<EnvironmentBannerProps> = ({
     <div
       role="status"
       aria-live="polite"
-      className="env-test-bar fixed top-0 left-0 right-0 z-[60] h-[28px] bg-[#F59E0B] text-[#14201A] flex items-center justify-center px-3 text-xs font-semibold tracking-tight border-b border-black/10"
+      className="env-test-bar fixed top-0 left-0 right-0 z-[60] h-[32px] bg-[#F59E0B] text-[#14201A] flex items-center justify-center px-3 py-0.5 text-xs font-semibold leading-[1.35] whitespace-nowrap tracking-tight border-b border-black/10"
     >
-      <span>{lang === 'en' ? 'TEST — Testing Site' : 'TEST — পরীক্ষার সাইট'}</span>
+      <span className="leading-[1.35]">{lang === 'en' ? 'TEST — Testing Site' : 'TEST — পরীক্ষার সাইট'}</span>
     </div>
   );
 };

@@ -123,7 +123,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
   children,
 }) => {
   const { user, profile, hasPasswordProvider, logout } = useAuth();
-  const { selectedMess, members, archivedMesses, membershipPeriods } = useMess();
+  const { selectedMess, messesLoading, members, archivedMesses, membershipPeriods } = useMess();
   const { pendingCount, syncing } = useOfflineSync();
   const { lang, t, bi } = usePreferences();
   const { isFeatureEnabled } = useSystemConfig();
@@ -537,18 +537,27 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
               aria-expanded={switcherOpen}
               className="w-full px-3 py-2 rounded-xl bg-[#F7F8F5] dark:bg-[#1B2B23] hover:bg-[#EAF4EE] dark:hover:bg-[#1C3A2C] border border-[#E3E9E4] dark:border-[#24372D] flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
             >
-              <div className="min-w-0">
-                <div className="text-[13px] font-bold leading-snug text-[#14201A] dark:text-[#EDF3EF] truncate">
-                  {selectedMess ? selectedMess.name : bi('কোনো সক্রিয় মেস নেই', 'No active mess')}
-                </div>
-                <div className="text-[11px] font-medium leading-snug py-0.5 text-[#5B6B62] dark:text-[#9CB0A5] truncate tabular-nums">
-                  {selectedMess
-                    ? `${getMembershipRoleLabel(
-                        resolveEffectivePeriodRole(selectedMess.myRole, selectedMess.myIsHelper),
-                        lang
-                      )} · ${bi(`${activeMemberCount} জন`, `${activeMemberCount} members`)}`
-                    : bi('মেস তৈরি বা আমন্ত্রণে যোগ দিন', 'Create or join via invite')}
-                </div>
+              <div className="min-w-0 flex-1">
+                {messesLoading && !selectedMess ? (
+                  <div className="space-y-1.5 py-0.5" aria-busy="true">
+                    <div className="h-3.5 w-28 rounded bg-[#E3E9E4] dark:bg-[#24372D] animate-pulse" />
+                    <div className="h-2.5 w-20 rounded bg-[#E3E9E4]/80 dark:bg-[#24372D]/70 animate-pulse" />
+                  </div>
+                ) : (
+                  <>
+                    <div className="text-[13px] font-bold leading-snug text-[#14201A] dark:text-[#EDF3EF] truncate">
+                      {selectedMess ? selectedMess.name : bi('কোনো সক্রিয় মেস নেই', 'No active mess')}
+                    </div>
+                    <div className="text-[11px] font-medium leading-snug py-0.5 text-[#5B6B62] dark:text-[#9CB0A5] truncate tabular-nums">
+                      {selectedMess
+                        ? `${getMembershipRoleLabel(
+                            resolveEffectivePeriodRole(selectedMess.myRole, selectedMess.myIsHelper),
+                            lang
+                          )} · ${bi(`${activeMemberCount} জন`, `${activeMemberCount} members`)}`
+                        : bi('মেস তৈরি বা আমন্ত্রণে যোগ দিন', 'Create or join via invite')}
+                    </div>
+                  </>
+                )}
               </div>
               <ChevronDown
                 className={`w-4 h-4 text-[#5B6B62] shrink-0 transition-transform ${
@@ -625,62 +634,66 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
             )}
           </div>
 
-          {/* 3. Grouped Nav (compact fit + dynamic scroll-more indicator above footer) */}
-          <div className="relative flex-1 min-h-0 flex flex-col">
-            <nav
-              ref={navRef}
-              className="flex-1 min-h-0 overflow-y-auto no-scrollbar overscroll-contain px-2.5 pt-1 pb-4 space-y-2"
-            >
-              {groups.map((group) => {
-                const visibleItems = group.items.filter(
-                  (item) => !item.requiresMess || Boolean(selectedMess)
-                );
-                if (visibleItems.length === 0) return null;
-                return (
-                  <div key={group.id} className="space-y-0.5">
-                    <div className="px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#5B6B62] dark:text-[#8DA297] leading-tight">
-                      {lang === 'en' ? group.labelEn : group.labelBn}
-                    </div>
-                    {visibleItems.map((item) => {
-                      const Icon = item.icon;
-                      const active = isActiveItem(item);
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => navigate(item.to)}
-                          aria-current={active ? 'page' : undefined}
-                          className={`w-full min-h-[30px] px-2.5 py-0.5 rounded-lg flex items-center gap-2.5 text-[12.5px] leading-snug font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                            active
-                              ? 'bg-[#EAF4EE] dark:bg-[#0B3D2A] text-[#0B5D3B] dark:text-[#6EE7B7]'
-                              : 'text-[#5B6B62] dark:text-[#A7B8AE] hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23] hover:text-[#14201A] dark:hover:text-[#EDF3EF]'
-                          }`}
-                        >
-                          <Icon className="w-[16px] h-[16px] shrink-0" strokeWidth={active ? 2.2 : 1.85} />
-                          <span className="truncate">{lang === 'en' ? item.labelEn : item.labelBn}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                );
-              })}
-            </nav>
-            <div
-              aria-hidden="true"
-              className={`pointer-events-none absolute inset-x-0 bottom-0 h-9 bg-gradient-to-t from-white dark:from-[#131F19] to-transparent transition-opacity ${
-                canScrollMore ? 'opacity-100' : 'opacity-0'
-              }`}
-            />
-            {canScrollMore && (
-              <button
-                type="button"
-                onClick={() => navRef.current?.scrollBy({ top: 180, behavior: 'smooth' })}
-                aria-label={bi('নিচে আরও মেনু দেখুন', 'Scroll down for more menu items')}
-                className="absolute bottom-1.5 left-1/2 -translate-x-1/2 z-10 inline-flex items-center gap-1 rounded-full bg-white/95 dark:bg-[#1E2A23] border border-[#E3E9E4] dark:border-[#2A3830] shadow-sm px-2.5 py-0.5 text-[10px] font-bold text-[#0B5D3B] dark:text-[#6EE7B7] hover:bg-[#EAF4EE] cursor-pointer whitespace-nowrap"
+          {/* 3. Grouped Nav (compact fit + non-overlapping scroll-more strip above footer) */}
+          <div className="flex-1 min-h-0 flex flex-col">
+            <div className="relative flex-1 min-h-0 flex flex-col">
+              <nav
+                ref={navRef}
+                className="flex-1 min-h-0 overflow-y-auto no-scrollbar overscroll-contain px-2.5 pt-1 pb-2 space-y-2"
               >
-                <ChevronDown className="w-3 h-3" />
-                <span>{bi('আরও নিচে', 'More')}</span>
-              </button>
+                {groups.map((group) => {
+                  const visibleItems = group.items.filter(
+                    (item) => !item.requiresMess || Boolean(selectedMess)
+                  );
+                  if (visibleItems.length === 0) return null;
+                  return (
+                    <div key={group.id} className="space-y-0.5">
+                      <div className="px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#5B6B62] dark:text-[#8DA297] leading-tight">
+                        {lang === 'en' ? group.labelEn : group.labelBn}
+                      </div>
+                      {visibleItems.map((item) => {
+                        const Icon = item.icon;
+                        const active = isActiveItem(item);
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => navigate(item.to)}
+                            aria-current={active ? 'page' : undefined}
+                            className={`w-full min-h-[30px] px-2.5 py-0.5 rounded-lg flex items-center gap-2.5 text-[12.5px] leading-snug font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                              active
+                                ? 'bg-[#EAF4EE] dark:bg-[#0B3D2A] text-[#0B5D3B] dark:text-[#6EE7B7]'
+                                : 'text-[#5B6B62] dark:text-[#A7B8AE] hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23] hover:text-[#14201A] dark:hover:text-[#EDF3EF]'
+                            }`}
+                          >
+                            <Icon className="w-[16px] h-[16px] shrink-0" strokeWidth={active ? 2.2 : 1.85} />
+                            <span className="truncate">{lang === 'en' ? item.labelEn : item.labelBn}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </nav>
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-x-0 bottom-0 h-4 bg-gradient-to-t from-white dark:from-[#131F19] to-transparent transition-opacity ${
+                  canScrollMore ? 'opacity-100' : 'opacity-0'
+                }`}
+              />
+            </div>
+            {canScrollMore && (
+              <div className="shrink-0 px-3 py-1 bg-white dark:bg-[#131F19] border-t border-[#E3E9E4]/70 dark:border-[#24372D] flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => navRef.current?.scrollBy({ top: 180, behavior: 'smooth' })}
+                  aria-label={bi('নিচে আরও মেনু দেখুন', 'Scroll down for more menu items')}
+                  className="inline-flex items-center gap-1 rounded-full bg-[#F7F8F5] dark:bg-[#1E2A23] border border-[#E3E9E4] dark:border-[#2A3830] px-2.5 py-0.5 text-[10px] font-bold text-[#0B5D3B] dark:text-[#6EE7B7] hover:bg-[#EAF4EE] cursor-pointer whitespace-nowrap"
+                >
+                  <ChevronDown className="w-3 h-3" />
+                  <span>{bi('আরও নিচে', 'More')}</span>
+                </button>
+              </div>
             )}
           </div>
 

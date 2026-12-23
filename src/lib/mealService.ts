@@ -383,3 +383,82 @@ export async function updateMessMealSettings(
 
   return clean;
 }
+
+export interface MealComment {
+  id: string;
+  date: string;
+  memberId: string;
+  note: string;
+  updatedBy: string;
+  updatedAt?: Timestamp;
+}
+
+export async function fetchMealCommentsForDate(
+  messId: string,
+  dateYMD: string
+): Promise<MealComment[]> {
+  if (!isValidYMD(dateYMD)) return [];
+  const q = query(
+    collection(db, 'messes', messId, 'mealComments'),
+    where('date', '==', dateYMD),
+    limit(150)
+  );
+  try {
+    const snap = await getDocs(q);
+    const out: MealComment[] = [];
+    snap.forEach((docSnap) => {
+      const data = docSnap.data() as Record<string, unknown>;
+      const memberId = typeof data.memberId === 'string' ? data.memberId : '';
+      const note = typeof data.note === 'string' ? data.note : '';
+      const updatedBy = typeof data.updatedBy === 'string' ? data.updatedBy : '';
+      if (!memberId || !note.trim()) return;
+      out.push({
+        id: docSnap.id,
+        date: dateYMD,
+        memberId,
+        note: note.trim(),
+        updatedBy,
+        updatedAt: data.updatedAt as Timestamp | undefined,
+      });
+    });
+    return out;
+  } catch (error) {
+    console.warn('Could not load meal comments:', error);
+    return [];
+  }
+}
+
+export async function saveMealComment(
+  messId: string,
+  params: {
+    dateYMD: string;
+    memberId: string;
+    note: string;
+    actorUid: string;
+  }
+): Promise<void> {
+  const cleanNote = params.note.trim().slice(0, 240);
+  const docRef = doc(
+    db,
+    'messes',
+    messId,
+    'mealComments',
+    mealEntryKey(params.dateYMD, params.memberId)
+  );
+  try {
+    await setDoc(docRef, {
+      date: params.dateYMD,
+      memberId: params.memberId,
+      note: cleanNote,
+      updatedBy: params.actorUid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.WRITE,
+      `messes/${messId}/mealComments/${mealEntryKey(params.dateYMD, params.memberId)}`
+    );
+  }
+}
+

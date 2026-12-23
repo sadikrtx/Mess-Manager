@@ -11,6 +11,7 @@ import {
   Inbox,
   Loader2,
   Lock,
+  MessageSquareText,
   Minus,
   Plus,
   RefreshCw,
@@ -55,7 +56,13 @@ import {
   type MealGuests,
   type MealType,
 } from '../lib/mealEngine';
-import { fetchMealsForDate, saveMealEntry } from '../lib/mealService';
+import {
+  fetchMealCommentsForDate,
+  fetchMealsForDate,
+  saveMealComment,
+  saveMealEntry,
+  type MealComment,
+} from '../lib/mealService';
 import type { MealRequest, MealRequestType, MealSurvey } from '../lib/mealRequestEngine';
 import {
   subscribeMessMealRequests,
@@ -245,6 +252,11 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
     ...DEFAULT_RAMADAN_SETTINGS,
     weights: { ...DEFAULT_RAMADAN_SETTINGS.weights },
   });
+  const [commentsByMemberId, setCommentsByMemberId] = useState<Map<string, MealComment>>(
+    () => new Map()
+  );
+  const [commentDraft, setCommentDraft] = useState<string | null>(null);
+  const [commentSaving, setCommentSaving] = useState(false);
 
   const savedTimerRef = useRef<number | null>(null);
   const saveCounterRef = useRef<number>(0);
@@ -288,6 +300,29 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
       active = false;
     };
   }, [mess.id, selectedDate, settings, showToast, bi]);
+
+  // Fetch member meal comments for the selected date
+  useEffect(() => {
+    let active = true;
+    setCommentDraft(null);
+    if (settings.allowMemberMealComment === false) {
+      setCommentsByMemberId(new Map());
+      return;
+    }
+    fetchMealCommentsForDate(mess.id, selectedDate)
+      .then((list) => {
+        if (!active) return;
+        const map = new Map<string, MealComment>();
+        for (const c of list) {
+          map.set(c.memberId, c);
+        }
+        setCommentsByMemberId(map);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [mess.id, selectedDate, settings.allowMemberMealComment]);
 
   useEffect(() => {
     return () => {
@@ -1428,7 +1463,14 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
               </h2>
               {myResolved.eligibility === 'eligible' && myResolved.isDefault && (
                 <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-2.5 py-0.5 text-[11px] font-semibold">
-                  {bi('স্বাভাবিকভাবে চালু', 'Default ON')}
+                  {settings.mealMode === 'manual'
+                    ? bi('ম্যানুয়াল মোড — বন্ধ', 'Manual — OFF')
+                    : bi('স্বাভাবিকভাবে চালু', 'Default ON')}
+                </span>
+              )}
+              {settings.mealMode === 'manual' && !myResolved.isDefault && (
+                <span className="rounded-full bg-[#FFF7ED] text-[#C2410C] border border-[#F97316]/25 px-2.5 py-0.5 text-[11px] font-semibold">
+                  {bi('ম্যানুয়াল', 'Manual')}
                 </span>
               )}
             </div>
@@ -1603,6 +1645,92 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
               })}
             </div>
           )}
+
+          {/* Member Meal Comment Box (Prompt 82/84) */}
+          {settings.allowMemberMealComment !== false &&
+            myResolved.eligibility === 'eligible' &&
+            mess.myStatus === 'active' &&
+            !mess.deactivated && (
+              <div className="px-5 py-3.5 border-t border-[#E3E9E4] bg-[#F7F8F5]/60">
+                {(() => {
+                  const savedNote = commentsByMemberId.get(myMember.id)?.note || '';
+                  const draftVal = commentDraft !== null ? commentDraft : savedNote;
+                  const canSaveComment =
+                    isOnline &&
+                    !isMonthClosed &&
+                    !commentSaving &&
+                    Boolean(user) &&
+                    draftVal.trim() !== savedNote.trim();
+                  return (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!canSaveComment || !user) return;
+                        setCommentSaving(true);
+                        try {
+                          await saveMealComment(mess.id, {
+                            dateYMD: selectedDate,
+                            memberId: myMember.id,
+                            note: draftVal,
+                            actorUid: user.uid,
+                          });
+                          setCommentsByMemberId((prev) => {
+                            const next = new Map(prev);
+                            const cleaned = draftVal.trim();
+                            if (!cleaned) {
+                              next.delete(myMember.id);
+                            } else {
+                              next.set(myMember.id, {
+                                id: mealEntryKey(selectedDate, myMember.id),
+                                date: selectedDate,
+                                memberId: myMember.id,
+                                note: cleaned,
+                                updatedBy: user.uid,
+                              });
+                            }
+                            return next;
+                          });
+                          setCommentDraft(null);
+                          showToast(
+                            draftVal.trim()
+                              ? bi('মন্তব্য সংরক্ষিত হয়েছে', 'Comment saved')
+                              : bi('মন্তব্য মুছে ফেলা হয়েছে', 'Comment cleared')
+                          );
+                        } catch {
+                          showToast(bi('মন্তব্য সংরক্ষণ করা যায়নি', 'Could not save comment'));
+                        } finally {
+                          setCommentSaving(false);
+                        }
+                      }}
+                      className="flex flex-col sm:flex-row sm:items-center gap-2"
+                    >
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-[#5B6B62] shrink-0">
+                        <MessageSquareText className="w-3.5 h-3.5 text-[#0B5D3B]" />
+                        <span>{bi('মিল মন্তব্য', 'Meal note')}</span>
+                      </div>
+                      <div className="flex-1 flex items-center gap-2 min-w-0">
+                        <input
+                          type="text"
+                          maxLength={240}
+                          value={draftVal}
+                          onChange={(e) => setCommentDraft(e.target.value)}
+                          disabled={!isOnline || isMonthClosed || commentSaving}
+                          placeholder={bi('যেমন: দেরিতে খাব, ডিম ছাড়া...', 'e.g. eating late, no egg...')}
+                          className="flex-1 min-w-0 min-h-[40px] px-3 rounded-xl bg-white border border-[#E3E9E4] text-sm text-[#14201A] placeholder:text-[#8A9890] focus:outline-none focus:border-[#0B5D3B] disabled:opacity-60"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!canSaveComment}
+                          className="min-h-[40px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold shrink-0 disabled:opacity-50 cursor-pointer"
+                        >
+                          {commentSaving ? bi('সংরক্ষণ...', 'Saving...') : bi('সংরক্ষণ', 'Save')}
+                        </button>
+                      </div>
+                    </form>
+                  );
+                })()}
+              </div>
+            )}
         </section>
       )}
 
@@ -1901,6 +2029,12 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                             </button>
                           )}
                         </div>
+                        {commentsByMemberId.get(member.id)?.note && (
+                          <div className="mt-1 inline-flex items-start gap-1 max-w-full rounded-lg bg-[#EAF4EE]/75 border border-[#0B5D3B]/15 px-2 py-0.5 text-[11px] text-[#063D27]">
+                            <MessageSquareText className="w-3 h-3 text-[#0B5D3B] shrink-0 mt-0.5" />
+                            <span className="break-words">{commentsByMemberId.get(member.id)!.note}</span>
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -1964,10 +2098,10 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
               })}
             </div>
 
-            {/* Desktop Grid Board (Member × Meal Columns, Sticky Header) */}
+            {/* Desktop Grid Board (Member × Meal Columns — static header prevents row overlap) */}
             <div className="hidden md:block">
               <div
-                className={`sticky top-[calc(var(--env-bar-height)+56px)] sm:top-[calc(var(--env-bar-height)+64px)] z-20 bg-[#F7F8F5] dark:bg-[#131F19] border-b border-[#E3E9E4] dark:border-[#24372D] shadow-[0_1px_0_rgba(227,233,228,1)] dark:shadow-[0_1px_0_rgba(36,55,45,1)] px-5 py-3 grid items-center gap-3 text-xs font-bold text-[#5B6B62] dark:text-[#9CB0A5] ${
+                className={`relative z-10 bg-[#F7F8F5] dark:bg-[#131F19] border-b border-[#E3E9E4] dark:border-[#24372D] px-5 py-3 grid items-center gap-3 text-xs font-bold text-[#5B6B62] dark:text-[#9CB0A5] ${
                   settings.breakfastEnabled
                     ? 'grid-cols-[minmax(0,1.6fr)_repeat(3,84px)_92px_68px]'
                     : 'grid-cols-[minmax(0,1.6fr)_repeat(2,96px)_96px_68px]'
