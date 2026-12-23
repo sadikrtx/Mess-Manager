@@ -13,9 +13,11 @@ import {
   Lock,
   Minus,
   Plus,
+  RefreshCw,
   Search,
   Send,
   Settings,
+  Trash2,
   UserPlus,
   UtensilsCrossed,
   X,
@@ -153,7 +155,15 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
 }) => {
   const { user, profile } = useAuth();
   const { monthsByKey, planLeave } = useMess();
-  const { isOnline, outboxItems, enqueueOfflineWrite } = useOfflineSync();
+  const {
+    isOnline,
+    outboxItems,
+    syncing,
+    retryingItemId,
+    enqueueOfflineWrite,
+    retryOfflineWrite,
+    discardOfflineWrite,
+  } = useOfflineSync();
   const { lang, t, bi } = usePreferences();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -178,7 +188,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
     isActiveManager || (mess.myStatus === 'active' && mess.myIsHelper);
   const mealAuditRole: 'manager' | 'member' = isActiveManager ? 'manager' : 'member';
   const mealHelperPrefix = !isActiveManager && canManageMeals ? '[সহকারী] ' : '';
-  const messQuery = `?mess=${mess.id}`;
+  const messQuery = '';
 
   const viewParam = searchParams.get('view');
   const activeView: 'board' | 'requests' | 'survey' =
@@ -404,10 +414,18 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
     [selectedDate, messClosures]
   );
 
+  const queuedMealsForMess = useMemo(
+    () =>
+      outboxItems.filter(
+        (q) => q.kind === 'meal_upsert' && q.messId === mess.id
+      ),
+    [outboxItems, mess.id]
+  );
+
   // Overlay any queued offline meal toggles + default-OFF for mess closure dates (member overrides win!)
   const effectiveEntriesByKey = useMemo(() => {
-    const queuedForDay = outboxItems.filter(
-      (q) => q.kind === 'meal_upsert' && q.messId === mess.id && q.date === selectedDate
+    const queuedForDay = queuedMealsForMess.filter(
+      (q) => q.kind === 'meal_upsert' && q.date === selectedDate
     );
     if (queuedForDay.length === 0 && !activeClosure) return entriesByKey;
     const merged = new Map(entriesByKey);
@@ -457,7 +475,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
       }
     }
     return merged;
-  }, [entriesByKey, outboxItems, mess.id, selectedDate, activeClosure, members, settings.weights]);
+  }, [entriesByKey, queuedMealsForMess, selectedDate, activeClosure, members, settings.weights]);
 
   // Compute day summary from the single shared engine
   const daySummary = useMemo(
@@ -1062,6 +1080,88 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
         </div>
       )}
 
+      {queuedMealsForMess.length > 0 && (
+        <section className="rounded-2xl bg-[#FFFBEB] border border-[#D97706]/35 shadow-soft overflow-hidden">
+          <div className="px-4 py-2.5 border-b border-[#D97706]/25 flex items-center justify-between text-xs font-bold text-[#92400E]">
+            <span>
+              {bi(
+                `অফলাইনে সেভ করা মিল পরিবর্তন (${queuedMealsForMess.length})`,
+                `Offline meal changes (${queuedMealsForMess.length})`
+              )}
+            </span>
+            <span>{bi('নেট এলে sync হবে', 'Will sync online')}</span>
+          </div>
+          <div className="divide-y divide-[#D97706]/15">
+            {queuedMealsForMess.map((qItem) => {
+              if (qItem.kind !== 'meal_upsert') return null;
+              const isFailed = qItem.syncStatus === 'failed';
+              const parts: string[] = [];
+              if (qItem.breakfast) parts.push(bi('সকাল', 'B'));
+              if (qItem.lunch) parts.push(bi('দুপুর', 'L'));
+              if (qItem.dinner) parts.push(bi('রাত', 'D'));
+              const gTotal =
+                qItem.guests.breakfast + qItem.guests.lunch + qItem.guests.dinner;
+              return (
+                <div
+                  key={qItem.id}
+                  className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-white/75"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs sm:text-sm font-bold text-[#14201A] truncate">
+                        {qItem.memberName}
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold whitespace-nowrap ${
+                          isFailed
+                            ? 'bg-[#FEF2F2] text-[#DC2626]'
+                            : 'bg-[#FFFBEB] text-[#92400E] border border-[#D97706]/25'
+                        }`}
+                      >
+                        {isFailed
+                          ? t('offline.statusFailed')
+                          : t('offline.statusPending')}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-[#5B6B62] tabular-nums">
+                      {qItem.date} · {parts.join(', ') || bi('সব বন্ধ', 'All off')}
+                      {gTotal > 0 ? ` (+${gTotal} ${bi('গেস্ট', 'guest')})` : ''}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isOnline && (
+                      <button
+                        type="button"
+                        disabled={syncing}
+                        onClick={() => void retryOfflineWrite(qItem.id)}
+                        aria-label={t('offline.retry')}
+                        title={t('offline.retry')}
+                        className="w-8 h-8 rounded-lg bg-[#0B5D3B] hover:bg-[#063D27] disabled:opacity-50 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                      >
+                        {retryingItemId === qItem.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <RefreshCw className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => discardOfflineWrite(qItem.id)}
+                      aria-label={t('offline.discard')}
+                      title={t('offline.discard')}
+                      className="w-8 h-8 rounded-lg border border-[#DC2626]/25 text-[#DC2626] hover:bg-[#FEF2F2] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {activeView === 'requests' ? (
         <>
           {closedMonthRecord && <ClosedMonthLockBanner record={closedMonthRecord} />}
@@ -1202,7 +1302,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                 key={ymd}
                 type="button"
                 onClick={() => setSelectedDate(ymd)}
-                className={`min-h-[54px] rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
+                className={`min-w-0 min-h-[54px] px-0.5 rounded-xl flex flex-col items-center justify-center gap-0.5 overflow-hidden transition-colors cursor-pointer ${
                   selected
                     ? 'bg-[#0B5D3B] text-white shadow-sm'
                     : today
@@ -1211,11 +1311,11 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                 }`}
               >
                 <span
-                  className={`text-[11px] font-semibold leading-none ${
+                  className={`text-[11px] font-semibold leading-none whitespace-nowrap truncate max-w-full ${
                     selected ? 'text-white/85' : 'text-[#5B6B62]'
                   }`}
                 >
-                  {formatWeekdayLocalized(ymd, lang)}
+                  {formatWeekdayLocalized(ymd, lang, true)}
                 </span>
                 <span className="text-sm sm:text-base font-bold tabular-nums leading-tight mt-0.5">
                   {dayNum}
@@ -1601,8 +1701,8 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
             resolvedMenu={selectedDayMenu}
             ratingsById={foodRatingsById}
             onOpenAllRatings={() =>
-              navigate(`/app/menu${messQuery}&tab=ratings`, {
-                state: { backTo: `/app/meal${messQuery}` },
+              navigate('/app/menu?tab=ratings', {
+                state: { backTo: '/app/meal' },
               })
             }
           />
@@ -1867,7 +1967,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
             {/* Desktop Grid Board (Member × Meal Columns, Sticky Header) */}
             <div className="hidden md:block">
               <div
-                className={`sticky top-[calc(var(--env-bar-height)+56px)] sm:top-[calc(var(--env-bar-height)+64px)] z-10 bg-[#F7F8F5] border-b border-[#E3E9E4] px-5 py-3 grid items-center gap-3 text-xs font-bold text-[#5B6B62] ${
+                className={`sticky top-[calc(var(--env-bar-height)+56px)] sm:top-[calc(var(--env-bar-height)+64px)] z-20 bg-[#F7F8F5] dark:bg-[#131F19] border-b border-[#E3E9E4] dark:border-[#24372D] shadow-[0_1px_0_rgba(227,233,228,1)] dark:shadow-[0_1px_0_rgba(36,55,45,1)] px-5 py-3 grid items-center gap-3 text-xs font-bold text-[#5B6B62] dark:text-[#9CB0A5] ${
                   settings.breakfastEnabled
                     ? 'grid-cols-[minmax(0,1.6fr)_repeat(3,84px)_92px_68px]'
                     : 'grid-cols-[minmax(0,1.6fr)_repeat(2,96px)_96px_68px]'
@@ -1883,7 +1983,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                 <div className="text-right">{bi('মোট', 'Total')}</div>
               </div>
 
-              <div className="divide-y divide-[#E3E9E4]">
+              <div className="relative z-0 divide-y divide-[#E3E9E4] dark:divide-[#24372D]">
                 {eligibleMembers.map((member) => {
                   const resolved = daySummary.byMemberId.get(member.id);
                   if (!resolved) return null;
@@ -1900,7 +2000,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                   return (
                     <div
                       key={member.id}
-                      className={`px-5 py-3 grid items-center gap-3 hover:bg-[#F7F8F5]/60 transition-colors ${
+                      className={`relative z-0 px-5 py-3 grid items-center gap-3 hover:bg-[#F7F8F5]/60 dark:hover:bg-[#1A2A22]/60 transition-colors ${
                         settings.breakfastEnabled
                           ? 'grid-cols-[minmax(0,1.6fr)_repeat(3,84px)_92px_68px]'
                           : 'grid-cols-[minmax(0,1.6fr)_repeat(2,96px)_96px_68px]'

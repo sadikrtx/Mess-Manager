@@ -10,7 +10,9 @@ import {
   Loader2,
   Lock,
   Plus,
+  RefreshCw,
   Send,
+  Trash2,
   Wallet,
   X,
 } from 'lucide-react';
@@ -67,7 +69,14 @@ import { notifyDepositDecision } from '../lib/notificationService';
 export const DepositsPage: React.FC = () => {
   const { user, profile, authReady } = useAuth();
   const { selectedMess, members, monthsByKey, messesLoading } = useMess();
-  const { isOnline, outboxItems } = useOfflineSync();
+  const {
+    isOnline,
+    outboxItems,
+    syncing,
+    retryingItemId,
+    retryOfflineWrite,
+    discardOfflineWrite,
+  } = useOfflineSync();
   const { lang, t, bi } = usePreferences();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -299,7 +308,7 @@ export const DepositsPage: React.FC = () => {
   if (!authReady || messesLoading) {
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
-        <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
+        <header className="lg:hidden sticky top-[var(--env-bar-height)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
           <div className="h-6 w-32 rounded-lg bg-[#EAF4EE] animate-pulse" />
         </header>
         <p className="py-8 text-center text-xs font-medium text-[#5B6B62]">
@@ -322,7 +331,7 @@ export const DepositsPage: React.FC = () => {
   const canManageDeposits = isActiveManager || (isActiveMember && selectedMess.myIsHelper);
   const depositAuditRole: 'manager' | 'member' = isActiveManager ? 'manager' : 'member';
   const depositHelperPrefix = !isActiveManager && canManageDeposits ? '[সহকারী] ' : '';
-  const messQuery = `?mess=${selectedMess.id}`;
+  const messQuery = '';
   const isCurrentMonth = monthRange.monthKey === currentMonthRange.monthKey;
   const isFutureMonth = monthRange.monthKey > currentMonthRange.monthKey;
 
@@ -472,8 +481,8 @@ export const DepositsPage: React.FC = () => {
 
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
-      {/* Top Sticky Header */}
-      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4]">
+      {/* Top Sticky Header (Mobile only — Desktop uses unified DesktopSidebarShell header) */}
+      <header className="lg:hidden sticky top-[var(--env-bar-height)] z-30 h-16 bg-white border-b border-[#E3E9E4]">
         <div className="max-w-[1280px] mx-auto h-full px-4 flex items-center gap-3">
           <button
             type="button"
@@ -496,7 +505,7 @@ export const DepositsPage: React.FC = () => {
 
       <OfflineBanner />
 
-      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 py-5 pb-12 space-y-5">
+      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 xl:px-8 py-5 pb-12 space-y-5">
         {/* 1. Month Header Bar */}
         <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft px-3 py-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1 min-w-0">
@@ -808,14 +817,14 @@ export const DepositsPage: React.FC = () => {
         )}
 
         {/* 5. Member's Own Sent Deposit Requests (including offline queued) */}
-        {!canManageDeposits && (myRequests.length > 0 || myQueuedDepositRequests.length > 0) && (
+        {((!canManageDeposits && myRequests.length > 0) || myQueuedDepositRequests.length > 0) && (
           <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
             <div className="px-5 py-3.5 border-b border-[#E3E9E4] flex items-center justify-between">
               <h2 className="text-sm sm:text-base font-bold text-[#14201A]">
                 {bi('আমার জানানো জমা', 'My deposit requests')}
               </h2>
               <span className="text-xs font-semibold text-[#5B6B62] tabular-nums">
-                {myRequests.length + myQueuedDepositRequests.length}
+                {(!canManageDeposits ? myRequests.length : 0) + myQueuedDepositRequests.length}
               </span>
             </div>
             <div className="divide-y divide-[#E3E9E4]">
@@ -823,25 +832,65 @@ export const DepositsPage: React.FC = () => {
                 q.kind === 'deposit_request_create' ? (
                   <div
                     key={q.id}
-                    className="px-5 py-3.5 flex items-center justify-between gap-3 bg-[#FFFBEB]/60"
+                    className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 bg-[#FFFBEB]/60"
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-base font-extrabold text-[#14201A] tabular-nums">
                           {formatTaka(q.amount)}
                         </span>
-                        <span className="rounded-full px-2.5 py-0.5 text-[11px] font-bold bg-[#FFFBEB] text-[#B45309] border border-[#D97706]/30">
-                          {bi('Sync বাকি', 'Pending sync')}
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap ${
+                            q.syncStatus === 'failed'
+                              ? 'bg-[#FEF2F2] text-[#DC2626] border border-[#DC2626]/25'
+                              : 'bg-[#FFFBEB] text-[#B45309] border border-[#D97706]/30'
+                          }`}
+                        >
+                          {q.syncStatus === 'failed'
+                            ? t('offline.statusFailed')
+                            : t('offline.statusPending')}
                         </span>
                       </div>
                       <div className="mt-0.5 text-xs font-medium text-[#5B6B62] tabular-nums">
                         {formatDisplayDate(q.date, lang)} · {getDepositMethodLabel(q.method, lang)}
                       </div>
+                      {q.syncStatus === 'failed' && q.lastError && (
+                        <div className="mt-0.5 text-[11px] font-semibold text-[#DC2626] truncate">
+                          {q.lastError}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {isOnline && (
+                        <button
+                          type="button"
+                          disabled={syncing}
+                          onClick={() => void retryOfflineWrite(q.id)}
+                          aria-label={t('offline.retry')}
+                          title={t('offline.retry')}
+                          className="w-8 h-8 rounded-lg bg-[#0B5D3B] hover:bg-[#063D27] disabled:opacity-50 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                        >
+                          {retryingItemId === q.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <RefreshCw className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => discardOfflineWrite(q.id)}
+                        aria-label={t('offline.discard')}
+                        title={t('offline.discard')}
+                        className="w-8 h-8 rounded-lg border border-[#DC2626]/25 text-[#DC2626] hover:bg-[#FEF2F2] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
                 ) : null
               )}
-              {myRequests.slice(0, 10).map((req) => {
+              {!canManageDeposits && myRequests.slice(0, 10).map((req) => {
                 const badgeClass =
                   req.status === 'confirmed'
                     ? 'bg-[#EAF4EE] text-[#0B5D3B]'

@@ -73,7 +73,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
       >
         <BrandIcon className={iconSize} />
       </span>
-      <span className={`font-bold tracking-tight leading-none ${textSize} ${textColor}`}>
+      <span className={`font-bold tracking-tight leading-tight py-0.5 ${textSize} ${textColor}`}>
         Mess Manager
       </span>
     </span>

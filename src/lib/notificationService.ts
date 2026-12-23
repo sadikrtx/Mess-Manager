@@ -466,7 +466,7 @@ export async function notifySettlementEvent(params: {
   routeTab?: 'hisab' | 'home';
 }): Promise<void> {
   if (!params.recipientUid || params.recipientUid === params.actorUid) return;
-  const route = `/app/settle-up?mess=${params.messId}&month=${encodeURIComponent(params.monthKey)}`;
+  const route = `/app/settle?month=${encodeURIComponent(params.monthKey)}`;
   await dispatchNotifications([
     {
       userId: params.recipientUid,
@@ -508,7 +508,7 @@ export async function notifyDueReminder(params: {
       body: params.body.slice(0, 380),
       link: {
         tab: 'hisab',
-        route: `/app/settle-up?mess=${params.messId}&month=${encodeURIComponent(params.monthKey)}`,
+        route: `/app/settle?month=${encodeURIComponent(params.monthKey)}`,
         messId: params.messId,
       },
       actorId: params.actorUid,

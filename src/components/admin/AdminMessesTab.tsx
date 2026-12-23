@@ -489,8 +489,17 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
           {Array.from({ length: 5 }).map((_, i) => (
             <div
               key={i}
-              className="h-20 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] animate-pulse"
-            />
+              className="p-4 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] flex items-center justify-between gap-3 animate-pulse"
+            >
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <div className="w-10 h-10 rounded-xl bg-[#EAF4EE] dark:bg-[#1C3A2C] shrink-0" />
+                <div className="space-y-2 flex-1">
+                  <div className="h-3.5 w-40 rounded bg-[#E3E9E4] dark:bg-[#24372E]" />
+                  <div className="h-3 w-32 rounded bg-[#F1F5F2] dark:bg-[#1C2D24]" />
+                </div>
+              </div>
+              <div className="h-6 w-14 rounded-lg bg-[#E3E9E4] dark:bg-[#24372E] shrink-0" />
+            </div>
           ))}
         </div>
       ) : error ? (

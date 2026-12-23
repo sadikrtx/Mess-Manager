@@ -63,7 +63,7 @@ export const CreateMessPage: React.FC = () => {
 
   const handleBack = () => {
     if (selectedMess) {
-      navigate(`/app?mess=${selectedMess.id}`);
+      navigate('/app');
     } else {
       navigate('/app');
     }
@@ -119,7 +119,7 @@ export const CreateMessPage: React.FC = () => {
       upsertLocalMess(created);
       void refreshMesses(created.id);
       showToast(bi('মেস তৈরি হয়েছে ✓', 'Mess created ✓'));
-      navigate(`/app?mess=${created.id}`, { replace: true });
+      navigate('/app', { replace: true });
     } catch (err) {
       if (isOneActiveMessError(err)) {
         setErrorMessage(getOneActiveMessBlockMessage(err.activeMessName, lang));

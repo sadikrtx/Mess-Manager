@@ -224,7 +224,7 @@ export const MenuPlannerPage: React.FC = () => {
   if (!authReady || messesLoading) {
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
-        <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
+        <header className="lg:hidden sticky top-[var(--env-bar-height)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
           <div className="h-6 w-40 rounded-lg bg-[#EAF4EE] animate-pulse" />
         </header>
       </div>
@@ -239,7 +239,7 @@ export const MenuPlannerPage: React.FC = () => {
     return <Navigate to="/app" replace />;
   }
 
-  const messQuery = `?mess=${selectedMess.id}`;
+  const messQuery = '';
   const isActiveManager =
     selectedMess.myRole === 'manager' && selectedMess.myStatus === 'active';
   const canEditMenu =
@@ -544,45 +544,47 @@ export const MenuPlannerPage: React.FC = () => {
 
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
-      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-3 sm:px-6 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <button
-            type="button"
-            onClick={() => navigate(backTarget)}
-            aria-label={t('common.back')}
-            className="w-11 h-11 rounded-xl flex items-center justify-center text-[#14201A] hover:bg-[#EAF4EE] transition-colors shrink-0 cursor-pointer"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
-          <div className="min-w-0">
-            <h1 className="text-base sm:text-lg font-bold text-[#14201A] truncate">
-              {bi('খাবারের মেনু ও রেটিং', 'Menu & Food Ratings')}
-            </h1>
-            <p className="text-xs text-[#5B6B62] truncate">{selectedMess.name}</p>
+      <header className="sticky top-[var(--env-bar-height)] lg:static z-30 h-16 lg:h-auto bg-white lg:bg-transparent border-b lg:border-b-0 border-[#E3E9E4]">
+        <div className="max-w-[1280px] w-full h-full mx-auto px-3 sm:px-6 xl:px-8 lg:pt-4 flex items-center justify-between lg:justify-end gap-2">
+          <div className="flex lg:hidden items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => navigate(backTarget)}
+              aria-label={t('common.back')}
+              className="w-11 h-11 rounded-xl flex items-center justify-center text-[#14201A] hover:bg-[#EAF4EE] transition-colors shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-base sm:text-lg font-bold text-[#14201A] truncate">
+                {bi('খাবারের মেনু ও রেটিং', 'Menu & Food Ratings')}
+              </h1>
+              <p className="text-xs text-[#5B6B62] truncate">{selectedMess.name}</p>
+            </div>
           </div>
-        </div>
 
-        {canCreateSpecialPoll && (
-          <button
-            type="button"
-            onClick={() =>
-              navigate(`/app/polls${messQuery}&template=special_meal`, {
-                state: { backTo: `/app/menu${messQuery}` },
-              })
-            }
-            className="min-h-[44px] px-3 rounded-xl bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#F97316]/30 text-[#C2410C] text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
-          >
-            <Vote className="w-4 h-4 shrink-0" />
-            <span className="hidden xs:inline sm:inline">
-              {bi('স্পেশাল ভোট', 'Meal poll')}
-            </span>
-          </button>
-        )}
+          {canCreateSpecialPoll && (
+            <button
+              type="button"
+              onClick={() =>
+                navigate('/app/polls?template=special_meal', {
+                  state: { backTo: '/app/menu' },
+                })
+              }
+              className="min-h-[44px] px-3 rounded-xl bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#F97316]/30 text-[#C2410C] text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            >
+              <Vote className="w-4 h-4 shrink-0" />
+              <span className="hidden xs:inline sm:inline">
+                {bi('স্পেশাল ভোট', 'Meal poll')}
+              </span>
+            </button>
+          )}
+        </div>
       </header>
 
       {!isOnline && <OfflineBanner />}
 
-      <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6 py-5 pb-12 space-y-5">
+      <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6 xl:px-8 py-5 pb-12 space-y-5">
         {/* Today's Menu Spotlight */}
         <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
           <div className="bg-gradient-to-r from-[#0B5D3B] to-[#063D27] px-5 py-4 text-white flex flex-wrap items-center justify-between gap-3">
@@ -748,8 +750,8 @@ export const MenuPlannerPage: React.FC = () => {
                             <button
                               type="button"
                               onClick={() =>
-                                navigate(`/app/polls${messQuery}&poll=${poll.id}`, {
-                                  state: { backTo: `/app/menu${messQuery}` },
+                                navigate(`/app/polls?poll=${poll.id}`, {
+                                  state: { backTo: '/app/menu' },
                                 })
                               }
                               className="min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold cursor-pointer"

@@ -125,6 +125,7 @@ import {
 } from '../../lib/seatMatchingService';
 import { SeatMatchPrefModal } from './SeatMatchPrefModal';
 import { FeedPostCard } from './FeedPostCard';
+import { CrossPromoCard } from '../CrossPromoCard';
 
 const AREA_PREF_KEY = 'mm_feed_area_pref';
 
@@ -217,6 +218,7 @@ export const FeedHomeView: React.FC = () => {
     selectedArea: savedArea,
   }));
   const [showFiltersPanel, setShowFiltersPanel] = useState(false);
+  const [areaQuickOpen, setAreaQuickOpen] = useState(false);
   const [savedOnly, setSavedOnly] = useState(false);
   const [minRentInput, setMinRentInput] = useState('');
   const [maxRentInput, setMaxRentInput] = useState('');
@@ -708,6 +710,22 @@ export const FeedHomeView: React.FC = () => {
     }
   };
 
+  useEffect(() => {
+    if (!detailItem && !showEnquiryInbox && !lookingOutreachPost) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (lookingOutreachPost) {
+        setLookingOutreachPost(null);
+      } else if (showEnquiryInbox) {
+        setShowEnquiryInbox(false);
+      } else if (detailItem) {
+        closeItemDetail();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   const openLookingComposer = () => {
     if (!user) {
       navigate('/login');
@@ -946,136 +964,134 @@ export const FeedHomeView: React.FC = () => {
   );
 
   const userInitial = (myDisplayName || 'U').trim().slice(0, 1).toUpperCase();
+  const myFirstName = myDisplayName.trim().split(/\s+/)[0] || myDisplayName;
 
   return (
-    <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_340px] lg:gap-6 lg:items-start space-y-4 lg:space-y-0">
+    <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_350px] lg:gap-6 lg:items-start space-y-4 lg:space-y-0">
       {/* Center Facebook-style Feed Column */}
-      <div className="space-y-4 min-w-0 max-w-[700px] lg:max-w-none mx-auto w-full">
-        {/* 1. Compact Facebook Composer Card */}
-        <section className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] shadow-soft p-3.5 sm:p-4 space-y-3">
+      <div className="space-y-4 min-w-0 w-full">
+        {/* 1. Facebook-style Composer Card */}
+        <section className="rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft p-4 space-y-3">
           <div className="flex items-center gap-2.5">
             {user?.photoURL ? (
               <img
                 src={user.photoURL}
                 alt={myDisplayName}
                 referrerPolicy="no-referrer"
-                className="w-10 h-10 rounded-full object-cover border border-[#E3E9E4] dark:border-[#24372D] shrink-0"
+                className="w-11 h-11 rounded-full object-cover border border-[#E3E9E4] dark:border-[#2A3830] shrink-0"
               />
             ) : (
-              <span className="w-10 h-10 rounded-full bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white font-extrabold text-sm flex items-center justify-center shrink-0">
+              <span className="w-11 h-11 rounded-full bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white font-bold text-[15px] flex items-center justify-center shrink-0">
                 {userInitial}
               </span>
             )}
             <button
               type="button"
               onClick={() => (isActiveManager ? openToLetComposer(null) : openLookingComposer())}
-              className="flex-1 min-h-[42px] rounded-full bg-[#F7F8F5] dark:bg-[#0F1915] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2B23] border border-[#E3E9E4] dark:border-[#24372D] px-4 text-left text-sm text-[#5B6B62] dark:text-[#9CB0A5] transition-colors cursor-pointer truncate"
+              className="flex-1 min-h-[44px] rounded-full bg-[#F2F5F3] dark:bg-[#1E2A23] hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A] border border-transparent hover:border-[#0B5D3B]/20 px-4 text-left text-[15px] text-[#5B6B62] dark:text-[#A7B8AE] transition-colors cursor-pointer truncate"
             >
-              {isActiveManager
-                ? bi('সিটের পোস্ট লিখুন বা খালি সিট জানান...', 'Write a seat post or list a vacancy...')
-                : bi('সিটের পোস্ট লিখুন (সিট খুঁজছি)...', 'Write a seat post (looking for seat)...')}
+              {bi(`কী ভাবছো, ${myFirstName}?`, `What's on your mind, ${myFirstName}?`)}
             </button>
             <button
               type="button"
               onClick={handleManualRefresh}
               aria-label={bi('রিফ্রেশ করুন', 'Refresh feed')}
-              className="w-10 h-10 rounded-full bg-[#F7F8F5] dark:bg-[#0F1915] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2B23] text-[#0B5D3B] dark:text-[#6EE7B7] flex items-center justify-center shrink-0 cursor-pointer"
+              className="w-11 h-11 rounded-full bg-[#F2F5F3] dark:bg-[#1E2A23] hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A] text-[#0B5D3B] dark:text-[#6EE7B7] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
             >
               <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
             </button>
           </div>
 
-          <div className="pt-2.5 border-t border-[#E3E9E4] dark:border-[#24372D] flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-fade-x pr-5 sm:pr-0">
+          <div className="pt-2 border-t border-[#E3E9E4] dark:border-[#2A3830] grid grid-cols-3 gap-1">
             {isActiveManager ? (
               <>
                 <button
                   type="button"
                   onClick={() => openToLetComposer(null)}
-                  className="flex-1 min-w-fit min-h-[40px] px-2.5 rounded-xl hover:bg-[#EAF4EE] dark:hover:bg-[#1C3A2C] text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="min-h-[44px] px-2 rounded-xl hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A] text-xs sm:text-[13px] font-bold text-[#0B5D3B] dark:text-[#6EE7B7] inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
                 >
                   <ImagePlus className="w-4 h-4 shrink-0" />
-                  <span>{bi('ছবি/সিট পোস্ট', 'Photo / Seat')}</span>
+                  <span className="truncate">{bi('সিট খালি', 'Seat post')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openLookingComposer}
+                  className="min-h-[44px] px-2 rounded-xl hover:bg-[#FFF7ED] dark:hover:bg-orange-500/15 text-xs sm:text-[13px] font-bold text-[#C2410C] dark:text-[#FDBA74] inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+                >
+                  <UserSearch className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{bi('সিট খুঁজছি', 'Looking')}</span>
                 </button>
                 <button
                   type="button"
                   onClick={openTipsComposer}
-                  className="flex-1 min-w-fit min-h-[40px] px-2.5 rounded-xl hover:bg-[#EAF4EE] dark:hover:bg-[#1C3A2C] text-xs font-bold text-[#14201A] dark:text-[#E7EFEA] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="min-h-[44px] px-2 rounded-xl hover:bg-[#F2F5F3] dark:hover:bg-[#1E2A23] text-xs sm:text-[13px] font-bold text-[#14201A] dark:text-[#EDF3EF] inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
                 >
                   <Megaphone className="w-4 h-4 text-[#F97316] shrink-0" />
-                  <span>{bi('টিপস', 'Tips')}</span>
+                  <span className="truncate">{bi('টিপস', 'Tips')}</span>
                 </button>
               </>
             ) : (
-              <button
-                type="button"
-                onClick={openLookingComposer}
-                className="flex-1 min-w-fit min-h-[40px] px-3 rounded-xl bg-[#FFF7ED] dark:bg-[#332215] hover:bg-[#FFEDD5] text-xs font-bold text-[#C2410C] dark:text-[#FDBA74] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <UserSearch className="w-4 h-4 shrink-0" />
-                <span>{bi('সিট খুঁজছি', 'Looking')}</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setShowFiltersPanel((prev) => !prev)}
-              className="flex-1 min-w-fit min-h-[40px] px-2.5 rounded-xl hover:bg-[#F7F8F5] dark:hover:bg-[#1B2B23] text-xs font-bold text-[#5B6B62] dark:text-[#9CB0A5] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <MapPin className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0" />
-              <span>{bi('এলাকা/ভাড়া', 'Area & Rent')}</span>
-            </button>
-            {user && (
-              <button
-                type="button"
-                onClick={() => setShowEnquiryInbox(true)}
-                className="min-h-[40px] px-3 rounded-xl hover:bg-[#EAF4EE] dark:hover:bg-[#1C3A2C] text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer tabular-nums"
-              >
-                <MessageCircle className="w-4 h-4 shrink-0" />
-                <span className="hidden sm:inline">{bi('চ্যাট', 'Inbox')}</span>
-                {totalUnreadEnquiries > 0 && (
-                  <span className="rounded-md bg-[#F97316] px-1.5 py-0.5 text-[10px] font-bold text-white">
-                    {totalUnreadEnquiries}
-                  </span>
-                )}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={openLookingComposer}
+                  className="min-h-[44px] px-2 rounded-xl bg-[#FFF7ED] dark:bg-orange-500/15 hover:bg-[#FFEDD5] text-xs sm:text-[13px] font-bold text-[#C2410C] dark:text-[#FDBA74] inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+                >
+                  <UserSearch className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{bi('সিট খুঁজছি', 'Looking')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openTipsComposer}
+                  className="min-h-[44px] px-2 rounded-xl hover:bg-[#F2F5F3] dark:hover:bg-[#1E2A23] text-xs sm:text-[13px] font-bold text-[#14201A] dark:text-[#EDF3EF] inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+                >
+                  <Megaphone className="w-4 h-4 text-[#F97316] shrink-0" />
+                  <span className="truncate">{bi('টিপস', 'Tips')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!user) {
+                      navigate('/login');
+                      return;
+                    }
+                    setAlertModalOpen(true);
+                  }}
+                  className="min-h-[44px] px-2 rounded-xl hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A] text-xs sm:text-[13px] font-bold text-[#0B5D3B] dark:text-[#6EE7B7] inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+                >
+                  <Bell className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{bi('অ্যালার্ট', 'Alerts')}</span>
+                </button>
+              </>
             )}
           </div>
         </section>
 
-        {/* Search + Top Filter Chips (এলাকা / ভাড়া / সিট-রুম / টিপস) */}
-        <section className="space-y-2.5">
-          <div className="relative">
-            <Search className="w-4 h-4 text-[#5B6B62] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={filter.search}
-              onChange={(e) =>
-                setFilter((prev) => ({ ...prev, search: e.target.value }))
-              }
-              placeholder={bi('এলাকা, মেস বা পোস্ট খুঁজুন...', 'Search area, mess, or post...')}
-              className="w-full min-h-[42px] pl-10 pr-4 rounded-xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] text-[#14201A] dark:text-[#F0F5F2] placeholder-[#5B6B62] text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]/30"
-            />
-          </div>
-
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 pr-7 no-scrollbar scroll-fade-x">
+        {/* 2. Sticky Scrollable Filter Chips Bar */}
+        <div className="sticky top-[calc(var(--env-bar-height)+56px)] sm:top-[calc(var(--env-bar-height)+64px)] z-30 -mx-3.5 px-3.5 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 py-2 bg-[#F7F8F5]/95 dark:bg-[#0E1512]/95 backdrop-blur-md border-b border-[#E3E9E4]/70 dark:border-[#2A3830]/80">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar scroll-fade-x pr-6 lg:pr-0">
             {(
               [
                 { id: 'all', bn: 'সব', en: 'All' },
                 { id: 'seat', bn: 'সিট খালি', en: 'Seats' },
-                { id: 'room', bn: 'রুম খালি', en: 'Rooms' },
                 { id: 'looking', bn: 'সিট খুঁজছি', en: 'Looking' },
                 { id: 'tips', bn: 'টিপস', en: 'Tips' },
+                { id: 'room', bn: 'রুম খালি', en: 'Rooms' },
               ] as { id: FeedFilterChip; bn: string; en: string }[]
             ).map((chip) => {
-              const active = filter.chip === chip.id;
+              const active = filter.chip === chip.id && !savedOnly;
               return (
                 <button
                   key={chip.id}
                   type="button"
-                  onClick={() => setFilter((prev) => ({ ...prev, chip: chip.id }))}
-                  className={`min-h-[40px] px-3.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
+                  onClick={() => {
+                    setSavedOnly(false);
+                    setFilter((prev) => ({ ...prev, chip: chip.id }));
+                  }}
+                  className={`min-h-[44px] px-4 rounded-xl text-xs sm:text-[13px] font-bold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#0B5D3B] text-white border-[#0B5D3B]'
-                      : 'bg-white dark:bg-[#131F19] text-[#14201A] dark:text-[#DCE6DF] border-[#E3E9E4] dark:border-[#24372D] hover:bg-[#F7F8F5] dark:hover:bg-[#1B2B23]'
+                      ? 'bg-[#0B5D3B] text-white border-[#0B5D3B] shadow-sm'
+                      : 'bg-white dark:bg-[#17211C] text-[#14201A] dark:text-[#EDF3EF] border-[#E3E9E4] dark:border-[#2A3830] hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A]'
                   }`}
                 >
                   {lang === 'en' ? chip.en : chip.bn}
@@ -1085,11 +1101,26 @@ export const FeedHomeView: React.FC = () => {
 
             <button
               type="button"
+              onClick={() => setAreaQuickOpen((prev) => !prev)}
+              className={`min-h-[44px] px-3.5 rounded-xl text-xs sm:text-[13px] font-bold border inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                areaQuickOpen || filter.area !== 'all'
+                  ? 'bg-[#FFF7ED] dark:bg-orange-500/15 text-[#C2410C] dark:text-[#FDBA74] border-[#F97316]/35'
+                  : 'bg-white dark:bg-[#17211C] text-[#14201A] dark:text-[#EDF3EF] border-[#E3E9E4] dark:border-[#2A3830] hover:bg-[#F2F5F3] dark:hover:bg-[#1E2A23]'
+              }`}
+            >
+              <MapPin className="w-3.5 h-3.5 shrink-0" />
+              <span className="max-w-[120px] truncate">
+                {filter.area !== 'all' ? filter.area : bi('এলাকা', 'Area')}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setSavedOnly((prev) => !prev)}
-              className={`min-h-[40px] px-3 rounded-xl text-xs font-bold border inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`min-h-[44px] px-3.5 rounded-xl text-xs sm:text-[13px] font-bold border inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 savedOnly
-                  ? 'bg-[#FFF7ED] text-[#C2410C] border-[#F97316]/35'
-                  : 'bg-white dark:bg-[#131F19] text-[#5B6B62] dark:text-[#9CB0A5] border-[#E3E9E4] dark:border-[#24372D]'
+                  ? 'bg-[#0B5D3B] text-white border-[#0B5D3B]'
+                  : 'bg-white dark:bg-[#17211C] text-[#5B6B62] dark:text-[#A7B8AE] border-[#E3E9E4] dark:border-[#2A3830] hover:bg-[#F2F5F3] dark:hover:bg-[#1E2A23]'
               }`}
             >
               <Bookmark className={`w-3.5 h-3.5 shrink-0 ${savedOnly ? 'fill-current' : ''}`} />
@@ -1099,29 +1130,100 @@ export const FeedHomeView: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowFiltersPanel((prev) => !prev)}
-              className={`lg:hidden min-h-[40px] px-3 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`lg:hidden min-h-[44px] px-3.5 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                 showFiltersPanel
                   ? 'bg-[#14201A] text-white border-[#14201A]'
-                  : 'bg-white dark:bg-[#131F19] text-[#14201A] dark:text-[#DCE6DF] border-[#E3E9E4] dark:border-[#24372D]'
+                  : 'bg-white dark:bg-[#17211C] text-[#14201A] dark:text-[#EDF3EF] border-[#E3E9E4] dark:border-[#2A3830]'
               }`}
             >
               <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
               <span>{bi('ফিল্টার', 'Filters')}</span>
             </button>
           </div>
+        </div>
 
-          {/* Mobile Expandable Filters */}
+        {/* Inline Quick Area Selector when tapping "এলাকা" chip */}
+        {areaQuickOpen && (
+          <section className="rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-[#14201A] dark:text-[#EDF3EF]">
+                {bi('এলাকা বাছাই করুন', 'Choose an area')}
+              </span>
+              <button
+                type="button"
+                onClick={() => setAreaQuickOpen(false)}
+                aria-label={bi('বন্ধ করুন', 'Close')}
+                className="w-8 h-8 rounded-full hover:bg-[#F2F5F3] dark:hover:bg-[#1E2A23] text-[#5B6B62] dark:text-[#A7B8AE] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setFilter((prev) => ({ ...prev, area: 'all' }));
+                  setAreaQuickOpen(false);
+                }}
+                className={`min-h-[38px] px-3 rounded-xl text-xs font-bold border whitespace-nowrap cursor-pointer ${
+                  filter.area === 'all'
+                    ? 'bg-[#0B5D3B] text-white border-[#0B5D3B]'
+                    : 'bg-[#F7F8F5] dark:bg-[#1E2A23] text-[#14201A] dark:text-[#EDF3EF] border-[#E3E9E4] dark:border-[#2A3830]'
+                }`}
+              >
+                {bi('সব এলাকা', 'All areas')}
+              </button>
+              {FEED_POPULAR_AREAS.map((areaName) => {
+                const active = filter.area === areaName;
+                return (
+                  <button
+                    key={areaName}
+                    type="button"
+                    onClick={() => {
+                      setFilter((prev) => ({ ...prev, area: areaName }));
+                      if (!savedArea) handleSelectPreferredArea(areaName);
+                      setAreaQuickOpen(false);
+                    }}
+                    className={`min-h-[38px] px-3 rounded-xl text-xs font-bold border whitespace-nowrap cursor-pointer ${
+                      active
+                        ? 'bg-[#0B5D3B] text-white border-[#0B5D3B]'
+                        : 'bg-[#F7F8F5] dark:bg-[#1E2A23] text-[#14201A] dark:text-[#EDF3EF] border-[#E3E9E4] dark:border-[#2A3830] hover:border-[#0B5D3B]/40'
+                    }`}
+                  >
+                    {areaName}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Mobile Search & Expandable Filters */}
+        <section className="space-y-2.5 lg:hidden">
+          <div className="relative">
+            <Search className="w-4 h-4 text-[#5B6B62] dark:text-[#A7B8AE] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={filter.search}
+              onChange={(e) =>
+                setFilter((prev) => ({ ...prev, search: e.target.value }))
+              }
+              placeholder={bi('এলাকা, মেস বা পোস্ট খুঁজুন...', 'Search area, mess, or post...')}
+              className="w-full min-h-[44px] pl-10 pr-4 rounded-xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] text-[#14201A] dark:text-[#EDF3EF] placeholder-[#5B6B62] dark:placeholder-[#7D9186] text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]/30"
+            />
+          </div>
+
           {showFiltersPanel && (
-            <div className="lg:hidden rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] shadow-soft p-4 space-y-3">
+            <div className="rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft p-4 space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-[#5B6B62] dark:text-[#9CB0A5] mb-1">
+                  <label className="block text-xs font-bold text-[#5B6B62] dark:text-[#A7B8AE] mb-1">
                     {bi('এলাকা', 'Area')}
                   </label>
                   <select
                     value={filter.area}
                     onChange={(e) => setFilter((prev) => ({ ...prev, area: e.target.value }))}
-                    className="w-full min-h-[40px] rounded-xl border border-[#E3E9E4] dark:border-[#24372D] bg-[#F7F8F5] dark:bg-[#0F1915] px-3 text-xs font-semibold"
+                    className="w-full min-h-[44px] rounded-xl border border-[#E3E9E4] dark:border-[#2A3830] bg-[#F7F8F5] dark:bg-[#1E2A23] px-3 text-xs font-semibold text-[#14201A] dark:text-[#EDF3EF]"
                   >
                     <option value="all">{bi('সব এলাকা', 'All areas')}</option>
                     {Array.from(new Set([...FEED_POPULAR_AREAS, ...TOLET_AREAS])).map((a) => (
@@ -1130,7 +1232,7 @@ export const FeedHomeView: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-[#5B6B62] dark:text-[#9CB0A5] mb-1">
+                  <label className="block text-xs font-bold text-[#5B6B62] dark:text-[#A7B8AE] mb-1">
                     {bi('পছন্দ', 'Resident type')}
                   </label>
                   <select
@@ -1141,7 +1243,7 @@ export const FeedHomeView: React.FC = () => {
                         preferredMemberType: e.target.value as 'all' | ToLetPreferredType,
                       }))
                     }
-                    className="w-full min-h-[40px] rounded-xl border border-[#E3E9E4] dark:border-[#24372D] bg-[#F7F8F5] dark:bg-[#0F1915] px-3 text-xs font-semibold"
+                    className="w-full min-h-[44px] rounded-xl border border-[#E3E9E4] dark:border-[#2A3830] bg-[#F7F8F5] dark:bg-[#1E2A23] px-3 text-xs font-semibold text-[#14201A] dark:text-[#EDF3EF]"
                   >
                     {TOLET_PREFERRED_OPTIONS.map((opt) => (
                       <option key={opt.id} value={opt.id}>
@@ -1151,7 +1253,7 @@ export const FeedHomeView: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-[#5B6B62] dark:text-[#9CB0A5] mb-1">
+                  <label className="block text-xs font-bold text-[#5B6B62] dark:text-[#A7B8AE] mb-1">
                     {bi('সর্বনিম্ন ভাড়া (৳)', 'Min rent (৳)')}
                   </label>
                   <input
@@ -1163,11 +1265,11 @@ export const FeedHomeView: React.FC = () => {
                       applyRentFilter(e.target.value, maxRentInput);
                     }}
                     placeholder="2000"
-                    className="w-full min-h-[40px] rounded-xl border border-[#E3E9E4] dark:border-[#24372D] bg-[#F7F8F5] dark:bg-[#0F1915] px-3 text-xs tabular-nums"
+                    className="w-full min-h-[44px] rounded-xl border border-[#E3E9E4] dark:border-[#2A3830] bg-[#F7F8F5] dark:bg-[#1E2A23] px-3 text-xs tabular-nums"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-[#5B6B62] dark:text-[#9CB0A5] mb-1">
+                  <label className="block text-xs font-bold text-[#5B6B62] dark:text-[#A7B8AE] mb-1">
                     {bi('সর্বোচ্চ ভাড়া (৳)', 'Max rent (৳)')}
                   </label>
                   <input
@@ -1179,17 +1281,32 @@ export const FeedHomeView: React.FC = () => {
                       applyRentFilter(minRentInput, e.target.value);
                     }}
                     placeholder="6000"
-                    className="w-full min-h-[40px] rounded-xl border border-[#E3E9E4] dark:border-[#24372D] bg-[#F7F8F5] dark:bg-[#0F1915] px-3 text-xs tabular-nums"
+                    className="w-full min-h-[44px] rounded-xl border border-[#E3E9E4] dark:border-[#2A3830] bg-[#F7F8F5] dark:bg-[#1E2A23] px-3 text-xs tabular-nums"
                   />
                 </div>
               </div>
-              <div className="flex justify-end">
+              <div className="flex items-center justify-between gap-2 pt-1">
+                {user && (
+                  <button
+                    type="button"
+                    onClick={() => setShowEnquiryInbox(true)}
+                    className="min-h-[40px] px-3 rounded-xl bg-[#EAF4EE] dark:bg-[#0B3D2A] text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    <MessageCircle className="w-4 h-4 shrink-0" />
+                    <span>{bi('এনকোয়ারি ইনবক্স', 'Enquiry inbox')}</span>
+                    {totalUnreadEnquiries > 0 && (
+                      <span className="rounded-md bg-[#F97316] px-1.5 py-0.5 text-[10px] font-bold text-white tabular-nums">
+                        {totalUnreadEnquiries}
+                      </span>
+                    )}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={resetAllFilters}
-                  className="text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7] hover:underline cursor-pointer"
+                  className="min-h-[40px] px-2 text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7] hover:underline whitespace-nowrap cursor-pointer ml-auto"
                 >
-                  {bi('সব ফিল্টার রিসেট করুন', 'Reset all filters')}
+                  {bi('সব ফিল্টার রিসেট', 'Reset filters')}
                 </button>
               </div>
             </div>
@@ -1214,14 +1331,14 @@ export const FeedHomeView: React.FC = () => {
             </div>
             <div className="flex items-center gap-2">
               <Link
-                to={`/app/to-let?mess=${selectedMess.id}&tab=enquiries`}
+                to={`/app/to-let?tab=enquiries`}
                 className="min-h-[34px] px-3 rounded-xl bg-[#FFF7ED] dark:bg-[#332215] text-[#C2410C] dark:text-[#FDBA74] border border-[#F97316]/30 text-xs font-bold inline-flex items-center gap-1"
               >
                 <span>{bi('এনকোয়ারি', 'Enquiries')}</span>
                 <ExternalLink className="w-3 h-3" />
               </Link>
               <Link
-                to={`/app?mess=${selectedMess.id}`}
+                to={`/app`}
                 className="min-h-[34px] px-3 rounded-xl bg-[#EAF4EE] dark:bg-[#1C3A2C] text-[#0B5D3B] dark:text-[#6EE7B7] text-xs font-bold inline-flex items-center gap-1"
               >
                 <span>{bi('মেস হোম', 'Home')}</span>
@@ -1247,7 +1364,7 @@ export const FeedHomeView: React.FC = () => {
               </div>
             </div>
             <Link
-              to={`/app?mess=${selectedMess.id}`}
+              to={`/app`}
               className="min-h-[34px] px-3 rounded-xl bg-[#EAF4EE] dark:bg-[#1C3A2C] text-[#0B5D3B] dark:text-[#6EE7B7] text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
             >
               <Home className="w-3.5 h-3.5" />
@@ -1382,44 +1499,52 @@ export const FeedHomeView: React.FC = () => {
             );
           })()}
 
-        {/* Skeleton Cards (Facebook Post Layout) */}
+        {/* Skeleton Cards (matches redesigned FeedPostCard) */}
         {loading ? (
           <div className="space-y-4">
             {[0, 1, 2].map((idx) => (
               <div
                 key={idx}
-                className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] overflow-hidden animate-pulse"
+                className="rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft overflow-hidden animate-pulse"
               >
-                <div className="p-4 flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-[#EAF4EE] dark:bg-[#1C3A2C]" />
+                <div className="px-4 pt-4 pb-2.5 flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-full bg-[#EAF4EE] dark:bg-[#0B3D2A] shrink-0" />
                   <div className="space-y-2 flex-1">
-                    <div className="h-3.5 w-36 rounded bg-[#F1F5F2] dark:bg-[#1F3128]" />
-                    <div className="h-2.5 w-24 rounded bg-[#F1F5F2] dark:bg-[#1F3128]" />
+                    <div className="h-3.5 w-40 rounded-md bg-[#F1F5F2] dark:bg-[#1E2A23]" />
+                    <div className="h-2.5 w-28 rounded-md bg-[#F1F5F2] dark:bg-[#1E2A23]" />
                   </div>
                 </div>
                 <div className="px-4 pb-3 space-y-2">
-                  <div className="h-3 w-full rounded bg-[#F1F5F2] dark:bg-[#1F3128]" />
-                  <div className="h-3 w-2/3 rounded bg-[#F1F5F2] dark:bg-[#1F3128]" />
+                  <div className="h-3.5 w-full rounded-md bg-[#F1F5F2] dark:bg-[#1E2A23]" />
+                  <div className="h-3.5 w-3/4 rounded-md bg-[#F1F5F2] dark:bg-[#1E2A23]" />
+                  <div className="flex gap-2 pt-1">
+                    <div className="h-7 w-24 rounded-xl bg-[#EAF4EE] dark:bg-[#0B3D2A]" />
+                    <div className="h-7 w-20 rounded-xl bg-[#F1F5F2] dark:bg-[#1E2A23]" />
+                    <div className="h-7 w-24 rounded-xl bg-[#F1F5F2] dark:bg-[#1E2A23]" />
+                  </div>
                 </div>
-                <div className="aspect-[16/9] w-full bg-[#EAF4EE] dark:bg-[#182921]" />
-                <div className="p-3 flex gap-2">
-                  <div className="h-8 flex-1 rounded-xl bg-[#F1F5F2] dark:bg-[#1F3128]" />
-                  <div className="h-8 flex-1 rounded-xl bg-[#F1F5F2] dark:bg-[#1F3128]" />
-                  <div className="h-8 flex-1 rounded-xl bg-[#F1F5F2] dark:bg-[#1F3128]" />
+                <div className="px-4 pb-3">
+                  <div className="aspect-[16/10] w-full rounded-2xl bg-[#EAF4EE] dark:bg-[#0B3D2A]/70" />
+                </div>
+                <div className="px-4 pb-3 pt-1.5 border-t border-[#E3E9E4] dark:border-[#2A3830] grid grid-cols-4 gap-1.5">
+                  <div className="h-10 rounded-xl bg-[#F1F5F2] dark:bg-[#1E2A23]" />
+                  <div className="h-10 rounded-xl bg-[#F1F5F2] dark:bg-[#1E2A23]" />
+                  <div className="h-10 rounded-xl bg-[#F1F5F2] dark:bg-[#1E2A23]" />
+                  <div className="h-10 rounded-xl bg-[#F1F5F2] dark:bg-[#1E2A23]" />
                 </div>
               </div>
             ))}
           </div>
         ) : filteredItems.length === 0 ? (
-          <section className="rounded-3xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] shadow-soft p-7 sm:p-10 text-center space-y-4">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-[#EAF4EE] dark:bg-[#1C3A2C] text-[#0B5D3B] dark:text-[#6EE7B7] flex items-center justify-center">
+          <section className="rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft p-6 sm:p-7 text-center space-y-3.5">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-[#EAF4EE] dark:bg-[#0B3D2A] text-[#0B5D3B] dark:text-[#6EE7B7] flex items-center justify-center">
               <Sparkles className="w-7 h-7" />
             </div>
             <div className="space-y-1.5 max-w-md mx-auto">
-              <h2 className="text-lg sm:text-xl font-bold text-[#14201A] dark:text-[#F0F5F2]">
+              <h2 className="text-lg sm:text-xl font-bold text-[#14201A] dark:text-[#EDF3EF]">
                 {bi('এখনো কোনো ম্যাচিং পোস্ট নেই', 'No matching posts yet')}
               </h2>
-              <p className="text-sm text-[#5B6B62] dark:text-[#9CB0A5]">
+              <p className="text-sm text-[#5B6B62] dark:text-[#A7B8AE] leading-relaxed">
                 {bi(
                   'নিজের প্রয়োজনীয় এলাকা ও বাজেট দিয়ে সিট খুঁজছি পোস্ট দিন অথবা অ্যালার্ট চালু রাখুন।',
                   'Post what seat you are looking for or set a seat alert to get notified.'
@@ -1430,9 +1555,9 @@ export const FeedHomeView: React.FC = () => {
               <button
                 type="button"
                 onClick={openLookingComposer}
-                className="min-h-[42px] px-5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-bold text-sm inline-flex items-center gap-2 cursor-pointer"
+                className="min-h-[44px] px-5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-bold text-sm inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
               >
-                <UserSearch className="w-4 h-4" />
+                <UserSearch className="w-4 h-4 shrink-0" />
                 <span>{bi('সিট খুঁজছি পোস্ট দিন', 'Post looking for seat')}</span>
               </button>
               <button
@@ -1444,16 +1569,16 @@ export const FeedHomeView: React.FC = () => {
                   }
                   setAlertModalOpen(true);
                 }}
-                className="min-h-[42px] px-5 rounded-xl bg-[#EAF4EE] dark:bg-[#1C3A2C] text-[#0B5D3B] dark:text-[#6EE7B7] font-bold text-sm inline-flex items-center gap-2 cursor-pointer"
+                className="min-h-[44px] px-5 rounded-xl bg-[#EAF4EE] dark:bg-[#0B3D2A] text-[#0B5D3B] dark:text-[#6EE7B7] font-bold text-sm inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
               >
-                <Bell className="w-4 h-4" />
+                <Bell className="w-4 h-4 shrink-0" />
                 <span>{bi('সিট অ্যালার্ট', 'Set alert')}</span>
               </button>
               {!isDefaultBrowse && (
                 <button
                   type="button"
                   onClick={resetAllFilters}
-                  className="min-h-[42px] px-4 rounded-xl border border-[#E3E9E4] dark:border-[#24372D] text-sm font-bold text-[#5B6B62] dark:text-[#9CB0A5] cursor-pointer"
+                  className="min-h-[44px] px-4 rounded-xl border border-[#E3E9E4] dark:border-[#2A3830] text-sm font-bold text-[#5B6B62] dark:text-[#A7B8AE] whitespace-nowrap cursor-pointer"
                 >
                   {bi('সব পোস্ট দেখুন', 'Show all posts')}
                 </button>
@@ -1581,7 +1706,13 @@ export const FeedHomeView: React.FC = () => {
               </div>
 
               <div className="space-y-4">
-                {visibleFeedItems.map((item) => renderCard(item, false))}
+                {visibleFeedItems.map((item, idx) => (
+                  <React.Fragment key={item.key}>
+                    {renderCard(item, false)}
+                    {idx === 1 && <CrossPromoCard placement="feed" />}
+                  </React.Fragment>
+                ))}
+                {visibleFeedItems.length < 2 && <CrossPromoCard placement="feed" />}
               </div>
 
               {/* Infinite scroll sentinel */}
@@ -1590,7 +1721,7 @@ export const FeedHomeView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setVisibleLimit((prev) => prev + 8)}
-                    className="min-h-[40px] px-5 rounded-xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7] hover:bg-[#EAF4EE] cursor-pointer"
+                    className="min-h-[44px] px-6 rounded-xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] text-sm font-bold text-[#0B5D3B] dark:text-[#6EE7B7] hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A] transition-colors cursor-pointer"
                   >
                     {bi('আরও পোস্ট দেখুন', 'Load more posts')}
                   </button>
@@ -1601,11 +1732,24 @@ export const FeedHomeView: React.FC = () => {
         )}
       </div>
 
-      {/* Desktop Sticky Right Rail: Filters, Alerts, Popular Areas */}
-      <aside className="hidden lg:flex lg:flex-col gap-4 sticky top-[calc(var(--env-bar-height)+80px)]">
-        <div className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] shadow-soft p-4 space-y-3.5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-extrabold text-[#14201A] dark:text-[#F0F5F2] inline-flex items-center gap-1.5">
+      {/* Desktop Sticky Right Rail: Search, Filters, Popular Areas, Alerts, Inbox */}
+      <aside className="hidden lg:flex lg:flex-col gap-3 sticky top-[calc(var(--env-bar-height)+80px)] lg:self-start lg:max-h-[calc(100dvh-var(--env-bar-height)-96px)] lg:overflow-y-auto no-scrollbar pb-2">
+        <div className="rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft p-4 space-y-3.5">
+          <div className="relative">
+            <Search className="w-4 h-4 text-[#5B6B62] dark:text-[#A7B8AE] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={filter.search}
+              onChange={(e) =>
+                setFilter((prev) => ({ ...prev, search: e.target.value }))
+              }
+              placeholder={bi('এলাকা, মেস বা পোস্ট খুঁজুন...', 'Search area, mess, or post...')}
+              className="w-full min-h-[44px] pl-10 pr-3.5 rounded-xl border border-[#E3E9E4] dark:border-[#2A3830] bg-[#F7F8F5] dark:bg-[#1E2A23] text-sm text-[#14201A] dark:text-[#EDF3EF] placeholder-[#5B6B62] dark:placeholder-[#7D9186] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]/30"
+            />
+          </div>
+
+          <div className="flex items-center justify-between pt-0.5">
+            <h2 className="text-sm font-bold text-[#14201A] dark:text-[#EDF3EF] inline-flex items-center gap-1.5">
               <SlidersHorizontal className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
               <span>{bi('ফিল্টার ও সাজান', 'Filters & Sort')}</span>
             </h2>
@@ -1613,7 +1757,7 @@ export const FeedHomeView: React.FC = () => {
               <button
                 type="button"
                 onClick={resetAllFilters}
-                className="text-[11px] font-bold text-[#F97316] hover:underline cursor-pointer"
+                className="text-xs font-bold text-[#F97316] hover:underline whitespace-nowrap cursor-pointer"
               >
                 {bi('রিসেট', 'Reset')}
               </button>
@@ -1621,10 +1765,10 @@ export const FeedHomeView: React.FC = () => {
           </div>
 
           <div className="space-y-1.5">
-            <label className="block text-[11px] font-bold text-[#5B6B62] dark:text-[#9CB0A5]">
+            <label className="block text-xs font-semibold text-[#5B6B62] dark:text-[#A7B8AE]">
               {bi('সাজান', 'Sort by')}
             </label>
-            <div className="grid grid-cols-3 gap-1">
+            <div className="grid grid-cols-3 gap-1.5">
               {(
                 [
                   { id: 'nearby', bn: 'কাছের', en: 'Nearby' },
@@ -1638,10 +1782,10 @@ export const FeedHomeView: React.FC = () => {
                     key={s.id}
                     type="button"
                     onClick={() => setFilter((prev) => ({ ...prev, sortBy: s.id }))}
-                    className={`min-h-[32px] px-2 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                    className={`min-h-[40px] px-2 rounded-xl text-xs font-bold border whitespace-nowrap transition-colors cursor-pointer ${
                       active
-                        ? 'bg-[#EAF4EE] dark:bg-[#1C3A2C] text-[#0B5D3B] dark:text-[#6EE7B7] border-[#0B5D3B]/35'
-                        : 'bg-[#F7F8F5] dark:bg-[#0F1915] text-[#5B6B62] dark:text-[#9CB0A5] border-[#E3E9E4] dark:border-[#24372D]'
+                        ? 'bg-[#EAF4EE] dark:bg-[#0B3D2A] text-[#0B5D3B] dark:text-[#6EE7B7] border-[#0B5D3B]/35'
+                        : 'bg-[#F7F8F5] dark:bg-[#1E2A23] text-[#5B6B62] dark:text-[#A7B8AE] border-[#E3E9E4] dark:border-[#2A3830]'
                     }`}
                   >
                     {lang === 'en' ? s.en : s.bn}
@@ -1652,13 +1796,13 @@ export const FeedHomeView: React.FC = () => {
           </div>
 
           <div className="space-y-1.5">
-            <label className="block text-[11px] font-bold text-[#5B6B62] dark:text-[#9CB0A5]">
+            <label className="block text-xs font-semibold text-[#5B6B62] dark:text-[#A7B8AE]">
               {bi('এলাকা', 'Area')}
             </label>
             <select
               value={filter.area}
               onChange={(e) => setFilter((prev) => ({ ...prev, area: e.target.value }))}
-              className="w-full min-h-[38px] rounded-xl border border-[#E3E9E4] dark:border-[#24372D] bg-[#F7F8F5] dark:bg-[#0F1915] px-3 text-xs font-semibold text-[#14201A] dark:text-[#F0F5F2]"
+              className="w-full min-h-[44px] rounded-xl border border-[#E3E9E4] dark:border-[#2A3830] bg-[#F7F8F5] dark:bg-[#1E2A23] px-3 text-xs font-semibold text-[#14201A] dark:text-[#EDF3EF]"
             >
               <option value="all">{bi('সব এলাকা', 'All areas')}</option>
               {Array.from(new Set([...FEED_POPULAR_AREAS, ...TOLET_AREAS])).map((a) => (
@@ -1669,7 +1813,7 @@ export const FeedHomeView: React.FC = () => {
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-[11px] font-bold text-[#5B6B62] dark:text-[#9CB0A5] mb-1">
+              <label className="block text-xs font-semibold text-[#5B6B62] dark:text-[#A7B8AE] mb-1">
                 {bi('সর্বনিম্ন ভাড়া', 'Min rent')}
               </label>
               <input
@@ -1681,11 +1825,11 @@ export const FeedHomeView: React.FC = () => {
                   applyRentFilter(e.target.value, maxRentInput);
                 }}
                 placeholder="2000"
-                className="w-full min-h-[36px] rounded-xl border border-[#E3E9E4] dark:border-[#24372D] bg-[#F7F8F5] dark:bg-[#0F1915] px-2.5 text-xs tabular-nums"
+                className="w-full min-h-[42px] rounded-xl border border-[#E3E9E4] dark:border-[#2A3830] bg-[#F7F8F5] dark:bg-[#1E2A23] px-3 text-xs tabular-nums"
               />
             </div>
             <div>
-              <label className="block text-[11px] font-bold text-[#5B6B62] dark:text-[#9CB0A5] mb-1">
+              <label className="block text-xs font-semibold text-[#5B6B62] dark:text-[#A7B8AE] mb-1">
                 {bi('সর্বোচ্চ ভাড়া', 'Max rent')}
               </label>
               <input
@@ -1697,13 +1841,13 @@ export const FeedHomeView: React.FC = () => {
                   applyRentFilter(minRentInput, e.target.value);
                 }}
                 placeholder="6000"
-                className="w-full min-h-[36px] rounded-xl border border-[#E3E9E4] dark:border-[#24372D] bg-[#F7F8F5] dark:bg-[#0F1915] px-2.5 text-xs tabular-nums"
+                className="w-full min-h-[42px] rounded-xl border border-[#E3E9E4] dark:border-[#2A3830] bg-[#F7F8F5] dark:bg-[#1E2A23] px-3 text-xs tabular-nums"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold text-[#5B6B62] dark:text-[#9CB0A5] mb-1">
+            <label className="block text-xs font-semibold text-[#5B6B62] dark:text-[#A7B8AE] mb-1">
               {bi('পছন্দ', 'Resident type')}
             </label>
             <select
@@ -1714,7 +1858,7 @@ export const FeedHomeView: React.FC = () => {
                   preferredMemberType: e.target.value as 'all' | ToLetPreferredType,
                 }))
               }
-              className="w-full min-h-[38px] rounded-xl border border-[#E3E9E4] dark:border-[#24372D] bg-[#F7F8F5] dark:bg-[#0F1915] px-3 text-xs font-semibold text-[#14201A] dark:text-[#F0F5F2]"
+              className="w-full min-h-[44px] rounded-xl border border-[#E3E9E4] dark:border-[#2A3830] bg-[#F7F8F5] dark:bg-[#1E2A23] px-3 text-xs font-semibold text-[#14201A] dark:text-[#EDF3EF]"
             >
               {TOLET_PREFERRED_OPTIONS.map((opt) => (
                 <option key={opt.id} value={opt.id}>
@@ -1726,8 +1870,8 @@ export const FeedHomeView: React.FC = () => {
         </div>
 
         {/* Popular Areas Quick Chips */}
-        <div className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] shadow-soft p-4 space-y-2.5">
-          <h3 className="text-xs font-extrabold text-[#14201A] dark:text-[#F0F5F2]">
+        <div className="rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft p-4 space-y-2.5">
+          <h3 className="text-xs font-bold text-[#14201A] dark:text-[#EDF3EF]">
             {bi('জনপ্রিয় এলাকা', 'Popular areas')}
           </h3>
           <div className="flex flex-wrap gap-1.5">
@@ -1742,10 +1886,10 @@ export const FeedHomeView: React.FC = () => {
                     setFilter((prev) => ({ ...prev, area: nextArea }));
                     if (!active && !savedArea) handleSelectPreferredArea(areaName);
                   }}
-                  className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                  className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold border whitespace-nowrap transition-colors cursor-pointer ${
                     active
                       ? 'bg-[#0B5D3B] text-white border-[#0B5D3B]'
-                      : 'bg-[#F7F8F5] dark:bg-[#0F1915] text-[#14201A] dark:text-[#DCE6DF] border-[#E3E9E4] dark:border-[#24372D] hover:border-[#0B5D3B]/40'
+                      : 'bg-[#F7F8F5] dark:bg-[#1E2A23] text-[#14201A] dark:text-[#EDF3EF] border-[#E3E9E4] dark:border-[#2A3830] hover:border-[#0B5D3B]/40'
                   }`}
                 >
                   {areaName}
@@ -1755,36 +1899,53 @@ export const FeedHomeView: React.FC = () => {
           </div>
         </div>
 
-        {/* Seat Alert & Enquiry Card */}
+        {/* Seat Alert & Enquiry Inbox Card */}
         <div className="rounded-2xl bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white p-4 space-y-3 shadow-soft">
           <div className="space-y-1">
-            <h3 className="text-sm font-extrabold">
+            <h3 className="text-sm font-bold">
               {bi('সিট অ্যালার্ট ও ম্যাচিং', 'Seat Alerts & Matching')}
             </h3>
-            <p className="text-xs text-white/80">
+            <p className="text-xs text-white/85 leading-relaxed">
               {bi(
                 'পছন্দের এলাকা ও বাজেট সেট করুন — নতুন খালি সিট এলেই জানতে পারবেন।',
                 'Save your preferred area and budget to catch matching seats fast.'
               )}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              if (!user) {
-                navigate('/login');
-                return;
-              }
-              setAlertModalOpen(true);
-            }}
-            className="w-full min-h-[38px] rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <Bell className="w-4 h-4" />
-            <span>
-              {bi('অ্যালার্ট সেট করুন', 'Manage alerts')}
-              {matchedResults.length > 0 ? ` (${matchedResults.length})` : ''}
-            </span>
-          </button>
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (!user) {
+                  navigate('/login');
+                  return;
+                }
+                setAlertModalOpen(true);
+              }}
+              className="w-full min-h-[44px] rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+            >
+              <Bell className="w-4 h-4 shrink-0" />
+              <span>
+                {bi('অ্যালার্ট সেট করুন', 'Manage alerts')}
+                {matchedResults.length > 0 ? ` (${matchedResults.length})` : ''}
+              </span>
+            </button>
+            {user && (
+              <button
+                type="button"
+                onClick={() => setShowEnquiryInbox(true)}
+                className="w-full min-h-[44px] rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+              >
+                <MessageCircle className="w-4 h-4 shrink-0" />
+                <span>{bi('এনকোয়ারি ইনবক্স', 'Enquiry inbox')}</span>
+                {totalUnreadEnquiries > 0 && (
+                  <span className="rounded-md bg-[#F97316] px-1.5 py-0.5 text-[10px] font-bold text-white tabular-nums">
+                    {totalUnreadEnquiries}
+                  </span>
+                )}
+              </button>
+            )}
+          </div>
         </div>
       </aside>
 
@@ -1797,12 +1958,12 @@ export const FeedHomeView: React.FC = () => {
           onClick={closeItemDetail}
         >
           <div
-            className="w-full sm:max-w-[680px] max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white border border-[#E3E9E4] shadow-2xl"
+            className="w-full sm:max-w-[680px] max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Sticky modal top */}
-            <div className="sticky top-0 z-10 bg-white/95 backdrop-blur-sm border-b border-[#E3E9E4] px-5 py-3.5 flex items-center justify-between gap-3">
-              <span className="text-sm font-bold text-[#14201A] truncate">
+            <div className="sticky top-0 z-10 bg-white/95 dark:bg-[#17211C]/95 backdrop-blur-sm border-b border-[#E3E9E4] dark:border-[#2A3830] px-5 py-3 flex items-center justify-between gap-3">
+              <span className="text-sm font-bold text-[#14201A] dark:text-[#EDF3EF] truncate">
                 {detailItem.kind === 'tolet'
                   ? detailItem.tolet.messName
                   : detailItem.post.title}
@@ -1811,7 +1972,7 @@ export const FeedHomeView: React.FC = () => {
                 type="button"
                 onClick={closeItemDetail}
                 aria-label={bi('বন্ধ করুন', 'Close')}
-                className="w-9 h-9 rounded-xl bg-[#F7F8F5] text-[#5B6B62] flex items-center justify-center shrink-0 cursor-pointer"
+                className="w-11 h-11 -mr-2 rounded-full bg-[#F7F8F5] dark:bg-[#1E2A23] text-[#5B6B62] dark:text-[#A7B8AE] flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2243,28 +2404,29 @@ export const FeedHomeView: React.FC = () => {
             <div
               role="dialog"
               aria-modal="true"
-              className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#14201A]/50 p-0 sm:p-4"
+              className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#14201A]/55 backdrop-blur-[2px] p-0 sm:p-4"
               onClick={() => setShowEnquiryInbox(false)}
             >
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="flex max-h-[85vh] w-full sm:max-w-lg flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl bg-[#F7F8F5] shadow-2xl"
+                className="flex max-h-[85vh] w-full sm:max-w-lg flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl bg-[#F7F8F5] dark:bg-[#0E1512] border border-[#E3E9E4] dark:border-[#2A3830] shadow-2xl"
               >
-                <div className="flex items-center justify-between bg-[#0B5D3B] px-4 py-3 text-white">
+                <div className="flex items-center justify-between bg-[#0B5D3B] px-4 py-2.5 text-white">
                   <h2 className="text-base font-bold">
                     {bi('এনকোয়ারি চ্যাট ইনবক্স', 'Enquiry Chat Inbox')}
                   </h2>
                   <button
                     type="button"
                     onClick={() => setShowEnquiryInbox(false)}
-                    className="h-9 w-9 rounded-xl hover:bg-white/15 flex items-center justify-center"
+                    aria-label={bi('বন্ধ করুন', 'Close')}
+                    className="w-11 h-11 -mr-2 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer"
                   >
                     <X className="w-5 h-5" />
                   </button>
                 </div>
                 <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
                   {myEnquiries.length === 0 ? (
-                    <p className="py-10 text-center text-sm text-[#5B6B62]">
+                    <p className="py-10 text-center text-sm text-[#5B6B62] dark:text-[#A7B8AE]">
                       {bi('এখনো কোনো ১:১ এনকোয়ারি থ্রেড নেই।', 'No enquiry threads yet.')}
                     </p>
                   ) : (
@@ -2279,15 +2441,15 @@ export const FeedHomeView: React.FC = () => {
                             setShowEnquiryInbox(false);
                             setActiveChatEnquiry(enq);
                           }}
-                          className="w-full text-left rounded-2xl border border-[#E3E9E4] bg-white p-3.5 shadow-sm hover:border-[#0B5D3B] transition cursor-pointer"
+                          className="w-full text-left rounded-2xl border border-[#E3E9E4] dark:border-[#2A3830] bg-white dark:bg-[#17211C] p-3.5 shadow-sm hover:border-[#0B5D3B] transition cursor-pointer"
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
-                              <p className="truncate text-sm font-bold text-[#14201A]">
+                              <p className="truncate text-sm font-bold text-[#14201A] dark:text-[#EDF3EF]">
                                 {isMgrSide ? enq.enquirerName : enq.messName}
                               </p>
-                              <p className="text-xs text-[#5B6B62]">
-                                {enq.postArea} • {formatToLetTypeLabel(enq.postType, lang)}
+                              <p className="text-xs text-[#5B6B62] dark:text-[#A7B8AE]">
+                                {enq.postArea} · {formatToLetTypeLabel(enq.postType, lang)}
                               </p>
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0">
@@ -2296,12 +2458,12 @@ export const FeedHomeView: React.FC = () => {
                                   {unread}
                                 </span>
                               )}
-                              <span className="rounded-md bg-[#EAF4EE] text-[#0B5D3B] px-2 py-0.5 text-[10px] font-bold">
+                              <span className="rounded-md bg-[#EAF4EE] dark:bg-[#0B3D2A] text-[#0B5D3B] dark:text-[#6EE7B7] px-2 py-0.5 text-[10px] font-bold whitespace-nowrap">
                                 {formatEnquiryStatusLabel(enq.status, lang)}
                               </span>
                             </div>
                           </div>
-                          <p className="mt-1.5 truncate text-xs text-[#5B6B62]">
+                          <p className="mt-1.5 truncate text-xs text-[#5B6B62] dark:text-[#A7B8AE]">
                             {enq.lastMessageText || enq.message}
                           </p>
                         </button>

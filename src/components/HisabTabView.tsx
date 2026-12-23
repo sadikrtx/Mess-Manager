@@ -5,6 +5,8 @@ import {
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
+  Clock,
+  CloudOff,
   FileText,
   History,
   Lock,
@@ -13,10 +15,12 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
+import { useOfflineSync } from '../contexts/OfflineSyncContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { useToast } from '../contexts/ToastContext';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { usePreviousMonthHisab } from '../hooks/usePreviousMonthHisab';
+import { formatOfflineSyncTime } from '../lib/offlineSyncEngine';
 import { formatTaka } from '../lib/bazarEngine';
 import {
   getMessMonthRange,
@@ -105,6 +109,7 @@ function getBalancePillStyle(status: MemberHisabRow['status']): string {
 export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => {
   const { user, profile } = useAuth();
   const { monthsByKey, planLeave } = useMess();
+  const { lastSyncedAtMs, recordServerSync } = useOfflineSync();
   const { lang, t, bi } = usePreferences();
   const { showToast } = useToast();
   const isOnline = useOnlineStatus();
@@ -184,6 +189,9 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
       mealSettings: mess.mealSettings,
       onData: (snap) => {
         setRawSnapshot(snap);
+        if (snap.ready && !snap.fromOfflineCache && isOnline) {
+          recordServerSync(snap.savedAtMs);
+        }
       },
       onError: () => {
         setLoadError(true);
@@ -193,7 +201,7 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
     return () => {
       unsubscribe();
     };
-  }, [mess.id, mess.mealSettings, monthRange]);
+  }, [mess.id, mess.mealSettings, monthRange, isOnline, recordServerSync]);
 
   const monthRecord = monthsByKey.get(monthRange.monthKey) ?? null;
   const isClosedMonth = Boolean(
@@ -537,7 +545,7 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
               type="button"
               onClick={() =>
                 navigate(
-                  `/app/comparison?mess=${encodeURIComponent(mess.id)}&month=${encodeURIComponent(monthRange.monthKey)}`
+                  `/app/compare?month=${encodeURIComponent(monthRange.monthKey)}`
                 )
               }
               className="min-h-[46px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/40 hover:bg-[#EAF4EE]/50 text-[#14201A] font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 whitespace-nowrap shadow-soft transition-colors cursor-pointer"
@@ -549,7 +557,7 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
               type="button"
               onClick={() =>
                 navigate(
-                  `/app/settle-up?mess=${encodeURIComponent(mess.id)}&month=${encodeURIComponent(monthRange.monthKey)}`
+                  `/app/settle?month=${encodeURIComponent(monthRange.monthKey)}`
                 )
               }
               className="min-h-[46px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] hover:border-[#F97316]/50 hover:bg-[#FFF7ED]/60 text-[#14201A] font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 whitespace-nowrap shadow-soft transition-colors cursor-pointer"
@@ -581,7 +589,38 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
         </div>
       )}
 
-      {loadError && !isClosedMonth && (
+      {/* Offline Read-Only Cache Banner */}
+      {(!isOnline || rawSnapshot?.fromOfflineCache) && !isClosedMonth && (
+        <div
+          role="status"
+          className="rounded-2xl bg-[#FFFBEB] dark:bg-[#3A280A] border border-[#D97706]/35 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-[#92400E] dark:text-[#FDE68A]"
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            <CloudOff className="w-4 h-4 shrink-0 mt-0.5 text-[#D97706]" />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full bg-[#D97706]/20 px-2.5 py-0.5 text-[11px] font-extrabold whitespace-nowrap">
+                  {t('offline.hisabBadge')}
+                </span>
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold opacity-90 tabular-nums whitespace-nowrap">
+                  <Clock className="w-3 h-3 shrink-0" />
+                  {t('offline.lastSynced', {
+                    time: formatOfflineSyncTime(
+                      rawSnapshot?.savedAtMs ?? lastSyncedAtMs,
+                      lang
+                    ),
+                  })}
+                </span>
+              </div>
+              <p className="mt-1 text-xs font-medium opacity-90 leading-relaxed">
+                {t('offline.hisabReadOnlyNote')}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {loadError && !isClosedMonth && isOnline && !rawSnapshot && (
         <div
           role="alert"
           className="rounded-2xl bg-[#FEF2F2] border border-[#DC2626]/25 px-4 py-3.5 text-sm font-medium text-[#DC2626] flex items-start gap-2.5"
@@ -599,73 +638,78 @@ export const HisabTabView: React.FC<HisabTabViewProps> = ({ mess, members }) => 
       {/* Desktop Wide Table (8 cols) + Sticky Summary Side Card (4 cols) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* 2. মিল রেট Hero Card — Distinct dark green #063D27 */}
-        <section className="lg:col-span-8 rounded-2xl bg-[#063D27] text-white p-5 sm:p-6 shadow-soft flex flex-col justify-between gap-4">
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-white/80">
-                {t('hisab.mealRate')}
-                {isCurrentMonth && (
-                  <span className="rounded-full bg-white/10 border border-white/20 px-2 py-0.5 text-[10px] font-bold text-white/90">
-                    {bi('আজ পর্যন্ত', 'Up to today')}
+        <section className="lg:col-span-8 rounded-2xl bg-[#063D27] text-white p-5 sm:p-6 shadow-soft flex flex-col gap-4">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-white/80">
+                  {t('hisab.mealRate')}
+                  {isCurrentMonth && (
+                    <span className="rounded-md bg-white/15 px-2 py-0.5 text-[10px] font-bold text-white/95 whitespace-nowrap">
+                      {bi('আজ পর্যন্ত', 'Up to today')}
+                    </span>
+                  )}
+                </span>
+                {isLoading && (
+                  <span className="text-xs text-white/70">{bi('হিসাব হচ্ছে…', 'Calculating…')}</span>
+                )}
+              </div>
+
+              <div className="mt-1.5 flex items-baseline gap-2">
+                {isLoading && !hisab ? (
+                  <span className="h-11 w-40 rounded-xl bg-white/15 animate-pulse" aria-hidden="true" />
+                ) : (
+                  <span className="text-4xl sm:text-5xl font-extrabold tracking-tight tabular-nums whitespace-nowrap">
+                    {heroRateDisplay}
                   </span>
                 )}
-              </span>
-              {isLoading && (
-                <span className="text-xs text-white/70">{bi('হিসাব হচ্ছে…', 'Calculating…')}</span>
-              )}
-            </div>
-
-            <div className="mt-1.5 flex items-baseline gap-2">
-              {isLoading && !hisab ? (
-                <span className="h-11 w-40 rounded-xl bg-white/15 animate-pulse" aria-hidden="true" />
-              ) : (
-                <span className="text-4xl sm:text-5xl font-extrabold tracking-tight tabular-nums">
-                  {heroRateDisplay}
-                </span>
-              )}
-              {showPerMealSuffix && (
-                <span className="text-base sm:text-lg font-semibold text-white/80">
-                  / {bi('মিল', 'meal')}
-                </span>
-              )}
-            </div>
-
-            {/* Honest notes for empty / zero states */}
-            {hisab && hisab.isEmptyMonth && (
-              <p className="mt-3 text-sm text-white/85 leading-relaxed">
-                {bi(
-                  'এই মাসে এখনো হিসাব শুরু হয়নি। বাজার আর জমা যোগ হলেই হিসাব দেখা যাবে।',
-                  'No entries this month yet. Add bazar and deposits to see Hisab.'
+                {showPerMealSuffix && (
+                  <span className="text-base sm:text-lg font-semibold text-white/80 whitespace-nowrap">
+                    / {bi('মিল', 'meal')}
+                  </span>
                 )}
-              </p>
-            )}
+              </div>
+            </div>
 
-            {hisab && hisab.hasNoMeals && (
-              <p className="mt-3 text-sm text-white/85 leading-relaxed">
-                {bi('এখনো মিল ধরা হয়নি।', 'No meals recorded yet.')}
-              </p>
-            )}
-
-            {hisab && hisab.hasNoBazar && (
-              <p className="mt-3 text-sm text-white/85 leading-relaxed">
-                {bi('এই মাসে এখনো বাজার যোগ করা হয়নি।', 'No bazar entries added this month yet.')}
-              </p>
+            {/* Formula & Split Lines (right zone on desktop) */}
+            {hisab && !hisab.isEmptyMonth ? (
+              <div className="md:max-w-[52%] pt-3.5 md:pt-0 md:pl-5 border-t md:border-t-0 md:border-l border-white/15 space-y-2 text-xs sm:text-sm tabular-nums">
+                <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+                  <div>
+                    <div className="text-[11px] text-white/70">{bi('মোট বাজার', 'Total bazar')}</div>
+                    <div className="font-bold text-white whitespace-nowrap">{formatTaka(hisab.totalBazar)}</div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-white/70">{bi('মোট মিল', 'Total meals')}</div>
+                    <div className="font-bold text-white whitespace-nowrap">{formatMealNumber(hisab.totalMeals)}</div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-white/70">{bi('ফান্ড থেকে', 'From fund')}</div>
+                    <div className="font-semibold text-white/95 whitespace-nowrap">{formatTaka(hisab.fundBazar)}</div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-white/70">{bi('নিজের পকেট', 'Own pocket')}</div>
+                    <div className="font-semibold text-[#FDBA74] whitespace-nowrap">{formatTaka(hisab.ownBazar)}</div>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              hisab && (
+                <div className="md:max-w-[48%] pt-3 md:pt-0 md:pl-5 border-t md:border-t-0 md:border-l border-white/15 text-sm text-white/85 leading-relaxed">
+                  {hisab.isEmptyMonth
+                    ? bi(
+                        'এই মাসে এখনো হিসাব শুরু হয়নি। বাজার আর জমা যোগ হলেই হিসাব দেখা যাবে।',
+                        'No entries this month yet. Add bazar and deposits to see Hisab.'
+                      )
+                    : hisab.hasNoMeals
+                      ? bi('এখনো মিল ধরা হয়নি।', 'No meals recorded yet.')
+                      : hisab.hasNoBazar
+                        ? bi('এই মাসে এখনো বাজার যোগ করা হয়নি।', 'No bazar entries added this month yet.')
+                        : null}
+                </div>
+              )
             )}
           </div>
-
-          {/* Formula & Split Lines */}
-          {hisab && !hisab.isEmptyMonth && (
-            <div className="pt-3.5 border-t border-white/15 space-y-1.5 text-xs sm:text-sm tabular-nums">
-              <div className="font-semibold text-white">
-                {bi('মোট বাজার', 'Total bazar')} {formatTaka(hisab.totalBazar)} ÷ {bi('মোট মিল', 'Total meals')}{' '}
-                {formatMealNumber(hisab.totalMeals)}
-              </div>
-              <div className="text-white/80">
-                {bi('ফান্ড থেকে বাজার', 'Fund bazar')} {formatTaka(hisab.fundBazar)} · {bi('নিজের পকেট থেকে', 'Own pocket')}{' '}
-                {formatTaka(hisab.ownBazar)}
-              </div>
-            </div>
-          )}
 
           {/* Amber Pending Warning Lines */}
           {pendingLines.length > 0 && (

@@ -31,7 +31,16 @@ export type OfflineEntryType =
   | 'shopping_toggle'
   | 'chat_send';
 
-export interface OfflineBazarCreateItem {
+export interface OfflineSyncMeta {
+  /** Number of failed sync attempts so far */
+  attempts?: number;
+  /** Last transient sync error message shown honestly to the user */
+  lastError?: string | null;
+  /** Per-item sync state for UI badges */
+  syncStatus?: 'pending' | 'failed';
+}
+
+export interface OfflineBazarCreateItem extends OfflineSyncMeta {
   id: string;
   kind: 'bazar_create';
   messId: string;
@@ -49,7 +58,7 @@ export interface OfflineBazarCreateItem {
   createdAtMs: number;
 }
 
-export interface OfflineDepositRequestCreateItem {
+export interface OfflineDepositRequestCreateItem extends OfflineSyncMeta {
   id: string;
   kind: 'deposit_request_create';
   messId: string;
@@ -65,7 +74,7 @@ export interface OfflineDepositRequestCreateItem {
   createdAtMs: number;
 }
 
-export interface OfflineMealUpsertItem {
+export interface OfflineMealUpsertItem extends OfflineSyncMeta {
   id: string; // deterministic: `{date}_{memberId}` or unique key
   kind: 'meal_upsert';
   messId: string;
@@ -82,7 +91,7 @@ export interface OfflineMealUpsertItem {
   createdAtMs: number;
 }
 
-export interface OfflineShoppingAddItem {
+export interface OfflineShoppingAddItem extends OfflineSyncMeta {
   id: string;
   kind: 'shopping_add';
   messId: string;
@@ -93,7 +102,7 @@ export interface OfflineShoppingAddItem {
   createdAtMs: number;
 }
 
-export interface OfflineShoppingToggleItem {
+export interface OfflineShoppingToggleItem extends OfflineSyncMeta {
   id: string;
   kind: 'shopping_toggle';
   messId: string;
@@ -104,7 +113,7 @@ export interface OfflineShoppingToggleItem {
   createdAtMs: number;
 }
 
-export interface OfflineChatSendItem {
+export interface OfflineChatSendItem extends OfflineSyncMeta {
   id: string;
   kind: 'chat_send';
   messId: string;
@@ -192,6 +201,109 @@ export function readOfflineOutbox(uid: string): OfflineOutboxItem[] {
   } catch {
     return [];
   }
+}
+
+function lastSyncedStorageKey(uid: string): string {
+  return `mm_last_synced_${uid}`;
+}
+
+export function readLastSyncedAt(uid: string): number | null {
+  if (!uid) return null;
+  try {
+    const raw = localStorage.getItem(lastSyncedStorageKey(uid));
+    if (!raw) return null;
+    const ms = Number(raw);
+    return Number.isFinite(ms) && ms > 0 ? ms : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeLastSyncedAt(uid: string, ms: number): void {
+  if (!uid || !Number.isFinite(ms) || ms <= 0) return;
+  try {
+    localStorage.setItem(lastSyncedStorageKey(uid), String(Math.floor(ms)));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function formatOfflineSyncTime(ms: number | null, lang: 'bn' | 'en'): string {
+  if (!ms || !Number.isFinite(ms) || ms <= 0) {
+    return lang === 'en' ? 'Not synced yet' : 'এখনো সিঙ্ক হয়নি';
+  }
+  try {
+    const locale = lang === 'en' ? 'en-GB' : 'bn-BD';
+    return new Intl.DateTimeFormat(locale, {
+      timeZone: 'Asia/Dhaka',
+      day: 'numeric',
+      month: 'short',
+      hour: 'numeric',
+      minute: '2-digit',
+    }).format(new Date(ms));
+  } catch {
+    return new Date(ms).toLocaleString();
+  }
+}
+
+export function describeOutboxItem(
+  item: OfflineOutboxItem,
+  lang: 'bn' | 'en'
+): { category: string; title: string; meta: string } {
+  const isEn = lang === 'en';
+  if (item.kind === 'bazar_create') {
+    return {
+      category: isEn ? 'Bazar' : 'বাজার',
+      title: `৳${roundTaka(item.amount)} — ${item.items}`,
+      meta: `${item.memberName} · ${item.date}`,
+    };
+  }
+  if (item.kind === 'deposit_request_create') {
+    return {
+      category: isEn ? 'Deposit' : 'জমা',
+      title: `৳${roundTaka(item.amount)} (${item.method})`,
+      meta: `${item.memberName} · ${item.date}`,
+    };
+  }
+  if (item.kind === 'meal_upsert') {
+    const parts: string[] = [];
+    if (item.breakfast) parts.push(isEn ? 'B' : 'সকাল');
+    if (item.lunch) parts.push(isEn ? 'L' : 'দুপুর');
+    if (item.dinner) parts.push(isEn ? 'D' : 'রাত');
+    const guestTotal =
+      item.guests.breakfast + item.guests.lunch + item.guests.dinner;
+    const label = parts.length > 0 ? parts.join(', ') : isEn ? 'All off' : 'সব বন্ধ';
+    return {
+      category: isEn ? 'Meal' : 'মিল',
+      title: `${label}${guestTotal > 0 ? ` (+${guestTotal} ${isEn ? 'guest' : 'গেস্ট'})` : ''}`,
+      meta: `${item.memberName} · ${item.date}`,
+    };
+  }
+  if (item.kind === 'chat_send') {
+    return {
+      category: isEn ? 'Chat' : 'চ্যাট',
+      title: item.text.slice(0, 80),
+      meta: item.messName || item.senderName,
+    };
+  }
+  if (item.kind === 'shopping_add') {
+    return {
+      category: isEn ? 'List' : 'ফর্দ',
+      title: item.text,
+      meta: item.quantityNote || item.addedByName,
+    };
+  }
+  return {
+    category: isEn ? 'List' : 'ফর্দ',
+    title: item.nextDone
+      ? isEn
+        ? 'Mark item purchased'
+        : 'ফর্দের আইটেম কেনা হয়েছে'
+      : isEn
+        ? 'Unmark item'
+        : 'ফর্দের আইটেম বাকি',
+    meta: item.actorName,
+  };
 }
 
 export function writeOfflineOutbox(uid: string, items: OfflineOutboxItem[]): void {
@@ -304,11 +416,32 @@ function summarizeOutboxItem(item: OfflineBazarCreateItem | OfflineDepositReques
  *   + auditLog so the closed snapshot is NEVER silently mutated.
  * - Uses pre-generated client IDs with setDoc so retries can NEVER create duplicates.
  */
-export async function flushOfflineOutbox(uid: string): Promise<SyncFlushResult> {
-  const items = readOfflineOutbox(uid);
-  if (items.length === 0) {
+export async function flushOfflineOutbox(
+  uid: string,
+  onlyItemId?: string
+): Promise<SyncFlushResult> {
+  const allItems = readOfflineOutbox(uid);
+  if (allItems.length === 0) {
     return { syncedCount: 0, flaggedCount: 0, rejectedMessages: [], remainingCount: 0 };
   }
+
+  // Enforce strict FIFO queue ordering by creation timestamp
+  const ordered = [...allItems].sort((a, b) => a.createdAtMs - b.createdAtMs);
+  const targets = onlyItemId
+    ? ordered.filter((x) => x.id === onlyItemId)
+    : ordered;
+  if (targets.length === 0) {
+    return {
+      syncedCount: 0,
+      flaggedCount: 0,
+      rejectedMessages: [],
+      remainingCount: allItems.length,
+    };
+  }
+  const untouched = onlyItemId
+    ? ordered.filter((x) => x.id !== onlyItemId)
+    : [];
+  const items = targets;
 
   let syncedCount = 0;
   let flaggedCount = 0;
@@ -419,7 +552,7 @@ export async function flushOfflineOutbox(uid: string): Promise<SyncFlushResult> 
               body: `${item.messName} · ${item.senderName}: ${snippet}`.slice(0, 380),
               link: {
                 tab: 'more',
-                route: `/app/chat?mess=${item.messId}&msg=${item.id}`,
+                route: `/app/chat?msg=${encodeURIComponent(item.id)}`,
                 entryId: item.id,
                 messId: item.messId,
               },
@@ -567,18 +700,34 @@ export async function flushOfflineOutbox(uid: string): Promise<SyncFlushResult> 
               : `অফলাইন এন্ট্রি (${item.kind}) অনুমতির কারণে sync হয়নি।`
         );
       } else {
-        // Network/transient error — keep in outbox for next retry
-        remaining.push(item);
+        // Network/transient error — keep in outbox with attempt count & honest message
+        const nextAttempts = (item.attempts ?? 0) + 1;
+        const message =
+          err instanceof Error && err.message
+            ? err.message.slice(0, 120)
+            : 'নেটওয়ার্ক সমস্যার কারণে sync হয়নি';
+        remaining.push({
+          ...item,
+          attempts: nextAttempts,
+          syncStatus: 'failed',
+          lastError: message,
+        });
       }
     }
   }
 
-  writeOfflineOutbox(uid, remaining);
+  const finalRemaining = [...untouched, ...remaining].sort(
+    (a, b) => a.createdAtMs - b.createdAtMs
+  );
+  writeOfflineOutbox(uid, finalRemaining);
+  if (syncedCount > 0 || flaggedCount > 0) {
+    writeLastSyncedAt(uid, Date.now());
+  }
   return {
     syncedCount,
     flaggedCount,
     rejectedMessages,
-    remainingCount: remaining.length,
+    remainingCount: finalRemaining.length,
   };
 }
 

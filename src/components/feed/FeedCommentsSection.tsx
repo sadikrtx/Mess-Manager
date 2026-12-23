@@ -225,184 +225,209 @@ export const FeedCommentsSection: React.FC<FeedCommentsSectionProps> = ({
     const isPostOwner = Boolean(currentUser && currentUser.uid === postOwnerUid);
     const canDelete = !comment.deleted && (isAuthor || isPostOwner);
     const isEditing = editingId === comment.id;
+    const initial = (comment.authorName || 'U').trim().slice(0, 1).toUpperCase();
 
     return (
       <div
         key={comment.id}
-        className={`rounded-xl border border-[#E3E9E4] p-3 ${
-          isReply ? 'bg-[#F7F8F5] ml-5 sm:ml-7' : 'bg-white'
-        }`}
+        className={`flex items-start gap-2 ${isReply ? 'pl-9 sm:pl-11' : ''}`}
       >
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="font-bold text-[#14201A]">{comment.authorName}</span>
-            {comment.authorRole === 'manager' && comment.authorMessName && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-[#EAF4EE] text-[#0B5D3B] px-1.5 py-0.5 text-[10px] font-bold">
-                <Building2 className="w-2.5 h-2.5" />
-                <span>
-                  {comment.authorMessName} • {bi('ম্যানেজার', 'Manager')}
-                </span>
-              </span>
-            )}
-            <span className="text-[11px] text-[#5B6B62] tabular-nums">
-              {formatRelTime(comment.createdAtMs, lang)}
-            </span>
-          </div>
+        <span
+          aria-hidden="true"
+          className={`rounded-full font-bold flex items-center justify-center shrink-0 mt-0.5 ${
+            isReply ? 'w-7 h-7 text-[11px]' : 'w-8 h-8 text-xs'
+          } ${
+            comment.authorRole === 'manager'
+              ? 'bg-[#0B5D3B] text-white'
+              : 'bg-[#EAF4EE] dark:bg-[#0B3D2A] text-[#0B5D3B] dark:text-[#6EE7B7]'
+          }`}
+        >
+          {initial}
+        </span>
 
-          {!comment.deleted && currentUser && (
-            <div className="flex items-center gap-1 shrink-0">
-              {isAuthor && !isEditing && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingId(comment.id);
-                    setEditText(comment.text);
-                    setErrorMsg(null);
-                  }}
-                  aria-label={bi('এডিট', 'Edit')}
-                  className="p-1 text-[#5B6B62] hover:text-[#0B5D3B] cursor-pointer"
-                >
-                  <Edit3 className="w-3.5 h-3.5" />
-                </button>
-              )}
-              {canDelete && (
-                <button
-                  type="button"
-                  onClick={() => setConfirmDeleteId(comment.id)}
-                  aria-label={bi('মুছুন', 'Delete')}
-                  className="p-1 text-[#5B6B62] hover:text-[#DC2626] cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              )}
-              {!isAuthor && (
-                <button
-                  type="button"
-                  onClick={() => onReportComment(comment)}
-                  aria-label={bi('রিপোর্ট', 'Report')}
-                  className="p-1 text-[#5B6B62] hover:text-[#DC2626] cursor-pointer"
-                >
-                  <Flag className="w-3.5 h-3.5" />
-                </button>
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="rounded-2xl bg-[#F2F5F3] dark:bg-[#1E2A23] px-3.5 py-2.5">
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs">
+              <span className="font-bold text-[#14201A] dark:text-[#EDF3EF]">
+                {comment.authorName}
+              </span>
+              {comment.authorRole === 'manager' && comment.authorMessName && (
+                <>
+                  <span aria-hidden="true" className="text-[#5B6B62] dark:text-[#A7B8AE]">·</span>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0B5D3B] dark:text-[#6EE7B7]">
+                    <Building2 className="w-3 h-3 shrink-0" />
+                    <span className="truncate max-w-[160px]">{comment.authorMessName}</span>
+                  </span>
+                </>
               )}
             </div>
-          )}
-        </div>
 
-        {comment.deleted ? (
-          <p className="mt-1.5 text-xs italic text-[#5B6B62]">
-            {bi('মন্তব্যটি মুছে ফেলা হয়েছে।', 'This comment was deleted.')}
-          </p>
-        ) : isEditing ? (
-          <div className="mt-2 space-y-2">
-            <textarea
-              rows={2}
-              maxLength={FEED_CONSTRAINTS.COMMENT_MAX}
-              value={editText}
-              onChange={(e) => setEditText(e.target.value)}
-              className="w-full rounded-xl border border-[#E3E9E4] bg-white px-3 py-2 text-sm text-[#14201A] focus:outline-none focus:border-[#0B5D3B]"
-            />
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleSaveEdit(comment.id)}
-                className="px-3 py-1.5 rounded-lg bg-[#0B5D3B] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-              >
-                {bi('সেভ', 'Save')}
-              </button>
+            {comment.deleted ? (
+              <p className="mt-1 text-xs italic text-[#5B6B62] dark:text-[#A7B8AE]">
+                {bi('মন্তব্যটি মুছে ফেলা হয়েছে।', 'This comment was deleted.')}
+              </p>
+            ) : isEditing ? (
+              <div className="mt-2 space-y-2">
+                <textarea
+                  rows={2}
+                  maxLength={FEED_CONSTRAINTS.COMMENT_MAX}
+                  value={editText}
+                  onChange={(e) => setEditText(e.target.value)}
+                  className="w-full rounded-2xl border border-[#E3E9E4] dark:border-[#2A3830] bg-white dark:bg-[#17211C] px-3 py-2 text-sm text-[#14201A] dark:text-[#EDF3EF] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]/30"
+                />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleSaveEdit(comment.id)}
+                    className="min-h-[38px] px-4 rounded-xl bg-[#0B5D3B] text-white text-xs font-bold whitespace-nowrap cursor-pointer disabled:opacity-50"
+                  >
+                    {bi('সেভ', 'Save')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingId(null);
+                      setEditText('');
+                    }}
+                    className="min-h-[38px] px-3.5 rounded-xl border border-[#E3E9E4] dark:border-[#2A3830] bg-white dark:bg-[#17211C] text-xs font-semibold text-[#5B6B62] dark:text-[#A7B8AE] whitespace-nowrap cursor-pointer"
+                  >
+                    {bi('বাতিল', 'Cancel')}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <p className="mt-1 text-[14px] leading-relaxed text-[#14201A] dark:text-[#EDF3EF] whitespace-pre-line break-words">
+                {comment.text}
+              </p>
+            )}
+          </div>
+
+          {/* Quiet Facebook-style inline action links under bubble */}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-2 text-xs">
+            <span className="text-[11px] font-medium text-[#5B6B62] dark:text-[#A7B8AE] tabular-nums">
+              {formatRelTime(comment.createdAtMs, lang)}
+            </span>
+
+            {!comment.deleted && !isReply && currentUser && (
               <button
                 type="button"
                 onClick={() => {
-                  setEditingId(null);
-                  setEditText('');
+                  setReplyTo(replyTo?.id === comment.id ? null : comment);
+                  setReplyText('');
+                  setErrorMsg(null);
                 }}
-                className="px-3 py-1.5 rounded-lg border border-[#E3E9E4] text-xs font-semibold text-[#5B6B62] cursor-pointer"
+                className="min-h-[32px] inline-flex items-center gap-1 font-bold text-[#5B6B62] dark:text-[#A7B8AE] hover:text-[#0B5D3B] dark:hover:text-[#6EE7B7] whitespace-nowrap cursor-pointer"
               >
-                {bi('বাতিল', 'Cancel')}
+                <CornerDownRight className="w-3 h-3" />
+                <span>{bi('উত্তর', 'Reply')}</span>
               </button>
-            </div>
-          </div>
-        ) : (
-          <p className="mt-1.5 text-sm text-[#14201A] whitespace-pre-line break-words">
-            {comment.text}
-          </p>
-        )}
+            )}
 
-        {confirmDeleteId === comment.id && (
-          <div className="mt-2 rounded-lg bg-[#FEF2F2] border border-[#DC2626]/20 px-3 py-2 flex items-center justify-between gap-2 text-xs">
-            <span className="font-semibold text-[#DC2626]">
-              {bi('মন্তব্যটি মুছে ফেলবেন?', 'Delete this comment?')}
-            </span>
-            <div className="flex items-center gap-1.5">
+            {!comment.deleted && currentUser && isAuthor && !isEditing && (
               <button
                 type="button"
-                disabled={busy}
-                onClick={() => void handleDelete(comment.id)}
-                className="px-2.5 py-1 rounded-md bg-[#DC2626] text-white font-bold cursor-pointer"
+                onClick={() => {
+                  setEditingId(comment.id);
+                  setEditText(comment.text);
+                  setErrorMsg(null);
+                }}
+                className="min-h-[32px] inline-flex items-center gap-1 font-semibold text-[#5B6B62] dark:text-[#A7B8AE] hover:text-[#0B5D3B] dark:hover:text-[#6EE7B7] whitespace-nowrap cursor-pointer"
               >
-                {bi('হ্যাঁ', 'Delete')}
+                <Edit3 className="w-3 h-3" />
+                <span>{bi('এডিট', 'Edit')}</span>
               </button>
+            )}
+
+            {canDelete && (
               <button
                 type="button"
-                onClick={() => setConfirmDeleteId(null)}
-                className="px-2.5 py-1 rounded-md bg-white border border-[#E3E9E4] text-[#14201A] font-semibold cursor-pointer"
+                onClick={() => setConfirmDeleteId(comment.id)}
+                className="min-h-[32px] inline-flex items-center gap-1 font-semibold text-[#5B6B62] dark:text-[#A7B8AE] hover:text-[#DC2626] dark:hover:text-[#F87171] whitespace-nowrap cursor-pointer"
               >
-                {bi('না', 'Cancel')}
+                <Trash2 className="w-3 h-3" />
+                <span>{bi('মুছুন', 'Delete')}</span>
               </button>
-            </div>
-          </div>
-        )}
+            )}
 
-        {!comment.deleted && !isReply && currentUser && (
-          <div className="mt-2">
-            <button
-              type="button"
-              onClick={() => {
-                setReplyTo(replyTo?.id === comment.id ? null : comment);
-                setReplyText('');
-                setErrorMsg(null);
+            {!comment.deleted && currentUser && !isAuthor && (
+              <button
+                type="button"
+                onClick={() => onReportComment(comment)}
+                className="min-h-[32px] inline-flex items-center gap-1 font-semibold text-[#5B6B62] dark:text-[#A7B8AE] hover:text-[#DC2626] dark:hover:text-[#F87171] whitespace-nowrap cursor-pointer"
+              >
+                <Flag className="w-3 h-3" />
+                <span>{bi('রিপোর্ট', 'Report')}</span>
+              </button>
+            )}
+          </div>
+
+          {confirmDeleteId === comment.id && (
+            <div className="rounded-xl bg-[#FEF2F2] dark:bg-red-950/30 border border-[#DC2626]/20 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-[#DC2626] dark:text-[#F87171]">
+                {bi('মন্তব্যটি মুছে ফেলবেন?', 'Delete this comment?')}
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleDelete(comment.id)}
+                  className="min-h-[34px] px-3 rounded-lg bg-[#DC2626] text-white font-bold whitespace-nowrap cursor-pointer"
+                >
+                  {bi('হ্যাঁ', 'Delete')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteId(null)}
+                  className="min-h-[34px] px-3 rounded-lg bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] text-[#14201A] dark:text-[#EDF3EF] font-semibold whitespace-nowrap cursor-pointer"
+                >
+                  {bi('না', 'Cancel')}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {replyTo?.id === comment.id && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleCreate(comment.id);
               }}
-              className="inline-flex items-center gap-1 text-xs font-bold text-[#0B5D3B] hover:underline cursor-pointer"
+              className="pt-1 flex items-center gap-2"
             >
-              <CornerDownRight className="w-3.5 h-3.5" />
-              <span>{bi('উত্তর দিন', 'Reply')}</span>
-            </button>
-          </div>
-        )}
-
-        {replyTo?.id === comment.id && (
-          <div className="mt-2.5 flex items-start gap-2">
-            <input
-              type="text"
-              value={replyText}
-              maxLength={FEED_CONSTRAINTS.COMMENT_MAX}
-              onChange={(e) => setReplyText(e.target.value)}
-              placeholder={bi(
-                `${comment.authorName}-কে উত্তর লিখুন...`,
-                `Reply to ${comment.authorName}...`
-              )}
-              className="flex-1 min-h-[40px] rounded-xl border border-[#E3E9E4] bg-[#F7F8F5] px-3 text-sm text-[#14201A] focus:outline-none focus:border-[#0B5D3B]"
-            />
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleCreate(comment.id)}
-              className="min-h-[40px] px-3 rounded-xl bg-[#0B5D3B] text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-            >
-              <Send className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
+              <input
+                type="text"
+                value={replyText}
+                maxLength={FEED_CONSTRAINTS.COMMENT_MAX}
+                onChange={(e) => setReplyText(e.target.value)}
+                placeholder={bi(
+                  `${comment.authorName}-কে উত্তর লিখুন...`,
+                  `Reply to ${comment.authorName}...`
+                )}
+                className="flex-1 min-h-[44px] rounded-full border border-[#E3E9E4] dark:border-[#2A3830] bg-white dark:bg-[#1E2A23] px-4 text-sm text-[#14201A] dark:text-[#EDF3EF] placeholder-[#5B6B62] dark:placeholder-[#7D9186] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]/30"
+              />
+              <button
+                type="submit"
+                disabled={busy || !replyText.trim()}
+                aria-label={bi('উত্তর পাঠান', 'Send reply')}
+                className="w-11 h-11 rounded-full bg-[#0B5D3B] hover:bg-[#063D27] text-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-45 transition-colors"
+              >
+                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+              </button>
+            </form>
+          )}
+        </div>
       </div>
     );
   };
 
+  const myInitial = (currentUser?.name || 'U').trim().slice(0, 1).toUpperCase();
+
   return (
     <section className="space-y-3">
       <div className="flex items-center justify-between">
-        <h4 className="text-sm font-bold text-[#14201A] inline-flex items-center gap-1.5 tabular-nums">
-          <MessageCircle className="w-4 h-4 text-[#0B5D3B]" />
+        <h4 className="text-xs font-bold text-[#5B6B62] dark:text-[#A7B8AE] inline-flex items-center gap-1.5 tabular-nums">
+          <MessageCircle className="w-3.5 h-3.5 text-[#0B5D3B] dark:text-[#6EE7B7]" />
           <span>
             {bi(`মন্তব্য ও আলোচনা (${visibleCount})`, `Comments (${visibleCount})`)}
           </span>
@@ -412,7 +437,7 @@ export const FeedCommentsSection: React.FC<FeedCommentsSectionProps> = ({
       {errorMsg && (
         <div
           role="alert"
-          className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-2.5 text-xs text-[#DC2626] flex items-start gap-2"
+          className="rounded-xl bg-[#FEF2F2] dark:bg-red-950/30 border border-[#DC2626]/20 p-2.5 text-xs text-[#DC2626] dark:text-[#F87171] flex items-start gap-2"
         >
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>{errorMsg}</span>
@@ -420,45 +445,60 @@ export const FeedCommentsSection: React.FC<FeedCommentsSectionProps> = ({
       )}
 
       {currentUser ? (
-        <div className="flex items-start gap-2">
-          <textarea
-            rows={2}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleCreate(null);
+          }}
+          className="flex items-center gap-2"
+        >
+          <span
+            aria-hidden="true"
+            className="w-8 h-8 rounded-full bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white font-bold text-xs flex items-center justify-center shrink-0"
+          >
+            {myInitial}
+          </span>
+          <input
+            type="text"
             value={newText}
             maxLength={FEED_CONSTRAINTS.COMMENT_MAX}
             onChange={(e) => setNewText(e.target.value)}
             placeholder={bi(
-              'প্রশ্ন বা মন্তব্য লিখুন (ফোন নম্বর দেবেন না)...',
+              'মন্তব্য লিখুন (ফোন নম্বর দেবেন না)...',
               'Write a comment (no phone numbers)...'
             )}
-            className="flex-1 rounded-xl border border-[#E3E9E4] bg-[#F7F8F5] px-3.5 py-2.5 text-sm text-[#14201A] focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
+            className="flex-1 min-h-[44px] rounded-full border border-[#E3E9E4] dark:border-[#2A3830] bg-white dark:bg-[#1E2A23] px-4 text-sm text-[#14201A] dark:text-[#EDF3EF] placeholder-[#5B6B62] dark:placeholder-[#7D9186] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]/30"
           />
           <button
-            type="button"
+            type="submit"
             disabled={busy || !newText.trim()}
-            onClick={() => void handleCreate(null)}
-            className="min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+            aria-label={bi('পাঠান', 'Post')}
+            className="w-11 h-11 rounded-full bg-[#0B5D3B] hover:bg-[#063D27] text-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-45 transition-colors"
           >
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-            <span>{bi('পাঠান', 'Post')}</span>
           </button>
-        </div>
+        </form>
       ) : (
-        <p className="text-xs text-[#5B6B62]">
+        <p className="text-xs text-[#5B6B62] dark:text-[#A7B8AE]">
           {bi('মন্তব্য করতে লগইন করুন।', 'Sign in to comment.')}
         </p>
       )}
 
       {loading ? (
-        <div className="space-y-2 animate-pulse">
-          <div className="h-16 rounded-xl bg-[#F1F5F2]" />
-          <div className="h-16 rounded-xl bg-[#F1F5F2]" />
+        <div className="space-y-2.5 animate-pulse">
+          {[0, 1].map((i) => (
+            <div key={i} className="flex items-start gap-2">
+              <div className="w-8 h-8 rounded-full bg-[#EAF4EE] dark:bg-[#0B3D2A] shrink-0" />
+              <div className="flex-1 h-14 rounded-2xl bg-[#F2F5F3] dark:bg-[#1E2A23]" />
+            </div>
+          ))}
         </div>
       ) : tree.length === 0 ? (
-        <p className="text-xs text-[#5B6B62] py-2">
+        <p className="text-xs text-[#5B6B62] dark:text-[#A7B8AE] py-1">
           {bi('এখনো কোনো মন্তব্য নেই। প্রথম মন্তব্য করুন!', 'No comments yet. Be the first!')}
         </p>
       ) : (
-        <div className="space-y-2.5">
+        <div className="space-y-3">
           {tree.map((node) => (
             <div key={node.id} className="space-y-2">
               {renderSingleComment(node, false)}

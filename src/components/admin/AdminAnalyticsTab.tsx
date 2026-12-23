@@ -588,8 +588,8 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
 
       {/* Primary Analytics Bento: Growth Chart + Seat Funnel */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        <div className="lg:col-span-7 flex">
-          <div className="w-full">
+        <div className="lg:col-span-7 flex flex-col">
+          <div className="flex-1 flex flex-col [&>section]:h-full">
             <DualGrowthChart
               bn={bn}
               buckets={computed.growth.buckets}
@@ -607,8 +607,8 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
             />
           </div>
         </div>
-        <div className="lg:col-span-5 flex">
-          <div className="w-full">
+        <div className="lg:col-span-5 flex flex-col">
+          <div className="flex-1 flex flex-col [&>section]:h-full">
             <SeatFunnelCard
               bn={bn}
               funnel={computed.funnel}

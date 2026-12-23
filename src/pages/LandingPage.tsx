@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { SeatListingCard } from '../components/SeatListingCard';
 import { SeatAlertSheet } from '../components/SeatAlertSheet';
-import { LegalSheet, type LegalDocKind } from '../components/LegalSheet';
+import { DevelopedByXadik } from '../components/DevelopedByXadik';
 import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
 import { usePreferences } from '../contexts/PreferencesContext';
@@ -61,7 +61,6 @@ export const LandingPage: React.FC = () => {
     POPULAR_PUBLIC_AREAS[0]?.slug ?? 'gazipur-chowrasta'
   );
   const [showAlertSheet, setShowAlertSheet] = useState(false);
-  const [legalDoc, setLegalDoc] = useState<LegalDocKind | null>(null);
   const bnRef = useRef(bn);
   bnRef.current = bn;
 
@@ -279,7 +278,8 @@ export const LandingPage: React.FC = () => {
           <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-[#F97316]/15 blur-3xl" />
           <div className="pointer-events-none absolute -bottom-20 left-10 h-56 w-56 rounded-full bg-emerald-300/10 blur-3xl" />
 
-          <div className="relative max-w-2xl space-y-5">
+          <div className="relative lg:grid lg:grid-cols-12 lg:gap-8 lg:items-center space-y-6 lg:space-y-0">
+            <div className="lg:col-span-7 space-y-5">
             <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-emerald-100">
               <ShieldCheck className="h-4 w-4 text-[#F97316]" />
               <span>
@@ -364,6 +364,63 @@ export const LandingPage: React.FC = () => {
                   </Link>
                 );
               })}
+            </div>
+            </div>
+
+            <div className="hidden lg:flex lg:col-span-5 flex-col gap-3 rounded-2xl bg-white/10 border border-white/15 p-5 backdrop-blur-sm">
+              <div className="grid grid-cols-3 gap-2.5 text-center">
+                <div className="rounded-xl bg-white/10 border border-white/10 px-2.5 py-3">
+                  <div className="text-2xl font-extrabold text-white tabular-nums">
+                    {loading ? '—' : sections.totalVacantSeats}
+                  </div>
+                  <div className="mt-0.5 text-[11px] font-medium text-emerald-100/90 leading-snug">
+                    {bn ? 'খালি সিট' : 'Open seats'}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-white/10 border border-white/10 px-2.5 py-3">
+                  <div className="text-2xl font-extrabold text-white tabular-nums">
+                    {loading ? '—' : sections.totalPublishedPosts}
+                  </div>
+                  <div className="mt-0.5 text-[11px] font-medium text-emerald-100/90 leading-snug">
+                    {bn ? 'প্রকাশিত পোস্ট' : 'Listings'}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-white/10 border border-white/10 px-2.5 py-3">
+                  <div className="text-2xl font-extrabold text-white tabular-nums">
+                    {loading ? '—' : Object.values(areaCounts).filter((c) => c > 0).length}
+                  </div>
+                  <div className="mt-0.5 text-[11px] font-medium text-emerald-100/90 leading-snug">
+                    {bn ? 'সক্রিয় এলাকা' : 'Areas'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2.5 pt-1 text-xs text-emerald-50/95">
+                <div className="flex items-start gap-2.5 rounded-xl bg-white/8 px-3 py-2.5">
+                  <ShieldCheck className="h-4 w-4 shrink-0 text-[#F97316] mt-0.5" />
+                  <span className="leading-snug">
+                    {bn
+                      ? 'অনুমোদনের আগে ফোন নম্বর ও পূর্ণ ঠিকানা গোপন থাকে।'
+                      : 'Phone number and exact address stay hidden until approved.'}
+                  </span>
+                </div>
+                <div className="flex items-start gap-2.5 rounded-xl bg-white/8 px-3 py-2.5">
+                  <Building2 className="h-4 w-4 shrink-0 text-emerald-300 mt-0.5" />
+                  <span className="leading-snug">
+                    {bn
+                      ? 'মেসের মিল, বাজার ও হিসাব এক অ্যাপেই — সম্পূর্ণ ফ্রি।'
+                      : 'Meals, bazar, and monthly accounts in one free app.'}
+                  </span>
+                </div>
+              </div>
+
+              <Link
+                to="/find-seat"
+                className="mt-1 inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-white text-[#063D27] hover:bg-emerald-50 font-bold text-xs transition whitespace-nowrap"
+              >
+                <span>{bn ? 'সব খালি সিট দেখুন' : 'Browse all vacant seats'}</span>
+                <ArrowRight className="h-4 w-4" />
+              </Link>
             </div>
           </div>
         </section>
@@ -651,25 +708,18 @@ export const LandingPage: React.FC = () => {
             <Link to="/find-seat" className="hover:text-[#0B5D3B]">
               {bn ? 'সব পোস্ট দেখুন' : 'View all posts'}
             </Link>
-            <button
-              type="button"
-              onClick={() => setLegalDoc('privacy')}
-              className="hover:text-[#0B5D3B] cursor-pointer"
-            >
+            <Link to="/privacy" className="hover:text-[#0B5D3B] whitespace-nowrap">
               {bn ? 'গোপনীয়তা নীতি' : 'Privacy Policy'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setLegalDoc('terms')}
-              className="hover:text-[#0B5D3B] cursor-pointer"
-            >
+            </Link>
+            <Link to="/terms" className="hover:text-[#0B5D3B] whitespace-nowrap">
               {bn ? 'শর্তাবলী' : 'Terms'}
-            </button>
+            </Link>
             <Link to={user ? '/app' : '/login'} className="hover:text-[#0B5D3B]">
               {user ? (bn ? 'আমার মেস' : 'My Mess') : bn ? 'লগইন' : 'Log in'}
             </Link>
           </div>
         </div>
+        <DevelopedByXadik className="border-t border-[#E3E9E4]/70 dark:border-[#24372D]/70 py-3" />
       </footer>
 
       {showAlertSheet && user && (
@@ -678,13 +728,6 @@ export const LandingPage: React.FC = () => {
           lang={lang}
           defaultArea={selectedAreaEntry.nameBn}
           onClose={() => setShowAlertSheet(false)}
-        />
-      )}
-      {legalDoc && (
-        <LegalSheet
-          kind={legalDoc}
-          lang={lang}
-          onClose={() => setLegalDoc(null)}
         />
       )}
     </div>

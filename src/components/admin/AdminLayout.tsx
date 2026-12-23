@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { AdminAccountModal } from './AdminAccountModal';
+import { DevelopedByXadik } from '../DevelopedByXadik';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { bi, UI_PHRASE_EN_MAP } from '../../lib/i18n';
@@ -231,6 +232,19 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     };
   }, [uid, onIdleTimeout]);
 
+  // Close mobile drawer or More sheet with Escape key
+  useEffect(() => {
+    if (!drawerOpen && !moreOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDrawerOpen(false);
+        setMoreOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [drawerOpen, moreOpen]);
+
   const currentItem =
     visibleItems.find((item) => item.id === activeTab) ?? visibleItems[0];
 
@@ -243,8 +257,8 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] dark:bg-[#0D1612] text-[#14201A] dark:text-[#ECF3EE] flex flex-col lg:flex-row">
       {/* Desktop Left Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col w-64 shrink-0 bg-[#063D27] text-white sticky top-[var(--env-bar-height)] h-[calc(100dvh-var(--env-bar-height))] border-r border-white/10">
-        <div className="p-5 border-b border-white/10 space-y-3">
+      <aside className="hidden lg:flex lg:flex-col w-64 shrink-0 bg-[#063D27] text-white sticky top-[var(--env-bar-height)] h-[calc(100dvh-var(--env-bar-height))] border-r border-white/10 overflow-hidden">
+        <div className="p-5 border-b border-white/10 space-y-3 shrink-0">
           <div className="flex items-center gap-2.5">
             <span className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
               <ShieldCheck className="w-5 h-5 text-[#F97316]" />
@@ -271,7 +285,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
         <nav
           aria-label={t('admin.portal')}
-          className="flex-1 p-3 space-y-1 overflow-y-auto"
+          className="flex-1 min-h-0 p-3 space-y-1 overflow-y-auto overscroll-contain"
         >
           {visibleItems.map(({ id, label, icon: Icon }) => {
             const active = activeTab === id;
@@ -281,7 +295,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                 type="button"
                 onClick={() => handleNavClick(id)}
                 aria-current={active ? 'page' : undefined}
-                className={`w-full min-h-[44px] px-3.5 rounded-xl flex items-center gap-3 text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`w-full min-h-[42px] px-3.5 rounded-xl flex items-center gap-3 text-sm font-semibold cursor-pointer whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FDBA74] ${
                   active
                     ? 'bg-white text-[#063D27] shadow-sm'
                     : 'text-white/80 hover:bg-white/10 hover:text-white'
@@ -294,7 +308,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           })}
         </nav>
 
-        <div className="p-3 border-t border-white/10 space-y-1.5">
+        <div className="p-3 border-t border-white/10 space-y-1.5 shrink-0">
           <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
@@ -470,8 +484,8 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       )}
 
       {/* Main Content Area */}
-      <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-5 sm:py-6 pb-[calc(5.75rem+env(safe-area-inset-bottom))] lg:pb-10">
-        <div className="max-w-7xl mx-auto min-w-0 space-y-5">
+      <main className="flex-1 min-w-0 flex flex-col px-4 sm:px-6 lg:px-8 pt-5 sm:pt-6 pb-[calc(4.75rem+env(safe-area-inset-bottom))] lg:pb-4">
+        <div className="max-w-7xl mx-auto w-full flex-1 min-w-0 space-y-5">
           {!isOnline && (
             <div
               role="alert"
@@ -493,6 +507,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             {children}
           </div>
         </div>
+        <DevelopedByXadik className="mt-4 py-2 px-0" />
       </main>
 
       {/* Mobile Bottom Navigation (4 primary + More sheet trigger) */}

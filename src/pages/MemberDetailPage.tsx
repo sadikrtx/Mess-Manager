@@ -76,6 +76,7 @@ import {
   subscribeMemberExitSettlements,
   undoMemberExitSettlement,
 } from '../lib/exitSettlementService';
+import { getMemberSlug, resolveMemberBySlugOrId } from '../lib/cleanUrl';
 
 export const MemberDetailPage: React.FC = () => {
   const { memberId } = useParams<{ memberId: string }>();
@@ -99,9 +100,18 @@ export const MemberDetailPage: React.FC = () => {
   const todayYMD = getTodayDhakaYMD();
 
   const member = useMemo(
-    () => members.find((m) => m.id === memberId) ?? null,
+    () => resolveMemberBySlugOrId(memberId, members),
     [members, memberId]
   );
+
+  // Never keep raw Firebase UID visible in the address bar — rewrite to clean short slug.
+  useEffect(() => {
+    if (!member || membersLoading || members.length === 0) return;
+    const cleanSlug = getMemberSlug(member, members);
+    if (cleanSlug && memberId !== cleanSlug) {
+      navigate(`/app/members/${cleanSlug}`, { replace: true });
+    }
+  }, [member, memberId, members, membersLoading, navigate]);
 
   const [imgErr, setImgErr] = useState(false);
   const [planSheetOpen, setPlanSheetOpen] = useState(false);
@@ -238,7 +248,7 @@ export const MemberDetailPage: React.FC = () => {
   if (!authReady || messesLoading || (membersLoading && !member)) {
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
-        <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
+        <header className="lg:hidden sticky top-[var(--env-bar-height)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
           <div className="h-6 w-32 rounded-lg bg-[#EAF4EE] animate-pulse" />
         </header>
         <main className="max-w-[1280px] w-full mx-auto px-4 py-6 space-y-4 animate-pulse">
@@ -257,7 +267,7 @@ export const MemberDetailPage: React.FC = () => {
     return <Navigate to="/app" replace />;
   }
 
-  const messQuery = `?mess=${selectedMess.id}`;
+  const messQuery = '';
 
   if (!member) {
     return (
@@ -798,9 +808,9 @@ export const MemberDetailPage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
       {/* Top Sticky Header */}
-      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4]">
-        <div className="max-w-[1280px] mx-auto h-full px-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+      <header className="sticky top-[var(--env-bar-height)] lg:static z-30 h-16 lg:h-auto bg-white lg:bg-transparent border-b lg:border-b-0 border-[#E3E9E4]">
+        <div className="max-w-[1280px] mx-auto h-full px-4 sm:px-6 xl:px-8 lg:pt-4 flex items-center justify-between lg:justify-end gap-3">
+          <div className="flex lg:hidden items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => navigate(`/app/members${messQuery}`)}
@@ -820,7 +830,7 @@ export const MemberDetailPage: React.FC = () => {
               onClick={handleStartEdit}
               disabled={!isOnline}
               title={!isOnline ? t('common.offlineDisabled') : undefined}
-              className="min-h-[42px] px-3.5 rounded-xl bg-[#EAF4EE] hover:bg-[#D9ECE1] text-[#0B5D3B] text-sm font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0 disabled:opacity-50 cursor-pointer"
+              className="min-h-[42px] px-3.5 rounded-xl bg-[#EAF4EE] hover:bg-[#D9ECE1] text-[#0B5D3B] text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors shrink-0 disabled:opacity-50 cursor-pointer"
             >
               <Pencil className="w-4 h-4" />
               <span>{bi('তথ্য বদলান', 'Edit')}</span>
@@ -831,7 +841,7 @@ export const MemberDetailPage: React.FC = () => {
 
       <OfflineBanner />
 
-      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 py-6 space-y-5">
+      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 xl:px-8 py-6 space-y-5">
         {/* Profile Header Card */}
         <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-6 flex items-center gap-4">
           {member.photoURL && !imgErr ? (

@@ -304,7 +304,7 @@ export const InventoryPage: React.FC = () => {
   if (!authReady || messesLoading) {
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
-        <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
+        <header className="lg:hidden sticky top-[var(--env-bar-height)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
           <div className="h-6 w-40 rounded-lg bg-[#EAF4EE] animate-pulse" />
         </header>
       </div>
@@ -323,7 +323,7 @@ export const InventoryPage: React.FC = () => {
   const isActiveManager = selectedMess.myRole === 'manager' && isActiveMember;
   const isActiveHelper = selectedMess.myIsHelper && isActiveMember;
   const canManageStock = isActiveManager || isActiveHelper;
-  const messQuery = `?mess=${selectedMess.id}`;
+  const messQuery = '';
   const backTarget =
     (location.state as { backTo?: string } | null)?.backTo ?? `/app/more${messQuery}`;
 
@@ -730,41 +730,43 @@ export const InventoryPage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
       {/* Sticky Header */}
-      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 sm:px-6 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={() => navigate(backTarget)}
-            aria-label={t('common.back')}
-            className="w-11 h-11 rounded-xl border border-[#E3E9E4] hover:bg-[#EAF4EE] text-[#14201A] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
-          <div className="min-w-0">
-            <h1 className="text-base sm:text-lg font-extrabold text-[#14201A] truncate">
-              {bi('রান্নাঘরের মজুদ ও তালিকা', 'Kitchen Stock & List')}
-            </h1>
-            <p className="text-xs font-medium text-[#5B6B62] truncate">
-              {selectedMess.name}
-            </p>
+      <header className="sticky top-[var(--env-bar-height)] lg:static z-30 h-16 lg:h-auto bg-white lg:bg-transparent border-b lg:border-b-0 border-[#E3E9E4]">
+        <div className="max-w-[1280px] w-full h-full mx-auto px-4 sm:px-6 xl:px-8 lg:pt-4 flex items-center justify-between lg:justify-end gap-2">
+          <div className="flex lg:hidden items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => navigate(backTarget)}
+              aria-label={t('common.back')}
+              className="w-11 h-11 rounded-xl border border-[#E3E9E4] hover:bg-[#EAF4EE] text-[#14201A] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-base sm:text-lg font-extrabold text-[#14201A] truncate">
+                {bi('রান্নাঘরের মজুদ ও তালিকা', 'Kitchen Stock & List')}
+              </h1>
+              <p className="text-xs font-medium text-[#5B6B62] truncate">
+                {selectedMess.name}
+              </p>
+            </div>
           </div>
-        </div>
 
-        {canManageStock && activeTab === 'stock' && (
-          <button
-            type="button"
-            onClick={openAddItemModal}
-            className="min-h-[44px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{bi('নতুন', 'Add')}</span>
-          </button>
-        )}
+          {canManageStock && activeTab === 'stock' && (
+            <button
+              type="button"
+              onClick={openAddItemModal}
+              className="min-h-[44px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{bi('নতুন', 'Add')}</span>
+            </button>
+          )}
+        </div>
       </header>
 
       <OfflineBanner />
 
-      <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6 py-5 space-y-4">
+      <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6 xl:px-8 py-5 space-y-4">
         {/* Segmented Switcher */}
         <div
           role="tablist"

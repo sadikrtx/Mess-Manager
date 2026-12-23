@@ -360,32 +360,32 @@ export const UserPerformanceReportCard: React.FC<UserPerformanceReportCardProps>
             </div>
           </div>
 
-          {/* 2-Column Stat Tiles (mobile-first, cards only) */}
-          <div className="grid grid-cols-2 gap-2.5 tabular-nums">
-            <div className="rounded-2xl bg-[#F7F8F5] dark:bg-[#0E1813] border border-[#E3E9E4] dark:border-[#24372D] p-3.5 space-y-1">
+          {/* 2-Column Stat Tiles (mobile-first, balanced interiors) */}
+          <div className="grid grid-cols-2 gap-2.5 tabular-nums items-stretch">
+            <div className="rounded-2xl bg-[#F7F8F5] dark:bg-[#0E1813] border border-[#E3E9E4] dark:border-[#24372D] p-3.5 flex flex-col justify-between gap-1.5 min-w-0">
               <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#5B6B62] dark:text-[#9CB0A5]">
-                <Wallet className="w-3.5 h-3.5 text-[#0B5D3B] dark:text-[#6EE7B7]" />
-                <span>{bi('টাকা দেওয়া', 'Payments')}</span>
+                <Wallet className="w-3.5 h-3.5 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0" />
+                <span className="truncate">{bi('টাকা দেওয়া', 'Payments')}</span>
               </div>
-              <div className="text-lg font-extrabold text-[#0B5D3B] dark:text-[#6EE7B7]">
+              <div className="text-xl font-extrabold leading-none text-[#0B5D3B] dark:text-[#6EE7B7] whitespace-nowrap">
                 {report.depositOnTimePct !== null ? `${report.depositOnTimePct}%` : '—'}
               </div>
-              <div className="text-[10px] text-[#5B6B62] dark:text-[#9CB0A5]">
+              <div className="text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] leading-snug">
                 {report.outstandingDueTotal > 0
                   ? bi(`বকেয়া: ${formatTaka(report.outstandingDueTotal)}`, `Due: ${formatTaka(report.outstandingDueTotal)}`)
                   : bi('কোনো বকেয়া নেই', 'Zero exit due')}
               </div>
             </div>
 
-            <div className="rounded-2xl bg-[#F7F8F5] dark:bg-[#0E1813] border border-[#E3E9E4] dark:border-[#24372D] p-3.5 space-y-1">
+            <div className="rounded-2xl bg-[#F7F8F5] dark:bg-[#0E1813] border border-[#E3E9E4] dark:border-[#24372D] p-3.5 flex flex-col justify-between gap-1.5 min-w-0">
               <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#5B6B62] dark:text-[#9CB0A5]">
-                <ShoppingBasket className="w-3.5 h-3.5 text-[#F97316]" />
-                <span>{bi('বাজার', 'Bazar')}</span>
+                <ShoppingBasket className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                <span className="truncate">{bi('বাজার', 'Bazar')}</span>
               </div>
-              <div className="text-lg font-extrabold text-[#14201A] dark:text-[#F0F5F2]">
+              <div className="text-xl font-extrabold leading-none text-[#14201A] dark:text-[#F0F5F2] whitespace-nowrap">
                 {report.bazarEntriesCount}
               </div>
-              <div className="text-[10px] text-[#5B6B62] dark:text-[#9CB0A5]">
+              <div className="text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] leading-snug">
                 {extra?.bazarAccuracyPct != null
                   ? bi(
                       `সঠিকতা ${extra.bazarAccuracyPct}% · মিস ${extra.bazarMissedCount}`,
@@ -395,18 +395,18 @@ export const UserPerformanceReportCard: React.FC<UserPerformanceReportCardProps>
               </div>
             </div>
 
-            <div className="rounded-2xl bg-[#F7F8F5] dark:bg-[#0E1813] border border-[#E3E9E4] dark:border-[#24372D] p-3.5 space-y-1">
+            <div className="rounded-2xl bg-[#F7F8F5] dark:bg-[#0E1813] border border-[#E3E9E4] dark:border-[#24372D] p-3.5 flex flex-col justify-between gap-1.5 min-w-0">
               <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#5B6B62] dark:text-[#9CB0A5]">
-                <Utensils className="w-3.5 h-3.5 text-[#0B5D3B] dark:text-[#6EE7B7]" />
-                <span>{bi('মিল', 'Meals')}</span>
+                <Utensils className="w-3.5 h-3.5 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0" />
+                <span className="truncate">{bi('মিল', 'Meals')}</span>
               </div>
-              <div className="text-lg font-extrabold text-[#14201A] dark:text-[#F0F5F2]">
+              <div className="text-xl font-extrabold leading-none text-[#14201A] dark:text-[#F0F5F2] whitespace-nowrap">
                 {extra?.avgMealsPerMonth != null ? `${extra.avgMealsPerMonth}` : '—'}
                 <span className="text-[11px] font-semibold text-[#5B6B62] dark:text-[#9CB0A5] ml-1">
                   /{bi('মাস', 'mo')}
                 </span>
               </div>
-              <div className="text-[10px] text-[#5B6B62] dark:text-[#9CB0A5]">
+              <div className="text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] leading-snug">
                 {bi(
                   `গেস্ট ${extra?.guestMealsHosted ?? 0} · ছুটি ${extra?.leavesCount ?? 0}`,
                   `Guest ${extra?.guestMealsHosted ?? 0} · Leave ${extra?.leavesCount ?? 0}`
@@ -414,15 +414,15 @@ export const UserPerformanceReportCard: React.FC<UserPerformanceReportCardProps>
               </div>
             </div>
 
-            <div className="rounded-2xl bg-[#F7F8F5] dark:bg-[#0E1813] border border-[#E3E9E4] dark:border-[#24372D] p-3.5 space-y-1">
+            <div className="rounded-2xl bg-[#F7F8F5] dark:bg-[#0E1813] border border-[#E3E9E4] dark:border-[#24372D] p-3.5 flex flex-col justify-between gap-1.5 min-w-0">
               <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#5B6B62] dark:text-[#9CB0A5]">
-                <CalendarClock className="w-3.5 h-3.5 text-[#F97316]" />
-                <span>{bi('ডিউটি', 'Duty')}</span>
+                <CalendarClock className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                <span className="truncate">{bi('ডিউটি', 'Duty')}</span>
               </div>
-              <div className="text-lg font-extrabold text-[#14201A] dark:text-[#F0F5F2]">
+              <div className="text-xl font-extrabold leading-none text-[#14201A] dark:text-[#F0F5F2] whitespace-nowrap">
                 {report.dutyReliabilityPct !== null ? `${report.dutyReliabilityPct}%` : '—'}
               </div>
-              <div className="text-[10px] text-[#5B6B62] dark:text-[#9CB0A5]">
+              <div className="text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] leading-snug">
                 {bi(
                   `সম্পন্ন ${report.dutyCompletedCount}/${report.dutyAssignedCount}`,
                   `Done ${report.dutyCompletedCount}/${report.dutyAssignedCount}`

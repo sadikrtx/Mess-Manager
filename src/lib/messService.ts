@@ -251,7 +251,11 @@ async function generateUniqueCodeInCollection(
       return candidate;
     }
   }
-  throw new Error(`Could not generate a unique code for ${collectionName}.`);
+  throw new Error(
+    collectionName === 'invites'
+      ? 'অনন্য আমন্ত্রণ কোড তৈরি করা যায়নি। আবার চেষ্টা করুন।'
+      : 'অনন্য দাবির কোড তৈরি করা যায়নি। আবার চেষ্টা করুন।'
+  );
 }
 
 function sanitizePhotoURL(rawUrl?: string | null): string | undefined {
@@ -1467,7 +1471,7 @@ export async function markMemberLeft(params: {
   leaveDate: string;
 }): Promise<void> {
   if (params.member.role === 'manager') {
-    throw new Error('Manager cannot be marked as left.');
+    throw new Error('ম্যানেজারকে বিদায়ী সদস্য হিসেবে চিহ্নিত করা যাবে না।');
   }
   const cleanLeaveDate = isValidYMD(params.leaveDate)
     ? params.leaveDate
@@ -1820,7 +1824,7 @@ export async function createOrRegenerateClaimCode(params: {
   member: MessMember;
 }): Promise<ClaimCodePreview> {
   if (!params.member.isOffline || params.member.uid !== null) {
-    throw new Error('Claim codes can only be created for offline members.');
+    throw new Error('শুধুমাত্র অফলাইন সদস্যের জন্য দাবির কোড তৈরি করা যাবে।');
   }
 
   const oldCode = params.member.activeClaimCode;

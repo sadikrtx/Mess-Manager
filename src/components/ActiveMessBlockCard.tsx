@@ -58,7 +58,7 @@ export const ActiveMessBlockCard: React.FC<ActiveMessBlockCardProps> = ({
       onGoToCurrent();
       return;
     }
-    navigate(`/app?mess=${encodeURIComponent(activeMess.id)}`, { replace: true });
+    navigate('/app', { replace: true });
   };
 
   const handleStartLeave = () => {
@@ -67,17 +67,15 @@ export const ActiveMessBlockCard: React.FC<ActiveMessBlockCardProps> = ({
       return;
     }
     if (isManager) {
-      navigate(`/app/polls?mess=${encodeURIComponent(activeMess.id)}&tab=election`);
+      navigate('/app/polls?tab=election');
       return;
     }
     const targetMemberId = myMemberId || user?.uid;
     if (targetMemberId) {
-      navigate(
-        `/app/members/${encodeURIComponent(targetMemberId)}?mess=${encodeURIComponent(activeMess.id)}`
-      );
+      navigate(`/app/members/${encodeURIComponent(targetMemberId)}`);
       return;
     }
-    navigate(`/app/my?mess=${encodeURIComponent(activeMess.id)}`);
+    navigate('/app/my');
   };
 
   return (

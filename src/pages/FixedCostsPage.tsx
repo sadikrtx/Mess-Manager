@@ -150,7 +150,7 @@ export const FixedCostsPage: React.FC = () => {
   if (!authReady || messesLoading) {
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
-        <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
+        <header className="lg:hidden sticky top-[var(--env-bar-height)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
           <div className="h-6 w-32 rounded-lg bg-[#EAF4EE] animate-pulse" />
         </header>
       </div>
@@ -167,7 +167,7 @@ export const FixedCostsPage: React.FC = () => {
 
   const isActiveManager =
     selectedMess.myRole === 'manager' && selectedMess.myStatus === 'active';
-  const messQuery = `?mess=${selectedMess.id}`;
+  const messQuery = '';
   const isCurrentMonth = monthRange.monthKey === currentMonthRange.monthKey;
   const closedMonthRecord = (() => {
     const rec = monthsByKey.get(monthRange.monthKey);
@@ -239,7 +239,7 @@ export const FixedCostsPage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
       {/* Top Sticky Header */}
-      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4]">
+      <header className="lg:hidden sticky top-[var(--env-bar-height)] z-30 h-16 bg-white border-b border-[#E3E9E4]">
         <div className="max-w-[1280px] mx-auto h-full px-4 flex items-center gap-3">
           <button
             type="button"
@@ -261,7 +261,7 @@ export const FixedCostsPage: React.FC = () => {
       </header>
       <OfflineBanner />
 
-      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 py-5 pb-12 space-y-5">
+      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 xl:px-8 py-5 pb-12 space-y-5">
         {/* 1. Month Header Bar */}
         <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft px-3 py-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1 min-w-0">

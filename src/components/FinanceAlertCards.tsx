@@ -273,49 +273,37 @@ export const BudgetForecastCard: React.FC<{
         )}
       </p>
       {!compact && (
-        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs sm:text-sm tabular-nums">
-          <div className="flex justify-between gap-2">
-            <dt className="text-[#5B6B62] font-medium">
-              {bi('দিন গেছে', 'Days passed')}
+        <dl className="mt-3 grid grid-cols-2 gap-2 text-xs tabular-nums">
+          <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0E1813] border border-[#E3E9E4] dark:border-[#24372D] px-3 py-2">
+            <dt className="text-[#5B6B62] dark:text-[#9CB0A5] font-medium whitespace-nowrap truncate">
+              {bi('দিন গেছে / বাকি', 'Passed / left')}
             </dt>
-            <dd className="font-bold text-[#14201A]">{forecast.elapsedDays}</dd>
+            <dd className="mt-0.5 text-sm font-bold text-[#14201A] dark:text-[#F0F5F2] whitespace-nowrap">
+              {forecast.elapsedDays} / {forecast.remainingDays}
+            </dd>
           </div>
-          <div className="flex justify-between gap-2">
-            <dt className="text-[#5B6B62] font-medium">
-              {bi('বাকি দিন', 'Days left')}
-            </dt>
-            <dd className="font-bold text-[#14201A]">{forecast.remainingDays}</dd>
-          </div>
-          <div className="flex justify-between gap-2">
-            <dt className="text-[#5B6B62] font-medium">
+          <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0E1813] border border-[#E3E9E4] dark:border-[#24372D] px-3 py-2">
+            <dt className="text-[#5B6B62] dark:text-[#9CB0A5] font-medium whitespace-nowrap truncate">
               {bi('এখন পর্যন্ত বাজার', 'Bazar so far')}
             </dt>
-            <dd className="font-bold text-[#14201A]">
+            <dd className="mt-0.5 text-sm font-bold text-[#14201A] dark:text-[#F0F5F2] whitespace-nowrap">
               {formatTaka(forecast.bazarSoFar)}
             </dd>
           </div>
-          <div className="flex justify-between gap-2">
-            <dt className="text-[#5B6B62] font-medium">
-              {bi('মাস শেষে আন্দাজ বাজার', 'Projected bazar')}
+          <div className="rounded-xl bg-[#FFF7ED] dark:bg-[#2A1F14] border border-[#F97316]/25 px-3 py-2">
+            <dt className="text-[#9A3412] dark:text-[#FDBA74] font-medium whitespace-nowrap truncate">
+              {bi('আন্দাজ বাজার', 'Projected bazar')}
             </dt>
-            <dd className="font-bold text-[#14201A]">
+            <dd className="mt-0.5 text-sm font-extrabold text-[#C2410C] dark:text-[#FDBA74] whitespace-nowrap">
               ≈ {formatTaka(forecast.projectedBazar)}
             </dd>
           </div>
-          <div className="flex justify-between gap-2">
-            <dt className="text-[#5B6B62] font-medium">
-              {bi('এখন পর্যন্ত মিল', 'Meals so far')}
+          <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0E1813] border border-[#E3E9E4] dark:border-[#24372D] px-3 py-2">
+            <dt className="text-[#5B6B62] dark:text-[#9CB0A5] font-medium whitespace-nowrap truncate">
+              {bi('মিল (এখন / বাকি)', 'Meals (now / left)')}
             </dt>
-            <dd className="font-bold text-[#14201A]">
-              {formatMealNumber(forecast.mealsSoFar)}
-            </dd>
-          </div>
-          <div className="flex justify-between gap-2">
-            <dt className="text-[#5B6B62] font-medium">
-              {bi('প্রত্যাশিত বাকি মিল', 'Expected meals left')}
-            </dt>
-            <dd className="font-bold text-[#14201A]">
-              {formatMealNumber(forecast.expectedRemainingMeals)}
+            <dd className="mt-0.5 text-sm font-bold text-[#14201A] dark:text-[#F0F5F2] whitespace-nowrap">
+              {formatMealNumber(forecast.mealsSoFar)} / {formatMealNumber(forecast.expectedRemainingMeals)}
             </dd>
           </div>
         </dl>

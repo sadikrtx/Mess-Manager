@@ -86,7 +86,7 @@ export const CookSalaryPage: React.FC = () => {
   );
   const isActiveManager = Boolean(isActive && selectedMess?.myRole === 'manager');
   const startDay = selectedMess?.monthStartDay ?? 1;
-  const messQuery = messId ? `?mess=${messId}` : '';
+  const messQuery = '';
 
   const [cooks, setCooks] = useState<CookProfile[]>([]);
   const [privateContacts, setPrivateContacts] = useState<Map<string, CookPrivateContact>>(
@@ -618,9 +618,9 @@ export const CookSalaryPage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] dark:bg-[#0D1611] pb-24">
       {/* Header */}
-      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-20 bg-[#0B5D3B] dark:bg-[#063D27] text-white shadow-sm">
-        <div className="max-w-[1280px] mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+      <header className="sticky top-[var(--env-bar-height)] lg:static z-20 bg-[#0B5D3B] lg:bg-transparent dark:bg-[#063D27] lg:dark:bg-transparent text-white shadow-sm lg:shadow-none">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 xl:px-8 py-3.5 lg:pt-4 lg:pb-0 flex items-center justify-between lg:justify-end gap-3">
+          <div className="flex lg:hidden items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => navigate(`/app${messQuery}`)}
@@ -642,7 +642,7 @@ export const CookSalaryPage: React.FC = () => {
             <button
               type="button"
               onClick={() => openProfileModal(activeCook ? 'replace' : 'add')}
-              className="px-3 py-1.5 rounded-xl bg-[#F97316] hover:bg-[#EA650C] text-white text-xs font-bold flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#F97316] hover:bg-[#EA650C] text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
             >
               {activeCook ? <RefreshCw className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
               <span>{activeCook ? bi('পরিবর্তন', 'Replace') : bi('যোগ করুন', 'Add Cook')}</span>
@@ -651,7 +651,7 @@ export const CookSalaryPage: React.FC = () => {
         </div>
       </header>
 
-      <main className="max-w-[1280px] mx-auto px-4 py-4 space-y-4">
+      <main className="max-w-[1280px] mx-auto px-4 sm:px-6 xl:px-8 py-4 space-y-4">
         {/* Month Switcher */}
         <div className="rounded-2xl bg-white dark:bg-[#132019] border border-[#E3E9E4] dark:border-[#24382D] p-3 flex items-center justify-between gap-2">
           <button

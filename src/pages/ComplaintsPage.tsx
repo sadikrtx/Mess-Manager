@@ -547,41 +547,43 @@ export const ComplaintsPage: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#F7F8F5] text-[#14201A] pb-10">
       {/* Header */}
-      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 bg-white border-b border-[#E3E9E4] px-4 py-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <button
-            type="button"
-            onClick={() => navigate(backHref)}
-            aria-label={t('common.back')}
-            className="w-11 h-11 rounded-xl hover:bg-[#F7F8F5] flex items-center justify-center shrink-0 cursor-pointer"
-          >
-            <ArrowLeft className="w-5 h-5 text-[#14201A]" />
-          </button>
-          <div className="min-w-0">
-            <h1 className="text-lg font-bold text-[#14201A] truncate">
-              {bi('অভিযোগ ও মেরামত', 'Complaints & Maintenance')}
-            </h1>
-            {selectedMess && (
-              <p className="text-xs text-[#5B6B62] truncate">
-                {selectedMess.name}
-              </p>
-            )}
+      <header className="sticky top-[var(--env-bar-height)] lg:static z-30 bg-white lg:bg-transparent border-b lg:border-b-0 border-[#E3E9E4]">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 xl:px-8 py-3 lg:pt-4 lg:pb-0 flex items-center justify-between lg:justify-end gap-2">
+          <div className="flex lg:hidden items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => navigate(backHref)}
+              aria-label={t('common.back')}
+              className="w-11 h-11 rounded-xl hover:bg-[#F7F8F5] flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-5 h-5 text-[#14201A]" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-lg font-bold text-[#14201A] truncate">
+                {bi('অভিযোগ ও মেরামত', 'Complaints & Maintenance')}
+              </h1>
+              {selectedMess && (
+                <p className="text-xs text-[#5B6B62] truncate">
+                  {selectedMess.name}
+                </p>
+              )}
+            </div>
           </div>
-        </div>
 
-        {selectedMess && isActive && (
-          <button
-            type="button"
-            onClick={handleOpenRaise}
-            className="min-h-[44px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{bi('নতুন অভিযোগ', 'New issue')}</span>
-          </button>
-        )}
+          {selectedMess && isActive && (
+            <button
+              type="button"
+              onClick={handleOpenRaise}
+              className="min-h-[44px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{bi('নতুন অভিযোগ', 'New issue')}</span>
+            </button>
+          )}
+        </div>
       </header>
 
-      <main className="max-w-[1280px] mx-auto px-4 pt-4 space-y-4">
+      <main className="max-w-[1280px] mx-auto px-4 sm:px-6 xl:px-8 pt-4 space-y-4">
         <OfflineBanner />
 
         {messesLoading ||
@@ -689,28 +691,38 @@ export const ComplaintsPage: React.FC = () => {
 
             {/* Ticket List */}
             {visibleTickets.length === 0 ? (
-              <div className="rounded-2xl bg-white border border-[#E3E9E4] p-8 text-center space-y-3 shadow-soft">
-                <span className="w-12 h-12 rounded-2xl bg-[#EAF4EE] text-[#0B5D3B] flex items-center justify-center mx-auto">
-                  <Wrench className="w-6 h-6" />
-                </span>
-                <div className="text-base font-bold text-[#14201A]">
-                  {urgentOnly
-                    ? bi(
-                        'এই ধাপে কোনো জরুরি অভিযোগ নেই',
-                        'No urgent complaints in this tab'
-                      )
-                    : bi(
-                        'এই তালিকায় কোনো অভিযোগ নেই',
-                        'No complaints here'
+              <div className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] p-5 sm:p-6 shadow-soft flex flex-col sm:flex-row items-center sm:justify-between gap-4 text-center sm:text-left">
+                <div className="flex flex-col sm:flex-row items-center gap-3.5 min-w-0">
+                  <span className="w-11 h-11 rounded-2xl bg-[#EAF4EE] dark:bg-[#1C3A2C] text-[#0B5D3B] dark:text-[#6EE7B7] flex items-center justify-center shrink-0">
+                    <Wrench className="w-5 h-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-sm sm:text-base font-bold text-[#14201A] dark:text-[#EDF3EF]">
+                      {urgentOnly
+                        ? bi(
+                            'এই ধাপে কোনো জরুরি অভিযোগ নেই',
+                            'No urgent complaints in this tab'
+                          )
+                        : bi(
+                            'এই তালিকায় কোনো অভিযোগ নেই',
+                            'No complaints here'
+                          )}
+                    </div>
+                    <p className="text-xs text-[#5B6B62] dark:text-[#9CB0A5] mt-0.5">
+                      {bi(
+                        'মেসের কোনো সমস্যা হলে এখান থেকে জানাতে পারবেন।',
+                        'Report any mess maintenance or issue from here.'
                       )}
+                    </p>
+                  </div>
                 </div>
                 {isActive && activeTab === 'open' && !urgentOnly && (
                   <button
                     type="button"
                     onClick={handleOpenRaise}
-                    className="min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] text-white text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    <Plus className="w-4 h-4" />
+                    <Plus className="w-4 h-4 shrink-0" />
                     <span>{bi('সমস্যা জানান', 'Raise complaint')}</span>
                   </button>
                 )}

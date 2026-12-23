@@ -53,7 +53,7 @@ export const PriceComparePage: React.FC = () => {
   );
   const isActiveManager = Boolean(isActiveMember && selectedMess?.myRole === 'manager');
   const canModerate = Boolean(isActiveManager || isAdmin);
-  const messQuery = messId ? `?mess=${messId}` : '';
+  const messQuery = '';
   const todayYMD = getTodayDhakaYMD();
 
   const [entries, setEntries] = useState<MarketPriceEntry[]>([]);
@@ -198,9 +198,9 @@ export const PriceComparePage: React.FC = () => {
 
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] dark:bg-[#0D1611] pb-24">
-      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-20 bg-[#0B5D3B] dark:bg-[#063D27] text-white shadow-sm">
-        <div className="max-w-[1280px] mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+      <header className="sticky top-[var(--env-bar-height)] lg:static z-20 bg-[#0B5D3B] lg:bg-transparent dark:bg-[#063D27] lg:dark:bg-transparent text-white shadow-sm lg:shadow-none">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 xl:px-8 py-3.5 lg:pt-4 lg:pb-0 flex items-center justify-between lg:justify-end gap-3">
+          <div className="flex lg:hidden items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => navigate(`/app${messQuery}`)}
@@ -222,7 +222,7 @@ export const PriceComparePage: React.FC = () => {
             <button
               type="button"
               onClick={openSubmitModal}
-              className="px-3 py-1.5 rounded-xl bg-[#F97316] hover:bg-[#EA650C] text-white text-xs font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#F97316] hover:bg-[#EA650C] text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               {bi('দাম দিন', 'Add Price')}
@@ -231,7 +231,7 @@ export const PriceComparePage: React.FC = () => {
         </div>
       </header>
 
-      <main className="max-w-[1280px] mx-auto px-4 py-4 space-y-4">
+      <main className="max-w-[1280px] mx-auto px-4 sm:px-6 xl:px-8 py-4 space-y-4">
         {/* Search & Area Filter */}
         <div className="rounded-2xl bg-white dark:bg-[#132019] border border-[#E3E9E4] dark:border-[#24382D] p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div className="relative">

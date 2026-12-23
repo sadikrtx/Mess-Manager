@@ -234,7 +234,7 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
 
   const handleBack = () => {
     if (user) {
-      navigate(selectedMess ? `/app?mess=${selectedMess.id}` : '/app');
+      navigate(selectedMess ? `/app` : '/app');
     } else {
       navigate('/');
     }
@@ -363,7 +363,7 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
       await refreshMesses(targetMessId);
     }
     await selectMess(targetMessId);
-    navigate(`/app?mess=${targetMessId}`, { replace: true });
+    navigate('/app', { replace: true });
   };
 
   const handleConfirmJoin = async () => {
@@ -518,7 +518,7 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
         await refreshMesses(freshInvite.messId);
       }
       showToast(bi('মেসে যোগ দিয়েছেন ✓', 'Joined mess ✓'));
-      navigate(`/app?mess=${freshInvite.messId}`, { replace: true });
+      navigate('/app', { replace: true });
     } catch (err) {
       if (isOneActiveMessError(err)) {
         setActionError(getOneActiveMessBlockMessage(err.activeMessName, lang));
@@ -553,8 +553,21 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
           return;
         }
       }
-      if (err instanceof Error && err.message && !isPermDenied) {
-        setActionError(err.message);
+      const rawErrMsg = err instanceof Error ? err.message : '';
+      const isJsonErrorPayload = rawErrMsg.trim().startsWith('{') && rawErrMsg.includes('"operationType"');
+      const isKnownBanglaError = /[\u0980-\u09FF]/.test(rawErrMsg);
+      if (err instanceof Error && rawErrMsg && !isPermDenied && !isJsonErrorPayload && isKnownBanglaError) {
+        setActionError(rawErrMsg);
+        return;
+      }
+      if (isPermDenied) {
+        console.error('Join mess permission denied:', err);
+        setActionError(
+          bi(
+            'মেসে যোগ দেওয়ার অনুমতি পাওয়া যায়নি। আমন্ত্রণ লিংকটি সক্রিয় আছে কি না যাচাই করুন বা কিছুক্ষণ পর আবার চেষ্টা করুন।',
+            'Permission denied while joining the mess. Please verify the invite link is active or try again shortly.'
+          )
+        );
         return;
       }
       console.error('Join mess failed:', err);
@@ -671,7 +684,7 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
 
       await refreshMesses(freshClaim.messId);
       showToast(bi('আপনার হিসাব যুক্ত হয়েছে ✓', 'Your account is linked ✓'));
-      navigate(`/app?mess=${freshClaim.messId}`, { replace: true });
+      navigate('/app', { replace: true });
     } catch (err) {
       if (isOneActiveMessError(err)) {
         setActionError(getOneActiveMessBlockMessage(err.activeMessName, lang));
@@ -707,12 +720,29 @@ export const JoinMessPage: React.FC<JoinMessPageProps> = ({ mode }) => {
         }
       }
       console.error('Claim offline record failed:', err);
-      setActionError(
-        bi(
-          'হিসাব যুক্ত করা যায়নি। কোডটি সক্রিয় আছে কি না যাচাই করুন।',
-          'Could not link account. Please check if the code is still active.'
-        )
-      );
+      const lowerClaimErr = errMsg.toLowerCase();
+      if (isPermDenied) {
+        setActionError(
+          bi(
+            'হিসাব যুক্ত করার অনুমতি পাওয়া যায়নি। কোডটির মেয়াদ শেষ হয়েছে কি না বা আগেই ব্যবহৃত হয়েছে কি না ম্যানেজারের সাথে যাচাই করুন।',
+            'Permission denied while linking your record. Please confirm with the manager that the code is unexpired and unused.'
+          )
+        );
+      } else if (lowerClaimErr.includes('not-found') || lowerClaimErr.includes('no document')) {
+        setActionError(
+          bi(
+            'এই দাবির কোডটি বা অফলাইন সদস্যের তথ্য খুঁজে পাওয়া যায়নি। ম্যানেজারের কাছ থেকে নতুন কোড নিন।',
+            'This claim code or offline member record could not be found. Ask the manager for a new code.'
+          )
+        );
+      } else {
+        setActionError(
+          bi(
+            'হিসাব যুক্ত করা যায়নি। কোডটি সক্রিয় আছে কি না যাচাই করুন।',
+            'Could not link account. Please check if the code is still active.'
+          )
+        );
+      }
     } finally {
       setSubmitting(false);
     }

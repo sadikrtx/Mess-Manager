@@ -6,7 +6,7 @@ import {
   useNavigate,
   useParams,
 } from 'react-router-dom';
-import { ArrowLeft, Loader2, LogOut, ShieldX } from 'lucide-react';
+import { ArrowLeft, LogOut, ShieldX } from 'lucide-react';
 import { AdminAnalyticsTab } from '../../components/admin/AdminAnalyticsTab';
 import { AdminAppUpdateTab } from '../../components/admin/AdminAppUpdateTab';
 import { AdminBroadcastsTab } from '../../components/admin/AdminBroadcastsTab';
@@ -278,11 +278,48 @@ export const AdminShellPage: React.FC = () => {
 
   if (!authReady || gate.status === 'checking') {
     return (
-      <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] dark:bg-[#0D1612] flex items-center justify-center p-4">
-        <div className="flex items-center gap-2.5 text-sm font-semibold text-[#5B6B62] dark:text-[#98ABA0]">
-          <Loader2 className="w-5 h-5 animate-spin text-[#0B5D3B]" />
-          <span>{bi(lang, 'যাচাই করা হচ্ছে...', 'Verifying...')}</span>
+      <div
+        aria-busy="true"
+        aria-label={bi(lang, 'লোড হচ্ছে...', 'Loading...')}
+        className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] dark:bg-[#0D1612] flex flex-col lg:flex-row"
+      >
+        {/* Sidebar skeleton */}
+        <aside className="hidden lg:flex lg:flex-col w-64 shrink-0 bg-[#063D27] p-5 space-y-4">
+          <div className="h-10 rounded-xl bg-white/15 animate-pulse" />
+          <div className="h-14 rounded-xl bg-white/10 animate-pulse" />
+          <div className="space-y-2 pt-2">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} className="h-10 rounded-xl bg-white/10 animate-pulse" />
+            ))}
+          </div>
+        </aside>
+        {/* Mobile header skeleton */}
+        <div className="lg:hidden h-14 bg-[#063D27] px-4 flex items-center justify-between">
+          <div className="h-5 w-36 rounded-lg bg-white/15 animate-pulse" />
+          <div className="h-8 w-16 rounded-lg bg-white/15 animate-pulse" />
         </div>
+        {/* Content skeleton */}
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-5">
+          <div className="flex items-center justify-between gap-4">
+            <div className="space-y-2">
+              <div className="h-7 w-48 rounded-xl bg-[#E3E9E4] dark:bg-[#1E2E26] animate-pulse" />
+              <div className="h-4 w-72 max-w-[70vw] rounded-lg bg-[#E3E9E4]/70 dark:bg-[#1E2E26]/70 animate-pulse" />
+            </div>
+            <div className="h-10 w-24 rounded-xl bg-[#E3E9E4] dark:bg-[#1E2E26] animate-pulse" />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div
+                key={i}
+                className="h-28 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] animate-pulse"
+              />
+            ))}
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div className="lg:col-span-7 h-64 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] animate-pulse" />
+            <div className="lg:col-span-5 h-64 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] animate-pulse" />
+          </div>
+        </main>
       </div>
     );
   }

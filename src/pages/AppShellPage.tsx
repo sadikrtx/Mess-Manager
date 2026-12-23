@@ -86,7 +86,6 @@ export const AppShellPage: React.FC = () => {
     messesError,
     membersLoading,
     needsPrimarySelection,
-    selectMess,
     refreshMesses,
   } = useMess();
   const { isOnline, pendingCount, syncing } = useOfflineSync();
@@ -115,77 +114,20 @@ export const AppShellPage: React.FC = () => {
 
   const menuContainerRef = useRef<HTMLDivElement>(null);
 
-  // Sync selectedMess <-> URL ?mess={messId} cleanly without race conditions
-  const urlMessId = searchParams.get('mess');
-  const selectedMessId = selectedMess?.id ?? null;
-  const prevUrlMessRef = useRef<string | null>(urlMessId);
-  const prevSelectedMessRef = useRef<string | null>(selectedMessId);
-
+  // Clean legacy `?tab=` deep links to clean path slugs (e.g. /app?tab=meal -> /app/meal).
+  // Mess context comes from session (MessContext), never `?mess=` in the URL.
   useEffect(() => {
-    if (!authReady || !user || messesLoading) return;
-
-    const selectedChanged = selectedMessId !== prevSelectedMessRef.current;
-    const urlChanged = urlMessId !== prevUrlMessRef.current;
-
-    if (selectedChanged) {
-      prevSelectedMessRef.current = selectedMessId;
-      prevUrlMessRef.current = selectedMessId;
-      if (selectedMessId && urlMessId !== selectedMessId) {
-        const next = new URLSearchParams(searchParams);
-        next.set('mess', selectedMessId);
-        setSearchParams(next, { replace: true });
-      } else if (!selectedMessId && urlMessId) {
-        const next = new URLSearchParams(searchParams);
-        next.delete('mess');
-        setSearchParams(next, { replace: true });
-      }
-      return;
+    const queryTab = searchParams.get('tab')?.toLowerCase();
+    if (!queryTab) return;
+    if ((VALID_TABS as readonly string[]).includes(queryTab)) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('tab');
+      nextParams.delete('mess');
+      const targetBase = queryTab === 'home' ? '/app' : `/app/${queryTab}`;
+      const qs = nextParams.toString();
+      navigate(`${targetBase}${qs ? `?${qs}` : ''}`, { replace: true });
     }
-
-    if (urlChanged) {
-      prevUrlMessRef.current = urlMessId;
-      if (urlMessId && urlMessId !== selectedMessId) {
-        const target = messes.find((m) => m.id === urlMessId);
-        if (target && target.myStatus === 'active' && !target.closed) {
-          void selectMess(urlMessId);
-        } else {
-          // Prompt 51: Never switch back into an old mess via URL param
-          const next = new URLSearchParams(searchParams);
-          if (selectedMessId) {
-            next.set('mess', selectedMessId);
-          } else {
-            next.delete('mess');
-          }
-          setSearchParams(next, { replace: true });
-        }
-      }
-      return;
-    }
-
-    // Initial settle after messes finish loading
-    if (selectedMessId && urlMessId !== selectedMessId) {
-      prevSelectedMessRef.current = selectedMessId;
-      prevUrlMessRef.current = selectedMessId;
-      const next = new URLSearchParams(searchParams);
-      next.set('mess', selectedMessId);
-      setSearchParams(next, { replace: true });
-    } else if (!selectedMessId && urlMessId) {
-      prevUrlMessRef.current = null;
-      const next = new URLSearchParams(searchParams);
-      next.delete('mess');
-      setSearchParams(next, { replace: true });
-    }
-  }, [
-    authReady,
-    user,
-    messesLoading,
-    selectedMessId,
-    urlMessId,
-    searchParams,
-    setSearchParams,
-    selectMess,
-    messes,
-  ]);
+  }, [searchParams, navigate]);
 
   // If redirected from Google-link flow with ?setupPassword=1, open password modal automatically
   useEffect(() => {
@@ -279,8 +221,7 @@ export const AppShellPage: React.FC = () => {
 
   const handleSelectTab = (nextTab: AppTab) => {
     const basePath = nextTab === 'home' ? '/app' : `/app/${nextTab}`;
-    const targetPath = selectedMess ? `${basePath}?mess=${selectedMess.id}` : basePath;
-    navigate(targetPath);
+    navigate(basePath);
   };
 
   const handleDismissInstallBanner = () => {
@@ -413,7 +354,7 @@ export const AppShellPage: React.FC = () => {
                         role="menuitem"
                         onClick={() => {
                           setMenuOpen(false);
-                          navigate(`/app/my?mess=${selectedMess.id}`);
+                          navigate('/app/my');
                         }}
                         className="w-full min-h-[44px] px-3 rounded-xl text-left text-sm font-semibold text-[#14201A] hover:bg-[#EAF4EE] hover:text-[#0B5D3B] flex items-center gap-2.5 transition-colors cursor-pointer"
                       >
@@ -478,7 +419,7 @@ export const AppShellPage: React.FC = () => {
       {/* Main Shell Body */}
       <div className="flex-1 flex min-h-0">
         {/* Main Content Canvas */}
-        <main className="flex-1 min-w-0 px-3.5 sm:px-6 lg:px-6 xl:px-8 py-4 sm:py-5 lg:py-6 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] lg:pb-10">
+        <main className="flex-1 min-w-0 px-3.5 sm:px-6 lg:px-6 xl:px-8 py-4 sm:py-5 lg:py-6 pb-2 lg:pb-2">
           <div className="max-w-[1280px] mx-auto w-full">
             {/* App Update Banner (when APP_VERSION < platformSettings/appUpdate.latestVersion) */}
             <AppUpdateBanner />
@@ -488,20 +429,30 @@ export const AppShellPage: React.FC = () => {
               <DeactivatedMessBanner reason={selectedMess.deactivatedReason} />
             )}
 
-            {/* Dismissible In-App PWA Install Banner (compact on desktop) */}
+            {/* Dismissible In-App PWA Install Banner (mobile only — never shown on desktop) */}
             {showInstallBanner && (
-              <div className="mb-4 lg:mb-5 rounded-2xl bg-[#EAF4EE] dark:bg-[#0B3D2A] border border-[#0B5D3B]/20 px-4 py-2.5 flex items-center justify-between gap-3">
+              <div className="lg:hidden mb-4 rounded-2xl bg-[#EAF4EE] dark:bg-[#0B3D2A] border border-[#0B5D3B]/20 dark:border-[#1E6A4A] px-4 py-2.5 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <Download className="w-5 h-5 text-[#0B5D3B] shrink-0" />
-                  <span className="text-sm font-semibold text-[#14201A] truncate">
-                    {bi('ফোনে অ্যাপ হিসেবে ইনস্টল করুন', 'Install as an app on your phone')}
+                  <span className="w-9 h-9 rounded-xl bg-white/80 dark:bg-[#131F19]/60 text-[#0B5D3B] dark:text-[#6EE7B7] flex items-center justify-center shrink-0">
+                    <Download className="w-4 h-4" />
                   </span>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-[#14201A] dark:text-[#EDF3EF] truncate">
+                      {bi('ফোনে অ্যাপ হিসেবে ইনস্টল করুন', 'Install as an app')}
+                    </div>
+                    <div className="hidden sm:block text-xs text-[#5B6B62] dark:text-[#A7B8AE] truncate">
+                      {bi(
+                        'দ্রুত ওপেন করুন এবং অফলাইনেও হিসাব দেখুন',
+                        'Open faster and view your hisab even offline'
+                      )}
+                    </div>
+                  </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => void install()}
-                    className="min-h-[38px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-semibold transition-colors cursor-pointer"
+                    className="min-h-[40px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer"
                   >
                     {bi('ইনস্টল', 'Install')}
                   </button>
@@ -509,7 +460,7 @@ export const AppShellPage: React.FC = () => {
                     type="button"
                     aria-label={bi('ব্যানার বন্ধ করুন', 'Dismiss banner')}
                     onClick={handleDismissInstallBanner}
-                    className="w-9 h-9 rounded-xl text-[#5B6B62] hover:bg-white/70 hover:text-[#14201A] flex items-center justify-center cursor-pointer"
+                    className="w-10 h-10 rounded-xl text-[#5B6B62] dark:text-[#A7B8AE] hover:bg-white/70 dark:hover:bg-[#131F19]/60 hover:text-[#14201A] dark:hover:text-white flex items-center justify-center cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -517,14 +468,50 @@ export const AppShellPage: React.FC = () => {
               </div>
             )}
 
-            {/* Loading Skeleton while resolving user's messes */}
+            {/* Structured Loading Skeleton while resolving user's messes */}
             {messesLoading && !selectedMess ? (
               <div className="space-y-4">
                 <div className="space-y-4 animate-pulse">
-                  <div className="h-40 rounded-2xl bg-white border border-[#E3E9E4]" />
-                  <div className="h-32 rounded-2xl bg-white border border-[#E3E9E4]" />
+                  {/* Hero skeleton */}
+                  <div className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] p-5 space-y-3">
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="space-y-2 flex-1">
+                        <div className="h-4 w-36 rounded-md bg-[#E3E9E4] dark:bg-[#24372D]" />
+                        <div className="h-8 w-44 rounded-lg bg-[#EAF4EE] dark:bg-[#1C3A2C]" />
+                      </div>
+                      <div className="hidden sm:flex gap-2">
+                        <div className="h-10 w-24 rounded-xl bg-[#E3E9E4] dark:bg-[#24372D]" />
+                        <div className="h-10 w-20 rounded-xl bg-[#E3E9E4] dark:bg-[#24372D]" />
+                      </div>
+                    </div>
+                  </div>
+                  {/* Stat row skeleton */}
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                    {[0, 1, 2, 3].map((i) => (
+                      <div
+                        key={i}
+                        className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] p-4 space-y-2.5"
+                      >
+                        <div className="h-3 w-20 rounded bg-[#E3E9E4] dark:bg-[#24372D]" />
+                        <div className="h-6 w-24 rounded-md bg-[#EAF4EE] dark:bg-[#1C3A2C]" />
+                        <div className="h-2.5 w-28 rounded bg-[#F1F5F2] dark:bg-[#1C2D24]" />
+                      </div>
+                    ))}
+                  </div>
+                  {/* Secondary row skeleton */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                    <div className="lg:col-span-8 rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] p-4 space-y-3">
+                      <div className="h-4 w-32 rounded bg-[#E3E9E4] dark:bg-[#24372D]" />
+                      <div className="h-3 w-full rounded bg-[#F1F5F2] dark:bg-[#1C2D24]" />
+                      <div className="h-3 w-3/4 rounded bg-[#F1F5F2] dark:bg-[#1C2D24]" />
+                    </div>
+                    <div className="lg:col-span-4 rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] p-4 space-y-2.5">
+                      <div className="h-4 w-24 rounded bg-[#E3E9E4] dark:bg-[#24372D]" />
+                      <div className="h-12 w-full rounded-xl bg-[#F1F5F2] dark:bg-[#1C2D24]" />
+                    </div>
+                  </div>
                 </div>
-                <p className="text-center text-xs font-medium text-[#5B6B62]">
+                <p className="text-center text-xs font-medium text-[#5B6B62] dark:text-[#9CB0A5]">
                   {bi('মেস লোড হচ্ছে…', 'Loading your mess…')}
                 </p>
               </div>

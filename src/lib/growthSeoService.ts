@@ -249,6 +249,9 @@ export async function ensureUserReferralRecord(uid: string): Promise<ReferralRec
         ownerUid: uid,
         createdAt: serverTimestamp(),
       });
+    } else if (codeSnap.data()?.ownerUid && codeSnap.data().ownerUid !== uid) {
+      // Avoid overwriting or colliding with another account's referral code
+      return null;
     }
 
     const myRefDoc = doc(db, 'userReferrals', uid);
@@ -310,10 +313,11 @@ export async function fetchMyReferralStats(uid: string): Promise<{
   inviteUrl: string;
   referredCount: number;
 }> {
-  const code = deriveReferralCode(uid);
-  const inviteUrl = buildUserReferralUrl(code);
+  const fallbackCode = deriveReferralCode(uid);
   try {
-    await ensureUserReferralRecord(uid);
+    const rec = await ensureUserReferralRecord(uid);
+    const activeCode = rec?.code || fallbackCode;
+    const inviteUrl = buildUserReferralUrl(activeCode);
     const q = query(
       collection(db, 'userReferrals'),
       where('referrerUid', '==', uid),
@@ -321,12 +325,16 @@ export async function fetchMyReferralStats(uid: string): Promise<{
     );
     const snap = await getDocs(q);
     return {
-      code,
+      code: activeCode,
       inviteUrl,
       referredCount: snap.size,
     };
   } catch {
-    return { code, inviteUrl, referredCount: 0 };
+    return {
+      code: fallbackCode,
+      inviteUrl: buildUserReferralUrl(fallbackCode),
+      referredCount: 0,
+    };
   }
 }
 
@@ -353,7 +361,7 @@ export async function fetchUserReferralDetailAdmin(targetUid: string): Promise<{
   referrerCode: string | null;
   referredUserIds: string[];
 }> {
-  const code = deriveReferralCode(targetUid);
+  let code = deriveReferralCode(targetUid);
   let referrerUid: string | null = null;
   let referrerCode: string | null = null;
   const referredUserIds: string[] = [];
@@ -362,6 +370,9 @@ export async function fetchUserReferralDetailAdmin(targetUid: string): Promise<{
     const ownSnap = await getDoc(doc(adminDb, 'userReferrals', targetUid));
     if (ownSnap.exists()) {
       const d = ownSnap.data();
+      if (typeof d.code === 'string' && d.code.trim()) {
+        code = d.code.trim().toUpperCase();
+      }
       referrerUid = typeof d.referrerUid === 'string' ? d.referrerUid : null;
       referrerCode = typeof d.referrerCode === 'string' ? d.referrerCode : null;
     }

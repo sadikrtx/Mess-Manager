@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   increment,
   limit,
   onSnapshot,
@@ -92,11 +93,20 @@ export async function updateMessJoinApprovalRequired(params: {
   inviteCode: string;
   required: boolean;
 }): Promise<boolean> {
+  let inviteMatches = false;
+  if (params.inviteCode) {
+    try {
+      const invSnap = await getDoc(doc(db, 'invites', params.inviteCode));
+      inviteMatches = invSnap.exists() && invSnap.data()?.messId === params.messId;
+    } catch {
+      inviteMatches = false;
+    }
+  }
   const batch = writeBatch(db);
   batch.update(doc(db, 'messes', params.messId), {
     joinApprovalRequired: params.required,
   });
-  if (params.inviteCode) {
+  if (params.inviteCode && inviteMatches) {
     batch.update(doc(db, 'invites', params.inviteCode), {
       approvalRequired: params.required,
     });
@@ -149,6 +159,72 @@ export async function fetchMyJoinRequestForMess(
     return mapJoinRequest(snap.id, snap.data() as Record<string, unknown>);
   } catch {
     return null;
+  }
+}
+
+export interface PendingJoinRequestSummary {
+  messId: string;
+  inviteCode: string;
+  messName: string;
+  area: string;
+  sourceSeatLabel: string | null;
+  createdAtMs: number;
+}
+
+/**
+ * Lists the signed-in user's own pending join requests using users/{uid}/joinLimits
+ * pointers (owner-only read) and enriches mess name/area from the public invite doc.
+ */
+export async function fetchMyPendingJoinRequests(
+  uid: string
+): Promise<PendingJoinRequestSummary[]> {
+  if (!uid) return [];
+  try {
+    const limSnap = await getDocs(
+      query(collection(db, 'users', uid, 'joinLimits'), limit(20))
+    );
+    if (limSnap.empty) return [];
+    const results = await Promise.all(
+      limSnap.docs.map(async (limDoc): Promise<PendingJoinRequestSummary | null> => {
+        const messId = limDoc.id;
+        try {
+          const reqSnap = await getDoc(doc(db, 'messes', messId, 'joinRequests', uid));
+          if (!reqSnap.exists()) return null;
+          const req = mapJoinRequest(reqSnap.id, reqSnap.data() as Record<string, unknown>);
+          if (req.status !== 'pending') return null;
+          const inviteCode = (req.inviteCode ?? '').trim().toUpperCase();
+          let messName = '';
+          let area = '';
+          if (/^[A-HJ-KM-NP-Z2-9]{6}$/.test(inviteCode)) {
+            try {
+              const invSnap = await getDoc(doc(db, 'invites', inviteCode));
+              if (invSnap.exists()) {
+                const invData = invSnap.data() as Record<string, unknown>;
+                messName = typeof invData.messName === 'string' ? invData.messName.trim() : '';
+                area = typeof invData.area === 'string' ? invData.area.trim() : '';
+              }
+            } catch {
+              // ignore preview enrichment failure
+            }
+          }
+          return {
+            messId,
+            inviteCode,
+            messName,
+            area,
+            sourceSeatLabel: req.sourceSeatLabel,
+            createdAtMs: req.updatedAtMs || req.createdAtMs,
+          };
+        } catch {
+          return null;
+        }
+      })
+    );
+    return results
+      .filter((item): item is PendingJoinRequestSummary => item !== null)
+      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+  } catch {
+    return [];
   }
 }
 
@@ -401,6 +477,16 @@ export async function approveJoinRequest(params: {
     memberPayload.photoURL = cleanPhotoURL;
   }
 
+  let inviteMatches = false;
+  if (mess.inviteCode) {
+    try {
+      const invSnap = await getDoc(doc(db, 'invites', mess.inviteCode));
+      inviteMatches = invSnap.exists() && invSnap.data()?.messId === mess.id;
+    } catch {
+      inviteMatches = false;
+    }
+  }
+
   const batch = writeBatch(db);
   batch.update(doc(db, 'messes', mess.id, 'joinRequests', request.id), {
     status: 'approved',
@@ -414,7 +500,7 @@ export async function approveJoinRequest(params: {
   batch.update(doc(db, 'messes', mess.id), {
     memberCount: increment(1),
   });
-  if (mess.inviteCode) {
+  if (mess.inviteCode && inviteMatches) {
     batch.update(doc(db, 'invites', mess.inviteCode), {
       memberCount: increment(1),
     });

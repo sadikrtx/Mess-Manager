@@ -774,13 +774,13 @@ export const AdminPromosTab: React.FC<AdminPromosTabProps> = ({
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-[#E3E9E4] dark:divide-[#24372E]">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
             {promos.map((p) => {
               const liveNow = isPromoActiveNow(p, config.enabled);
               return (
                 <div
                   key={p.id}
-                  className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                  className="rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-[#F7F8F5]/60 dark:bg-[#0D1612]/60 p-4 flex flex-col justify-between gap-3.5"
                 >
                   <div className="flex items-start gap-3 min-w-0">
                     {p.imageUrl ? (
@@ -795,16 +795,16 @@ export const AdminPromosTab: React.FC<AdminPromosTabProps> = ({
                       </div>
                     )}
 
-                    <div className="min-w-0 space-y-1">
+                    <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE] truncate">
                           #{p.order} · {p.title}
                         </span>
                         <span
-                          className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                          className={`rounded-md px-2 py-0.5 text-[10px] font-bold whitespace-nowrap ${
                             liveNow
                               ? 'bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7]'
-                              : 'bg-[#F7F8F5] dark:bg-[#0D1612] text-[#5B6B62] dark:text-[#98ABA0]'
+                              : 'bg-white dark:bg-[#13201A] text-[#5B6B62] dark:text-[#98ABA0] border border-[#E3E9E4] dark:border-[#24372E]'
                           }`}
                         >
                           {liveNow
@@ -819,7 +819,7 @@ export const AdminPromosTab: React.FC<AdminPromosTabProps> = ({
                                 ? 'বন্ধ'
                                 : 'OFF'}
                         </span>
-                        <span className="rounded-md bg-[#FFF7ED] dark:bg-[#2E1E12] text-[#C2410C] dark:text-[#FDBA74] px-2 py-0.5 text-[10px] font-bold">
+                        <span className="rounded-md bg-[#FFF7ED] dark:bg-[#2E1E12] text-[#C2410C] dark:text-[#FDBA74] px-2 py-0.5 text-[10px] font-bold whitespace-nowrap">
                           {placementLabel(p.placement)}
                         </span>
                       </div>
@@ -853,7 +853,7 @@ export const AdminPromosTab: React.FC<AdminPromosTabProps> = ({
                   </div>
 
                   {canEdit && (
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#E3E9E4] dark:border-[#24372E]">
                       <button
                         type="button"
                         role="switch"
@@ -863,7 +863,7 @@ export const AdminPromosTab: React.FC<AdminPromosTabProps> = ({
                         className={`min-h-[38px] px-3 rounded-xl text-xs font-bold border whitespace-nowrap cursor-pointer disabled:opacity-50 ${
                           p.active
                             ? 'bg-[#EAF4EE] dark:bg-[#1B2C24] border-[#0B5D3B]/35 text-[#0B5D3B] dark:text-[#6EE7B7]'
-                            : 'bg-[#F7F8F5] dark:bg-[#0D1612] border-[#E3E9E4] dark:border-[#24372E] text-[#5B6B62]'
+                            : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E] text-[#5B6B62]'
                         }`}
                       >
                         {p.active ? (bn ? 'চালু' : 'ON') : (bn ? 'বন্ধ' : 'OFF')}
@@ -871,7 +871,7 @@ export const AdminPromosTab: React.FC<AdminPromosTabProps> = ({
                       <button
                         type="button"
                         onClick={() => openEdit(p)}
-                        className="min-h-[38px] px-3 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                        className="min-h-[38px] px-3 rounded-xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
                       >
                         <Pencil className="w-3.5 h-3.5" />
                         <span>{bn ? 'এডিট' : 'Edit'}</span>
@@ -880,7 +880,7 @@ export const AdminPromosTab: React.FC<AdminPromosTabProps> = ({
                         type="button"
                         onClick={() => setDeleteTarget(p)}
                         aria-label={bn ? 'মুছুন' : 'Delete'}
-                        className="min-h-[38px] px-3 rounded-xl bg-[#FEF2F2] dark:bg-[#3A1616] text-[#DC2626] dark:text-[#FCA5A5] text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                        className="min-h-[38px] px-3 rounded-xl bg-[#FEF2F2] dark:bg-[#3A1616] text-[#DC2626] dark:text-[#FCA5A5] text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ml-auto"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         <span>{bn ? 'মুছুন' : 'Delete'}</span>

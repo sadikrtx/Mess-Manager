@@ -179,6 +179,23 @@ export const AdminUser360Drawer: React.FC<AdminUser360DrawerProps> = ({
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [menuOpen]);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (noticeOpen && !noticeSending) {
+        setNoticeOpen(false);
+        return;
+      }
+      if (menuOpen) {
+        setMenuOpen(false);
+        return;
+      }
+      onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [noticeOpen, noticeSending, menuOpen, onClose]);
+
   const handleReveal = async (field: 'email' | 'phone') => {
     const currentlyShown = field === 'email' ? emailRevealed : phoneRevealed;
     if (currentlyShown) {
@@ -494,10 +511,26 @@ export const AdminUser360Drawer: React.FC<AdminUser360DrawerProps> = ({
           </div>
 
           {loading ? (
-            <div className="space-y-3">
-              <div className="h-32 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] animate-pulse" />
-              <div className="h-40 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] animate-pulse" />
-              <div className="h-32 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] animate-pulse" />
+            <div className="space-y-3 animate-pulse">
+              <div className="p-4 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] flex items-center gap-3">
+                <div className="w-12 h-12 rounded-full bg-[#E3E9E4] dark:bg-[#24372E] shrink-0" />
+                <div className="space-y-2 flex-1">
+                  <div className="h-4 w-36 rounded bg-[#E3E9E4] dark:bg-[#24372E]" />
+                  <div className="h-3 w-48 max-w-full rounded bg-[#F1F5F2] dark:bg-[#1C2D24]" />
+                </div>
+              </div>
+              <div className="p-4 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] space-y-2.5">
+                <div className="h-3.5 w-28 rounded bg-[#E3E9E4] dark:bg-[#24372E]" />
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="h-12 rounded-xl bg-[#F1F5F2] dark:bg-[#1C2D24]" />
+                  <div className="h-12 rounded-xl bg-[#F1F5F2] dark:bg-[#1C2D24]" />
+                </div>
+              </div>
+              <div className="p-4 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] space-y-2">
+                <div className="h-3.5 w-32 rounded bg-[#E3E9E4] dark:bg-[#24372E]" />
+                <div className="h-3 w-full rounded bg-[#F1F5F2] dark:bg-[#1C2D24]" />
+                <div className="h-3 w-2/3 rounded bg-[#F1F5F2] dark:bg-[#1C2D24]" />
+              </div>
             </div>
           ) : loadError || !data ? (
             <div className="rounded-2xl bg-[#FEF2F2] dark:bg-[#3A1616] border border-[#DC2626]/25 p-5 text-sm font-semibold text-[#DC2626] dark:text-[#FCA5A5]">

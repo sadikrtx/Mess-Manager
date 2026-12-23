@@ -33,6 +33,8 @@ interface InviteCardProps {
   /** When true (e.g. 3+ active members on হোম), card can collapse and remembers state per user */
   collapsible?: boolean;
   collapseStorageKey?: string;
+  /** Stacked single-column layout for narrow sidebars so QR & buttons never overlap */
+  compact?: boolean;
 }
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
@@ -63,6 +65,7 @@ export const InviteCard: React.FC<InviteCardProps> = ({
   mess,
   collapsible = false,
   collapseStorageKey,
+  compact = false,
 }) => {
   const { user, profile } = useAuth();
   const { patchLocalMess, members, rooms } = useMess();
@@ -316,16 +319,28 @@ export const InviteCard: React.FC<InviteCardProps> = ({
       )}
 
       {!collapsed && (
-      <div className="mt-5 grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+      <div
+        className={
+          compact
+            ? 'mt-4 flex flex-col gap-4'
+            : 'mt-5 grid grid-cols-1 md:grid-cols-12 gap-6 items-center'
+        }
+      >
         {/* Left / Top: QR Card with Mess Name above + Spaced Code below */}
-        <div className="md:col-span-5 flex flex-col items-center">
-          <div className="relative w-full max-w-[260px] rounded-2xl bg-white border border-[#E3E9E4] p-4 flex flex-col items-center text-center">
+        <div className={`${compact ? '' : 'md:col-span-5'} flex flex-col items-center`}>
+          <div
+            className={`relative w-full rounded-2xl bg-white border border-[#E3E9E4] p-4 flex flex-col items-center text-center ${
+              compact ? 'max-w-[240px]' : 'max-w-[260px]'
+            }`}
+          >
             <div className="text-sm font-bold text-[#14201A] truncate max-w-full mb-2.5">
               {mess.name}
             </div>
 
             <div
-              className={`relative w-[208px] h-[208px] rounded-xl bg-white border border-[#E3E9E4] flex items-center justify-center overflow-hidden ${
+              className={`relative ${
+                compact ? 'w-[176px] h-[176px]' : 'w-[200px] h-[200px] sm:w-[208px] sm:h-[208px]'
+              } rounded-xl bg-white border border-[#E3E9E4] flex items-center justify-center overflow-hidden ${
                 isDisabled ? 'opacity-25 grayscale' : ''
               }`}
             >
@@ -333,10 +348,10 @@ export const InviteCard: React.FC<InviteCardProps> = ({
                 <img
                   src={qrDataUrl}
                   alt={bi(`${mess.name} আমন্ত্রণ QR কোড`, `${mess.name} invite QR code`)}
-                  className="w-[204px] h-[204px] object-contain"
+                  className={`${compact ? 'w-[168px] h-[168px]' : 'w-[196px] h-[196px]'} object-contain`}
                 />
               ) : (
-                <div className="w-[200px] h-[200px] bg-[#F7F8F5] animate-pulse rounded-lg" />
+                <div className={`${compact ? 'w-[164px] h-[164px]' : 'w-[192px] h-[192px]'} bg-[#F7F8F5] animate-pulse rounded-lg`} />
               )}
             </div>
 
@@ -360,7 +375,7 @@ export const InviteCard: React.FC<InviteCardProps> = ({
         </div>
 
         {/* Right / Bottom: Link + Primary Share Actions + Management Links */}
-        <div className="md:col-span-7 flex flex-col min-w-0">
+        <div className={`${compact ? '' : 'md:col-span-7'} flex flex-col min-w-0`}>
           <div
             className={`rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] px-3.5 py-2.5 text-xs sm:text-sm text-[#5B6B62] truncate ${
               isDisabled ? 'opacity-50 line-through' : ''
@@ -371,12 +386,12 @@ export const InviteCard: React.FC<InviteCardProps> = ({
           </div>
 
           {/* Action Row */}
-          <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className={`mt-4 grid grid-cols-1 ${compact ? '' : 'sm:grid-cols-2'} gap-2.5`}>
             <button
               type="button"
               disabled={isDisabled}
               onClick={() => void handleCopyLink()}
-              className="min-h-[48px] px-4 rounded-xl border border-[#0B5D3B] text-[#0B5D3B] hover:bg-[#EAF4EE] font-semibold text-sm sm:text-[15px] inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              className="min-h-[46px] px-4 rounded-xl border border-[#0B5D3B] text-[#0B5D3B] hover:bg-[#EAF4EE] font-semibold text-sm inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
             >
               <Copy className="w-4 h-4 shrink-0" />
               <span>{bi('লিংক কপি করুন', 'Copy link')}</span>
@@ -386,7 +401,7 @@ export const InviteCard: React.FC<InviteCardProps> = ({
               type="button"
               disabled={isDisabled}
               onClick={() => void handleShare()}
-              className="min-h-[48px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-sm sm:text-[15px] inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              className="min-h-[46px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-sm inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
             >
               <Share2 className="w-4 h-4 shrink-0" />
               <span>{bi('শেয়ার করুন', 'Share')}</span>
@@ -396,7 +411,7 @@ export const InviteCard: React.FC<InviteCardProps> = ({
               <button
                 type="button"
                 disabled
-                className="sm:col-span-2 min-h-[48px] px-4 rounded-xl bg-white border border-[#E3E9E4] text-[#5B6B62] font-semibold text-sm sm:text-[15px] inline-flex items-center justify-center gap-2 opacity-45 cursor-not-allowed"
+                className={`${compact ? '' : 'sm:col-span-2'} min-h-[46px] px-4 rounded-xl bg-white border border-[#E3E9E4] text-[#5B6B62] font-semibold text-sm inline-flex items-center justify-center gap-2 whitespace-nowrap opacity-45 cursor-not-allowed`}
               >
                 <MessageCircle className="w-5 h-5 text-[#25D366] shrink-0" />
                 <span>{bi('WhatsApp-এ পাঠান', 'Send on WhatsApp')}</span>
@@ -406,7 +421,7 @@ export const InviteCard: React.FC<InviteCardProps> = ({
                 href={whatsappHref}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="sm:col-span-2 min-h-[48px] px-4 rounded-xl bg-white border border-[#0B5D3B]/35 hover:border-[#25D366] hover:bg-[#F0FDF4] text-[#14201A] font-semibold text-sm sm:text-[15px] inline-flex items-center justify-center gap-2 transition-colors"
+                className={`${compact ? '' : 'sm:col-span-2'} min-h-[46px] px-4 rounded-xl bg-white border border-[#0B5D3B]/35 hover:border-[#25D366] hover:bg-[#F0FDF4] text-[#14201A] font-semibold text-sm inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors`}
               >
                 <MessageCircle className="w-5 h-5 text-[#25D366] shrink-0" />
                 <span>{bi('WhatsApp-এ পাঠান', 'Send on WhatsApp')}</span>
@@ -425,7 +440,7 @@ export const InviteCard: React.FC<InviteCardProps> = ({
                 });
                 setPosterOpen(true);
               }}
-              className="sm:col-span-2 min-h-[48px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-semibold text-sm sm:text-[15px] inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              className={`${compact ? '' : 'sm:col-span-2'} min-h-[46px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-semibold text-sm inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer`}
             >
               <Printer className="w-4 h-4 shrink-0" />
               <span>{bi('প্রিন্টযোগ্য পোস্টার ডাউনলোড', 'Download printable poster')}</span>

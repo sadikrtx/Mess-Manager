@@ -249,7 +249,7 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
 
   const isLeft = mess.myStatus === 'left';
   const isActiveManager = mess.myRole === 'manager' && !isLeft;
-  const messQuery = `?mess=${mess.id}`;
+  const messQuery = '';
   const todayYMD = getTodayDhakaYMD();
 
   // Live Dhaka clock (re-evaluated every 60s for meal cutoff quick toggle)
@@ -1667,7 +1667,7 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
       <button
         type="button"
         onClick={() =>
-          navigate(`/app/complaints?mess=${encodeURIComponent(mess.id)}&filter=urgent`)
+          navigate('/app/complaints?filter=urgent')
         }
         className="w-full rounded-2xl bg-[#FEF2F2] border border-[#DC2626]/30 hover:border-[#DC2626]/60 px-4 py-3 flex items-center justify-between gap-2.5 text-left shadow-soft transition-colors cursor-pointer"
       >
@@ -2372,7 +2372,7 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
         <button
           type="button"
           onClick={() =>
-            navigate(`/app/polls?mess=${encodeURIComponent(mess.id)}&poll=${encodeURIComponent(topOpenPoll.id)}`)
+            navigate(`/app/polls?poll=${encodeURIComponent(topOpenPoll.id)}`)
           }
           className="w-full rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/45 shadow-soft p-4 sm:p-5 text-left transition-colors cursor-pointer block"
         >
@@ -2420,7 +2420,7 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
       ) : activeHandover?.status === 'scheduled' ? (
         <button
           type="button"
-          onClick={() => navigate(`/app/polls${messQuery}&tab=election`)}
+          onClick={() => navigate('/app/polls?tab=election')}
           className="w-full rounded-2xl bg-white border border-[#0B5D3B]/35 hover:border-[#0B5D3B] shadow-soft p-4 sm:p-5 text-left transition-colors cursor-pointer flex items-center justify-between gap-3"
         >
           <div className="flex items-center gap-3 min-w-0">
@@ -2544,6 +2544,7 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
   const renderInviteCard = isActiveManager ? (
     <InviteCard
       mess={mess}
+      compact={isDesktop}
       collapsible={activeMembers.length >= 3}
       collapseStorageKey={`mm_invite_collapsed_${user?.uid ?? 'anon'}_${mess.id}`}
     />
@@ -2609,20 +2610,20 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
       <h2 className="text-xs font-bold text-[#5B6B62] mb-3 px-0.5">
         {bi('দ্রুত লিংক', 'Quick links')}
       </h2>
-      <div className="grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-3 gap-2">
+      <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
         {quickLinks.map(({ label, icon: TileIcon, to, bg }) => (
           <button
             key={label}
             type="button"
             onClick={() => navigate(to)}
-            className="min-h-[76px] h-full rounded-xl bg-[#F7F8F5] hover:bg-[#EAF4EE]/70 border border-transparent hover:border-[#0B5D3B]/20 p-2 flex flex-col items-center justify-center gap-1.5 text-center transition-colors cursor-pointer"
+            className="min-h-[72px] h-full rounded-xl bg-[#F7F8F5] hover:bg-[#EAF4EE]/70 border border-transparent hover:border-[#0B5D3B]/20 px-1 py-2 flex flex-col items-center justify-center gap-1.5 text-center transition-colors cursor-pointer"
           >
             <span
               className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${bg}`}
             >
               <TileIcon className="w-4 h-4" />
             </span>
-            <span className="text-xs font-bold text-[#14201A] leading-tight line-clamp-2 max-w-full">
+            <span className="text-[11px] sm:text-xs font-bold text-[#14201A] leading-tight line-clamp-2 max-w-full">
               {label}
             </span>
           </button>
@@ -2643,6 +2644,7 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
         {renderTodayMealCard}
         {renderTodayMenuCard}
         {renderMyHisabCard}
+        {!isDesktop && <CrossPromoCard placement="home" />}
         {renderFundAndBazarRow}
         {renderFinanceAlerts}
         {renderDutyCard}
@@ -2652,7 +2654,6 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
         {renderUpcomingMeetingCard}
         {renderInviteCard}
         {renderFeedCard}
-        {!isDesktop && <CrossPromoCard placement="home" />}
         {!isDesktop && !isLeft && hisabRaw?.ready && (
           <BestMemberCard
             messId={mess.id}
@@ -2678,8 +2679,8 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
         {renderLeftBanner}
 
         {/* Hero Fund & Mess Overview Card */}
-        <section className="rounded-2xl bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white p-6 shadow-soft flex items-center justify-between gap-6">
-          <div className="min-w-0 space-y-2.5">
+        <section className="rounded-2xl bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white px-6 py-5 shadow-soft flex flex-wrap xl:flex-nowrap items-center justify-between gap-4">
+          <div className="min-w-0 flex-1 space-y-2">
             <div className="flex items-center gap-2.5 flex-wrap">
               <h1 className="text-2xl font-bold tracking-tight truncate">{mess.name}</h1>
               {mess.area && (
@@ -2893,10 +2894,16 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
 
         {/* 2/3 - 1/3 Content Grid */}
         <div className="grid grid-cols-12 gap-5 items-start">
-          {/* Left 2/3: Meals, Menu, Best Member, Prayer, Quick Links */}
+          {/* Left 2/3: Meals, Menu, Promo, Community, Best Member, Prayer, Quick Links */}
           <div className="col-span-8 space-y-5 min-w-0">
             {renderTodayMealCard}
             {renderTodayMenuCard}
+            {isDesktop && <CrossPromoCard placement="home" />}
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
+              {renderMessChatCard}
+              {renderActivePollCard}
+              {renderUpcomingMeetingCard}
+            </div>
             {isDesktop && !isLeft && hisabRaw?.ready && (
               <BestMemberCard
                 messId={mess.id}
@@ -2917,7 +2924,7 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
             {renderQuickLinks}
           </div>
 
-          {/* Right 1/3: Actions, Alerts, Duty, Notice, Chat, Poll, Meeting, Invite, Feed */}
+          {/* Right 1/3: Actions, Alerts, Duty, Notice, Invite, Feed */}
           <div className="col-span-4 space-y-5 min-w-0">
             {renderActionStrip}
             {renderUrgentComplaintsChip}
@@ -2925,12 +2932,8 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
             {renderFinanceAlerts}
             {renderDutyCard}
             {renderNoticePreview}
-            {renderMessChatCard}
-            {renderActivePollCard}
-            {renderUpcomingMeetingCard}
             {renderInviteCard}
             {renderFeedCard}
-            {isDesktop && <CrossPromoCard placement="home" />}
           </div>
         </div>
       </div>

@@ -98,7 +98,7 @@ export function computeMonthsAndDaysStayed(
 ): { daysStayed: number; monthsStayed: number } {
   const endDate = leaveDate && leaveDate >= joinDate ? leaveDate : todayYMD >= joinDate ? todayYMD : joinDate;
   const daysStayed = Math.max(1, diffDaysYMD(joinDate, endDate) + 1);
-  const monthsStayed = Math.max(1, Math.round((daysStayed / 30) * 10) / 10);
+  const monthsStayed = Math.max(0.1, Math.round((daysStayed / 30) * 10) / 10);
   return { daysStayed, monthsStayed };
 }
 

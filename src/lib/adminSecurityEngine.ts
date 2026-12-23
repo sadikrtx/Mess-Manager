@@ -13,6 +13,7 @@ export type AdminPermissionFeature =
   | 'dashboard'
   | 'analytics'
   | 'growth'
+  | 'promos'
   | 'messes'
   | 'users'
   | 'moderation'
@@ -55,6 +56,14 @@ export const ADMIN_PERMISSION_FEATURES: readonly AdminFeatureMeta[] = [
     labelEn: 'Growth & SEO',
     descBn: 'SEO, রেফারেল ও এলাকা পেজ',
     descEn: 'SEO, referrals & area pages',
+    category: 'tab',
+  },
+  {
+    id: 'promos',
+    labelBn: 'ক্রস-প্রোমো',
+    labelEn: 'Cross-Promo',
+    descBn: 'নিজস্ব পণ্য প্রোমো ও ক্লিক পরিসংখ্যান',
+    descEn: 'Own product promos & click stats',
     category: 'tab',
   },
   {
@@ -153,6 +162,7 @@ export const DEFAULT_PERMISSION_MATRIX: PermissionMatrix = {
     'dashboard',
     'analytics',
     'growth',
+    'promos',
     'messes',
     'users',
     'moderation',
@@ -184,6 +194,9 @@ export function mergePermissionMatrix(raw: unknown): PermissionMatrix {
     for (const f of ADMIN_PERMISSION_FEATURES) {
       if (typeof rowObj[f.id] === 'boolean') {
         result[role][f.id] = rowObj[f.id] as boolean;
+      } else if (f.id === 'promos' && typeof rowObj.growth === 'boolean') {
+        // Backwards compatibility for permission matrices saved before promos row existed
+        result[role][f.id] = rowObj.growth as boolean;
       }
     }
   }
@@ -200,7 +213,7 @@ const TAB_TO_FEATURE: Record<string, AdminPermissionFeature> = {
   dashboard: 'dashboard',
   analytics: 'analytics',
   growth: 'growth',
-  promos: 'growth',
+  promos: 'promos',
   messes: 'messes',
   users: 'users',
   'to-let': 'moderation',

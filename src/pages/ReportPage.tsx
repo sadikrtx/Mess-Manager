@@ -535,7 +535,7 @@ export const ReportPage: React.FC = () => {
   if (!authReady || messesLoading) {
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
-        <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
+        <header className="lg:hidden sticky top-[var(--env-bar-height)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
           <div className="h-6 w-28 rounded-lg bg-[#EAF4EE] animate-pulse" />
         </header>
         <main className="max-w-[1280px] w-full mx-auto px-4 py-6 space-y-4">
@@ -556,7 +556,7 @@ export const ReportPage: React.FC = () => {
 
   const canGoNext = monthRange.monthKey < maxMonthRange.monthKey;
   const isLoadingData = !isClosedMonth && (!rawSnapshot || !rawSnapshot.ready);
-  const messQuery = `?mess=${encodeURIComponent(selectedMess.id)}&month=${encodeURIComponent(monthRange.monthKey)}`;
+  const messQuery = `?month=${encodeURIComponent(monthRange.monthKey)}`;
 
   const handleShiftMonth = (delta: number) => {
     if (delta > 0 && !canGoNext) return;
@@ -574,10 +574,10 @@ export const ReportPage: React.FC = () => {
 
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col overflow-x-hidden">
-      {/* Sticky Top Header */}
-      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4]">
-        <div className="max-w-[1280px] h-full mx-auto px-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
+      {/* Sticky Top Header (Mobile full header; compact status strip on desktop) */}
+      <header className="sticky top-[var(--env-bar-height)] lg:static z-30 h-16 lg:h-auto bg-white lg:bg-transparent border-b lg:border-b-0 border-[#E3E9E4]">
+        <div className="max-w-[1280px] h-full mx-auto px-4 sm:px-6 xl:px-8 lg:pt-5 lg:pb-1 flex items-center justify-between lg:justify-end gap-3">
+          <div className="lg:hidden flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => navigate(`/app/hisab${messQuery}`)}
@@ -597,7 +597,7 @@ export const ReportPage: React.FC = () => {
           </div>
 
           <span
-            className={`shrink-0 inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold ${
+            className={`shrink-0 inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold whitespace-nowrap ${
               isClosedMonth
                 ? 'bg-[#063D27] text-white'
                 : 'bg-[#FFF7ED] text-[#C2410C] border border-[#F97316]/30'
@@ -614,7 +614,7 @@ export const ReportPage: React.FC = () => {
       </header>
       <OfflineBanner />
 
-      <main className="max-w-[1280px] w-full mx-auto px-4 py-5 pb-12 space-y-5">
+      <main className="max-w-[1280px] w-full mx-auto px-4 sm:px-6 xl:px-8 py-5 pb-12 space-y-5">
         {/* 1. Month Switcher + Report Type Selector */}
         <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-4 space-y-3.5">
           {/* Month Picker */}
@@ -1063,9 +1063,7 @@ export const ReportPage: React.FC = () => {
             currentMonthLabel={monthRange.label}
             onOpenDetailed={() =>
               navigate(
-                `/app/comparison?mess=${encodeURIComponent(
-                  selectedMess.id
-                )}&month=${encodeURIComponent(monthRange.monthKey)}`
+                `/app/compare?month=${encodeURIComponent(monthRange.monthKey)}`
               )
             }
           />

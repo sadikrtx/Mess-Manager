@@ -5,6 +5,7 @@ import {
   useNavigate,
   useSearchParams,
 } from 'react-router-dom';
+import { getMemberDetailPath } from '../lib/cleanUrl';
 import {
   AlertCircle,
   ArrowLeft,
@@ -561,7 +562,7 @@ export const MyDashboardPage: React.FC = () => {
   if (!authReady || messesLoading) {
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
-        <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
+        <header className="lg:hidden sticky top-[var(--env-bar-height)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
           <div className="h-6 w-36 rounded-lg bg-[#EAF4EE] animate-pulse" />
         </header>
         <div className="max-w-[1280px] w-full mx-auto px-4 py-6 space-y-4 animate-pulse">
@@ -580,7 +581,7 @@ export const MyDashboardPage: React.FC = () => {
     return <Navigate to="/app" replace />;
   }
 
-  const messQuery = `?mess=${selectedMess.id}`;
+  const messQuery = '';
   const roomMap = new Map(rooms.map((r) => [r.id, r.name]));
   const financeLoading = !hisabView && !isClosedMonth;
 
@@ -766,22 +767,22 @@ export const MyDashboardPage: React.FC = () => {
     switch (kind) {
       case 'deposit':
         navigate(
-          `/app/deposits?mess=${selectedMess.id}&month=${currentMonthRange.monthKey}${memberSuffix}`
+          `/app/deposits?month=${currentMonthRange.monthKey}${memberSuffix}`
         );
         break;
       case 'bazar':
         navigate(
-          `/app/bazar?mess=${selectedMess.id}&month=${currentMonthRange.monthKey}${memberSuffix}`
+          `/app/bazar?month=${currentMonthRange.monthKey}${memberSuffix}`
         );
         break;
       case 'fixed':
         navigate(
-          `/app/fixed-costs?mess=${selectedMess.id}&month=${currentMonthRange.monthKey}`
+          `/app/fixed-costs?month=${currentMonthRange.monthKey}`
         );
         break;
       case 'meal':
       default:
-        navigate(`/app/meal?mess=${selectedMess.id}`);
+        navigate(`/app/meal`);
         break;
     }
   };
@@ -867,7 +868,7 @@ export const MyDashboardPage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
       {/* Top Sticky Header */}
-      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4]">
+      <header className="lg:hidden sticky top-[var(--env-bar-height)] z-30 h-16 bg-white border-b border-[#E3E9E4]">
         <div className="max-w-[1280px] mx-auto h-full px-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
             <button
@@ -905,14 +906,16 @@ export const MyDashboardPage: React.FC = () => {
                 <span>{pendingCount}</span>
               </span>
             )}
-            <NotificationBell />
+            <span className="lg:hidden inline-flex">
+              <NotificationBell />
+            </span>
           </div>
         </div>
       </header>
 
       <OfflineBanner />
 
-      <main className="flex-1 max-w-[1280px] w-full mx-auto px-3.5 sm:px-6 py-4 sm:py-5 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] lg:pb-12 space-y-5">
+      <main className="flex-1 max-w-[1280px] w-full mx-auto px-3.5 sm:px-6 xl:px-8 py-4 sm:py-5 pb-2 lg:pb-2 space-y-5">
         <AppUpdateBanner />
         {selectedMess.deactivated === true && (
           <DeactivatedMessBanner reason={selectedMess.deactivatedReason} />
@@ -1018,7 +1021,7 @@ export const MyDashboardPage: React.FC = () => {
                       type="button"
                       onClick={() =>
                         navigate(
-                          `/app/meal?mess=${selectedMess.id}&member=${encodeURIComponent(targetMember.id)}`
+                          `/app/meal?member=${encodeURIComponent(targetMember.id)}`
                         )
                       }
                       className="min-h-[40px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B] text-xs font-bold text-[#14201A] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
@@ -1033,7 +1036,7 @@ export const MyDashboardPage: React.FC = () => {
                       type="button"
                       onClick={() =>
                         navigate(
-                          `/app/deposits?mess=${selectedMess.id}&month=${currentMonthRange.monthKey}&action=add&member=${encodeURIComponent(targetMember.id)}`
+                          `/app/deposits?month=${currentMonthRange.monthKey}&action=add&member=${encodeURIComponent(targetMember.id)}`
                         )
                       }
                       className="min-h-[40px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B] text-xs font-bold text-[#14201A] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
@@ -1046,9 +1049,7 @@ export const MyDashboardPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() =>
-                      navigate(
-                        `/app/members/${encodeURIComponent(targetMember.id)}${messQuery}`
-                      )
+                      navigate(getMemberDetailPath(targetMember, members))
                     }
                     className="min-h-[40px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B] text-xs font-bold text-[#14201A] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
@@ -1220,7 +1221,7 @@ export const MyDashboardPage: React.FC = () => {
                   tabIndex={0}
                   onClick={() =>
                     navigate(
-                      `/app/hisab?mess=${selectedMess.id}&month=${currentMonthRange.monthKey}&${
+                      `/app/hisab?month=${currentMonthRange.monthKey}&${
                         isManagerView
                           ? `member=${encodeURIComponent(targetMember.id)}`
                           : 'openMine=1'
@@ -1231,7 +1232,7 @@ export const MyDashboardPage: React.FC = () => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
                       navigate(
-                        `/app/hisab?mess=${selectedMess.id}&month=${currentMonthRange.monthKey}&${
+                        `/app/hisab?month=${currentMonthRange.monthKey}&${
                           isManagerView
                             ? `member=${encodeURIComponent(targetMember.id)}`
                             : 'openMine=1'
@@ -1571,7 +1572,7 @@ export const MyDashboardPage: React.FC = () => {
                             <button
                               type="button"
                               onClick={() =>
-                                navigate(`/app/meal?mess=${selectedMess.id}&view=requests`)
+                                navigate(`/app/meal?view=requests`)
                               }
                               className="min-h-[44px] px-3 rounded-xl bg-[#FFF7ED] border border-[#F97316]/30 text-[#C2410C] text-xs font-bold tabular-nums inline-flex items-center gap-1 cursor-pointer"
                             >
@@ -1600,7 +1601,7 @@ export const MyDashboardPage: React.FC = () => {
                     type="button"
                     onClick={() =>
                       navigate(
-                        `/app/bazar?mess=${selectedMess.id}&month=${currentMonthRange.monthKey}&member=${encodeURIComponent(targetMember.id)}`
+                        `/app/bazar?month=${currentMonthRange.monthKey}&member=${encodeURIComponent(targetMember.id)}`
                       )
                     }
                     className="rounded-2xl bg-white border border-[#E3E9E4] hover:border-[#0B5D3B]/40 shadow-soft p-5 text-left transition-colors cursor-pointer flex flex-col justify-between gap-3"
@@ -1720,7 +1721,7 @@ export const MyDashboardPage: React.FC = () => {
                             onClick={() =>
                               navigate(
                                 dutyOverview.nextBazar?.isBooking
-                                  ? `/app/bazar-booking?mess=${selectedMess.id}&date=${dutyOverview.nextBazar.dateYMD}`
+                                  ? `/app/bazar-booking?date=${dutyOverview.nextBazar.dateYMD}`
                                   : `/app/bazar-booking${messQuery}`
                               )
                             }
@@ -1817,7 +1818,7 @@ export const MyDashboardPage: React.FC = () => {
                       type="button"
                       onClick={() =>
                         navigate(
-                          `/app/deposits?mess=${selectedMess.id}&month=${currentMonthRange.monthKey}&member=${encodeURIComponent(targetMember.id)}`
+                          `/app/deposits?month=${currentMonthRange.monthKey}&member=${encodeURIComponent(targetMember.id)}`
                         )
                       }
                       className="min-h-[38px] px-2.5 rounded-xl text-xs font-bold text-[#0B5D3B] hover:bg-[#EAF4EE] inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
@@ -1944,7 +1945,7 @@ export const MyDashboardPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() =>
-                          navigate(`/app/meal?mess=${selectedMess.id}&view=survey`)
+                          navigate(`/app/meal?view=survey`)
                         }
                         className="w-full px-5 py-3.5 text-left flex items-center justify-between gap-3 bg-[#FFF7ED] hover:bg-[#FFEDD5]/70 transition-colors cursor-pointer"
                       >
@@ -1970,7 +1971,7 @@ export const MyDashboardPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() =>
-                          navigate(`/app/meal?mess=${selectedMess.id}&view=requests`)
+                          navigate(`/app/meal?view=requests`)
                         }
                         className="w-full px-5 py-3.5 text-left flex items-center justify-between gap-3 hover:bg-[#F7F8F5] transition-colors cursor-pointer"
                       >
@@ -2074,7 +2075,7 @@ export const MyDashboardPage: React.FC = () => {
                         type="button"
                         onClick={() =>
                           navigate(
-                            `/app/deposits?mess=${selectedMess.id}&month=${currentMonthRange.monthKey}&member=${encodeURIComponent(targetMember.id)}`
+                            `/app/deposits?month=${currentMonthRange.monthKey}&member=${encodeURIComponent(targetMember.id)}`
                           )
                         }
                         className="w-full px-5 py-3.5 text-left flex items-center justify-between gap-3 hover:bg-[#F7F8F5] transition-colors cursor-pointer"

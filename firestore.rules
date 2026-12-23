@@ -396,7 +396,7 @@ service cloud.firestore {
     function tcu() { return ts2(inc(), 'createdAt', 'updatedAt'); }
     function tcr() { return tsF(inc(), 'createdAt'); }
     function isNew() { return resource == null; }
-    function iSz(n) { return inc().size() == n; }
+    function iSz(n) { return inc().size() <= n; }
     function srIn(k, a, b) { return strRange(inc()[k], a, b); }
     function iF(k) { return inc()[k] == false; }
     function iT(k) { return inc()[k] == true; }
@@ -1016,7 +1016,7 @@ service cloud.firestore {
           && (isNew() ? inc().count == 1 : inc1('count'));
       }
       match /joinLimits/{mid} {
-        allow get: if isOwner(userId);
+        allow read: if isOwner(userId);
         allow create, update: if ownAct(userId) && validId(mid)
           && iSz(4)
           && dmInc(mid) && inc().ymd == todayYMD() && irIn('count', 1, 3) && nowTs('lastAt');

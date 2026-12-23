@@ -35,19 +35,110 @@ export interface HisabRawSnapshot {
   depositRequests: DepositRequestEntry[];
   /** True once all 5 listeners have emitted at least one snapshot */
   ready: boolean;
+  /** Epoch ms when this snapshot was last synced from server / cached */
+  savedAtMs?: number;
+  /** True when hydrated purely from offline localStorage fallback */
+  fromOfflineCache?: boolean;
 }
 
 const hisabCache = new Map<string, HisabRawSnapshot>();
+const OFFLINE_HISAB_PREFIX = 'mm_hisab_cache_v1_';
 
 function makeCacheKey(messId: string, monthRange: MessMonthRange): string {
   return `${messId}::${monthRange.monthKey}::${monthRange.startDate}::${monthRange.endDate}`;
+}
+
+function makeOfflineStorageKey(messId: string, monthRange: MessMonthRange): string {
+  return `${OFFLINE_HISAB_PREFIX}${messId}_${monthRange.monthKey}`;
+}
+
+interface SerializedHisabCache {
+  savedAtMs: number;
+  startDate: string;
+  endDate: string;
+  meals: [string, MealEntry][];
+  bazar: BazarEntry[];
+  deposits: DepositEntry[];
+  fixedCosts: FixedCostEntry[];
+  depositRequests: DepositRequestEntry[];
+}
+
+function stripTimestamps<T>(obj: T): T {
+  // Drop Firestore Timestamp objects cleanly so JSON round-tripping stays small & safe
+  return JSON.parse(
+    JSON.stringify(obj, (_key, value) => {
+      if (value && typeof value === 'object' && 'seconds' in value && 'nanoseconds' in value) {
+        return undefined;
+      }
+      return value;
+    })
+  ) as T;
+}
+
+function persistOfflineHisabSnapshot(
+  messId: string,
+  monthRange: MessMonthRange,
+  snap: HisabRawSnapshot
+): void {
+  if (typeof window === 'undefined' || !snap.ready) return;
+  try {
+    const payload: SerializedHisabCache = {
+      savedAtMs: snap.savedAtMs ?? Date.now(),
+      startDate: monthRange.startDate,
+      endDate: monthRange.endDate,
+      meals: stripTimestamps(Array.from(snap.mealEntriesByKey.entries())),
+      bazar: stripTimestamps(snap.bazarUpToMonth),
+      deposits: stripTimestamps(snap.depositsUpToMonth),
+      fixedCosts: stripTimestamps(snap.fixedCostsUpToMonth),
+      depositRequests: stripTimestamps(snap.depositRequests),
+    };
+    localStorage.setItem(
+      makeOfflineStorageKey(messId, monthRange),
+      JSON.stringify(payload)
+    );
+  } catch {
+    // Ignore storage quota errors gracefully
+  }
+}
+
+export function loadOfflineHisabSnapshot(
+  messId: string,
+  monthRange: MessMonthRange
+): HisabRawSnapshot | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(makeOfflineStorageKey(messId, monthRange));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SerializedHisabCache;
+    if (!parsed || !Array.isArray(parsed.meals) || !Array.isArray(parsed.bazar)) {
+      return null;
+    }
+    return {
+      mealEntriesByKey: new Map(parsed.meals),
+      bazarUpToMonth: parsed.bazar,
+      depositsUpToMonth: Array.isArray(parsed.deposits) ? parsed.deposits : [],
+      fixedCostsUpToMonth: Array.isArray(parsed.fixedCosts) ? parsed.fixedCosts : [],
+      depositRequests: Array.isArray(parsed.depositRequests) ? parsed.depositRequests : [],
+      ready: true,
+      savedAtMs: typeof parsed.savedAtMs === 'number' ? parsed.savedAtMs : undefined,
+      fromOfflineCache: true,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export function getCachedHisabSnapshot(
   messId: string,
   monthRange: MessMonthRange
 ): HisabRawSnapshot | null {
-  return hisabCache.get(makeCacheKey(messId, monthRange)) ?? null;
+  const mem = hisabCache.get(makeCacheKey(messId, monthRange));
+  if (mem) return mem;
+  const persisted = loadOfflineHisabSnapshot(messId, monthRange);
+  if (persisted) {
+    hisabCache.set(makeCacheKey(messId, monthRange), persisted);
+  }
+  return persisted;
 }
 
 /**
@@ -105,6 +196,14 @@ export function subscribeHisabMonthData(params: {
       loaded.fixedCosts &&
       loaded.requests;
 
+    const fromServer =
+      loaded.meals &&
+      loaded.bazar &&
+      loaded.deposits &&
+      loaded.fixedCosts &&
+      loaded.requests;
+
+    const nowMs = Date.now();
     const snap: HisabRawSnapshot = {
       mealEntriesByKey,
       bazarUpToMonth,
@@ -112,10 +211,15 @@ export function subscribeHisabMonthData(params: {
       fixedCostsUpToMonth,
       depositRequests,
       ready,
+      savedAtMs: ready ? nowMs : cached?.savedAtMs,
+      fromOfflineCache: false,
     };
 
-    if (ready) {
+    if (fromServer) {
       hisabCache.set(cacheKey, snap);
+      if (typeof navigator === 'undefined' || navigator.onLine) {
+        persistOfflineHisabSnapshot(messId, monthRange, snap);
+      }
     }
     // Never emit partial first-load data: views would render false ৳0 rows.
     // Cached snapshots may emit immediately; live updates emit when ready.

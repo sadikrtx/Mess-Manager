@@ -110,7 +110,7 @@ export const EmergencyContactCard: React.FC<EmergencyContactCardProps> = ({
               {isSelf && (
                 <button
                   type="button"
-                  onClick={() => navigate(`/app/emergency?mess=${messId}`)}
+                  onClick={() => navigate(`/app/emergency`)}
                   className="min-h-[40px] px-3 rounded-xl border border-[#E3E9E4] dark:border-[#24382D] hover:bg-[#F7F8F5] dark:hover:bg-[#1D2E25] text-xs font-semibold text-[#0B5D3B] dark:text-[#6EE7B7] cursor-pointer"
                 >
                   {bi('সম্পাদনা', 'Edit')}
@@ -134,7 +134,7 @@ export const EmergencyContactCard: React.FC<EmergencyContactCardProps> = ({
             {isSelf && (
               <button
                 type="button"
-                onClick={() => navigate(`/app/emergency?mess=${messId}`)}
+                onClick={() => navigate(`/app/emergency`)}
                 className="min-h-[38px] px-3 rounded-xl bg-[#EAF4EE] dark:bg-[#1D2E25] text-[#0B5D3B] dark:text-[#6EE7B7] text-xs font-bold cursor-pointer"
               >
                 {bi('যোগ করুন', 'Add now')}

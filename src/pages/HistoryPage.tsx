@@ -283,7 +283,7 @@ export const HistoryPage: React.FC = () => {
   if (!authReady || messesLoading) {
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
-        <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
+        <header className="lg:hidden sticky top-[var(--env-bar-height)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
           <div className="h-6 w-28 rounded-lg bg-[#EAF4EE] animate-pulse" />
         </header>
         <main className="max-w-[1280px] w-full mx-auto px-4 py-6 space-y-3">
@@ -302,15 +302,15 @@ export const HistoryPage: React.FC = () => {
     return <Navigate to="/app" replace />;
   }
 
-  const messQuery = `?mess=${selectedMess.id}`;
+  const messQuery = '';
   const hasMore = visibleCount < filteredEntries.length;
 
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
       {/* Sticky Top Header */}
-      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4]">
-        <div className="max-w-[1280px] h-full mx-auto px-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
+      <header className="sticky top-[var(--env-bar-height)] lg:static z-30 h-16 lg:h-auto bg-white lg:bg-transparent border-b lg:border-b-0 border-[#E3E9E4]">
+        <div className="max-w-[1280px] h-full mx-auto px-4 sm:px-6 xl:px-8 lg:pt-4 flex items-center justify-between lg:justify-end gap-3">
+          <div className="flex lg:hidden items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => navigate(`/app/more${messQuery}`)}
@@ -334,9 +334,12 @@ export const HistoryPage: React.FC = () => {
             onClick={() => void loadHistory()}
             disabled={loading || !isOnline}
             aria-label={bi('আবার লোড করুন', 'Reload')}
-            className="w-10 h-10 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#5B6B62] flex items-center justify-center shrink-0 transition-colors disabled:opacity-50 cursor-pointer"
+            className="w-10 h-10 lg:w-auto lg:px-3.5 lg:gap-1.5 rounded-xl bg-white border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#5B6B62] flex items-center justify-center shrink-0 transition-colors disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            <span className="hidden lg:inline text-sm font-semibold whitespace-nowrap">
+              {bi('আবার লোড', 'Reload')}
+            </span>
           </button>
         </div>
       </header>

@@ -30,6 +30,11 @@ import {
   X,
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
+import {
+  DevelopedByXadik,
+  hasMobileBottomNavRoute,
+  isPaymentOrExcludedFooterRoute,
+} from './DevelopedByXadik';
 import { LogoutPendingModal } from './LogoutPendingModal';
 import { NotificationBell } from './NotificationCentre';
 import { PasswordModal } from './PasswordModal';
@@ -93,8 +98,8 @@ function getPageTitle(pathname: string, bi: (bn: string, en: string) => string):
   if (pathname.startsWith('/app/deposits')) return bi('জমা ও ফান্ড', 'Deposits & Fund');
   if (pathname.startsWith('/app/fixed-costs')) return bi('ফিক্সড খরচ', 'Fixed Costs');
   if (pathname.startsWith('/app/cook')) return bi('বুয়ার বেতন', 'Cook Salary');
-  if (pathname.startsWith('/app/meters')) return bi('ইউটিলিটি মিটার', 'Utility Meters');
-  if (pathname.startsWith('/app/visitors')) return bi('ভিজিটর লগ', 'Visitor Log');
+  if (pathname.startsWith('/app/utility-meters') || pathname.startsWith('/app/meters')) return bi('ইউটিলিটি মিটার', 'Utility Meters');
+  if (pathname.startsWith('/app/visitor-log') || pathname.startsWith('/app/visitors')) return bi('ভিজিটর লগ', 'Visitor Log');
   if (pathname.startsWith('/app/water-wifi-keys') || pathname.startsWith('/app/services')) {
     return bi('পানি, WiFi ও চাবি', 'Water, WiFi & Keys');
   }
@@ -104,8 +109,8 @@ function getPageTitle(pathname: string, bi: (bn: string, en: string) => string):
   if (pathname.startsWith('/app/agreements')) return bi('ডিজিটাল চুক্তিপত্র', 'Digital Agreements');
   if (pathname.startsWith('/app/to-let')) return bi('টু-লেট পরিচালনা', 'Manage To-Let');
   if (pathname.startsWith('/app/report')) return bi('মাসিক রিপোর্ট', 'Monthly Report');
-  if (pathname.startsWith('/app/comparison')) return bi('মাসের তুলনা', 'Month Comparison');
-  if (pathname.startsWith('/app/settle-up')) return bi('মিটমাট ও বাকি', 'Settle Up');
+  if (pathname.startsWith('/app/compare') || pathname.startsWith('/app/comparison')) return bi('মাসের তুলনা', 'Month Comparison');
+  if (pathname.startsWith('/app/settle')) return bi('মিটমাট ও বাকি', 'Settle Up');
   if (pathname.startsWith('/app/my-history')) return bi('পারফরম্যান্স ও ইতিহাস', 'Performance & History');
   if (pathname.startsWith('/app/history')) return bi('হিসাবের ইতিহাস', 'Account History');
   if (pathname.startsWith('/app/archive')) return bi('পূর্বের মেসের ইতিহাস', 'Past Mess Archive');
@@ -133,12 +138,48 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
   const [logoutWarnOpen, setLogoutWarnOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [avatarLoadError, setAvatarLoadError] = useState(false);
+  const [canScrollMore, setCanScrollMore] = useState(false);
 
   const switcherRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const navRef = useRef<HTMLElement>(null);
 
-  const messQuery = selectedMess ? `?mess=${selectedMess.id}` : '';
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    const check = () => {
+      setCanScrollMore(el.scrollHeight - el.scrollTop - el.clientHeight > 8);
+    };
+    check();
+    el.addEventListener('scroll', check, { passive: true });
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(check) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', check);
+    return () => {
+      el.removeEventListener('scroll', check);
+      ro?.disconnect();
+      window.removeEventListener('resize', check);
+    };
+  }, [selectedMess, isFeatureEnabled]);
+
+  // Keep top "Main" section accessible when switching to home/core routes
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    if (
+      location.pathname === '/app' ||
+      location.pathname === '/app/home' ||
+      location.pathname.startsWith('/app/meal') ||
+      location.pathname.startsWith('/app/bazar') ||
+      location.pathname.startsWith('/app/hisab') ||
+      location.pathname.startsWith('/app/more')
+    ) {
+      el.scrollTop = 0;
+    }
+  }, [location.pathname]);
+
+  const messQuery = '';
   const path = location.pathname;
 
   const activeMemberCount = useMemo(
@@ -213,8 +254,14 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
       },
       {
         id: 'manage',
-        labelBn: 'মেস পরিচালনা',
-        labelEn: 'Management',
+        labelBn:
+          selectedMess?.myRole === 'manager' && selectedMess?.myStatus === 'active'
+            ? 'মেস পরিচালনা'
+            : 'মেস ও তথ্য',
+        labelEn:
+          selectedMess?.myRole === 'manager' && selectedMess?.myStatus === 'active'
+            ? 'Management'
+            : 'Mess & Info',
         items: [
           {
             id: 'members',
@@ -354,8 +401,8 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
             id: 'comparison',
             labelBn: 'তুলনা',
             labelEn: 'Compare',
-            to: `/app/comparison${messQuery}`,
-            matchPrefixes: ['/app/comparison'],
+            to: '/app/compare',
+            matchPrefixes: ['/app/compare', '/app/comparison'],
             icon: BarChart3,
             requiresMess: true,
             keywords: 'compare month analytics তুলনা',
@@ -364,8 +411,8 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
             id: 'settle',
             labelBn: 'মিটমাট',
             labelEn: 'Settle Up',
-            to: `/app/settle-up${messQuery}`,
-            matchPrefixes: ['/app/settle-up'],
+            to: '/app/settle',
+            matchPrefixes: ['/app/settle', '/app/settle-up'],
             icon: Scale,
             requiresMess: true,
             keywords: 'settle due balance মিটমাট বাকি',
@@ -382,7 +429,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
         ],
       },
     ],
-    [messQuery, isFeatureEnabled]
+    [messQuery, isFeatureEnabled, selectedMess?.myRole, selectedMess?.myStatus]
   );
 
   const flatSearchItems = useMemo(() => {
@@ -483,18 +530,18 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
           </div>
 
           {/* 2. Mess Switcher (Active Mess + History-Only Past Messes) */}
-          <div ref={switcherRef} className="relative px-3 pt-3 pb-2 shrink-0">
+          <div ref={switcherRef} className="relative px-3 pt-2 pb-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setSwitcherOpen((prev) => !prev)}
               aria-expanded={switcherOpen}
-              className="w-full px-3 py-2.5 rounded-xl bg-[#F7F8F5] dark:bg-[#1B2B23] hover:bg-[#EAF4EE] dark:hover:bg-[#1C3A2C] border border-[#E3E9E4] dark:border-[#24372D] flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+              className="w-full px-3 py-2 rounded-xl bg-[#F7F8F5] dark:bg-[#1B2B23] hover:bg-[#EAF4EE] dark:hover:bg-[#1C3A2C] border border-[#E3E9E4] dark:border-[#24372D] flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
             >
               <div className="min-w-0">
-                <div className="text-[13px] font-bold text-[#14201A] dark:text-[#EDF3EF] truncate">
+                <div className="text-[13px] font-bold leading-snug text-[#14201A] dark:text-[#EDF3EF] truncate">
                   {selectedMess ? selectedMess.name : bi('কোনো সক্রিয় মেস নেই', 'No active mess')}
                 </div>
-                <div className="text-[11px] font-medium text-[#5B6B62] dark:text-[#9CB0A5] truncate tabular-nums">
+                <div className="text-[11px] font-medium leading-snug py-0.5 text-[#5B6B62] dark:text-[#9CB0A5] truncate tabular-nums">
                   {selectedMess
                     ? `${getMembershipRoleLabel(
                         resolveEffectivePeriodRole(selectedMess.myRole, selectedMess.myIsHelper),
@@ -578,49 +625,71 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
             )}
           </div>
 
-          {/* 3. Grouped Nav (scrollable, scrollbar hidden) */}
-          <nav className="flex-1 overflow-y-auto no-scrollbar px-3 py-2 space-y-4">
-            {groups.map((group) => {
-              const visibleItems = group.items.filter(
-                (item) => !item.requiresMess || Boolean(selectedMess)
-              );
-              if (visibleItems.length === 0) return null;
-              return (
-                <div key={group.id} className="space-y-1">
-                  <div className="px-3 pb-0.5 text-[11px] font-semibold text-[#5B6B62] dark:text-[#8DA297]">
-                    {lang === 'en' ? group.labelEn : group.labelBn}
+          {/* 3. Grouped Nav (compact fit + dynamic scroll-more indicator above footer) */}
+          <div className="relative flex-1 min-h-0 flex flex-col">
+            <nav
+              ref={navRef}
+              className="flex-1 min-h-0 overflow-y-auto no-scrollbar overscroll-contain px-2.5 pt-1 pb-4 space-y-2"
+            >
+              {groups.map((group) => {
+                const visibleItems = group.items.filter(
+                  (item) => !item.requiresMess || Boolean(selectedMess)
+                );
+                if (visibleItems.length === 0) return null;
+                return (
+                  <div key={group.id} className="space-y-0.5">
+                    <div className="px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#5B6B62] dark:text-[#8DA297] leading-tight">
+                      {lang === 'en' ? group.labelEn : group.labelBn}
+                    </div>
+                    {visibleItems.map((item) => {
+                      const Icon = item.icon;
+                      const active = isActiveItem(item);
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => navigate(item.to)}
+                          aria-current={active ? 'page' : undefined}
+                          className={`w-full min-h-[30px] px-2.5 py-0.5 rounded-lg flex items-center gap-2.5 text-[12.5px] leading-snug font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                            active
+                              ? 'bg-[#EAF4EE] dark:bg-[#0B3D2A] text-[#0B5D3B] dark:text-[#6EE7B7]'
+                              : 'text-[#5B6B62] dark:text-[#A7B8AE] hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23] hover:text-[#14201A] dark:hover:text-[#EDF3EF]'
+                          }`}
+                        >
+                          <Icon className="w-[16px] h-[16px] shrink-0" strokeWidth={active ? 2.2 : 1.85} />
+                          <span className="truncate">{lang === 'en' ? item.labelEn : item.labelBn}</span>
+                        </button>
+                      );
+                    })}
                   </div>
-                  {visibleItems.map((item) => {
-                    const Icon = item.icon;
-                    const active = isActiveItem(item);
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => navigate(item.to)}
-                        aria-current={active ? 'page' : undefined}
-                        className={`w-full min-h-[38px] px-3 rounded-xl flex items-center gap-2.5 text-[13.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                          active
-                            ? 'bg-[#EAF4EE] dark:bg-[#0B3D2A] text-[#0B5D3B] dark:text-[#6EE7B7]'
-                            : 'text-[#5B6B62] dark:text-[#A7B8AE] hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23] hover:text-[#14201A] dark:hover:text-[#EDF3EF]'
-                        }`}
-                      >
-                        <Icon className="w-[18px] h-[18px] shrink-0" strokeWidth={active ? 2.2 : 1.85} />
-                        <span className="truncate">{lang === 'en' ? item.labelEn : item.labelBn}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              );
-            })}
-          </nav>
+                );
+              })}
+            </nav>
+            <div
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-x-0 bottom-0 h-9 bg-gradient-to-t from-white dark:from-[#131F19] to-transparent transition-opacity ${
+                canScrollMore ? 'opacity-100' : 'opacity-0'
+              }`}
+            />
+            {canScrollMore && (
+              <button
+                type="button"
+                onClick={() => navRef.current?.scrollBy({ top: 180, behavior: 'smooth' })}
+                aria-label={bi('নিচে আরও মেনু দেখুন', 'Scroll down for more menu items')}
+                className="absolute bottom-1.5 left-1/2 -translate-x-1/2 z-10 inline-flex items-center gap-1 rounded-full bg-white/95 dark:bg-[#1E2A23] border border-[#E3E9E4] dark:border-[#2A3830] shadow-sm px-2.5 py-0.5 text-[10px] font-bold text-[#0B5D3B] dark:text-[#6EE7B7] hover:bg-[#EAF4EE] cursor-pointer whitespace-nowrap"
+              >
+                <ChevronDown className="w-3 h-3" />
+                <span>{bi('আরও নিচে', 'More')}</span>
+              </button>
+            )}
+          </div>
 
           {/* 4. User Card at Bottom */}
-          <div className="p-3 border-t border-[#E3E9E4] dark:border-[#24372D] shrink-0">
+          <div className="relative z-10 p-2.5 bg-white dark:bg-[#131F19] border-t border-[#E3E9E4] dark:border-[#24372D] shadow-[0_-4px_14px_rgba(11,93,59,0.06)] shrink-0">
             <button
               type="button"
               onClick={() =>
-                navigate(selectedMess ? `/app/my?mess=${selectedMess.id}` : '/app/settings')
+                navigate(selectedMess ? '/app/my' : '/app/settings')
               }
               className="w-full p-2 rounded-xl hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23] flex items-center gap-2.5 text-left transition-colors cursor-pointer"
             >
@@ -657,12 +726,12 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
         <header className="hidden lg:flex sticky top-[var(--env-bar-height)] z-40 h-16 bg-white/95 dark:bg-[#131F19]/95 backdrop-blur-sm border-b border-[#E3E9E4] dark:border-[#24372D] items-center">
           <div className="w-full max-w-[1280px] mx-auto px-6 xl:px-8 flex items-center justify-between gap-6">
             {/* Left: Page Title + Mess Context */}
-            <div className="min-w-0 shrink-0 max-w-[300px]">
-              <div className="text-[16px] font-bold text-[#14201A] dark:text-[#EDF3EF] leading-tight truncate">
+            <div className="min-w-0 shrink-0 max-w-[320px]">
+              <div className="text-[16px] font-bold text-[#14201A] dark:text-[#EDF3EF] leading-snug truncate">
                 {pageTitle}
               </div>
               {selectedMess && (
-                <div className="text-[11.5px] font-medium text-[#5B6B62] dark:text-[#9CB0A5] truncate">
+                <div className="text-[11.5px] font-medium leading-snug py-0.5 text-[#5B6B62] dark:text-[#9CB0A5] truncate">
                   {selectedMess.name}
                   {selectedMess.area ? ` · ${selectedMess.area}` : ''}
                 </div>
@@ -673,7 +742,8 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
             <div ref={searchRef} className="relative flex-1 max-w-md">
               <Search className="w-4 h-4 text-[#5B6B62] dark:text-[#9CB0A5] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
-                type="search"
+                type="text"
+                role="searchbox"
                 value={searchText}
                 onFocus={() => setSearchFocused(true)}
                 onChange={(e) => {
@@ -838,7 +908,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
                           role="menuitem"
                           onClick={() => {
                             setMenuOpen(false);
-                            navigate(`/app/my?mess=${selectedMess.id}`);
+                            navigate('/app/my');
                           }}
                           className="w-full min-h-[40px] px-3 rounded-xl text-left text-sm font-semibold text-[#14201A] dark:text-[#EDF3EF] hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A] hover:text-[#0B5D3B] flex items-center gap-2.5 transition-colors cursor-pointer"
                         >
@@ -851,7 +921,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
                         role="menuitem"
                         onClick={() => {
                           setMenuOpen(false);
-                          navigate(selectedMess ? `/app/settings?mess=${selectedMess.id}` : '/app/settings');
+                          navigate('/app/settings');
                         }}
                         className="w-full min-h-[40px] px-3 rounded-xl text-left text-sm font-semibold text-[#14201A] dark:text-[#EDF3EF] hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A] hover:text-[#0B5D3B] flex items-center gap-2.5 transition-colors cursor-pointer"
                       >
@@ -894,6 +964,14 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
 
         {/* Main Page Area */}
         <div className="flex-1 min-w-0 w-full">{children}</div>
+
+        {/* Footer Credit (excluded on payment/deposit/settle/chat screens) */}
+        {!isPaymentOrExcludedFooterRoute(path) && (
+          <DevelopedByXadik
+            mobileBottomNavOffset={hasMobileBottomNavRoute(path)}
+            className="shrink-0"
+          />
+        )}
       </div>
 
       {/* Shared Modals for Desktop Top Bar */}

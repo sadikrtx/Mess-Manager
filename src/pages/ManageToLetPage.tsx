@@ -548,9 +548,9 @@ export const ManageToLetPage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] overflow-x-hidden bg-[#F7F8F5] text-gray-900 dark:bg-slate-950 dark:text-slate-100">
       {/* Header */}
-      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 bg-[#0B5D3B] text-white shadow-sm">
-        <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-2 px-3 py-2.5 sm:px-4">
-          <div className="flex min-w-0 items-center gap-2">
+      <header className="sticky top-[var(--env-bar-height)] lg:static z-30 bg-[#0B5D3B] lg:bg-transparent text-white shadow-sm lg:shadow-none">
+        <div className="mx-auto flex max-w-[1280px] items-center justify-between lg:justify-end gap-2 px-3 py-2.5 sm:px-6 xl:px-8 lg:pt-4 lg:pb-0">
+          <div className="flex lg:hidden min-w-0 items-center gap-2">
             <Link
               to="/app"
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition hover:bg-white/15"
@@ -571,7 +571,7 @@ export const ManageToLetPage: React.FC = () => {
           </div>
           <Link
             to="/find-seat"
-            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-white/15 px-3 text-xs font-semibold text-white transition hover:bg-white/25"
+            className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-xl bg-white/15 lg:bg-white lg:border lg:border-[#E3E9E4] px-3.5 text-xs sm:text-sm font-semibold text-white lg:text-[#0B5D3B] whitespace-nowrap transition hover:bg-white/25 lg:hover:bg-[#EAF4EE]"
           >
             <ExternalLink className="h-3.5 w-3.5" />
             <span>{bn ? 'মার্কেট দেখুন' : 'Browse'}</span>
@@ -579,7 +579,7 @@ export const ManageToLetPage: React.FC = () => {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1280px] space-y-4 px-3 pb-24 pt-4 sm:px-4">
+      <main className="mx-auto max-w-[1280px] space-y-4 px-3 pb-24 pt-4 sm:px-6 xl:px-8">
         {toast && (
           <div
             className={`rounded-2xl px-4 py-2.5 text-sm font-medium shadow-sm ${

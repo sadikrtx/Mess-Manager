@@ -93,7 +93,7 @@ export const EmergencyPage: React.FC = () => {
   const messId = selectedMess?.id ?? '';
   const isActive = Boolean(selectedMess && selectedMess.myStatus === 'active' && !selectedMess.deactivated);
   const isActiveManager = Boolean(isActive && selectedMess?.myRole === 'manager');
-  const messQuery = messId ? `?mess=${messId}` : '';
+  const messQuery = '';
 
   const myMember = useMemo(() => {
     if (!user) return null;
@@ -577,7 +577,7 @@ export const EmergencyPage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] dark:bg-[#0D1611] pb-16">
       {/* Header */}
-      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-20 bg-[#063D27] text-white border-b border-white/10">
+      <header className="lg:hidden sticky top-[var(--env-bar-height)] z-20 bg-[#063D27] text-white border-b border-white/10">
         <div className="max-w-[1280px] mx-auto px-4 py-3.5 flex items-center gap-3">
           <button
             type="button"
@@ -596,7 +596,7 @@ export const EmergencyPage: React.FC = () => {
         </div>
       </header>
 
-      <main className="max-w-[1280px] mx-auto px-4 py-5 space-y-5">
+      <main className="max-w-[1280px] mx-auto px-4 sm:px-6 xl:px-8 py-5 space-y-5">
         {/* 1. Emergency Help SOS Card */}
         <section className="rounded-2xl bg-white dark:bg-[#15221B] border border-[#DC2626]/25 dark:border-[#7F1D1D] shadow-soft overflow-hidden">
           <div className="bg-[#FEF2F2] dark:bg-[#2E1616] px-5 py-4 border-b border-[#FECACA] dark:border-[#7F1D1D] flex items-start justify-between gap-3">

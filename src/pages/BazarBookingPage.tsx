@@ -530,7 +530,7 @@ export const BazarBookingPage: React.FC = () => {
   if (!authReady || messesLoading) {
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
-        <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
+        <header className="lg:hidden sticky top-[var(--env-bar-height)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
           <div className="h-6 w-36 rounded-lg bg-[#EAF4EE] animate-pulse" />
         </header>
       </div>
@@ -545,7 +545,7 @@ export const BazarBookingPage: React.FC = () => {
     return <Navigate to="/app" replace />;
   }
 
-  const messQuery = `?mess=${selectedMess.id}`;
+  const messQuery = '';
   const actorName =
     profile?.name ||
     user.displayName ||
@@ -943,9 +943,9 @@ export const BazarBookingPage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
       {/* Top Sticky Header */}
-      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4]">
-        <div className="max-w-[1280px] mx-auto h-full px-4 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-3 min-w-0">
+      <header className="sticky top-[var(--env-bar-height)] lg:static z-30 h-16 lg:h-auto bg-white lg:bg-transparent border-b lg:border-b-0 border-[#E3E9E4]">
+        <div className="max-w-[1280px] mx-auto h-full px-4 sm:px-6 xl:px-8 lg:pt-4 flex items-center justify-between lg:justify-end gap-2">
+          <div className="flex lg:hidden items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => navigate(`/app/bazar${messQuery}`)}
@@ -969,16 +969,19 @@ export const BazarBookingPage: React.FC = () => {
               type="button"
               aria-label={bi('বাজার সেটিংস', 'Bazar settings')}
               onClick={() => navigate(`/app/bazar-settings${messQuery}`)}
-              className="w-11 h-11 rounded-xl text-[#5B6B62] hover:bg-[#F7F8F5] hover:text-[#0B5D3B] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+              className="w-11 h-11 lg:w-auto lg:px-3.5 lg:gap-1.5 rounded-xl lg:bg-white lg:border lg:border-[#E3E9E4] text-[#5B6B62] hover:bg-[#F7F8F5] hover:text-[#0B5D3B] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
             >
-              <Settings className="w-5 h-5" />
+              <Settings className="w-5 h-5 lg:w-4 lg:h-4" />
+              <span className="hidden lg:inline text-sm font-semibold whitespace-nowrap">
+                {bi('বাজার সেটিংস', 'Bazar settings')}
+              </span>
             </button>
           )}
         </div>
       </header>
       <OfflineBanner />
 
-      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 py-5 space-y-4">
+      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 xl:px-8 py-5 space-y-4">
         {/* Month Selector (Current + Next Mess-Month) + Manager Auto-Fill Action */}
         <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">

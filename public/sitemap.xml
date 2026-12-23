@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>
+  <url><loc>/areas</loc><changefreq>daily</changefreq><priority>0.8</priority></url>
+  <url><loc>/find-seat</loc><changefreq>daily</changefreq><priority>0.9</priority></url>
+  <url><loc>/privacy</loc><changefreq>monthly</changefreq><priority>0.4</priority></url>
+  <url><loc>/terms</loc><changefreq>monthly</changefreq><priority>0.4</priority></url>
+  <url><loc>/area/gazipur-chowrasta</loc><changefreq>daily</changefreq><priority>0.7</priority></url>
+  <url><loc>/area/salna</loc><changefreq>daily</changefreq><priority>0.7</priority></url>
+  <url><loc>/area/bhogra</loc><changefreq>daily</changefreq><priority>0.7</priority></url>
+  <url><loc>/area/mawna</loc><changefreq>daily</changefreq><priority>0.7</priority></url>
+  <url><loc>/area/board-bazar</loc><changefreq>daily</changefreq><priority>0.7</priority></url>
+  <url><loc>/area/rajendrapur</loc><changefreq>daily</changefreq><priority>0.7</priority></url>
+  <url><loc>/area/joydebpur</loc><changefreq>daily</changefreq><priority>0.7</priority></url>
+  <url><loc>/area/konabari</loc><changefreq>daily</changefreq><priority>0.7</priority></url>
+  <url><loc>/area/tongi</loc><changefreq>daily</changefreq><priority>0.7</priority></url>
+  <url><loc>/area/mirpur</loc><changefreq>daily</changefreq><priority>0.7</priority></url>
+  <url><loc>/area/uttara</loc><changefreq>daily</changefreq><priority>0.7</priority></url>
+  <url><loc>/area/dhanmondi</loc><changefreq>daily</changefreq><priority>0.7</priority></url>
+  <url><loc>/area/mohammadpur</loc><changefreq>daily</changefreq><priority>0.7</priority></url>
+  <url><loc>/area/badda</loc><changefreq>daily</changefreq><priority>0.7</priority></url>
+  <url><loc>/area/farmgate</loc><changefreq>daily</changefreq><priority>0.7</priority></url>
+  <url><loc>/area/bashundhara</loc><changefreq>daily</changefreq><priority>0.7</priority></url>
+</urlset>

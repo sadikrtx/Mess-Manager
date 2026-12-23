@@ -1,13 +1,14 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { useEffect, useLayoutEffect } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { EnvironmentBanner } from './components/EnvironmentBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { DesktopSidebarShell } from './components/DesktopSidebarShell';
 import { ProductionMaintenanceScreen } from './components/ProductionMaintenanceScreen';
 import { UserAccountGuard } from './components/UserAccountGuard';
 import { IS_FIREBASE_CONFIGURED } from './config/firebase';
-import { AuthProvider } from './contexts/AuthContext';
+import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { AdminAuthProvider } from './contexts/AdminAuthContext';
-import { MessProvider } from './contexts/MessContext';
+import { MessProvider, useMess } from './contexts/MessContext';
 import { NotificationProvider } from './contexts/NotificationContext';
 import { OfflineSyncProvider } from './contexts/OfflineSyncContext';
 import { PreferencesProvider } from './contexts/PreferencesContext';
@@ -24,6 +25,7 @@ import { AgreementsPage } from './pages/AgreementsPage';
 import { AllAreasPage } from './pages/AllAreasPage';
 import { AppShellPage } from './pages/AppShellPage';
 import { AreaDiscoveryPage } from './pages/AreaDiscoveryPage';
+import { LegalPage } from './pages/LegalPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { BazarBookingPage } from './pages/BazarBookingPage';
 import { BazarSettingsPage } from './pages/BazarSettingsPage';
@@ -66,6 +68,88 @@ import { PriceComparePage } from './pages/PriceComparePage';
 import { CalendarPage } from './pages/CalendarPage';
 import { VisitorLogPage } from './pages/VisitorLogPage';
 
+import { stripMessParam } from './lib/cleanUrl';
+
+function ScrollToTop() {
+  const { pathname, search } = useLocation();
+  useLayoutEffect(() => {
+    try {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+    } catch {
+      window.scrollTo(0, 0);
+    }
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+    // Also snap on next frame in case lazy content / route transitions restore scroll
+    const raf = window.requestAnimationFrame(() => {
+      try {
+        window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+      } catch {
+        window.scrollTo(0, 0);
+      }
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [pathname, search]);
+  return null;
+}
+
+/**
+ * Strips legacy `?mess=<id>` from the browser address bar once MessContext has
+ * settled so old bookmarks still select the mess first, while normal navigation
+ * always keeps clean URLs.
+ */
+function CleanUrlSync() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { authReady } = useAuth();
+  const { messes, messesLoading, selectedMess, selectMess } = useMess();
+
+  useEffect(() => {
+    if (!location.search || !location.search.includes('mess=')) return;
+    if (!authReady || messesLoading) return;
+
+    const params = new URLSearchParams(location.search);
+    const urlMessId = params.get('mess');
+    if (urlMessId && urlMessId !== selectedMess?.id) {
+      const target = messes.find((m) => m.id === urlMessId);
+      if (target && target.myStatus === 'active' && !target.closed) {
+        void selectMess(urlMessId);
+      }
+    }
+
+    const cleaned = stripMessParam(`${location.pathname}${location.search}${location.hash}`);
+    if (cleaned !== `${location.pathname}${location.search}${location.hash}`) {
+      navigate(cleaned, { replace: true });
+    }
+  }, [authReady, messesLoading, messes, selectedMess?.id, selectMess, location.pathname, location.search, location.hash, navigate]);
+
+  // Keep canonical tag pointing to clean pathname (no query strings / no ?mess=).
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const isPublicRoute =
+      location.pathname === '/' ||
+      location.pathname === '/areas' ||
+      location.pathname.startsWith('/area/') ||
+      location.pathname === '/find-seat' ||
+      location.pathname.startsWith('/find-seat/') ||
+      location.pathname === '/privacy' ||
+      location.pathname === '/terms';
+    if (!isPublicRoute) return;
+    const canonicalHref = `${window.location.origin.replace(/\/+$/, '')}${location.pathname}`;
+    let link = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!link) {
+      link = document.createElement('link');
+      link.setAttribute('rel', 'canonical');
+      document.head.appendChild(link);
+    }
+    link.setAttribute('href', canonicalHref);
+  }, [location.pathname]);
+
+  return null;
+}
+
 export default function App() {
   if (!IS_FIREBASE_CONFIGURED) {
     return <ProductionMaintenanceScreen />;
@@ -82,6 +166,8 @@ export default function App() {
               <OfflineSyncProvider>
                 <NotificationProvider>
                   <BrowserRouter>
+                    <ScrollToTop />
+                    <CleanUrlSync />
                     <EnvironmentBanner />
                     <MaintenanceBanner />
                     <Routes>
@@ -91,6 +177,8 @@ export default function App() {
                       <Route path="/area/:slug" element={<AreaDiscoveryPage />} />
                       <Route path="/find-seat" element={<FeatureFlagGuard flag="seat"><ToLetSearchPage /></FeatureFlagGuard>} />
                       <Route path="/find-seat/:postId" element={<FeatureFlagGuard flag="seat"><ToLetSearchPage /></FeatureFlagGuard>} />
+                      <Route path="/privacy" element={<LegalPage kind="privacy" />} />
+                      <Route path="/terms" element={<LegalPage kind="terms" />} />
                 <Route
                   path="/join/:code"
                   element={
@@ -379,8 +467,12 @@ export default function App() {
                     </UserAccountGuard>
                   }
                 />
+                <Route path="/app/home" element={<Navigate to="/app" replace />} />
+                <Route path="/app/meals" element={<Navigate to="/app/meal" replace />} />
+                <Route path="/app/comparison" element={<Navigate to="/app/compare" replace />} />
+                <Route path="/app/settle-up" element={<Navigate to="/app/settle" replace />} />
                 <Route
-                  path="/app/comparison"
+                  path="/app/compare"
                   element={
                     <UserAccountGuard>
                       <DesktopSidebarShell>
@@ -390,7 +482,7 @@ export default function App() {
                   }
                 />
                 <Route
-                  path="/app/settle-up"
+                  path="/app/settle"
                   element={
                     <UserAccountGuard>
                       <DesktopSidebarShell>
@@ -539,6 +631,7 @@ export default function App() {
                     </AdminAuthProvider>
                   }
                 />
+                <Route path="/admin/dashboard" element={<Navigate to="/admin" replace />} />
                 <Route
                   path="/admin/:tab"
                   element={

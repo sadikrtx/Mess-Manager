@@ -130,7 +130,7 @@ export const WaterWifiKeysPage: React.FC = () => {
     for (const m of members) map.set(m.id, m.name);
     return map;
   }, [members]);
-  const messQuery = messId ? `?mess=${messId}` : '';
+  const messQuery = '';
   const todayYMD = getTodayDhakaYMD();
   const startDay = selectedMess?.monthStartDay ?? 1;
   const currentMonthRange = useMemo(
@@ -616,8 +616,8 @@ export const WaterWifiKeysPage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] dark:bg-[#0D1611] pb-24">
       {/* Header */}
-      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-20 bg-[#0B5D3B] dark:bg-[#063D27] text-white shadow-sm">
-        <div className="max-w-[1280px] mx-auto px-4 py-3.5 flex items-center gap-3">
+      <header className="sticky top-[var(--env-bar-height)] lg:static z-20 bg-[#0B5D3B] lg:bg-transparent dark:bg-[#063D27] lg:dark:bg-transparent text-white shadow-sm lg:shadow-none">
+        <div className="max-w-[1280px] mx-auto px-4 py-3.5 flex lg:hidden items-center gap-3">
           <button
             type="button"
             onClick={() => navigate(`/app${messQuery}`)}
@@ -634,7 +634,7 @@ export const WaterWifiKeysPage: React.FC = () => {
           </div>
         </div>
         {/* 3-tab strip */}
-        <div className="max-w-[1280px] mx-auto px-4 pb-2.5 grid grid-cols-3 gap-2">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 xl:px-8 pb-2.5 lg:pt-4 lg:pb-0 grid grid-cols-3 gap-2">
           {(
             [
               { id: 'water', icon: Droplets, label: bi('পানি/মোটর', 'Water') },
@@ -649,11 +649,13 @@ export const WaterWifiKeysPage: React.FC = () => {
                 key={t.id}
                 type="button"
                 onClick={() => switchTab(t.id)}
-                className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                  active ? 'bg-white text-[#0B5D3B]' : 'bg-white/15 text-white hover:bg-white/25'
+                className={`min-h-[42px] py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-white lg:bg-[#0B5D3B] text-[#0B5D3B] lg:text-white shadow-xs'
+                    : 'bg-white/15 lg:bg-white text-white lg:text-[#5B6B62] lg:border lg:border-[#E3E9E4] hover:bg-white/25 lg:hover:bg-[#EAF4EE]'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
+                <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 {t.label}
               </button>
             );

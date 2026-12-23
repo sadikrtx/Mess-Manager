@@ -21,6 +21,7 @@ import { getAdvanceStatusLabel, type AdvanceSummary } from '../lib/advanceEngine
 import type { ToLetDraftRecord } from '../lib/exitSettlementEngine';
 import { updateToLetDraft } from '../lib/exitSettlementService';
 import { copyTextToClipboard } from '../lib/reportExporter';
+import { getMemberDetailPath } from '../lib/cleanUrl';
 
 interface Props {
   messId: string;
@@ -222,7 +223,7 @@ export const MessAdvanceSummaryModal: React.FC<Props> = ({
                         type="button"
                         onClick={() => {
                           onClose();
-                          navigate(`/app/members/${navId}?mess=${messId}`);
+                          navigate(getMemberDetailPath(navId, members));
                         }}
                         className="w-full min-h-[56px] rounded-xl border border-[#E3E9E4] dark:border-[#243028] bg-[#F7F8F5] dark:bg-[#1B241E] hover:bg-emerald-50/40 dark:hover:bg-[#222E26] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition"
                       >

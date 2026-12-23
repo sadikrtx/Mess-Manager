@@ -403,7 +403,7 @@ export const AdminViewAsPage: React.FC = () => {
                   </div>
                   <div className="text-2xl font-bold text-[#0B5D3B] dark:text-[#6EE7B7] mt-1">
                     {snapshot.hisab?.mealRate !== null && snapshot.hisab
-                      ? `৳${formatMealRate(snapshot.hisab.mealRate)}`
+                      ? formatMealRate(snapshot.hisab.mealRate)
                       : '—'}
                   </div>
                 </div>
@@ -412,7 +412,7 @@ export const AdminViewAsPage: React.FC = () => {
                     {bn ? 'মোট বাজার' : 'Total Bazar'}
                   </div>
                   <div className="text-2xl font-bold text-[#14201A] dark:text-[#ECF3EE] mt-1">
-                    {snapshot.hisab ? `৳${formatWholeTaka(snapshot.hisab.totalBazar)}` : '—'}
+                    {snapshot.hisab ? formatWholeTaka(snapshot.hisab.totalBazar) : '—'}
                   </div>
                 </div>
                 <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-4 shadow-soft">
@@ -426,7 +426,7 @@ export const AdminViewAsPage: React.FC = () => {
                         : 'text-[#0B5D3B] dark:text-[#6EE7B7]'
                     }`}
                   >
-                    {snapshot.hisab ? `৳${formatWholeTaka(snapshot.hisab.fundBalance)}` : '—'}
+                    {snapshot.hisab ? formatWholeTaka(snapshot.hisab.fundBalance) : '—'}
                   </div>
                 </div>
                 <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-4 shadow-soft">
@@ -451,8 +451,8 @@ export const AdminViewAsPage: React.FC = () => {
                   {snapshot.hisab && (
                     <span className="text-xs font-bold text-[#C2410C] dark:text-[#FDBA74] tabular-nums">
                       {bn
-                        ? `মোট দিবে: ৳${formatWholeTaka(snapshot.hisab.totalDibe)} · মোট পাবে: ৳${formatWholeTaka(snapshot.hisab.totalPabe)}`
-                        : `Total due: ৳${formatWholeTaka(snapshot.hisab.totalDibe)} · Receives: ৳${formatWholeTaka(snapshot.hisab.totalPabe)}`}
+                        ? `মোট দিবে: ${formatWholeTaka(snapshot.hisab.totalDibe)} · মোট পাবে: ${formatWholeTaka(snapshot.hisab.totalPabe)}`
+                        : `Total due: ${formatWholeTaka(snapshot.hisab.totalDibe)} · Receives: ${formatWholeTaka(snapshot.hisab.totalPabe)}`}
                     </span>
                   )}
                 </div>
@@ -483,10 +483,10 @@ export const AdminViewAsPage: React.FC = () => {
                               {row.totalMeals.toFixed(1).replace(/\.0$/, '')}
                             </td>
                             <td className="py-3 px-3 text-right">
-                              ৳{formatWholeTaka(row.totalCost)}
+                              {formatWholeTaka(row.totalCost)}
                             </td>
                             <td className="py-3 px-3 text-right">
-                              ৳{formatWholeTaka(row.totalCredit)}
+                              {formatWholeTaka(row.totalCredit)}
                             </td>
                             <td
                               className={`py-3 px-4 text-right font-bold ${
@@ -589,7 +589,17 @@ export const AdminViewAsPage: React.FC = () => {
                             <span className="font-semibold">{b.date}</span> · {b.note || b.source}
                           </div>
                           <span className="font-bold shrink-0">
-                            ৳{formatWholeTaka(b.amount)} ({b.status})
+                            {formatWholeTaka(b.amount)} (
+                            {bn
+                              ? b.status === 'approved'
+                                ? 'অনুমোদিত'
+                                : b.status === 'pending'
+                                ? 'অপেক্ষমাণ'
+                                : b.status === 'rejected'
+                                ? 'বাতিল'
+                                : b.status
+                              : b.status}
+                            )
                           </span>
                         </div>
                       ))}

@@ -716,7 +716,7 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
       {/* Main 2-column grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* LEFT: Composer */}
-        <div className="lg:col-span-5 space-y-4">
+        <div className="lg:col-span-6 space-y-4">
           <form
             onSubmit={handleSubmitBroadcast}
             className="rounded-2xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] p-4 sm:p-5 space-y-4"
@@ -1075,8 +1075,8 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
                       : 'border-[#DCE4DE] dark:border-[#24382F] text-[#14201A] dark:text-[#EAF2ED]'
                   }`}
                 >
-                  <Send className="w-3.5 h-3.5" />
-                  {bn ? 'এখনই পাঠান' : 'Send Now'}
+                  <Clock className="w-3.5 h-3.5" />
+                  {bn ? 'তাৎক্ষণিক' : 'Immediate'}
                 </button>
                 <button
                   type="button"
@@ -1088,7 +1088,7 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
                   }`}
                 >
                   <CalendarClock className="w-3.5 h-3.5" />
-                  {bn ? 'শিডিউল করুন' : 'Schedule'}
+                  {bn ? 'নির্ধারিত সময়ে' : 'Scheduled'}
                 </button>
               </div>
 
@@ -1212,7 +1212,7 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
         </div>
 
         {/* RIGHT: History & Delivery/Read Stats */}
-        <div className="lg:col-span-7 space-y-3">
+        <div className="lg:col-span-6 space-y-3">
           {/* Status filter chips */}
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
             {filterChips.map((chip) => {

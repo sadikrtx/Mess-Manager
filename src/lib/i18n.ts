@@ -297,6 +297,54 @@ const DICTIONARY = {
     bn: 'মেস বা অ্যাকাউন্ট নিষ্ক্রিয় থাকায় অফলাইন এন্ট্রি sync করা যায়নি।',
     en: 'Offline entry could not sync because the mess or account is deactivated.',
   },
+  'offline.lastSynced': {
+    bn: 'সর্বশেষ সিঙ্ক: {time}',
+    en: 'Last sync: {time}',
+  },
+  'offline.viewQueue': {
+    bn: 'তালিকা দেখুন',
+    en: 'View queue',
+  },
+  'offline.queueTitle': {
+    bn: 'অপেক্ষমাণ অফলাইন এন্ট্রি',
+    en: 'Pending offline queue',
+  },
+  'offline.queueSubtitle': {
+    bn: 'ক্রম অনুযায়ী (FIFO) সিঙ্ক হবে, ডুপ্লিকেট হবে না। হিসাবের ক্ষেত্রে সার্ভারের তথ্যই চূড়ান্ত।',
+    en: 'Syncs in FIFO order without duplicates. Server wins for Hisab conflicts.',
+  },
+  'offline.syncAllNow': {
+    bn: 'সব সিঙ্ক করুন',
+    en: 'Sync all now',
+  },
+  'offline.retry': {
+    bn: 'আবার চেষ্টা',
+    en: 'Retry',
+  },
+  'offline.discard': {
+    bn: 'বাদ দিন',
+    en: 'Discard',
+  },
+  'offline.statusPending': {
+    bn: 'সিঙ্ক বাকি',
+    en: 'Pending sync',
+  },
+  'offline.statusFailed': {
+    bn: 'সিঙ্ক ব্যর্থ',
+    en: 'Sync failed',
+  },
+  'offline.hisabBadge': {
+    bn: 'অফলাইন ডেটা',
+    en: 'Offline data',
+  },
+  'offline.hisabReadOnlyNote': {
+    bn: 'ক্যাশ থেকে শুধুমাত্র দেখার জন্য দেখানো হচ্ছে। নেট ফিরলে সার্ভারের সর্বশেষ হিসাব আপডেট হবে।',
+    en: 'Showing read-only cached data. Live server Hisab will win when back online.',
+  },
+  'offline.onlinePendingBanner': {
+    bn: '{count}টি অফলাইন এন্ট্রি সিঙ্ক হওয়ার অপেক্ষায় আছে।',
+    en: '{count} offline entry waiting to sync.',
+  },
 
   // Notifications Centre
   'notif.title': { bn: 'নোটিফিকেশন', en: 'Notifications' },

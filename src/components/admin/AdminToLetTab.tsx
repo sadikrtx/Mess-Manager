@@ -1245,8 +1245,18 @@ export const AdminToLetTab: React.FC<AdminToLetTabProps> = ({
               {Array.from({ length: 3 }).map((_, i) => (
                 <div
                   key={i}
-                  className="h-32 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] animate-pulse"
-                />
+                  className="p-4 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] flex items-start gap-3 animate-pulse"
+                >
+                  <div className="w-16 h-16 rounded-xl bg-[#E3E9E4] dark:bg-[#24372E] shrink-0" />
+                  <div className="flex-1 space-y-2 min-w-0">
+                    <div className="h-4 w-44 max-w-full rounded bg-[#E3E9E4] dark:bg-[#24372E]" />
+                    <div className="h-3 w-32 rounded bg-[#F1F5F2] dark:bg-[#1C2D24]" />
+                    <div className="flex gap-2 pt-0.5">
+                      <div className="h-5 w-16 rounded-md bg-[#EAF4EE] dark:bg-[#1C3A2C]" />
+                      <div className="h-5 w-14 rounded-md bg-[#F1F5F2] dark:bg-[#1C2D24]" />
+                    </div>
+                  </div>
+                </div>
               ))}
             </div>
           ) : filteredPosts.length === 0 ? (

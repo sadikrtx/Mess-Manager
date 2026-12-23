@@ -70,7 +70,7 @@ export const SettingsPage: React.FC = () => {
     return getDevicePushStatus(profile?.fcmTokens);
   }, [pushStatusTick, profile?.fcmTokens]);
 
-  const messQuery = selectedMess ? `?mess=${selectedMess.id}` : '';
+  const messQuery = '';
 
   const handleLanguageChange = async (next: AppLanguage) => {
     if (next === settings.language) return;
@@ -175,8 +175,8 @@ export const SettingsPage: React.FC = () => {
 
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A]">
-      {/* Top Bar */}
-      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 sm:px-6 flex items-center gap-3">
+      {/* Top Bar (Mobile only — Desktop uses unified DesktopSidebarShell header) */}
+      <header className="lg:hidden sticky top-[var(--env-bar-height)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 sm:px-6 flex items-center gap-3">
         <button
           type="button"
           onClick={() => navigate(`/app/more${messQuery}`)}
@@ -188,7 +188,8 @@ export const SettingsPage: React.FC = () => {
         <h1 className="text-lg font-bold text-[#14201A] truncate">{t('settings.title')}</h1>
       </header>
 
-      <main className="max-w-[1280px] mx-auto px-4 sm:px-6 py-6 space-y-5">
+      <main className="max-w-[1280px] w-full mx-auto px-4 sm:px-6 xl:px-8 py-6 grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+        <div className="space-y-5 min-w-0">
         {/* Section 1: ভাষা & থিম */}
         <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft divide-y divide-[#E3E9E4] overflow-hidden">
           {/* Language */}
@@ -281,7 +282,9 @@ export const SettingsPage: React.FC = () => {
 
         {/* Prompt 43: Mobile Verification Badge (Real Firebase Phone OTP) */}
         <PhoneVerificationCard />
+        </div>
 
+        <div className="space-y-5 min-w-0">
         {/* Section 2: নোটিফিকেশন */}
         <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
           <div className="px-4 sm:px-5 py-3.5 border-b border-[#E3E9E4] flex items-center gap-2.5">
@@ -566,9 +569,18 @@ export const SettingsPage: React.FC = () => {
                                 )
                           );
                         })
-                        .catch(() => {
+                        .catch((err: unknown) => {
+                          const msg = (err instanceof Error ? err.message : '').toLowerCase();
                           showToast(
-                            bi('সংরক্ষণ করা যায়নি', 'Could not save setting'),
+                            msg.includes('permission')
+                              ? bi(
+                                  'সেটিং সংরক্ষণ করা যায়নি — সার্ভার অনুমতি দেয়নি। পৃষ্ঠাটি রিফ্রেশ করে আবার চেষ্টা করুন।',
+                                  'Could not save setting — permission denied. Please refresh and try again.'
+                                )
+                              : bi(
+                                  'সেটিং সংরক্ষণ করা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।',
+                                  'Could not save setting. Please check your connection and try again.'
+                                ),
                             'error'
                           );
                         })
@@ -590,7 +602,11 @@ export const SettingsPage: React.FC = () => {
           </section>
         )}
 
-        <ReferralInviteCard />
+        </div>
+
+        <div className="lg:col-span-2">
+          <ReferralInviteCard />
+        </div>
       </main>
     </div>
   );

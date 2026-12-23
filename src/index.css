@@ -29,10 +29,17 @@
 
 html {
   scroll-behavior: smooth;
+  scroll-padding-top: calc(var(--env-bar-height) + 76px);
   font-family: "Inter", "Hind Siliguri", system-ui, -apple-system, sans-serif;
   background-color: #F7F8F5;
   color: #14201A;
   overflow-x: clip;
+  font-feature-settings: "kern" 1, "liga" 1;
+}
+
+html[lang="bn"],
+html[lang="bn"] body {
+  font-family: "Hind Siliguri", "Inter", system-ui, -apple-system, sans-serif;
 }
 
 body {
@@ -64,6 +71,22 @@ body {
 
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+/* Hide browser-native clear 'X' on search inputs so custom X buttons never double up */
+input[type="search"]::-webkit-search-decoration,
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-results-button,
+input[type="search"]::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+input[type="search"]::-ms-clear,
+input[type="search"]::-ms-reveal {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .scroll-fade-x {
@@ -295,3 +318,169 @@ html.dark .env-test-bar {
   color: #14201A !important;
   color-scheme: light !important;
 }
+
+/* ============================================================================
+ * Prompt 81: Pure CSS "hairline — Developed by XADIK — hairline" footer credit
+ * Zero images; crisp metallic wordmark adapted cleanly for light & dark modes.
+ * ============================================================================ */
+.xadik-credit-row {
+  width: 100%;
+  max-width: 420px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  white-space: nowrap;
+  font-family: "Inter", "SF Pro Display", system-ui, -apple-system, sans-serif;
+}
+
+@media (min-width: 640px) {
+  .xadik-credit-row {
+    gap: 0.75rem;
+  }
+}
+
+.xadik-hairline {
+  flex: 1 1 0%;
+  min-width: 16px;
+  max-width: 88px;
+  height: 1px;
+  border-radius: 9999px;
+}
+
+.xadik-hairline-left {
+  background: linear-gradient(90deg, transparent 0%, rgba(13, 148, 136, 0.42) 100%);
+}
+
+.xadik-hairline-right {
+  background: linear-gradient(90deg, rgba(13, 148, 136, 0.42) 0%, transparent 100%);
+}
+
+html.dark .xadik-hairline-left {
+  background: linear-gradient(90deg, transparent 0%, rgba(45, 212, 191, 0.5) 100%);
+}
+
+html.dark .xadik-hairline-right {
+  background: linear-gradient(90deg, rgba(45, 212, 191, 0.5) 0%, transparent 100%);
+}
+
+.xadik-credit-label {
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: #5B6B62;
+  user-select: none;
+}
+
+html.dark .xadik-credit-label {
+  color: #93ABA0;
+}
+
+.xadik-wordmark-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 3px;
+  border-radius: 6px;
+  text-decoration: none;
+  cursor: pointer;
+  transition: filter 160ms ease, transform 160ms ease;
+}
+
+.xadik-wordmark-link:hover {
+  filter: brightness(1.08);
+  transform: translateY(-0.5px);
+}
+
+.xadik-wordmark-link:focus-visible {
+  outline: 2px solid #06B6D4;
+  outline-offset: 2px;
+}
+
+.xadik-wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.04em;
+  line-height: 1;
+  font-family: "Inter", "SF Pro Display", system-ui, -apple-system, sans-serif;
+}
+
+.xadik-letter-x {
+  display: inline-block;
+  font-size: 20px;
+  line-height: 0.9;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  background-image: linear-gradient(135deg, #0B5D3B 0%, #0D9488 45%, #0284C7 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+html.dark .xadik-letter-x {
+  background-image: linear-gradient(135deg, #DCFCE7 0%, #2DD4BF 32%, #06B6D4 68%, #0284C7 100%);
+  filter: drop-shadow(0 0 6px rgba(6, 182, 212, 0.28));
+}
+
+.xadik-letters-adik {
+  display: inline-flex;
+  align-items: baseline;
+  font-size: 15px;
+  line-height: 0.95;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
+.xadik-metallic-text {
+  display: inline-block;
+  background-image: linear-gradient(180deg, #0D2018 0%, #1F3B30 55%, #466155 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+html.dark .xadik-metallic-text {
+  background-image: linear-gradient(180deg, #FFFFFF 0%, #F4EFE6 48%, #C4BCB0 100%);
+}
+
+.xadik-letter-a {
+  position: relative;
+  display: inline-block;
+  margin-right: 0.08em;
+}
+
+.xadik-letter-a::after {
+  content: "";
+  position: absolute;
+  left: 25%;
+  right: 32%;
+  bottom: 24%;
+  height: 2px;
+  border-radius: 1px;
+  pointer-events: none;
+  background: linear-gradient(90deg, #0D9488 0%, #06B6D4 100%);
+}
+
+html.dark .xadik-letter-a::after {
+  background: linear-gradient(90deg, #2DD4BF 0%, #06B6D4 100%);
+  box-shadow: 0 0 4px rgba(6, 182, 212, 0.55);
+}
+
+@media (min-width: 640px) {
+  .xadik-credit-label {
+    font-size: 12px;
+  }
+
+  .xadik-letter-x {
+    font-size: 22px;
+  }
+
+  .xadik-letters-adik {
+    font-size: 16px;
+  }
+}
+

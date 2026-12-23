@@ -90,7 +90,7 @@ export const PrimaryMessPickerModal: React.FC = () => {
           )
         );
       }
-      navigate(`/app?mess=${encodeURIComponent(selectedMessObj.id)}`, { replace: true });
+      navigate(`/app`, { replace: true });
     } catch (err) {
       console.error('Primary mess selection failed:', err);
       setErrorMessage(
@@ -264,7 +264,7 @@ export const PrimaryMessPickerModal: React.FC = () => {
                 type="button"
                 onClick={() => {
                   const target = blockingOtherManagers[0];
-                  navigate(`/app/polls?mess=${encodeURIComponent(target.id)}&tab=election`);
+                  navigate(`/app/polls?tab=election`);
                 }}
                 className="w-full min-h-[44px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-semibold transition-colors cursor-pointer"
               >

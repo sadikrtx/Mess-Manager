@@ -372,7 +372,7 @@ export const MemberExitRequestSheet: React.FC<Props> = ({
                 </div>
               </div>
               <Link
-                to={`/app/members?mess=${mess.id}`}
+                to={`/app/members`}
                 onClick={onClose}
                 className="w-full min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-semibold inline-flex items-center justify-center gap-2"
               >

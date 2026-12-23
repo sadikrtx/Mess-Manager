@@ -165,16 +165,28 @@ export const JoinRequestsCard: React.FC<JoinRequestsCardProps> = ({
       );
       onMemberApproved?.();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      showToast(
-        msg.toLowerCase().includes('permission')
-          ? bi(
-              'অনুমোদন করা যায়নি। ব্যবহারকারীটি অন্য মেসে সক্রিয় থাকতে পারেন।',
-              'Could not approve. The user may already be active in another mess.'
-            )
-          : bi('অনুরোধ অনুমোদন করা যায়নি।', 'Could not approve join request.'),
-        'error'
-      );
+      const rawMsg = err instanceof Error ? err.message : String(err ?? '');
+      const lower = rawMsg.toLowerCase();
+      let errorText: string;
+      if (lower.includes('not-found') || lower.includes('no document to update')) {
+        errorText = bi(
+          'অনুরোধ বা আমন্ত্রণের তথ্য পাওয়া যায়নি। পৃষ্ঠাটি রিফ্রেশ করে আবার চেষ্টা করুন।',
+          'The request or invite could not be found. Please refresh and try again.'
+        );
+      } else if (lower.includes('permission')) {
+        errorText = bi(
+          'অনুমোদন করা যায়নি — সার্ভার অনুমতি দেয়নি বা ব্যবহারকারী অন্য কোনো মেসে যুক্ত থাকতে পারেন। পৃষ্ঠাটি রিফ্রেশ করে আবার চেষ্টা করুন।',
+          'Could not approve — server denied the request or the user may already be active in another mess. Please refresh and try again.'
+        );
+      } else if (lower.includes('unavailable') || lower.includes('network')) {
+        errorText = bi(
+          'ইন্টারনেট সংযোগ দুর্বল। কিছুক্ষণ পর আবার চেষ্টা করুন।',
+          'Weak internet connection. Please try again shortly.'
+        );
+      } else {
+        errorText = bi('অনুরোধ অনুমোদন করা যায়নি।', 'Could not approve join request.');
+      }
+      showToast(errorText, 'error');
     } finally {
       setBusyId(null);
     }

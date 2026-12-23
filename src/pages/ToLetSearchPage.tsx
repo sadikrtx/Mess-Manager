@@ -394,7 +394,7 @@ export const ToLetSearchPage: React.FC = () => {
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] overflow-x-hidden bg-[#F7F8F5] text-gray-900 dark:bg-slate-950 dark:text-slate-100">
       {/* Top Bar */}
       <header className="sticky top-[var(--env-bar-height)] z-30 border-b border-emerald-900/10 bg-[#0B5D3B] text-white shadow-sm">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-3 py-2.5 sm:px-4">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-2.5 sm:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <Link
               to={user ? '/app' : '/'}
@@ -458,7 +458,7 @@ export const ToLetSearchPage: React.FC = () => {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-3 pb-16 pt-4 sm:px-4">
+      <main className="mx-auto max-w-6xl px-4 pb-16 pt-4 sm:px-6">
         {/* Search & Quick Filter Bar (collapses to one 'ফিল্টার' button on mobile when zero results) */}
         <section className="rounded-2xl bg-white p-3 shadow-sm dark:bg-slate-900 sm:p-4">
           {collapseControlsOnMobile && (

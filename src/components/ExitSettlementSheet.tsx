@@ -207,7 +207,7 @@ export const ExitSettlementSheet: React.FC<Props> = ({
                 </div>
               </div>
               <Link
-                to={`/app/polls?mess=${messId}&tab=election`}
+                to={`/app/polls?tab=election`}
                 onClick={onClose}
                 className="min-h-[44px] w-full flex items-center justify-center gap-2 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-semibold px-4"
               >

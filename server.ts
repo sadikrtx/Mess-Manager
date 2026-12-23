@@ -253,6 +253,8 @@ async function startServer(): Promise<void> {
       'Allow: /areas',
       'Allow: /area/',
       'Allow: /find-seat',
+      'Allow: /privacy',
+      'Allow: /terms',
       'Disallow: /app/',
       'Disallow: /app',
       'Disallow: /admin/',
@@ -367,6 +369,8 @@ async function startServer(): Promise<void> {
       `  <url><loc>${escapeXmlServer(`${origin}/`)}</loc><lastmod>${todayIso}</lastmod><changefreq>daily</changefreq><priority>1.0</priority></url>`,
       `  <url><loc>${escapeXmlServer(`${origin}/areas`)}</loc><lastmod>${todayIso}</lastmod><changefreq>daily</changefreq><priority>0.8</priority></url>`,
       `  <url><loc>${escapeXmlServer(`${origin}/find-seat`)}</loc><lastmod>${todayIso}</lastmod><changefreq>daily</changefreq><priority>0.9</priority></url>`,
+      `  <url><loc>${escapeXmlServer(`${origin}/privacy`)}</loc><lastmod>${todayIso}</lastmod><changefreq>monthly</changefreq><priority>0.4</priority></url>`,
+      `  <url><loc>${escapeXmlServer(`${origin}/terms`)}</loc><lastmod>${todayIso}</lastmod><changefreq>monthly</changefreq><priority>0.4</priority></url>`,
     ];
     for (const slug of PUBLIC_AREA_SLUGS) {
       if (disabledSlugs.has(slug)) continue;

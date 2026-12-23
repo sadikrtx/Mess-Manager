@@ -1288,7 +1288,7 @@ export const MeetingsPage: React.FC = () => {
       navigate(state.backTo);
       return;
     }
-    navigate(selectedMess ? `/app/more?mess=${selectedMess.id}` : '/app/more');
+    navigate(selectedMess ? `/app/more` : '/app/more');
   };
 
   const openCreateModal = () => {
@@ -1587,9 +1587,9 @@ export const MeetingsPage: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#F7F8F5] text-[#14201A]">
       {/* Header */}
-      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 bg-white border-b border-[#E3E9E4] px-4 py-3">
-        <div className="max-w-[1280px] mx-auto flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+      <header className="sticky top-[var(--env-bar-height)] lg:static z-30 bg-white lg:bg-transparent border-b lg:border-b-0 border-[#E3E9E4] px-4 sm:px-6 xl:px-8 py-3 lg:pt-4 lg:pb-0">
+        <div className="max-w-[1280px] mx-auto flex items-center justify-between lg:justify-end gap-2">
+          <div className="flex lg:hidden items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={handleBack}
@@ -1611,12 +1611,14 @@ export const MeetingsPage: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <NotificationBell />
+            <span className="lg:hidden inline-flex">
+              <NotificationBell />
+            </span>
             {isActiveManager && selectedMess && !selectedMess.deactivated && (
               <button
                 type="button"
                 onClick={openCreateModal}
-                className="min-h-[44px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[44px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 <span>{bi('মিটিং ডাকুন', 'Schedule')}</span>
@@ -1628,7 +1630,7 @@ export const MeetingsPage: React.FC = () => {
 
       <OfflineBanner />
 
-      <main className="max-w-[1280px] mx-auto px-4 py-5 pb-24 space-y-4">
+      <main className="max-w-[1280px] mx-auto px-4 sm:px-6 xl:px-8 py-5 pb-24 space-y-4">
         {messesLoading || membersLoading ? (
           <div className="space-y-3">
             {[1, 2].map((i) => (
@@ -1800,11 +1802,11 @@ export const MeetingsPage: React.FC = () => {
                       }}
                       onMinutesOpen={openMinutesModal}
                       onNavigateChat={() =>
-                        navigate(`/app/chat?mess=${encodeURIComponent(selectedMess.id)}`)
+                        navigate(`/app/chat`)
                       }
                       onNavigatePoll={(pollId) =>
                         navigate(
-                          `/app/polls?mess=${encodeURIComponent(selectedMess.id)}&poll=${encodeURIComponent(pollId)}`
+                          `/app/polls?poll=${encodeURIComponent(pollId)}`
                         )
                       }
                     />
@@ -1844,11 +1846,11 @@ export const MeetingsPage: React.FC = () => {
                     }}
                     onMinutesOpen={openMinutesModal}
                     onNavigateChat={() =>
-                      navigate(`/app/chat?mess=${encodeURIComponent(selectedMess.id)}`)
+                      navigate(`/app/chat`)
                     }
                     onNavigatePoll={(pollId) =>
                       navigate(
-                        `/app/polls?mess=${encodeURIComponent(selectedMess.id)}&poll=${encodeURIComponent(pollId)}`
+                        `/app/polls?poll=${encodeURIComponent(pollId)}`
                       )
                     }
                   />
@@ -2249,7 +2251,7 @@ export const MeetingsPage: React.FC = () => {
                     onClick={() => {
                       setScheduleOpen(false);
                       navigate(
-                        `/app/polls?mess=${encodeURIComponent(selectedMess.id)}&tab=election`
+                        `/app/polls?tab=election`
                       );
                     }}
                     className="text-[11px] font-bold text-[#F97316] hover:underline cursor-pointer"

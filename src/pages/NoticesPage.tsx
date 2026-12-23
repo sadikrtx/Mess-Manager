@@ -328,7 +328,7 @@ export const NoticesPage: React.FC = () => {
   if (!authReady || messesLoading) {
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
-        <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
+        <header className="lg:hidden sticky top-[var(--env-bar-height)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
           <div className="h-6 w-32 rounded-lg bg-[#EAF4EE] animate-pulse" />
         </header>
         <main className="max-w-[1280px] w-full mx-auto px-4 py-6 space-y-3">
@@ -347,7 +347,7 @@ export const NoticesPage: React.FC = () => {
     return <Navigate to="/app" replace />;
   }
 
-  const messQuery = `?mess=${selectedMess.id}`;
+  const messQuery = '';
 
   const renderNoticeCard = (notice: Notice, isExpiredSection = false) => {
     const isLong =
@@ -553,10 +553,12 @@ export const NoticesPage: React.FC = () => {
 
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
-      {/* Sticky Header */}
-      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4]">
-        <div className="max-w-[1280px] h-full mx-auto px-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
+      {/* Sticky Header (Full bar on mobile; compact action bar only on desktop) */}
+      <header
+        className={`${canManageNotices ? 'block' : 'lg:hidden'} sticky top-[var(--env-bar-height)] lg:static z-30 h-16 lg:h-auto bg-white lg:bg-transparent border-b lg:border-b-0 border-[#E3E9E4]`}
+      >
+        <div className="max-w-[1280px] h-full mx-auto px-4 sm:px-6 xl:px-8 lg:pt-5 lg:pb-1 flex items-center justify-between lg:justify-end gap-3">
+          <div className="lg:hidden flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => navigate(`/app${messQuery}`)}
@@ -581,9 +583,9 @@ export const NoticesPage: React.FC = () => {
               disabled={!isOnline}
               title={!isOnline ? t('common.offlineDisabled') : undefined}
               onClick={openCreateModal}
-              className="min-h-[40px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors disabled:opacity-50 cursor-pointer"
+              className="min-h-[42px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50 cursor-pointer"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-4 h-4 shrink-0" />
               <span>{bi('নোটিশ দিন', 'Post notice')}</span>
             </button>
           )}

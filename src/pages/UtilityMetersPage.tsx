@@ -165,7 +165,7 @@ export const UtilityMetersPage: React.FC = () => {
   );
   const isActiveManager = Boolean(isActive && selectedMess?.myRole === 'manager');
   const canWrite = Boolean(isActiveManager || (isActive && selectedMess?.myIsHelper));
-  const messQuery = messId ? `?mess=${messId}` : '';
+  const messQuery = '';
 
   const [readings, setReadings] = useState<UtilityMeterReading[]>([]);
   const [loading, setLoading] = useState(true);
@@ -538,9 +538,9 @@ export const UtilityMetersPage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] dark:bg-[#0D1611] pb-16">
       {/* Header */}
-      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-20 bg-[#063D27] text-white border-b border-white/10">
-        <div className="max-w-[1280px] mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+      <header className="sticky top-[var(--env-bar-height)] lg:static z-20 bg-[#063D27] lg:bg-transparent text-white border-b lg:border-b-0 border-white/10">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 xl:px-8 py-3.5 lg:pt-4 lg:pb-0 flex items-center justify-between lg:justify-end gap-3">
+          <div className="flex lg:hidden items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => navigate(`/app/more${messQuery}`)}
@@ -561,7 +561,7 @@ export const UtilityMetersPage: React.FC = () => {
             <button
               type="button"
               onClick={() => openNewForm(activeType)}
-              className="min-h-[38px] px-3 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+              className="min-h-[40px] px-3.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               {bi('নতুন রিডিং', 'New reading')}
@@ -570,7 +570,7 @@ export const UtilityMetersPage: React.FC = () => {
         </div>
       </header>
 
-      <main className="max-w-[1280px] mx-auto px-4 py-5 space-y-5">
+      <main className="max-w-[1280px] mx-auto px-4 sm:px-6 xl:px-8 py-5 space-y-5">
         {/* Meter Type Tabs */}
         <section className="grid grid-cols-3 gap-2">
           {UTILITY_METER_TYPES.map((t) => {

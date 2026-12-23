@@ -9,7 +9,6 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
-import { CrossPromoCard } from '../components/CrossPromoCard';
 import { NotificationBell } from '../components/NotificationCentre';
 import { OfflineBanner } from '../components/OfflineBanner';
 import { FeedHomeView } from '../components/feed/FeedHomeView';
@@ -34,7 +33,7 @@ export const FeedPage: React.FC = () => {
   const { t, bi } = usePreferences();
   const navigate = useNavigate();
 
-  const messQuery = selectedMess ? `?mess=${selectedMess.id}` : '';
+  const messQuery = '';
 
   const goTab = (id: 'home' | 'meal' | 'bazar' | 'hisab' | 'more') => {
     const base = id === 'home' ? '/app' : `/app/${id}`;
@@ -42,9 +41,9 @@ export const FeedPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] dark:bg-[#0D1612] text-[#14201A] dark:text-[#F0F5F2] flex flex-col">
+    <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] dark:bg-[#0E1512] text-[#14201A] dark:text-[#EDF3EF] flex flex-col">
       {/* Top Sticky Header (mobile/tablet only — desktop uses DesktopSidebarShell header) */}
-      <header className="lg:hidden sticky top-[var(--env-bar-height)] z-40 h-14 sm:h-16 bg-white dark:bg-[#131F19] border-b border-[#E3E9E4] dark:border-[#24372D]">
+      <header className="lg:hidden sticky top-[var(--env-bar-height)] z-40 h-14 sm:h-16 bg-white/95 dark:bg-[#17211C]/95 backdrop-blur-md border-b border-[#E3E9E4] dark:border-[#2A3830]">
         <div className="h-full max-w-[1280px] mx-auto px-3.5 sm:px-6 flex items-center justify-between gap-2.5 sm:gap-3">
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
             <button
@@ -79,9 +78,9 @@ export const FeedPage: React.FC = () => {
 
       <OfflineBanner />
 
-      <main className="flex-1 w-full max-w-[1280px] mx-auto px-3.5 sm:px-6 xl:px-8 pt-4 sm:pt-5 lg:pt-6 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] lg:pb-12">
-        <div className="hidden lg:flex items-center justify-between gap-3 mb-4">
-          <p className="text-sm font-medium text-[#5B6B62] dark:text-[#9CB0A5]">
+      <main className="flex-1 w-full max-w-[1280px] mx-auto px-3.5 sm:px-6 xl:px-8 pt-4 sm:pt-5 lg:pt-6 pb-2 lg:pb-2">
+        <div className="hidden lg:flex items-center justify-between gap-4 mb-5">
+          <p className="text-sm font-medium text-[#5B6B62] dark:text-[#A7B8AE]">
             {bi(
               'ভেরিফায়েড সিট পোস্ট, খালি সিট ও মেস কমিউনিটি আপডেট',
               'Verified vacant seats, mess posts, and community updates'
@@ -90,12 +89,11 @@ export const FeedPage: React.FC = () => {
           <button
             type="button"
             onClick={() => navigate('/find-seat')}
-            className="min-h-[38px] px-3.5 rounded-xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] hover:border-[#0B5D3B]/45 text-[#0B5D3B] dark:text-[#6EE7B7] text-xs font-bold inline-flex items-center whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            className="min-h-[40px] px-4 rounded-xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] hover:border-[#0B5D3B]/45 text-[#0B5D3B] dark:text-[#6EE7B7] text-xs font-bold inline-flex items-center whitespace-nowrap shrink-0 transition-colors cursor-pointer"
           >
             {bi('পাবলিক সিট পেজ', 'Public Find Seat')}
           </button>
         </div>
-        <CrossPromoCard placement="feed" className="mb-4" />
         <FeedHomeView />
       </main>
 

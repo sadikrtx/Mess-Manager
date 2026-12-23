@@ -507,9 +507,11 @@ export function computePollResults(params: {
     isWinner: winnerOptionId !== null && r.optionId === winnerOptionId,
   }));
 
+  const safeTurnoutDenom =
+    eligibleCount > 0 ? Math.max(eligibleCount, totalBallots) : totalBallots;
   const turnoutPct =
-    eligibleCount > 0
-      ? Math.min(100, Math.round((totalBallots / eligibleCount) * 100))
+    safeTurnoutDenom > 0
+      ? Math.min(100, Math.round((totalBallots / safeTurnoutDenom) * 100))
       : 0;
 
   return {

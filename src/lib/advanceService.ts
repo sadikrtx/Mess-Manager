@@ -606,7 +606,7 @@ export async function addAdvanceDeposit(params: {
         body: `আপনার অগ্রিম জামানত ৳${amount} লিপিবদ্ধ হয়েছে (মোট জমা: ৳${nextTotals.totalHeld})।`,
         link: {
           tab: 'more',
-          route: `/app/members/${params.member.id}?mess=${params.messId}`,
+          route: `/app/members/${params.member.id}`,
           messId: params.messId,
         },
         actorId: params.managerUid,
@@ -734,7 +734,7 @@ export async function recordAdvanceRefund(params: {
         body: `আপনার অগ্রিম জামানত থেকে ৳${amount} ফেরত দেওয়া হয়েছে (অবশিষ্ট: ৳${nextTotals.totalHeld})।`,
         link: {
           tab: 'more',
-          route: `/app/members/${params.member.id}?mess=${params.messId}`,
+          route: `/app/members/${params.member.id}`,
           messId: params.messId,
         },
         actorId: params.managerUid,

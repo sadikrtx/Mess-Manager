@@ -49,67 +49,89 @@ export const PromoCardVisual: React.FC<PromoCardVisualProps> = ({
   return (
     <aside
       aria-label={bn ? 'আমাদের পণ্য ও অফার' : 'Featured product'}
-      className="relative rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft overflow-hidden"
+      className="relative rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft overflow-hidden transition-shadow hover:shadow-md"
     >
-      {onDismiss && (
-        <button
-          type="button"
-          onClick={onDismiss}
-          aria-label={bn ? 'বন্ধ করুন' : 'Dismiss'}
-          className="absolute top-2 right-2 z-10 w-8 h-8 rounded-full bg-white/90 dark:bg-[#0D1612]/90 border border-[#E3E9E4] dark:border-[#24372E] text-[#5B6B62] dark:text-[#98ABA0] hover:text-[#14201A] dark:hover:text-white flex items-center justify-center shadow-sm cursor-pointer"
-        >
-          <X className="w-3.5 h-3.5" />
-        </button>
-      )}
-
-      <div className="flex items-stretch gap-3 p-3 sm:p-3.5 pr-11">
-        {imageUrl ? (
-          <img
-            src={imageUrl}
-            alt={title}
-            loading="lazy"
-            className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl object-cover shrink-0 bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E]"
-          />
-        ) : (
-          <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white flex items-center justify-center shrink-0">
-            <ShoppingBag className="w-7 h-7 text-[#FDBA74]" />
-          </div>
+      {/* Subtle sponsored header row matching post card header rhythm */}
+      <div className="px-4 pt-3 pb-2 flex items-center justify-between gap-2 border-b border-[#E3E9E4]/70 dark:border-[#2A3830]/80">
+        <div className="flex items-center gap-2 min-w-0 text-xs text-[#5B6B62] dark:text-[#A7B8AE]">
+          <span className="font-bold text-[#14201A] dark:text-[#EDF3EF] truncate">
+            {bn ? 'আমাদের পণ্য' : 'Our Product'}
+          </span>
+          <span aria-hidden="true">·</span>
+          <span className="text-[#C2410C] dark:text-[#FDBA74] font-semibold whitespace-nowrap shrink-0">
+            {bn ? 'স্পন্সরড' : 'Sponsored'}
+          </span>
+        </div>
+        {onDismiss && (
+          <button
+            type="button"
+            onClick={onDismiss}
+            aria-label={bn ? 'বন্ধ করুন' : 'Dismiss'}
+            className="-mr-2 -my-1.5 min-w-[44px] min-h-[44px] rounded-full text-[#5B6B62] dark:text-[#A7B8AE] hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23] hover:text-[#14201A] dark:hover:text-[#EDF3EF] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
         )}
+      </div>
 
-        <div className="min-w-0 flex-1 flex flex-col justify-between gap-2">
-          <div className="min-w-0 space-y-0.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[#F97316]">
-              {bn ? 'স্পন্সরড · আমাদের পণ্য' : 'Sponsored · Our Product'}
+      <div
+        className={`p-4 flex gap-4 ${
+          preview
+            ? 'flex-row items-center'
+            : 'flex-col sm:flex-row sm:items-center sm:justify-between'
+        }`}
+      >
+        <div className="flex items-center gap-3.5 min-w-0 flex-1">
+          {imageUrl ? (
+            <img
+              src={imageUrl}
+              alt={title}
+              loading="lazy"
+              referrerPolicy="no-referrer"
+              className={`rounded-2xl object-cover shrink-0 bg-[#F7F8F5] dark:bg-[#1E2A23] border border-[#E3E9E4] dark:border-[#2A3830] ${
+                preview ? 'w-16 h-16' : 'w-20 h-20 sm:w-24 sm:h-20'
+              }`}
+            />
+          ) : (
+            <div
+              className={`rounded-2xl bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white flex items-center justify-center shrink-0 ${
+                preview ? 'w-16 h-16' : 'w-20 h-20 sm:w-24 sm:h-20'
+              }`}
+            >
+              <ShoppingBag className="w-7 h-7 text-[#FDBA74]" />
             </div>
-            <h3 className="text-sm sm:text-[15px] font-extrabold text-[#14201A] dark:text-[#ECF3EE] leading-snug line-clamp-2">
+          )}
+
+          <div className="min-w-0 flex-1 space-y-1">
+            <h3 className="text-[15px] sm:text-base font-bold text-[#14201A] dark:text-[#EDF3EF] leading-snug line-clamp-2">
               {title || (bn ? 'পণ্যের শিরোনাম' : 'Product title')}
             </h3>
             {subtitle && (
-              <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0] leading-relaxed line-clamp-2">
+              <p className="text-xs sm:text-[13px] text-[#5B6B62] dark:text-[#A7B8AE] leading-relaxed line-clamp-2">
                 {subtitle}
               </p>
             )}
           </div>
+        </div>
 
-          <div>
-            {preview ? (
-              <span className="inline-flex min-h-[34px] items-center gap-1.5 px-3.5 rounded-xl bg-[#0B5D3B] text-white text-xs font-bold whitespace-nowrap">
-                <span>{buttonLabel || (bn ? 'দেখুন' : 'Visit')}</span>
-                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-              </span>
-            ) : (
-              <a
-                href={safeHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={onClickAction}
-                className="inline-flex min-h-[36px] items-center gap-1.5 px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] active:scale-[0.98] text-white text-xs font-bold whitespace-nowrap transition-all"
-              >
-                <span>{buttonLabel || (bn ? 'দেখুন' : 'Visit')}</span>
-                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-              </a>
-            )}
-          </div>
+        <div className="shrink-0">
+          {preview ? (
+            <span className="inline-flex min-h-[40px] items-center justify-center gap-1.5 px-4 rounded-xl bg-[#0B5D3B] text-white text-xs font-bold whitespace-nowrap">
+              <span>{buttonLabel || (bn ? 'দেখুন' : 'Visit')}</span>
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+            </span>
+          ) : (
+            <a
+              href={safeHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={onClickAction}
+              className="w-full sm:w-auto inline-flex min-h-[44px] items-center justify-center gap-1.5 px-5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.98] text-white text-sm font-bold whitespace-nowrap shadow-sm transition-all"
+            >
+              <span>{buttonLabel || (bn ? 'দেখুন' : 'Visit')}</span>
+              <ExternalLink className="w-4 h-4 shrink-0" />
+            </a>
+          )}
         </div>
       </div>
     </aside>

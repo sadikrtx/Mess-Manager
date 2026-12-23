@@ -14,7 +14,7 @@ export const AgreementsPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const messQuery = selectedMess ? `?mess=${encodeURIComponent(selectedMess.id)}` : '';
+  const messQuery = '';
   const isManager = Boolean(
     selectedMess && selectedMess.myStatus === 'active' && selectedMess.myRole === 'manager'
   );
@@ -84,9 +84,9 @@ export const AgreementsPage: React.FC = () => {
     <div className="min-h-screen bg-[#F7F8F5] dark:bg-[#0D1612] pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))]">
       <OfflineBanner />
 
-      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-20 bg-white/95 dark:bg-[#131F19]/95 backdrop-blur border-b border-[#E3E9E4] dark:border-[#24372D]">
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+      <header className="sticky top-[var(--env-bar-height)] lg:static z-20 bg-white/95 lg:bg-transparent dark:bg-[#131F19]/95 lg:dark:bg-transparent backdrop-blur lg:backdrop-blur-none border-b lg:border-b-0 border-[#E3E9E4] dark:border-[#24372D]">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 xl:px-8 h-14 sm:h-16 lg:h-auto lg:pt-4 flex items-center justify-between lg:justify-end gap-3">
+          <div className="flex lg:hidden items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => navigate(`/app/more${messQuery}`)}
@@ -114,7 +114,7 @@ export const AgreementsPage: React.FC = () => {
         </div>
       </header>
 
-      <main className="max-w-[1280px] mx-auto px-4 sm:px-6 pt-4 sm:pt-6 space-y-4">
+      <main className="max-w-[1280px] mx-auto px-4 sm:px-6 xl:px-8 pt-4 sm:pt-5 space-y-4">
         {!selectedMess ? (
           <section className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] p-8 text-center space-y-3">
             <div className="w-12 h-12 rounded-2xl bg-[#EAF4EE] dark:bg-[#173025] text-[#0B5D3B] dark:text-[#6EE7B7] flex items-center justify-center mx-auto">

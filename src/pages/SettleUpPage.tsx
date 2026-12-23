@@ -750,12 +750,29 @@ export const SettleUpPage: React.FC = () => {
   if (!authReady || messesLoading) {
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
-        <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
+        <header className="lg:hidden sticky top-[var(--env-bar-height)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
           <div className="h-6 w-36 rounded-lg bg-[#EAF4EE] animate-pulse" />
         </header>
-        <main className="max-w-[1280px] w-full mx-auto px-4 py-6 space-y-4">
-          <div className="h-32 rounded-2xl bg-white border border-[#E3E9E4] animate-pulse" />
-          <div className="h-64 rounded-2xl bg-white border border-[#E3E9E4] animate-pulse" />
+        <main className="max-w-[1280px] w-full mx-auto px-4 py-6 space-y-4 animate-pulse">
+          <div className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] p-5 space-y-2.5">
+            <div className="h-4 w-36 rounded bg-[#E3E9E4] dark:bg-[#24372D]" />
+            <div className="h-7 w-48 rounded-lg bg-[#EAF4EE] dark:bg-[#1C3A2C]" />
+          </div>
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] p-4 flex items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-[#E3E9E4] dark:bg-[#24372D]" />
+                <div className="space-y-1.5">
+                  <div className="h-3.5 w-32 rounded bg-[#E3E9E4] dark:bg-[#24372D]" />
+                  <div className="h-3 w-24 rounded bg-[#F1F5F2] dark:bg-[#1C2D24]" />
+                </div>
+              </div>
+              <div className="h-5 w-16 rounded bg-[#EAF4EE] dark:bg-[#1C3A2C]" />
+            </div>
+          ))}
         </main>
       </div>
     );
@@ -769,10 +786,10 @@ export const SettleUpPage: React.FC = () => {
     return <Navigate to="/app" replace />;
   }
 
-  const messQuery = `?mess=${encodeURIComponent(selectedMess.id)}`;
+  const messQuery = '';
   const backRoute =
     (location.state as { backTo?: string } | null)?.backTo ||
-    `/app/hisab${messQuery}&month=${encodeURIComponent(monthRange.monthKey)}`;
+    `/app/hisab?month=${encodeURIComponent(monthRange.monthKey)}`;
   const canGoNext = monthRange.monthKey < maxMonthRange.monthKey;
 
   const myPostRow =
@@ -788,9 +805,9 @@ export const SettleUpPage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col overflow-x-hidden">
       {/* Header */}
-      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4]">
-        <div className="max-w-[1280px] h-full mx-auto px-4 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+      <header className="sticky top-[var(--env-bar-height)] lg:static z-30 h-16 lg:h-auto bg-white lg:bg-transparent border-b lg:border-b-0 border-[#E3E9E4]">
+        <div className="max-w-[1280px] h-full mx-auto px-4 sm:px-6 xl:px-8 lg:pt-4 flex items-center justify-between lg:justify-end gap-2">
+          <div className="flex lg:hidden items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => navigate(backRoute)}
@@ -814,22 +831,24 @@ export const SettleUpPage: React.FC = () => {
               type="button"
               onClick={() =>
                 navigate(
-                  `/app/comparison${messQuery}&month=${encodeURIComponent(monthRange.monthKey)}`
+                  `/app/compare?month=${encodeURIComponent(monthRange.monthKey)}`
                 )
               }
-              className="min-h-[40px] px-3 rounded-xl border border-[#E3E9E4] hover:bg-[#EAF4EE] text-xs font-bold text-[#0B5D3B] inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[40px] px-3 rounded-xl bg-white border border-[#E3E9E4] hover:bg-[#EAF4EE] text-xs font-bold text-[#0B5D3B] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <ArrowLeftRight className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{bi('তুলনা', 'Compare')}</span>
             </button>
-            <NotificationBell />
+            <span className="lg:hidden inline-flex">
+              <NotificationBell />
+            </span>
           </div>
         </div>
       </header>
 
       <OfflineBanner />
 
-      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 py-5 pb-14 space-y-5">
+      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 xl:px-8 py-5 pb-14 space-y-5">
         <AppUpdateBanner />
         {selectedMess.deactivated === true && (
           <DeactivatedMessBanner reason={selectedMess.deactivatedReason} />
@@ -928,9 +947,22 @@ export const SettleUpPage: React.FC = () => {
         </section>
 
         {!postSettlement || !plan ? (
-          <div className="space-y-4 animate-pulse">
-            <div className="h-32 rounded-2xl bg-white border border-[#E3E9E4]" />
-            <div className="h-56 rounded-2xl bg-white border border-[#E3E9E4]" />
+          <div className="space-y-3 animate-pulse">
+            {[0, 1, 2].map((i) => (
+              <div
+                key={i}
+                className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] p-4 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-[#E3E9E4] dark:bg-[#24372D]" />
+                  <div className="space-y-1.5">
+                    <div className="h-3.5 w-36 rounded bg-[#E3E9E4] dark:bg-[#24372D]" />
+                    <div className="h-3 w-24 rounded bg-[#F1F5F2] dark:bg-[#1C2D24]" />
+                  </div>
+                </div>
+                <div className="h-5 w-16 rounded bg-[#EAF4EE] dark:bg-[#1C3A2C]" />
+              </div>
+            ))}
           </div>
         ) : activeTab === 'settle' ? (
           <>

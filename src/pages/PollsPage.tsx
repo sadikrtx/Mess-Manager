@@ -785,8 +785,8 @@ const PollCard: React.FC<PollCardProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[#5B6B62] tabular-nums">
             <span>
               {bi(
-                `ভোট দিয়েছেন: ${computed.totalBallots}/${eligibleVoters.length} জন (${computed.turnoutPct}%)`,
-                `Turnout: ${computed.totalBallots}/${eligibleVoters.length} (${computed.turnoutPct}%)`
+                `ভোট দিয়েছেন: ${computed.totalBallots}/${Math.max(eligibleVoters.length, computed.totalBallots)} জন (${computed.turnoutPct}%)`,
+                `Turnout: ${computed.totalBallots}/${Math.max(eligibleVoters.length, computed.totalBallots)} (${computed.turnoutPct}%)`
               )}
             </span>
             {nonVoters.length > 0 && (
@@ -2101,7 +2101,7 @@ export const PollsPage: React.FC = () => {
   ) {
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
-        <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
+        <header className="lg:hidden sticky top-[var(--env-bar-height)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
           <div className="h-6 w-36 rounded-lg bg-[#EAF4EE] animate-pulse" />
         </header>
         <main className="max-w-[1280px] w-full mx-auto px-4 py-6 space-y-4">
@@ -2120,7 +2120,7 @@ export const PollsPage: React.FC = () => {
     return <Navigate to="/app" replace />;
   }
 
-  const messQuery = `?mess=${selectedMess.id}`;
+  const messQuery = '';
   const backTarget =
     (location.state as { backTo?: string } | null)?.backTo ||
     `/app/more${messQuery}`;
@@ -2427,10 +2427,10 @@ export const PollsPage: React.FC = () => {
 
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
-      {/* Sticky Header */}
-      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4]">
-        <div className="max-w-[1280px] mx-auto h-full px-3 sm:px-6 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+      {/* Sticky Header (Full bar on mobile; compact action bar only on desktop) */}
+      <header className="sticky top-[var(--env-bar-height)] lg:static z-30 h-16 lg:h-auto bg-white lg:bg-transparent border-b lg:border-b-0 border-[#E3E9E4]">
+        <div className="max-w-[1280px] mx-auto h-full px-4 sm:px-6 xl:px-8 lg:pt-5 lg:pb-1 flex items-center justify-between lg:justify-end gap-2">
+          <div className="lg:hidden flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => navigate(backTarget)}
@@ -2450,7 +2450,9 @@ export const PollsPage: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <NotificationBell />
+            <span className="lg:hidden inline-flex">
+              <NotificationBell />
+            </span>
             {isActiveManager && (
               <button
                 type="button"
@@ -2460,7 +2462,7 @@ export const PollsPage: React.FC = () => {
                   setSettingsOpen(true);
                 }}
                 aria-label={bi('ভোট সেটিংস', 'Poll settings')}
-                className="w-11 h-11 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] flex items-center justify-center cursor-pointer"
+                className="w-11 h-11 rounded-xl bg-white border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] flex items-center justify-center cursor-pointer"
               >
                 <Settings className="w-5 h-5" />
               </button>
@@ -2470,9 +2472,9 @@ export const PollsPage: React.FC = () => {
                 type="button"
                 disabled={!isOnline}
                 onClick={() => openCreateModal(null)}
-                className="min-h-[44px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                className="min-h-[44px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-50 cursor-pointer"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-4 h-4 shrink-0" />
                 <span>{bi('নতুন ভোট', 'New poll')}</span>
               </button>
             )}
@@ -2482,7 +2484,7 @@ export const PollsPage: React.FC = () => {
 
       <OfflineBanner />
 
-      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 py-5 pb-12 space-y-5">
+      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 xl:px-8 py-5 pb-12 space-y-5">
         {isLeft && (
           <div className="rounded-2xl bg-[#FFFBEB] border border-[#D97706]/30 px-4 py-3 text-xs sm:text-sm font-semibold text-[#92400E]">
             {bi(

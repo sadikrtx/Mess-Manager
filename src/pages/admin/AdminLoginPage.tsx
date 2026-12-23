@@ -20,6 +20,7 @@ import {
   ShieldX,
 } from 'lucide-react';
 import { BrandLogo } from '../../components/BrandLogo';
+import { DevelopedByXadik } from '../../components/DevelopedByXadik';
 import { useAdminAuth } from '../../contexts/AdminAuthContext';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
@@ -977,6 +978,7 @@ export const AdminLoginPage: React.FC = () => {
             </button>
           </form>
         </div>
+        <DevelopedByXadik className="pt-2 pb-1 px-0" />
       </div>
     </div>
   );

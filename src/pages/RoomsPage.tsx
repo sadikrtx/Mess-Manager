@@ -19,6 +19,7 @@ import { useMess } from '../contexts/MessContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { useToast } from '../contexts/ToastContext';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { getMemberDetailPath } from '../lib/cleanUrl';
 import { bi } from '../lib/i18n';
 import {
   createRoom,
@@ -109,7 +110,7 @@ export const RoomsPage: React.FC = () => {
   if (!authReady || messesLoading) {
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
-        <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
+        <header className="lg:hidden sticky top-[var(--env-bar-height)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
           <div className="h-6 w-24 rounded-lg bg-[#EAF4EE] animate-pulse" />
         </header>
         <main className="max-w-[1280px] w-full mx-auto px-4 py-6 grid grid-cols-1 md:grid-cols-2 gap-4 animate-pulse">
@@ -130,7 +131,7 @@ export const RoomsPage: React.FC = () => {
 
   const isActiveManager =
     selectedMess.myRole === 'manager' && selectedMess.myStatus === 'active';
-  const messQuery = `?mess=${selectedMess.id}`;
+  const messQuery = '';
 
   const openAddModal = () => {
     if (!isOnline) {
@@ -244,10 +245,12 @@ export const RoomsPage: React.FC = () => {
 
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
-      {/* Top Sticky Header */}
-      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4]">
-        <div className="max-w-[1280px] mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+      {/* Top Sticky Header (Full bar on mobile; compact action bar only on desktop) */}
+      <header
+        className={`${isActiveManager && rooms.length > 0 ? 'block' : 'lg:hidden'} sticky top-[var(--env-bar-height)] lg:static z-30 h-16 lg:h-auto bg-white lg:bg-transparent border-b lg:border-b-0 border-[#E3E9E4]`}
+      >
+        <div className="max-w-[1280px] mx-auto h-full px-4 sm:px-6 xl:px-8 lg:pt-5 lg:pb-1 flex items-center justify-between lg:justify-end gap-3">
+          <div className="lg:hidden flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => navigate(`/app/more${messQuery}`)}
@@ -272,9 +275,9 @@ export const RoomsPage: React.FC = () => {
               disabled={!isOnline}
               title={!isOnline ? t('common.offlineDisabled') : undefined}
               onClick={openAddModal}
-              className="min-h-[42px] px-3.5 sm:px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0 cursor-pointer"
+              className="min-h-[42px] px-3.5 sm:px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0 cursor-pointer"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-4 h-4 shrink-0" />
               <span>{bi(lang, 'রুম যোগ করুন', 'Add room')}</span>
             </button>
           )}
@@ -407,7 +410,7 @@ export const RoomsPage: React.FC = () => {
                               key={member.id}
                               type="button"
                               onClick={() =>
-                                navigate(`/app/members/${member.id}${messQuery}`)
+                                navigate(getMemberDetailPath(member, members))
                               }
                               className="w-full min-h-[44px] px-2.5 py-1.5 rounded-xl hover:bg-[#F7F8F5] flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer"
                             >
@@ -459,7 +462,7 @@ export const RoomsPage: React.FC = () => {
                     <button
                       key={member.id}
                       type="button"
-                      onClick={() => navigate(`/app/members/${member.id}${messQuery}`)}
+                      onClick={() => navigate(getMemberDetailPath(member, members))}
                       className="w-full min-h-[56px] px-5 py-3 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8F5] transition-colors cursor-pointer"
                     >
                       <span className="flex items-center gap-3 min-w-0">

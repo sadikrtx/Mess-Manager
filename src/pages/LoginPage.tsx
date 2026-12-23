@@ -13,6 +13,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
+import { DevelopedByXadik } from '../components/DevelopedByXadik';
 import { LegalSheet, type LegalDocKind } from '../components/LegalSheet';
 import { OfflineScreen } from '../components/OfflineScreen';
 import { useAuth } from '../contexts/AuthContext';
@@ -369,6 +370,33 @@ export const LoginPage: React.FC = () => {
               </div>
             ))}
           </div>
+
+          <div className="mt-10 rounded-2xl bg-white/10 border border-white/15 p-5 grid grid-cols-3 gap-4 backdrop-blur-xs">
+            <div className="space-y-1">
+              <div className="text-sm font-bold text-white">
+                {bi(lang, 'অফলাইন-ফার্স্ট', 'Offline-first')}
+              </div>
+              <p className="text-xs text-white/75 leading-relaxed">
+                {bi(lang, 'নেট ছাড়াও এন্ট্রি সংরক্ষিত থাকে', 'Saves entries without internet')}
+              </p>
+            </div>
+            <div className="space-y-1 border-l border-white/15 pl-4">
+              <div className="text-sm font-bold text-white">
+                {bi(lang, 'স্বচ্ছ হিসাব', 'Transparent')}
+              </div>
+              <p className="text-xs text-white/75 leading-relaxed">
+                {bi(lang, 'মিল ও বাজার সবার জন্য দৃশ্যমান', 'Shared meals & bazar history')}
+              </p>
+            </div>
+            <div className="space-y-1 border-l border-white/15 pl-4">
+              <div className="text-sm font-bold text-white">
+                {bi(lang, 'নিরাপদ ডেটা', 'Private')}
+              </div>
+              <p className="text-xs text-white/75 leading-relaxed">
+                {bi(lang, 'অনুমোদন ছাড়া ঠিকানা গোপন', 'Phone & address stay private')}
+              </p>
+            </div>
+          </div>
         </div>
 
         <p className="text-sm text-white/70">
@@ -690,6 +718,7 @@ export const LoginPage: React.FC = () => {
                 {bi(lang, 'শর্তাবলী', 'Terms')}
               </button>
             </div>
+            <DevelopedByXadik className="mt-2 py-2 px-0" />
           </div>
         </div>
       </main>

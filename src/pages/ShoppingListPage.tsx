@@ -160,7 +160,7 @@ export const ShoppingListPage: React.FC = () => {
   if (!authReady || messesLoading) {
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
-        <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
+        <header className="lg:hidden sticky top-[var(--env-bar-height)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
           <div className="h-6 w-36 rounded-lg bg-[#EAF4EE] animate-pulse" />
         </header>
       </div>
@@ -178,7 +178,7 @@ export const ShoppingListPage: React.FC = () => {
   const isActiveMember = selectedMess.myStatus === 'active';
   const isActiveManager = selectedMess.myRole === 'manager' && isActiveMember;
   const canManageStock = isActiveManager || (isActiveMember && selectedMess.myIsHelper);
-  const messQuery = `?mess=${selectedMess.id}`;
+  const messQuery = '';
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -354,9 +354,9 @@ export const ShoppingListPage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
       {/* Top Sticky Header */}
-      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4]">
-        <div className="max-w-[1280px] mx-auto h-full px-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+      <header className="sticky top-[var(--env-bar-height)] lg:static z-30 h-16 lg:h-auto bg-white lg:bg-transparent border-b lg:border-b-0 border-[#E3E9E4]">
+        <div className="max-w-[1280px] mx-auto h-full px-4 sm:px-6 xl:px-8 lg:pt-4 flex items-center justify-between lg:justify-end gap-3">
+          <div className="flex lg:hidden items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => navigate(`/app/bazar${messQuery}`)}
@@ -385,7 +385,7 @@ export const ShoppingListPage: React.FC = () => {
                   state: { backTo: `/app/shopping-list${messQuery}` },
                 })
               }
-              className="min-h-[40px] px-3 rounded-xl bg-[#EAF4EE] hover:bg-[#0B5D3B] text-[#0B5D3B] hover:text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="min-h-[40px] px-3 rounded-xl bg-[#EAF4EE] hover:bg-[#0B5D3B] text-[#0B5D3B] hover:text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
             >
               <Package className="w-4 h-4" />
               <span>{bi('মজুদ', 'Stock')}</span>

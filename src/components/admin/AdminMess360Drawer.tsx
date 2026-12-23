@@ -128,6 +128,23 @@ export const AdminMess360Drawer: React.FC<AdminMess360DrawerProps> = ({
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [menuOpen]);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (verifyOpen && !verifySaving) {
+        setVerifyOpen(false);
+        return;
+      }
+      if (menuOpen) {
+        setMenuOpen(false);
+        return;
+      }
+      onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [verifyOpen, verifySaving, menuOpen, onClose]);
+
   const handleConfirmVerify = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!data || verifySaving) return;
@@ -198,13 +215,13 @@ export const AdminMess360Drawer: React.FC<AdminMess360DrawerProps> = ({
                 {activeMess.name}
               </h2>
               <span
-                className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold shrink-0 ${getMessStatusBadgeClass(bucket)}`}
+                className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold shrink-0 whitespace-nowrap ${getMessStatusBadgeClass(bucket)}`}
               >
                 {getMessStatusLabel(bucket, lang)}
               </span>
               {isVerified && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] px-2 py-0.5 text-[11px] font-bold shrink-0">
-                  <BadgeCheck className="w-3.5 h-3.5" />
+                <span className="inline-flex items-center gap-1 rounded-md bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] px-2 py-0.5 text-[11px] font-bold shrink-0 whitespace-nowrap">
+                  <BadgeCheck className="w-3.5 h-3.5 shrink-0" />
                   {bn ? 'যাচাইকৃত' : 'Verified'}
                 </span>
               )}
@@ -456,7 +473,7 @@ export const AdminMess360Drawer: React.FC<AdminMess360DrawerProps> = ({
                       </div>
                       <div className="text-lg font-bold text-[#0B5D3B] dark:text-[#ECF3EE] mt-0.5">
                         {data.hisabHealth.mealRate !== null
-                          ? `৳${formatMealRate(data.hisabHealth.mealRate)}`
+                          ? formatMealRate(data.hisabHealth.mealRate)
                           : '—'}
                       </div>
                     </div>
@@ -465,7 +482,7 @@ export const AdminMess360Drawer: React.FC<AdminMess360DrawerProps> = ({
                         {bn ? 'মোট বাজার' : 'Total Bazar'}
                       </div>
                       <div className="text-lg font-bold text-[#14201A] dark:text-[#ECF3EE] mt-0.5">
-                        ৳{formatWholeTaka(data.hisabHealth.totalBazar)}
+                        {formatWholeTaka(data.hisabHealth.totalBazar)}
                       </div>
                     </div>
                     <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] p-3">
@@ -487,7 +504,7 @@ export const AdminMess360Drawer: React.FC<AdminMess360DrawerProps> = ({
                             : 'text-[#0B5D3B] dark:text-[#6EE7B7]'
                         }`}
                       >
-                        ৳{formatWholeTaka(data.hisabHealth.fundBalance)}
+                        {formatWholeTaka(data.hisabHealth.fundBalance)}
                       </div>
                     </div>
                     <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] p-3">
@@ -495,7 +512,7 @@ export const AdminMess360Drawer: React.FC<AdminMess360DrawerProps> = ({
                         {bn ? 'খোলা বকেয়া (দিবে)' : 'Open Dues (Total)'}
                       </div>
                       <div className="text-lg font-bold text-[#C2410C] dark:text-[#FDBA74] mt-0.5">
-                        ৳{formatWholeTaka(data.hisabHealth.openDuesTotal)}
+                        {formatWholeTaka(data.hisabHealth.openDuesTotal)}
                       </div>
                     </div>
                     <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] p-3">

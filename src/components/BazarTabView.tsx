@@ -14,8 +14,10 @@ import {
   Package,
   Plus,
   Receipt,
+  RefreshCw,
   Settings,
   ShoppingBasket,
+  Trash2,
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -86,7 +88,14 @@ const FILTER_OPTIONS: { id: BazarFilter; bn: string; en: string }[] = [
 export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => {
   const { user, profile } = useAuth();
   const { monthsByKey } = useMess();
-  const { isOnline, outboxItems } = useOfflineSync();
+  const {
+    isOnline,
+    outboxItems,
+    syncing,
+    retryingItemId,
+    retryOfflineWrite,
+    discardOfflineWrite,
+  } = useOfflineSync();
   const { lang, t, bi } = usePreferences();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -267,7 +276,7 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
   const isActiveMember = mess.myStatus === 'active';
   const isActiveManager = mess.myRole === 'manager' && isActiveMember;
   const canManageBazar = isActiveManager || (isActiveMember && mess.myIsHelper);
-  const messQuery = `?mess=${mess.id}`;
+  const messQuery = '';
 
   const isCurrentMonth = monthRange.startDate === currentMonthRange.startDate;
   const isFutureMonth = monthRange.startDate > currentMonthRange.startDate;
@@ -534,12 +543,20 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-[#F7F8F5] dark:bg-[#1C2D24] border border-[#E3E9E4] dark:border-[#24372D] px-3 py-1.5 text-xs font-bold text-[#5B6B62] dark:text-[#A7B8AE] tabular-nums whitespace-nowrap">
+            <span>{bi('মোট এন্ট্রি', 'Entries')}:</span>
+            <span className="text-[#14201A] dark:text-[#EDF3EF]">{entries.length}</span>
+            {summary.pendingCount > 0 && (
+              <span className="text-[#D97706]">· {summary.pendingCount} {bi('বাকি', 'pending')}</span>
+            )}
+          </span>
+
           {!isCurrentMonth && (
             <button
               type="button"
               onClick={handleJumpCurrentMonth}
-              className="min-h-[38px] px-3 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] hover:bg-[#DCECE3] text-xs font-bold transition-colors cursor-pointer"
+              className="min-h-[40px] px-3 rounded-xl bg-[#EAF4EE] text-[#0B5D3B] hover:bg-[#DCECE3] text-xs font-bold whitespace-nowrap transition-colors cursor-pointer"
             >
               {bi('এই মাস', 'This month')}
             </button>
@@ -626,23 +643,63 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
               qItem.kind === 'bazar_create' ? (
                 <div
                   key={qItem.id}
-                  className="px-4 py-3 flex items-center justify-between gap-3 bg-white/75"
+                  className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 bg-white/75"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="text-sm font-bold text-[#14201A] truncate">
                       {qItem.items}
                     </div>
                     <div className="text-xs text-[#5B6B62] tabular-nums">
                       {qItem.memberName} · {formatShortDayMonth(qItem.date)}
                     </div>
+                    {qItem.syncStatus === 'failed' && qItem.lastError && (
+                      <div className="mt-0.5 text-[11px] font-semibold text-[#DC2626] truncate">
+                        {qItem.lastError}
+                      </div>
+                    )}
                   </div>
-                  <div className="text-right shrink-0">
-                    <div className="text-sm font-extrabold text-[#B45309] tabular-nums">
-                      {formatTaka(qItem.amount)}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <div className="text-right">
+                      <div className="text-sm font-extrabold text-[#B45309] tabular-nums">
+                        {formatTaka(qItem.amount)}
+                      </div>
+                      <span
+                        className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold whitespace-nowrap ${
+                          qItem.syncStatus === 'failed'
+                            ? 'bg-[#FEF2F2] text-[#DC2626]'
+                            : 'bg-[#FFFBEB] text-[#92400E] border border-[#D97706]/25'
+                        }`}
+                      >
+                        {qItem.syncStatus === 'failed'
+                          ? t('offline.statusFailed')
+                          : t('offline.statusPending')}
+                      </span>
                     </div>
-                    <span className="text-[10px] font-bold text-[#92400E]">
-                      {bi('Sync বাকি', 'Pending sync')}
-                    </span>
+                    {isOnline && (
+                      <button
+                        type="button"
+                        disabled={syncing}
+                        onClick={() => void retryOfflineWrite(qItem.id)}
+                        aria-label={t('offline.retry')}
+                        title={t('offline.retry')}
+                        className="w-8 h-8 rounded-lg bg-[#0B5D3B] hover:bg-[#063D27] disabled:opacity-50 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                      >
+                        {retryingItemId === qItem.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <RefreshCw className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => discardOfflineWrite(qItem.id)}
+                      aria-label={t('offline.discard')}
+                      title={t('offline.discard')}
+                      className="w-8 h-8 rounded-lg border border-[#DC2626]/25 text-[#DC2626] hover:bg-[#FEF2F2] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
               ) : null
@@ -867,14 +924,14 @@ export const BazarTabView: React.FC<BazarTabViewProps> = ({ mess, members }) => 
                     : formatShortDayMonth(nextUpcomingBooking.date)}
               </div>
             ) : (
-              <div className="text-sm font-semibold text-[#C2410C] truncate">
+              <div className="text-sm font-semibold text-[#C2410C] leading-snug">
                 {bi('এখনো কেউ বুক করেনি — বুক করুন', 'No booking yet — book a day')}
               </div>
             )}
           </div>
         </div>
-        <span className="text-xs font-bold text-[#0B5D3B] inline-flex items-center gap-0.5 shrink-0">
-          <span>{bi('বুকিং ক্যালেন্ডার', 'Booking calendar')}</span>
+        <span className="text-xs font-bold text-[#0B5D3B] inline-flex items-center gap-0.5 whitespace-nowrap shrink-0">
+          <span>{bi('বুকিং', 'Calendar')}</span>
           <ChevronRight className="w-4 h-4" />
         </span>
       </button>

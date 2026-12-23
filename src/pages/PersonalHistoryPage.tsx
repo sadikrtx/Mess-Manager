@@ -442,7 +442,11 @@ export const PersonalHistoryPage: React.FC = () => {
         {!loading && !error && analytics && analytics.hasAnyHistory && (
           <>
             {(perfReport || activeMess) && (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+              <div
+                className={`grid grid-cols-1 gap-4 items-stretch ${
+                  perfReport && activeMess ? 'lg:grid-cols-2' : ''
+                }`}
+              >
                 {perfReport && (
                   <UserPerformanceReportCard
                     report={perfReport}

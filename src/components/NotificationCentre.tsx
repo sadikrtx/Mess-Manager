@@ -21,6 +21,7 @@ import { useMess } from '../contexts/MessContext';
 import { useNotifications } from '../contexts/NotificationContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { formatRelativeTimeLocalized } from '../lib/i18n';
+import { normalizeInternalPath } from '../lib/cleanUrl';
 import {
   getNotificationDisplayTitle,
   type NotificationType,
@@ -105,12 +106,11 @@ export const NotificationBell: React.FC = () => {
       await selectMess(targetMessId);
     }
     if (item.link.route) {
-      navigate(item.link.route);
+      navigate(normalizeInternalPath(item.link.route));
       return;
     }
     const base = item.link.tab === 'home' ? '/app' : `/app/${item.link.tab}`;
-    const q = targetMessId ? `?mess=${targetMessId}` : '';
-    navigate(`${base}${q}`);
+    navigate(base);
   };
 
   return (
@@ -133,7 +133,7 @@ export const NotificationBell: React.FC = () => {
       {open && (
         <>
           {/* Mobile Full-Screen Sheet / Desktop Popover Panel */}
-          <div className="fixed inset-0 top-[var(--env-bar-height)] z-50 lg:inset-auto lg:top-full lg:right-0 lg:mt-2 lg:w-[400px] lg:max-h-[75vh] bg-white dark:bg-[#13201A] lg:rounded-2xl lg:border lg:border-[#E3E9E4] dark:lg:border-[#24382F] lg:shadow-soft flex flex-col overflow-hidden">
+          <div className="fixed inset-0 top-[var(--env-bar-height)] z-50 lg:inset-auto lg:top-full lg:right-0 lg:mt-2 lg:w-[400px] lg:max-h-[min(540px,calc(100dvh-var(--env-bar-height)-88px))] bg-white dark:bg-[#13201A] lg:rounded-2xl lg:border lg:border-[#E3E9E4] dark:lg:border-[#24382F] lg:shadow-soft flex flex-col overflow-hidden">
             {/* Header */}
             <div className="px-4 py-3.5 border-b border-[#E3E9E4] dark:border-[#24382F] flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
@@ -170,7 +170,7 @@ export const NotificationBell: React.FC = () => {
             </div>
 
             {/* Notification List */}
-            <div className="flex-1 overflow-y-auto divide-y divide-[#E3E9E4] dark:divide-[#24382F]">
+            <div className="flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable] divide-y divide-[#E3E9E4] dark:divide-[#24382F]">
               {notifications.length === 0 ? (
                 <div className="px-6 py-12 text-center space-y-2">
                   <div className="w-12 h-12 rounded-2xl bg-[#F7F8F5] dark:bg-[#1E2E26] text-[#5B6B62] dark:text-[#9BB0A4] flex items-center justify-center mx-auto">
@@ -204,7 +204,7 @@ export const NotificationBell: React.FC = () => {
                           void handleOpenNotification(item);
                         }
                       }}
-                      className={`w-full px-4 py-3.5 text-left flex items-start gap-3 transition-colors cursor-pointer ${
+                      className={`w-full pl-4 pr-5 py-3.5 text-left flex items-start gap-3 transition-colors cursor-pointer ${
                         item.read
                           ? 'hover:bg-[#F7F8F5] dark:hover:bg-[#1E2E26]'
                           : 'bg-[#EAF4EE]/60 hover:bg-[#EAF4EE] dark:bg-[#0B5D3B]/20 dark:hover:bg-[#0B5D3B]/30'

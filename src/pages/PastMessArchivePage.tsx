@@ -271,9 +271,9 @@ export const PastMessArchivePage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] dark:bg-[#0B120E] text-[#14201A] dark:text-[#F0F5F2] flex flex-col">
       {/* Header — strictly read-only, zero edit/switch/manager controls */}
-      <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white dark:bg-[#131F19] border-b border-[#E3E9E4] dark:border-[#24372D] print:hidden">
-        <div className="max-w-[1280px] mx-auto h-full px-4 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
+      <header className="sticky top-[var(--env-bar-height)] lg:static z-30 h-16 lg:h-auto bg-white lg:bg-transparent dark:bg-[#131F19] lg:dark:bg-transparent border-b lg:border-b-0 border-[#E3E9E4] dark:border-[#24372D] print:hidden">
+        <div className="max-w-[1280px] mx-auto h-full px-4 sm:px-6 xl:px-8 lg:pt-4 flex items-center justify-between lg:justify-end gap-2">
+          <div className="flex lg:hidden items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => navigate(-1)}
@@ -298,7 +298,7 @@ export const PastMessArchivePage: React.FC = () => {
             <button
               type="button"
               onClick={() => window.print()}
-              className="min-h-[40px] px-3 rounded-xl border border-[#E3E9E4] dark:border-[#24372D] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#F7F8F5] dark:hover:bg-[#1C2D24] cursor-pointer"
+              className="min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap hover:bg-[#F7F8F5] dark:hover:bg-[#1C2D24] cursor-pointer"
             >
               <Printer className="w-4 h-4" />
               <span className="hidden sm:inline">{bi('প্রিন্ট / PDF', 'Print / PDF')}</span>
@@ -307,7 +307,7 @@ export const PastMessArchivePage: React.FC = () => {
         </div>
       </header>
 
-      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 py-5 pb-12 space-y-4">
+      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 xl:px-8 py-5 pb-12 space-y-4">
         {loading && (
           <div className="rounded-2xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] p-10 flex flex-col items-center gap-2">
             <Loader2 className="w-6 h-6 animate-spin text-[#0B5D3B]" />
