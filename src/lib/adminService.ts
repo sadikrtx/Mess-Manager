@@ -22,10 +22,12 @@ import {
 import { adminDb as db, db as mainDb } from './firebase';
 import {
   APP_VERSION,
+  getAdminRoleLabel,
   isGmailAddress,
   isSuperAdminEmail,
   maskEmailForDisplay,
   normalizeAdminEmail,
+  normalizeStaffRole,
   SUPER_ADMIN_EMAILS,
   type PlatformAdminRole,
   type PlatformStaffRole,
@@ -190,6 +192,15 @@ export interface SuperAdminConfigState {
   updatedAtMs: number | null;
 }
 
+export type AdminDenialReasonCode =
+  | 'no_email'
+  | 'email_unverified'
+  | 'not_allowlisted'
+  | 'staff_inactive'
+  | 'transferred_out'
+  | 'pending_super_admin_transfer'
+  | 'firestore_unavailable';
+
 export type AdminAccessResolution =
   | {
       allowed: true;
@@ -198,21 +209,107 @@ export type AdminAccessResolution =
     }
   | {
       allowed: false;
-      reasonCode:
-        | 'no_email'
-        | 'email_unverified'
-        | 'not_allowlisted'
-        | 'staff_inactive'
-        | 'transferred_out'
-        | 'pending_super_admin_transfer'
-        | 'firestore_unavailable';
+      reasonCode: AdminDenialReasonCode;
       email: string;
       message: string;
+      transferredToEmail?: string | null;
       pendingTransfer?: {
         requestedBy: string;
         expiresAtMs: number;
       };
     };
+
+export function getAdminDenialDetails(
+  reasonCode: AdminDenialReasonCode,
+  email: string,
+  lang: 'bn' | 'en',
+  transferredToEmail?: string | null
+): { title: string; message: string } {
+  const safeEmail = email || (lang === 'bn' ? 'এই অ্যাকাউন্ট' : 'This account');
+  switch (reasonCode) {
+    case 'no_email':
+      return lang === 'bn'
+        ? {
+            title: 'অনুমতি নেই — কোনো ইমেইল নেই',
+            message: 'এই অ্যাকাউন্টে কোনো ইমেইল ঠিকানা পাওয়া যায়নি।',
+          }
+        : {
+            title: 'Access Denied — No email found',
+            message: 'No email address was found on this account.',
+          };
+    case 'email_unverified':
+      return lang === 'bn'
+        ? {
+            title: 'অনুমতি নেই — ইমেইল ভেরিফাই করা নেই',
+            message: `${safeEmail} ঠিকানাটি এখনো ভেরিফাই করা হয়নি। অ্যাডমিন প্যানেলে প্রবেশের আগে ইমেইল ভেরিফাই করুন।`,
+          }
+        : {
+            title: 'Access Denied — Email unverified',
+            message: `The email ${safeEmail} is not verified yet. Please verify your email before accessing the admin portal.`,
+          };
+    case 'pending_super_admin_transfer':
+      return lang === 'bn'
+        ? {
+            title: 'সুপার অ্যাডমিন হস্তান্তর অপেক্ষমাণ',
+            message:
+              'আপনার নামে একটি সুপার অ্যাডমিন হস্তান্তর অপেক্ষমাণ আছে। নিচের ভেরিফিকেশন কোড দিয়ে নিশ্চিত করুন।',
+          }
+        : {
+            title: 'Pending Super Admin Transfer',
+            message:
+              'A Super Admin transfer is pending for your email. Enter the 6-digit verification code below to confirm.',
+          };
+    case 'transferred_out': {
+      const targetDisplay = transferredToEmail
+        ? maskEmailForDisplay(transferredToEmail)
+        : lang === 'bn'
+          ? 'অন্য ঠিকানায়'
+          : 'another address';
+      return lang === 'bn'
+        ? {
+            title: 'অনুমতি নেই — অ্যাক্সেস হস্তান্তরিত',
+            message: `সুপার অ্যাডমিন অ্যাক্সেস ${targetDisplay}-এ হস্তান্তর করা হয়েছে।`,
+          }
+        : {
+            title: 'Access Denied — Access transferred',
+            message: `Super Admin access has been transferred to ${targetDisplay}.`,
+          };
+    }
+    case 'staff_inactive':
+      return lang === 'bn'
+        ? {
+            title: 'অনুমতি নেই — অ্যাডমিন অ্যাক্সেস নিষ্ক্রিয়',
+            message: `${safeEmail}-এর স্টাফ অ্যাডমিন অ্যাক্সেস বর্তমানে নিষ্ক্রিয় করা আছে।`,
+          }
+        : {
+            title: 'Access Denied — Staff access inactive',
+            message: `Staff admin access for ${safeEmail} is currently disabled.`,
+          };
+    case 'firestore_unavailable':
+      return lang === 'bn'
+        ? {
+            title: 'সংযোগ ব্যর্থ — সার্ভার পাওয়া যাচ্ছে না',
+            message:
+              'সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।',
+          }
+        : {
+            title: 'Connection Failed — Server unavailable',
+            message:
+              'Could not reach the server to verify admin access. Check your internet connection and try again.',
+          };
+    case 'not_allowlisted':
+    default:
+      return lang === 'bn'
+        ? {
+            title: 'অনুমতি নেই — অনুমোদিত তালিকায় নেই',
+            message: `${safeEmail} অনুমোদিত অ্যাডমিন তালিকায় নেই। শুধু অনুমোদিত অ্যাডমিন অ্যাকাউন্ট দিয়ে প্রবেশ করা যাবে।`,
+          }
+        : {
+            title: 'Access Denied — Not allowlisted',
+            message: `${safeEmail} is not on the authorized admin allowlist. Sign in with an authorized admin account.`,
+          };
+  }
+}
 
 export function isAuthUserEmailVerified(user: User): boolean {
   if (user.emailVerified) return true;
@@ -271,7 +368,8 @@ export async function fetchSuperAdminConfig(): Promise<SuperAdminConfigState | n
 }
 
 export async function resolveAdminAccess(
-  user: User
+  user: User,
+  lang: 'bn' | 'en' = 'bn'
 ): Promise<AdminAccessResolution> {
   const rawEmail = user.email ?? '';
   const email = normalizeAdminEmail(rawEmail);
@@ -281,7 +379,7 @@ export async function resolveAdminAccess(
       allowed: false,
       reasonCode: 'no_email',
       email: '',
-      message: 'এই অ্যাকাউন্টে কোনো ইমেইল ঠিকানা পাওয়া যায়নি।',
+      message: getAdminDenialDetails('no_email', '', lang).message,
     };
   }
 
@@ -290,8 +388,7 @@ export async function resolveAdminAccess(
       allowed: false,
       reasonCode: 'email_unverified',
       email,
-      message:
-        'অ্যাডমিন প্যানেলে প্রবেশের আগে আপনার ইমেইল ভেরিফাই করা থাকতে হবে।',
+      message: getAdminDenialDetails('email_unverified', email, lang).message,
     };
   }
 
@@ -316,8 +413,7 @@ export async function resolveAdminAccess(
       allowed: false,
       reasonCode: 'pending_super_admin_transfer',
       email,
-      message:
-        'আপনার নামে একটি সুপার অ্যাডমিন হস্তান্তর অপেক্ষমাণ আছে। নিচের ভেরিফিকেশন কোড দিয়ে নিশ্চিত করুন।',
+      message: getAdminDenialDetails('pending_super_admin_transfer', email, lang).message,
       pendingTransfer: {
         requestedBy: supConfig.pendingRequestedBy || activeSuperEmail || SUPER_ADMIN_EMAILS[0],
         expiresAtMs: supConfig.pendingExpiresAtMs,
@@ -334,14 +430,15 @@ export async function resolveAdminAccess(
           allowed: false,
           reasonCode: 'transferred_out',
           email,
-          message: `সুপার অ্যাডমিন অ্যাক্সেস ${maskEmailForDisplay(activeSuperEmail)}-এ হস্তান্তর করা হয়েছে।`,
+          transferredToEmail: activeSuperEmail,
+          message: getAdminDenialDetails('transferred_out', email, lang, activeSuperEmail).message,
         };
       }
       return {
         allowed: false,
         reasonCode: 'not_allowlisted',
         email,
-        message: `${email} অনুমোদিত অ্যাডমিন তালিকায় নেই।`,
+        message: getAdminDenialDetails('not_allowlisted', email, lang).message,
       };
     }
     const data = snap.data();
@@ -350,11 +447,10 @@ export async function resolveAdminAccess(
         allowed: false,
         reasonCode: 'staff_inactive',
         email,
-        message: 'আপনার স্টাফ অ্যাডমিন অ্যাক্সেস নিষ্ক্রিয় করা হয়েছে।',
+        message: getAdminDenialDetails('staff_inactive', email, lang).message,
       };
     }
-    const staffRole: PlatformStaffRole =
-      data.role === 'manager' ? 'manager' : 'support';
+    const staffRole: PlatformStaffRole = normalizeStaffRole(data.role);
     return {
       allowed: true,
       role: staffRole,
@@ -367,15 +463,14 @@ export async function resolveAdminAccess(
         allowed: false,
         reasonCode: 'firestore_unavailable',
         email,
-        message:
-          'সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।',
+        message: getAdminDenialDetails('firestore_unavailable', email, lang).message,
       };
     }
     return {
       allowed: false,
       reasonCode: 'not_allowlisted',
       email,
-      message: `${email} অনুমোদিত অ্যাডমিন তালিকায় নেই।`,
+      message: getAdminDenialDetails('not_allowlisted', email, lang).message,
     };
   }
 }
@@ -416,8 +511,7 @@ export function subscribeMyStaffRecord(
         onRevoked();
         return;
       }
-      const role: PlatformStaffRole =
-        data.role === 'manager' ? 'manager' : 'support';
+      const role: PlatformStaffRole = normalizeStaffRole(data.role);
       onRoleChanged?.(role);
     },
     () => {
@@ -475,6 +569,7 @@ export interface AdminUserSummary {
   deactivatedAtMs: number | null;
   feedBanned?: boolean;
   feedBanReason?: string | null;
+  phoneVerified?: boolean;
   activeMessId?: string | null;
   currentMessName?: string | null;
   currentMessRole?: MessRole | null;
@@ -520,6 +615,15 @@ export interface AdminMessSummary {
   dutySettings: DutySettings;
 }
 
+export interface AdminMessStatusCounts {
+  active: number;
+  slow: number;
+  atRisk: number;
+  inactive90: number;
+  closed: number;
+  deactivated: number;
+}
+
 export interface AdminDashboardData {
   totalUsers: number;
   totalMesses: number;
@@ -527,6 +631,8 @@ export interface AdminDashboardData {
   active7d: number;
   active30d: number;
   activeMessesLast30d: number;
+  activeMesses7d: number;
+  messStatusCounts: AdminMessStatusCounts;
   totalMembersIncludingOffline: number;
   newUsersThisMonth: number;
   newMessesThisMonth: number;
@@ -646,11 +752,59 @@ function tsToMs(val: unknown): number | null {
   if (typeof (val as { toMillis?: unknown }).toMillis === 'function') {
     return (val as { toMillis: () => number }).toMillis();
   }
+  if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+    return val;
+  }
+  if (typeof val === 'string') {
+    const parsed = Date.parse(val);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  if (typeof val === 'object') {
+    const rec = val as { seconds?: unknown; _seconds?: unknown };
+    const secs =
+      typeof rec.seconds === 'number'
+        ? rec.seconds
+        : typeof rec._seconds === 'number'
+          ? rec._seconds
+          : null;
+    if (secs !== null && Number.isFinite(secs)) {
+      return secs * 1000;
+    }
+  }
   return null;
 }
 
+const adminLastActiveTouchMap = new Map<string, number>();
+
+/**
+ * Updates `users/{uid}.lastActiveAt` when the admin already has an existing app user doc.
+ * Strictly NEVER auto-creates a user or mess document.
+ */
+export async function touchAdminLinkedUserLastActive(uid: string): Promise<void> {
+  if (!uid) return;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+  const now = Date.now();
+  const prev = adminLastActiveTouchMap.get(uid) ?? 0;
+  if (now - prev < 5 * 60 * 1000) return;
+  adminLastActiveTouchMap.set(uid, now);
+  try {
+    const userRef = doc(db, 'users', uid);
+    const snap = await getDoc(userRef);
+    if (!snap.exists()) return;
+    await updateDoc(userRef, { lastActiveAt: serverTimestamp() });
+  } catch {
+    adminLastActiveTouchMap.delete(uid);
+  }
+}
+
 function mapUserDoc(uid: string, raw: Record<string, unknown>): AdminUserSummary {
-  const createdAt = raw.createdAt instanceof Timestamp ? raw.createdAt : null;
+  const createdAtMs = tsToMs(raw.createdAt);
+  const createdAt =
+    raw.createdAt instanceof Timestamp
+      ? raw.createdAt
+      : createdAtMs
+        ? Timestamp.fromMillis(createdAtMs)
+        : null;
   return {
     uid,
     name: typeof raw.name === 'string' && raw.name.trim() ? raw.name : 'ইউজার',
@@ -662,7 +816,7 @@ function mapUserDoc(uid: string, raw: Record<string, unknown>): AdminUserSummary
           ? raw.mobile
           : '',
     photoURL: typeof raw.photoURL === 'string' ? raw.photoURL : undefined,
-    createdAtMs: tsToMs(raw.createdAt),
+    createdAtMs,
     createdYMD: createdAt ? timestampToDhakaYMD(createdAt) : null,
     lastActiveAtMs: tsToMs(raw.lastActiveAt),
     deactivated: raw.deactivated === true,
@@ -674,6 +828,7 @@ function mapUserDoc(uid: string, raw: Record<string, unknown>): AdminUserSummary
     feedBanned: raw.feedBanned === true,
     feedBanReason:
       typeof raw.feedBanReason === 'string' ? raw.feedBanReason : null,
+    phoneVerified: raw.phoneVerified === true,
     activeMessId:
       typeof raw.activeMessId === 'string'
         ? raw.activeMessId
@@ -690,12 +845,25 @@ function mapMessDoc(
 ): AdminMessSummary {
   const createdBy = typeof raw.createdBy === 'string' ? raw.createdBy : '';
   const creator = usersById.get(createdBy);
-  const createdAt = raw.createdAt instanceof Timestamp ? raw.createdAt : null;
   const createdAtMs = tsToMs(raw.createdAt);
-  const lastActivityAtMs = tsToMs(raw.lastActivityAt) ?? createdAtMs;
+  const createdAt =
+    raw.createdAt instanceof Timestamp
+      ? raw.createdAt
+      : createdAtMs
+        ? Timestamp.fromMillis(createdAtMs)
+        : null;
+  const rawLastActivityMs = tsToMs(raw.lastActivityAt);
+  const rawManagerActiveMs = tsToMs(raw.managerLastActiveAt);
+  const lastActivityAtMs =
+    rawLastActivityMs && createdAtMs
+      ? Math.max(rawLastActivityMs, createdAtMs)
+      : rawLastActivityMs ?? createdAtMs;
   const deactivated = raw.deactivated === true;
   const closed = raw.closed === true;
-  const managerLastActiveAtMs = creator?.lastActiveAtMs ?? null;
+  const managerLastActiveAtMs =
+    rawManagerActiveMs && creator?.lastActiveAtMs
+      ? Math.max(rawManagerActiveMs, creator.lastActiveAtMs)
+      : creator?.lastActiveAtMs ?? rawManagerActiveMs ?? null;
   const negativeFundDays =
     typeof raw.negativeFundDays === 'number' ? raw.negativeFundDays : null;
 
@@ -940,9 +1108,27 @@ export async function fetchAdminDashboardData(): Promise<AdminDashboardData> {
   const activeWindows = computeUserActiveWindows(users, nowMs);
   const vacantAgg = aggregateVacantSeatsByArea(publishedPosts, nowMs);
 
-  const activeMessesLast30d = messes.filter(
-    (m) => !m.deactivated && isWithinLastNDays(m.lastActivityAtMs, 30, nowMs)
-  ).length;
+  const messStatusCounts: AdminMessStatusCounts = {
+    active: 0,
+    slow: 0,
+    atRisk: 0,
+    inactive90: 0,
+    closed: 0,
+    deactivated: 0,
+  };
+  for (const m of messes) {
+    const bucket = m.activityStatus ?? classifyMessStatus(m, nowMs);
+    if (bucket === 'active') messStatusCounts.active += 1;
+    else if (bucket === 'slow') messStatusCounts.slow += 1;
+    else if (bucket === 'at_risk') messStatusCounts.atRisk += 1;
+    else if (bucket === 'inactive_90') messStatusCounts.inactive90 += 1;
+    else if (bucket === 'closed') messStatusCounts.closed += 1;
+    else if (bucket === 'deactivated') messStatusCounts.deactivated += 1;
+  }
+
+  // Strictly match Messes tab (Active <=7d + Slow 8-30d; excludes closed & deactivated messes)
+  const activeMesses7d = messStatusCounts.active;
+  const activeMessesLast30d = messStatusCounts.active + messStatusCounts.slow;
 
   const newUsersThisMonth = users.filter((u) =>
     isSameDhakaCalendarMonth(u.createdYMD, todayYMD)
@@ -965,6 +1151,8 @@ export async function fetchAdminDashboardData(): Promise<AdminDashboardData> {
     active7d: activeWindows.active7d,
     active30d: activeWindows.active30d,
     activeMessesLast30d,
+    activeMesses7d,
+    messStatusCounts,
     totalMembersIncludingOffline,
     newUsersThisMonth,
     newMessesThisMonth,
@@ -1578,7 +1766,7 @@ export async function fetchPlatformStaff(): Promise<PlatformStaffMember[]> {
     const raw = d.data();
     return {
       email: d.id,
-      role: raw.role === 'manager' ? 'manager' : 'support',
+      role: normalizeStaffRole(raw.role),
       active: raw.active === true,
       addedBy: typeof raw.addedBy === 'string' ? raw.addedBy : '',
       addedAtMs: tsToMs(raw.addedAt),
@@ -1624,7 +1812,7 @@ export async function addPlatformStaff(params: {
     action: 'staff_add',
     targetType: 'staff',
     targetId: email,
-    details: `রোল: ${params.role === 'manager' ? 'ব্যবস্থাপক' : 'সহায়ক'}`,
+    details: `রোল: ${getAdminRoleLabel(params.role, 'bn')}`,
   });
 }
 
@@ -1810,9 +1998,13 @@ export async function togglePlatformStaffActive(params: {
   email: string;
   active: boolean;
   actorEmail: string;
+  reason?: string;
 }): Promise<void> {
   const email = normalizeAdminEmail(params.email);
   const actorEmail = normalizeAdminEmail(params.actorEmail);
+  if (email === actorEmail) {
+    throw new Error('কেউ নিজেকে নিষ্ক্রিয় বা স্থগিত করতে পারবেন না।');
+  }
   await updateDoc(doc(db, 'platformAdmins', email), {
     active: params.active,
   });
@@ -1822,6 +2014,7 @@ export async function togglePlatformStaffActive(params: {
     action: 'staff_toggle',
     targetType: 'staff',
     targetId: email,
+    reason: params.reason?.trim() || null,
     details: params.active ? 'স্টাফ সক্রিয় করা হয়েছে' : 'স্টাফ নিষ্ক্রিয় করা হয়েছে',
   });
 }
@@ -1829,9 +2022,13 @@ export async function togglePlatformStaffActive(params: {
 export async function removePlatformStaff(params: {
   email: string;
   actorEmail: string;
+  reason?: string;
 }): Promise<void> {
   const email = normalizeAdminEmail(params.email);
   const actorEmail = normalizeAdminEmail(params.actorEmail);
+  if (email === actorEmail) {
+    throw new Error('কেউ নিজেকে স্টাফ তালিকা থেকে সরাতে পারবেন না।');
+  }
   await deleteDoc(doc(db, 'platformAdmins', email));
 
   await appendPlatformAudit({
@@ -1839,6 +2036,7 @@ export async function removePlatformStaff(params: {
     action: 'staff_remove',
     targetType: 'staff',
     targetId: email,
+    reason: params.reason?.trim() || null,
     details: 'স্টাফ তালিকা থেকে সরানো হয়েছে',
   });
 }
@@ -1889,10 +2087,13 @@ export interface AdminFeedPostItem {
 
 export interface AdminFeedCommentItem {
   id: string;
+  targetType: 'post' | 'tolet';
+  targetId: string;
   targetKey: string;
   authorUid: string;
   authorName: string;
   text: string;
+  deleted: boolean;
   hidden: boolean;
   moderatedReason: string | null;
   createdAtMs: number;
@@ -1926,12 +2127,33 @@ export async function fetchAllFeedCommentsForAdmin(): Promise<AdminFeedCommentIt
   return snap.docs
     .map((d) => {
       const r = d.data() as Record<string, unknown>;
+      const rawKey = typeof r.targetKey === 'string' ? r.targetKey : '';
+      const keyParts = rawKey.includes(':') ? rawKey.split(':') : null;
+      const targetType: 'post' | 'tolet' =
+        r.targetType === 'tolet' || keyParts?.[0] === 'tolet' ? 'tolet' : 'post';
+      const targetId =
+        typeof r.targetId === 'string' && r.targetId.trim()
+          ? r.targetId.trim()
+          : keyParts && keyParts[1]
+            ? keyParts[1].trim()
+            : '';
+      const rawText =
+        typeof r.text === 'string'
+          ? r.text
+          : typeof r.body === 'string'
+            ? r.body
+            : typeof r.comment === 'string'
+              ? r.comment
+              : '';
       return {
         id: d.id,
-        targetKey: String(r.targetKey ?? ''),
+        targetType,
+        targetId,
+        targetKey: rawKey || (targetId ? `${targetType}:${targetId}` : ''),
         authorUid: String(r.authorUid ?? ''),
         authorName: String(r.authorName ?? ''),
-        text: String(r.text ?? ''),
+        text: rawText,
+        deleted: r.deleted === true,
         hidden: r.hidden === true,
         moderatedReason: typeof r.moderatedReason === 'string' ? r.moderatedReason : null,
         createdAtMs: tsToMs(r.createdAt) ?? 0,
@@ -2096,13 +2318,20 @@ export async function adminSetFeedBanUser(params: {
 export async function fetchMessVerificationCriteria(mess: {
   id: string;
   deactivated: boolean;
+  closed?: boolean;
   memberCount: number;
+  createdAtMs?: number | null;
   lastActivityAtMs?: number | null;
 }): Promise<MessVerificationChecklist> {
-  const recentActive = isWithinLastNDays(mess.lastActivityAtMs, 30);
+  const recentActive = isWithinLastNDays(
+    mess.lastActivityAtMs ?? mess.createdAtMs,
+    30
+  );
   return evaluateMessVerificationCriteria({
     deactivated: mess.deactivated,
+    closed: mess.closed,
     memberCount: mess.memberCount,
+    createdAtMs: mess.createdAtMs,
     hasMealsActivity: recentActive,
     hasBazarActivity: recentActive,
   });
@@ -2155,7 +2384,14 @@ export async function adminToggleMessVerified(params: {
   verified: boolean;
   reason: string;
   adminEmail: string;
+  eligibilityCheck?: { eligible: boolean; blockingReasonsBn: string[] };
 }): Promise<void> {
+  if (params.verified && params.eligibilityCheck && !params.eligibilityCheck.eligible) {
+    const why = params.eligibilityCheck.blockingReasonsBn.join(' · ');
+    throw new Error(
+      why || 'যোগ্যতা পূরণ না হওয়ায় এই মেসটি যাচাইকৃত করা যাবে না।'
+    );
+  }
   const emailLower = normalizeAdminEmail(params.adminEmail);
   const cleanReason = params.reason.trim().slice(0, 300);
   if (cleanReason.length < 3) {

@@ -26,6 +26,7 @@ import {
 import { SeatAlertSheet } from '../components/SeatAlertSheet';
 import { useAuth } from '../contexts/AuthContext';
 import { usePreferences } from '../contexts/PreferencesContext';
+import { trackGrowthEvent } from '../lib/growthSeoService';
 import { ToLetEnquiryChatModal } from '../components/ToLetEnquiryChatModal';
 import { MessPerformanceCard } from '../components/MessPerformanceCard';
 import { getSlugForAreaName } from '../lib/areaDiscoveryEngine';
@@ -108,7 +109,7 @@ export const ToLetSearchPage: React.FC = () => {
 
   // Report modal
   const [reportTarget, setReportTarget] = useState<{
-    targetType: 'post' | 'enquiry';
+    targetType: 'post' | 'enquiry' | 'mess';
     targetId: string;
     postId: string;
     messId: string;
@@ -199,9 +200,15 @@ export const ToLetSearchPage: React.FC = () => {
     return () => unsub();
   }, [user?.uid]);
 
-  // Track real post view once per browser session when signed in
+  // Track real post view (public anonymous growth event + member session event)
   useEffect(() => {
-    if (!selectedPost || !user?.uid) return;
+    if (!selectedPost) return;
+    void trackGrowthEvent({
+      type: 'seat_view',
+      route: `/find-seat/${selectedPost.id}`,
+      targetId: selectedPost.id,
+    });
+    if (!user?.uid) return;
     void trackPostEvent({
       messId: selectedPost.messId,
       postId: selectedPost.id,
@@ -294,6 +301,11 @@ export const ToLetSearchPage: React.FC = () => {
   const handleSubmitEnquiry = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPost) return;
+    void trackGrowthEvent({
+      type: 'enquiry_click',
+      route: `/find-seat/${selectedPost.id}`,
+      targetId: selectedPost.id,
+    });
     if (!user) {
       navigate(`/login?redirect=/find-seat/${selectedPost.id}`);
       return;
@@ -941,10 +953,29 @@ export const ToLetSearchPage: React.FC = () => {
                         setReportReason('');
                         setReportFeedback(null);
                       }}
-                      className="inline-flex min-h-[44px] items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-gray-600 hover:bg-gray-100 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
+                      className="inline-flex min-h-[44px] items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-gray-600 hover:bg-gray-100 dark:text-slate-300 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
                     >
                       <Flag className="h-4 w-4 text-red-500" />
-                      <span className="hidden sm:inline">{bn ? 'রিপোর্ট' : 'Report'}</span>
+                      <span className="hidden sm:inline">{bn ? 'পোস্ট রিপোর্ট' : 'Report'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReportTarget({
+                          targetType: 'mess',
+                          targetId: selectedPost.messId,
+                          postId: selectedPost.id,
+                          messId: selectedPost.messId,
+                          messName: selectedPost.messName,
+                          postArea: selectedPost.area,
+                        });
+                        setReportReason('');
+                        setReportFeedback(null);
+                      }}
+                      className="hidden sm:inline-flex min-h-[44px] items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-gray-600 hover:bg-gray-100 dark:text-slate-300 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+                    >
+                      <Flag className="h-4 w-4 text-amber-500" />
+                      <span>{bn ? 'মেস রিপোর্ট' : 'Report Mess'}</span>
                     </button>
                   </>
                 )}

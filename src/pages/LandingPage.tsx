@@ -25,6 +25,8 @@ import { LegalSheet, type LegalDocKind } from '../components/LegalSheet';
 import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
 import { usePreferences } from '../contexts/PreferencesContext';
+import { useSeoConfig } from '../contexts/SeoConfigContext';
+import { trackGrowthEvent } from '../lib/growthSeoService';
 import {
   AREA_DIRECTORY,
   POPULAR_PUBLIC_AREAS,
@@ -47,6 +49,7 @@ export const LandingPage: React.FC = () => {
   const { user } = useAuth();
   const { activeMess } = useMess();
   const { lang, theme, setLanguage, setTheme } = usePreferences();
+  const { seoConfig, isAreaEnabled } = useSeoConfig();
   const bn = lang !== 'en';
 
   const [posts, setPosts] = useState<ToLetPost[]>([]);
@@ -106,7 +109,7 @@ export const LandingPage: React.FC = () => {
     [selectedAreaSlug]
   );
 
-  // Dynamic SEO metadata
+  // Dynamic SEO metadata (applies Super Admin saved settings)
   useEffect(() => {
     const origin =
       typeof window !== 'undefined' && window.location.origin
@@ -117,13 +120,19 @@ export const LandingPage: React.FC = () => {
         sections.totalVacantSeats,
         sections.totalPublishedPosts,
         origin,
-        lang
+        lang,
+        seoConfig
       )
     );
     return () => {
       resetDefaultSeoMeta();
     };
-  }, [sections.totalVacantSeats, sections.totalPublishedPosts, lang]);
+  }, [sections.totalVacantSeats, sections.totalPublishedPosts, lang, seoConfig]);
+
+  // Real anonymous landing visit counter (deduplicated per tab session)
+  useEffect(() => {
+    void trackGrowthEvent({ type: 'visit', route: '/' });
+  }, []);
 
   const handleHeroSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -206,6 +215,11 @@ export const LandingPage: React.FC = () => {
 
             <Link
               to={user ? '/app' : '/login'}
+              onClick={() => {
+                if (!user) {
+                  void trackGrowthEvent({ type: 'signup_click', route: '/' });
+                }
+              }}
               className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl bg-[#0B5D3B] px-3.5 text-xs font-bold text-white transition hover:bg-[#063D27] whitespace-nowrap"
             >
               <span>{user ? (bn ? 'আমার মেস' : 'My Mess') : bn ? 'লগইন' : 'Log in'}</span>
@@ -313,7 +327,7 @@ export const LandingPage: React.FC = () => {
                   className="min-h-[46px] w-full rounded-xl bg-transparent pl-10 pr-3 text-sm font-medium text-[#14201A] placeholder:text-[#5B6B62] focus:outline-none"
                 />
                 <datalist id="mm-public-area-options">
-                  {AREA_DIRECTORY.map((a) => (
+                  {AREA_DIRECTORY.filter((a) => isAreaEnabled(a.slug)).map((a) => (
                     <option key={a.slug} value={getAreaLabel(a, lang)} />
                   ))}
                 </datalist>
@@ -332,7 +346,7 @@ export const LandingPage: React.FC = () => {
               <span className="text-xs font-medium text-emerald-100/80">
                 {bn ? 'জনপ্রিয় এলাকা:' : 'Popular:'}
               </span>
-              {POPULAR_PUBLIC_AREAS.map((area) => {
+              {POPULAR_PUBLIC_AREAS.filter((area) => isAreaEnabled(area.slug)).map((area) => {
                 const count = areaCounts[area.slug] ?? 0;
                 return (
                   <Link

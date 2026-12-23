@@ -193,6 +193,199 @@ async function startServer(): Promise<void> {
     res.json({ ok: true });
   });
 
+  const PUBLIC_AREA_SLUGS = [
+    'gazipur-chowrasta',
+    'salna',
+    'bhogra',
+    'mawna',
+    'board-bazar',
+    'rajendrapur',
+    'joydebpur',
+    'konabari',
+    'tongi',
+    'mirpur',
+    'uttara',
+    'dhanmondi',
+    'mohammadpur',
+    'badda',
+    'farmgate',
+    'bashundhara',
+  ];
+
+  function resolveRequestOrigin(req: Request): string {
+    const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000')
+      .split(',')[0]
+      .trim();
+    const rawProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
+      .split(',')[0]
+      .trim();
+    const proto = rawProto === 'http' ? 'http' : 'https';
+    return `${proto}://${rawHost}`.replace(/\/+$/, '');
+  }
+
+  function escapeXmlServer(raw: string): string {
+    return raw
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;');
+  }
+
+  function readFirebaseProjectId(): string | null {
+    try {
+      const cfgPath = path.resolve(rootDir, 'firebase-applet-config.json');
+      if (!fs.existsSync(cfgPath)) return null;
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as { projectId?: unknown };
+      return typeof parsed.projectId === 'string' && parsed.projectId.trim()
+        ? parsed.projectId.trim()
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  app.get('/robots.txt', (req, res) => {
+    const origin = resolveRequestOrigin(req);
+    const body = [
+      'User-agent: *',
+      'Allow: /',
+      'Allow: /areas',
+      'Allow: /area/',
+      'Allow: /find-seat',
+      'Disallow: /app/',
+      'Disallow: /app',
+      'Disallow: /admin/',
+      'Disallow: /admin',
+      'Disallow: /join/',
+      'Disallow: /login',
+      'Disallow: /api/',
+      '',
+      `Sitemap: ${origin}/sitemap.xml`,
+      '',
+    ].join('\n');
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.send(body);
+  });
+
+  app.get('/sitemap.xml', async (req, res) => {
+    const origin = resolveRequestOrigin(req);
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const disabledSlugs = new Set<string>();
+    const publicPosts: Array<{ id: string; lastmod: string }> = [];
+
+    const projectId = readFirebaseProjectId();
+    if (projectId) {
+      try {
+        const seoRes = await fetch(
+          `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/platformSettings/seoConfig`,
+          { signal: AbortSignal.timeout(4000) }
+        );
+        if (seoRes.ok) {
+          const seoJson = (await seoRes.json()) as {
+            fields?: {
+              areas?: {
+                mapValue?: {
+                  fields?: Record<
+                    string,
+                    { mapValue?: { fields?: { enabled?: { booleanValue?: boolean } } } }
+                  >;
+                };
+              };
+            };
+          };
+          const areaFields = seoJson.fields?.areas?.mapValue?.fields || {};
+          for (const [slug, val] of Object.entries(areaFields)) {
+            if (val?.mapValue?.fields?.enabled?.booleanValue === false) {
+              disabledSlugs.add(slug);
+            }
+          }
+        }
+      } catch {
+        // Fallback: include default public areas
+      }
+
+      try {
+        const qRes = await fetch(
+          `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents:runQuery`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: AbortSignal.timeout(5000),
+            body: JSON.stringify({
+              structuredQuery: {
+                from: [{ collectionId: 'toLetPosts' }],
+                where: {
+                  fieldFilter: {
+                    field: { fieldPath: 'status' },
+                    op: 'EQUAL',
+                    value: { stringValue: 'published' },
+                  },
+                },
+                limit: 300,
+              },
+            }),
+          }
+        );
+        if (qRes.ok) {
+          const rows = (await qRes.json()) as Array<{
+            document?: {
+              name?: string;
+              fields?: {
+                seatsRemaining?: { integerValue?: string; doubleValue?: number };
+                expiresAt?: { timestampValue?: string };
+                updatedAt?: { timestampValue?: string };
+              };
+            };
+          }>;
+          const nowMs = Date.now();
+          for (const row of rows) {
+            const docName = row.document?.name || '';
+            const id = docName.split('/').pop() || '';
+            if (!id) continue;
+            const fields = row.document?.fields;
+            const seats = Number(
+              fields?.seatsRemaining?.integerValue ?? fields?.seatsRemaining?.doubleValue ?? 0
+            );
+            if (!Number.isFinite(seats) || seats < 1) continue;
+            const expIso = fields?.expiresAt?.timestampValue;
+            if (expIso && Date.parse(expIso) < nowMs) continue;
+            const modIso = fields?.updatedAt?.timestampValue;
+            const lastmod = modIso ? modIso.slice(0, 10) : todayIso;
+            publicPosts.push({ id, lastmod });
+          }
+        }
+      } catch {
+        // Keep core public routes even if Firestore REST is unreachable
+      }
+    }
+
+    const lines = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+      `  <url><loc>${escapeXmlServer(`${origin}/`)}</loc><lastmod>${todayIso}</lastmod><changefreq>daily</changefreq><priority>1.0</priority></url>`,
+      `  <url><loc>${escapeXmlServer(`${origin}/areas`)}</loc><lastmod>${todayIso}</lastmod><changefreq>daily</changefreq><priority>0.8</priority></url>`,
+      `  <url><loc>${escapeXmlServer(`${origin}/find-seat`)}</loc><lastmod>${todayIso}</lastmod><changefreq>daily</changefreq><priority>0.9</priority></url>`,
+    ];
+    for (const slug of PUBLIC_AREA_SLUGS) {
+      if (disabledSlugs.has(slug)) continue;
+      lines.push(
+        `  <url><loc>${escapeXmlServer(`${origin}/area/${slug}`)}</loc><lastmod>${todayIso}</lastmod><changefreq>daily</changefreq><priority>0.7</priority></url>`
+      );
+    }
+    for (const p of publicPosts) {
+      lines.push(
+        `  <url><loc>${escapeXmlServer(`${origin}/find-seat/${encodeURIComponent(p.id)}`)}</loc><lastmod>${escapeXmlServer(p.lastmod)}</lastmod><changefreq>weekly</changefreq><priority>0.6</priority></url>`
+      );
+    }
+    lines.push('</urlset>');
+
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.send(`${lines.join('\n')}\n`);
+  });
+
   app.get('/manifest.webmanifest', (req, res) => {
     const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
       .split(',')[0]

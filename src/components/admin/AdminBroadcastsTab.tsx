@@ -3,58 +3,89 @@ import { Link } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowUpCircle,
+  Bell,
+  Bookmark,
   CalendarClock,
+  CheckCircle2,
+  Clock,
+  Copy,
   Eye,
+  FlaskConical,
+  Link2,
   Loader2,
   Megaphone,
   RefreshCw,
   Send,
+  Trash2,
   Users,
   XCircle,
 } from 'lucide-react';
+import { AdminPageHeader } from './AdminPageHeader';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useToast } from '../../contexts/ToastContext';
+import type { BroadcastSegment } from '../../lib/adminIntelligenceEngine';
 import {
-  filterMessesForBroadcastSegment,
-  type BroadcastSegment,
-} from '../../lib/adminIntelligenceEngine';
-import {
-  cancelPlatformBroadcast,
   fetchAllAdminUsersAndMesses,
-  fetchBroadcastSeenCount,
-  fetchPlatformBroadcasts,
-  sendPlatformBroadcast,
   type AdminMessSummary,
-  type PlatformBroadcastDoc,
 } from '../../lib/adminService';
+import {
+  BROADCAST_DEEP_LINK_PRESETS,
+  BROADCAST_SEGMENT_OPTIONS,
+  dhakaDateTimeToMs,
+  formatBroadcastSegmentLabel,
+  formatDhakaDateTime,
+  getDefaultDhakaScheduleInputs,
+  normalizeBroadcastDeepLink,
+  resolveBroadcastRecipients,
+  type BroadcastDeliveryStats,
+  type BroadcastProDoc,
+  type BroadcastProSegment,
+  type BroadcastRecipientDirectory,
+  type BroadcastTemplateItem,
+} from '../../lib/broadcastProEngine';
+import {
+  cancelBroadcastPro,
+  createBroadcastPro,
+  deleteBroadcastTemplate,
+  dispatchScheduledBroadcast,
+  fetchBroadcastDeliveryStats,
+  fetchBroadcastsPro,
+  fetchBroadcastTemplates,
+  fetchRecipientUserDirectory,
+  saveBroadcastTemplate,
+  sendBroadcastTestToAdmin,
+} from '../../lib/broadcastProService';
 import { getSafeUiErrorMessage } from '../../lib/authErrors';
 import { formatDisplayDate, getTodayDhakaYMD } from '../../lib/dateUtils';
 
 interface AdminBroadcastsTabProps {
   actorUid: string;
   actorEmail: string;
+  initialPrefill?: {
+    segment: BroadcastSegment | BroadcastProSegment;
+    messId?: string;
+    title?: string;
+    body?: string;
+  } | null;
+  onClearInitialPrefill?: () => void;
 }
 
-function formatMsDateTime(ms: number | null): string {
-  if (!ms) return '—';
-  try {
-    return new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'Asia/Dhaka',
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    }).format(new Date(ms));
-  } catch {
-    return '—';
-  }
+type HistoryFilter = 'all' | 'sent' | 'scheduled' | 'cancelled' | 'expired';
+
+function mapIncomingSegment(seg: BroadcastSegment | BroadcastProSegment): BroadcastProSegment {
+  if (seg === 'inactive') return 'inactive_14d';
+  return seg;
+}
+
+function isBroadcastExpired(b: BroadcastProDoc, todayYMD: string): boolean {
+  return b.status === 'sent' && Boolean(b.expiresAt && b.expiresAt < todayYMD);
 }
 
 export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
   actorUid,
   actorEmail,
+  initialPrefill,
+  onClearInitialPrefill,
 }) => {
   const { lang } = usePreferences();
   const bn = lang !== 'en';
@@ -62,200 +93,493 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
   const todayYMD = getTodayDhakaYMD();
 
   const [messes, setMesses] = useState<AdminMessSummary[]>([]);
-  const [broadcasts, setBroadcasts] = useState<PlatformBroadcastDoc[]>([]);
-  const [seenCounts, setSeenCounts] = useState<Record<string, number>>({});
+  const [directory, setDirectory] = useState<BroadcastRecipientDirectory>({
+    managerUidsByMess: {},
+    memberUidsByMess: {},
+    usersByUid: {},
+    pushInfoLoaded: false,
+  });
+  const [directoryLoading, setDirectoryLoading] = useState(true);
+  const [broadcasts, setBroadcasts] = useState<BroadcastProDoc[]>([]);
+  const [statsMap, setStatsMap] = useState<Record<string, BroadcastDeliveryStats>>({});
+  const [templates, setTemplates] = useState<BroadcastTemplateItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Segmented form state
-  const [segment, setSegment] = useState<BroadcastSegment>('all');
+  // Composer state
+  const [segment, setSegment] = useState<BroadcastProSegment>('all');
   const [segmentArea, setSegmentArea] = useState('');
   const [selectedMessId, setSelectedMessId] = useState('');
   const [messQuery, setMessQuery] = useState('');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
+  const [deepLinkPreset, setDeepLinkPreset] = useState('');
+  const [customDeepLink, setCustomDeepLink] = useState('');
   const [expiresAt, setExpiresAt] = useState('');
+  const [sendPush, setSendPush] = useState(false);
+
+  // Schedule state (Asia/Dhaka)
+  const defaultSched = useMemo(() => getDefaultDhakaScheduleInputs(90), []);
+  const [sendMode, setSendMode] = useState<'now' | 'schedule'>('now');
+  const [scheduleDate, setScheduleDate] = useState(defaultSched.dateYMD);
+  const [scheduleTime, setScheduleTime] = useState(defaultSched.timeHHMM);
+
+  // Template UI state
+  const [selectedTemplateId, setSelectedTemplateId] = useState('');
+  const [showSaveTemplate, setShowSaveTemplate] = useState(false);
+  const [templateName, setTemplateName] = useState('');
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const [deletingTemplate, setDeletingTemplate] = useState(false);
+
+  // Form submission state
   const [formError, setFormError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [testingSend, setTestingSend] = useState(false);
+  const [dispatchingId, setDispatchingId] = useState<string | null>(null);
 
-  // Cancel modal state
-  const [cancellingItem, setCancellingItem] =
-    useState<PlatformBroadcastDoc | null>(null);
+  // History filter + cancel modal
+  const [historyFilter, setHistoryFilter] = useState<HistoryFilter>('all');
+  const [cancellingItem, setCancellingItem] = useState<BroadcastProDoc | null>(null);
   const [cancelling, setCancelling] = useState(false);
 
   const loadAll = async () => {
     setLoading(true);
+    setDirectoryLoading(true);
     setError(null);
     try {
-      const [{ messes: allMesses }, list] = await Promise.all([
+      const [{ messes: allMesses }, list, tplList] = await Promise.all([
         fetchAllAdminUsersAndMesses(),
-        fetchPlatformBroadcasts(),
+        fetchBroadcastsPro(),
+        fetchBroadcastTemplates(),
       ]);
       setMesses(allMesses);
       setBroadcasts(list);
+      setTemplates(tplList);
+      setLoading(false);
 
-      const recent = list.slice(0, 15);
-      const countEntries = await Promise.all(
-        recent.map(async (b) => {
-          const count = await fetchBroadcastSeenCount(b);
-          return [b.id, count] as const;
-        })
-      );
-      const map: Record<string, number> = {};
-      for (const [id, c] of countEntries) map[id] = c;
-      setSeenCounts(map);
+      // Load recipient directory & real read stats in parallel without blocking main shell
+      const [dir, stats] = await Promise.all([
+        fetchRecipientUserDirectory(allMesses),
+        fetchBroadcastDeliveryStats(list),
+      ]);
+      setDirectory(dir);
+      setStatsMap(stats);
     } catch (err) {
-      console.error('Failed to load broadcasts:', err);
+      console.error('Failed to load Broadcast Pro data:', err);
       setError(
         bn
-          ? 'ঘোষণার তথ্য লোড করা যায়নি।'
-          : 'Failed to load broadcasts.'
+          ? 'ঘোষণা ও প্রাপকদের তথ্য লোড করা যায়নি।'
+          : 'Failed to load broadcasts and recipient stats.'
       );
-    } finally {
       setLoading(false);
+    } finally {
+      setDirectoryLoading(false);
     }
   };
 
   useEffect(() => {
     void loadAll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    if (!initialPrefill) return;
+    setSegment(mapIncomingSegment(initialPrefill.segment));
+    if (initialPrefill.messId) setSelectedMessId(initialPrefill.messId);
+    if (initialPrefill.title) setTitle(initialPrefill.title);
+    if (initialPrefill.body) setBody(initialPrefill.body);
+    setSendMode('now');
+    setFormError(null);
+    onClearInitialPrefill?.();
+  }, [initialPrefill, onClearInitialPrefill]);
+
   const activeMesses = useMemo(
-    () => messes.filter((m) => !m.deactivated),
+    () => messes.filter((m) => !m.deactivated && !m.closed),
     [messes]
   );
 
-  const areaOptions = useMemo(() => {
-    const set = new Set<string>();
+  const availableAreas = useMemo(() => {
+    const counts = new Map<string, number>();
     for (const m of activeMesses) {
-      const a = m.area.trim();
-      if (a) set.add(a);
+      const area = m.area.trim();
+      if (!area) continue;
+      counts.set(area, (counts.get(area) ?? 0) + 1);
     }
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([area, count]) => ({ area, count }));
   }, [activeMesses]);
 
   const filteredMessOptions = useMemo(() => {
     const q = messQuery.trim().toLowerCase();
-    if (!q) return activeMesses;
-    return activeMesses.filter(
-      (m) =>
-        m.name.toLowerCase().includes(q) || m.area.toLowerCase().includes(q)
-    );
+    if (!q) return activeMesses.slice(0, 40);
+    return activeMesses
+      .filter(
+        (m) =>
+          m.name.toLowerCase().includes(q) ||
+          m.area.toLowerCase().includes(q) ||
+          m.id.toLowerCase().includes(q)
+      )
+      .slice(0, 40);
   }, [activeMesses, messQuery]);
 
-  const previewTargets = useMemo(
+  const selectedMessObj = useMemo(
+    () => activeMesses.find((m) => m.id === selectedMessId) ?? null,
+    [activeMesses, selectedMessId]
+  );
+
+  const effectiveDeepLinkRaw =
+    deepLinkPreset === '__custom__' ? customDeepLink : deepLinkPreset;
+  const normalizedDeepLink = useMemo(
+    () => normalizeBroadcastDeepLink(effectiveDeepLinkRaw),
+    [effectiveDeepLinkRaw]
+  );
+
+  const liveAudience = useMemo(
     () =>
-      filterMessesForBroadcastSegment(activeMesses, segment, {
+      resolveBroadcastRecipients({
+        messes,
+        directory,
+        segment,
         area: segmentArea,
         singleMessId: selectedMessId,
       }),
-    [activeMesses, segment, segmentArea, selectedMessId]
+    [messes, directory, segment, segmentArea, selectedMessId]
   );
 
-  const previewSamples = previewTargets.slice(0, 5);
-  const remainingPreviewCount = Math.max(
-    0,
-    previewTargets.length - previewSamples.length
+  const scheduledForMs = useMemo(
+    () => (sendMode === 'schedule' ? dhakaDateTimeToMs(scheduleDate, scheduleTime) : null),
+    [sendMode, scheduleDate, scheduleTime]
   );
 
-  const handleSend = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (sending) return;
+  // KPI aggregations from real Firestore docs
+  const kpi = useMemo(() => {
+    let sent = 0;
+    let scheduled = 0;
+    let dueNow = 0;
+    let deliveredNotifs = 0;
+    let readNotifs = 0;
+    const now = Date.now();
+    for (const b of broadcasts) {
+      if (b.status === 'sent') {
+        sent += 1;
+        const st = statsMap[b.id];
+        deliveredNotifs += st?.deliveredNotifs ?? b.deliveredNotifCount;
+        readNotifs += st?.readNotifs ?? 0;
+      } else if (b.status === 'scheduled') {
+        scheduled += 1;
+        if (b.scheduledForMs && b.scheduledForMs <= now) dueNow += 1;
+      }
+    }
+    const readRate =
+      deliveredNotifs > 0 ? Math.round((readNotifs / deliveredNotifs) * 100) : 0;
+    return { sent, scheduled, dueNow, deliveredNotifs, readNotifs, readRate };
+  }, [broadcasts, statsMap]);
+
+  const filteredBroadcasts = useMemo(() => {
+    return broadcasts.filter((b) => {
+      const expired = isBroadcastExpired(b, todayYMD);
+      if (historyFilter === 'all') return true;
+      if (historyFilter === 'expired') return expired;
+      if (historyFilter === 'sent') return b.status === 'sent' && !expired;
+      return b.status === historyFilter;
+    });
+  }, [broadcasts, historyFilter, todayYMD]);
+
+  const handleApplyTemplate = (id: string) => {
+    setSelectedTemplateId(id);
+    const tpl = templates.find((x) => x.id === id);
+    if (!tpl) return;
+    setTitle(tpl.title);
+    setBody(tpl.body);
+    setSegment(tpl.segment);
+    setSegmentArea(tpl.segmentArea ?? '');
+    setSendPush(tpl.sendPush);
+    if (!tpl.deepLink) {
+      setDeepLinkPreset('');
+      setCustomDeepLink('');
+    } else if (BROADCAST_DEEP_LINK_PRESETS.some((p) => p.route === tpl.deepLink)) {
+      setDeepLinkPreset(tpl.deepLink);
+      setCustomDeepLink('');
+    } else {
+      setDeepLinkPreset('__custom__');
+      setCustomDeepLink(tpl.deepLink);
+    }
     setFormError(null);
+    showToast(bn ? 'টেমপ্লেট লোড হয়েছে।' : 'Template loaded.', 'success');
+  };
 
-    const cleanTitle = title.trim();
-    const cleanBody = body.trim();
-    if (!cleanTitle || !cleanBody) {
+  const handleSaveTemplate = async () => {
+    setFormError(null);
+    if (!templateName.trim() || !title.trim() || !body.trim()) {
       setFormError(
         bn
-          ? 'ঘোষণার শিরোনাম ও বিবরণ উভয়ই লিখুন।'
-          : 'Please enter both title and message.'
+          ? 'টেমপ্লেটের নাম, শিরোনাম এবং বিবরণ লিখুন।'
+          : 'Enter template name, title, and message body.'
       );
       return;
     }
-
-    const chosenMess =
-      segment === 'single'
-        ? activeMesses.find((m) => m.id === selectedMessId) ?? null
-        : null;
-    if (segment === 'single' && !chosenMess) {
+    setSavingTemplate(true);
+    try {
+      const next = await saveBroadcastTemplate({
+        existing: templates,
+        template: {
+          name: templateName,
+          title,
+          body,
+          segment,
+          segmentArea,
+          deepLink: normalizedDeepLink ?? '',
+          sendPush,
+        },
+        actorEmail,
+      });
+      setTemplates(next);
+      setTemplateName('');
+      setShowSaveTemplate(false);
+      showToast(bn ? 'টেমপ্লেট সংরক্ষিত হয়েছে।' : 'Template saved.', 'success');
+    } catch (err) {
       setFormError(
-        bn ? 'একটি সক্রিয় মেস নির্বাচন করুন।' : 'Please select an active mess.'
+        getSafeUiErrorMessage(err, bn ? 'টেমপ্লেট সংরক্ষণ করা যায়নি।' : 'Failed to save template.')
+      );
+    } finally {
+      setSavingTemplate(false);
+    }
+  };
+
+  const handleDeleteTemplate = async () => {
+    if (!selectedTemplateId) return;
+    setDeletingTemplate(true);
+    try {
+      const next = await deleteBroadcastTemplate({
+        existing: templates,
+        templateId: selectedTemplateId,
+        actorEmail,
+      });
+      setTemplates(next);
+      setSelectedTemplateId('');
+      showToast(bn ? 'টেমপ্লেট মুছে ফেলা হয়েছে।' : 'Template deleted.', 'success');
+    } catch (err) {
+      showToast(
+        getSafeUiErrorMessage(err, bn ? 'টেমপ্লেট মোছা যায়নি।' : 'Failed to delete template.'),
+        'error'
+      );
+    } finally {
+      setDeletingTemplate(false);
+    }
+  };
+
+  const handleTestSend = async () => {
+    setFormError(null);
+    if (!title.trim() || !body.trim()) {
+      setFormError(
+        bn
+          ? 'টেস্ট পাঠানোর আগে শিরোনাম ও বিবরণ লিখুন।'
+          : 'Enter a title and body before sending a test.'
+      );
+      return;
+    }
+    if (deepLinkPreset === '__custom__' && customDeepLink.trim() && !normalizedDeepLink) {
+      setFormError(
+        bn
+          ? 'ডিপ লিংক অবশ্যই /app দিয়ে শুরু হতে হবে।'
+          : 'Deep link must start with /app.'
+      );
+      return;
+    }
+    setTestingSend(true);
+    try {
+      await sendBroadcastTestToAdmin({
+        title,
+        body,
+        deepLink: normalizedDeepLink,
+        actorUid,
+        actorEmail,
+      });
+      showToast(
+        bn
+          ? 'আপনার নোটিফিকেশন বেল-এ [TEST] বার্তা পাঠানো হয়েছে।'
+          : 'Sent a [TEST] notification to your account.',
+        'success'
+      );
+    } catch (err) {
+      setFormError(
+        getSafeUiErrorMessage(err, bn ? 'টেস্ট পাঠানো যায়নি।' : 'Failed to send test.')
+      );
+    } finally {
+      setTestingSend(false);
+    }
+  };
+
+  const handleSubmitBroadcast = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+
+    if (!title.trim() || !body.trim()) {
+      setFormError(
+        bn ? 'শিরোনাম ও ঘোষণার বিবরণ লিখুন।' : 'Please enter both title and message body.'
       );
       return;
     }
     if (segment === 'area' && !segmentArea.trim()) {
+      setFormError(bn ? 'একটি এলাকা বেছে নিন।' : 'Please select or enter an area.');
+      return;
+    }
+    if (segment === 'single' && !selectedMessObj) {
+      setFormError(bn ? 'একটি নির্দিষ্ট মেস বেছে নিন।' : 'Please select a target mess.');
+      return;
+    }
+    if (deepLinkPreset === '__custom__' && customDeepLink.trim() && !normalizedDeepLink) {
       setFormError(
-        bn ? 'একটি এলাকা নির্বাচন করুন।' : 'Please select or enter an area.'
+        bn
+          ? 'ডিপ লিংক অবশ্যই /app দিয়ে শুরু হতে হবে (যেমন /app/meal)।'
+          : 'Deep link must start with /app (e.g. /app/meal).'
       );
       return;
     }
-    if (previewTargets.length === 0) {
+    if (liveAudience.messes.length === 0 && liveAudience.targetUids.length === 0) {
       setFormError(
         bn
-          ? 'এই সেগমেন্টে কোনো সক্রিয় মেস পাওয়া যায়নি।'
-          : 'No active messes match this segment.'
+          ? 'এই সেগমেন্টে কোনো সক্রিয় মেস বা ব্যবহারকারী পাওয়া যায়নি।'
+          : 'No active messes or users match this segment.'
+      );
+      return;
+    }
+    if (sendMode === 'schedule' && (!scheduledForMs || scheduledForMs <= Date.now() + 60_000)) {
+      setFormError(
+        bn
+          ? 'ভবিষ্যতের একটি সঠিক তারিখ ও সময় (Asia/Dhaka) নির্বাচন করুন।'
+          : 'Choose a valid future date & time (Asia/Dhaka).'
       );
       return;
     }
 
     setSending(true);
     try {
-      const res = await sendPlatformBroadcast({
-        title: cleanTitle,
-        body: cleanBody,
+      const res = await createBroadcastPro({
+        title,
+        body,
         expiresAt: expiresAt || null,
-        targetMode: segment === 'all' ? 'all' : 'single',
         segment,
-        segmentArea: segment === 'area' ? segmentArea.trim() : undefined,
-        targetMess: chosenMess,
-        allMesses: activeMesses,
+        segmentArea,
+        targetMess: selectedMessObj,
+        deepLink: normalizedDeepLink,
+        sendPush,
+        mode: sendMode,
+        scheduledForMs,
+        messes,
+        directory,
         actorUid,
         actorEmail,
       });
-      showToast(
-        bn
-          ? `${res.deliveredCount}টি মেসে ঘোষণা পাঠানো হয়েছে`
-          : `Delivered to ${res.deliveredCount} mess(es)`
-      );
+
+      if (res.status === 'scheduled') {
+        showToast(
+          bn
+            ? 'ঘোষণা নির্ধারিত (Scheduled) তালিকায় যুক্ত হয়েছে।'
+            : 'Broadcast scheduled and added to pending queue.',
+          'success'
+        );
+      } else {
+        showToast(
+          bn
+            ? `${res.deliveredMesses}টি মেস ও ${res.deliveredNotifs}টি নোটিফিকেশনে ঘোষণা পাঠানো হয়েছে।`
+            : `Sent to ${res.deliveredMesses} messes & ${res.deliveredNotifs} notifications.`,
+          'success'
+        );
+      }
+
       setTitle('');
       setBody('');
       setExpiresAt('');
+      setDeepLinkPreset('');
+      setCustomDeepLink('');
+      setSelectedTemplateId('');
+      setSendMode('now');
       await loadAll();
     } catch (err) {
       setFormError(
-        getSafeUiErrorMessage(
-          err,
-          bn ? 'ঘোষণা পাঠানো যায়নি।' : 'Could not send broadcast.'
-        )
+        getSafeUiErrorMessage(err, bn ? 'ঘোষণা পাঠানো যায়নি।' : 'Failed to submit broadcast.')
       );
     } finally {
       setSending(false);
     }
   };
 
-  const handleConfirmCancel = async () => {
-    if (!cancellingItem || cancelling) return;
-    setCancelling(true);
+  const handleDispatchScheduled = async (b: BroadcastProDoc) => {
+    setDispatchingId(b.id);
     try {
-      await cancelPlatformBroadcast({
-        broadcast: cancellingItem,
-        allMessIds: messes.map((m) => m.id),
+      const res = await dispatchScheduledBroadcast({
+        broadcast: b,
+        messes,
+        directory,
+        actorUid,
         actorEmail,
       });
       showToast(
         bn
-          ? 'ঘোষণা বাতিল করা হয়েছে এবং সব মেস থেকে সরানো হয়েছে।'
-          : 'Broadcast cancelled and removed from all mess boards.'
+          ? `${res.deliveredMesses}টি মেস ও ${res.deliveredNotifs}টি নোটিফিকেশনে পাঠানো হয়েছে।`
+          : `Dispatched to ${res.deliveredMesses} messes & ${res.deliveredNotifs} notifications.`,
+        'success'
+      );
+      await loadAll();
+    } catch (err) {
+      showToast(
+        getSafeUiErrorMessage(err, bn ? 'ঘোষণা পাঠানো যায়নি।' : 'Failed to dispatch broadcast.'),
+        'error'
+      );
+    } finally {
+      setDispatchingId(null);
+    }
+  };
+
+  const handleDuplicate = (b: BroadcastProDoc) => {
+    setTitle(b.title.replace(/^\[ম্যানেজার\]\s*/, ''));
+    setBody(b.body);
+    setSegment(b.segment);
+    setSegmentArea(b.segmentArea ?? '');
+    setSelectedMessId(b.targetMessId ?? '');
+    setExpiresAt(b.expiresAt ?? '');
+    setSendPush(b.sendPush);
+    setSendMode('now');
+    if (!b.deepLink) {
+      setDeepLinkPreset('');
+      setCustomDeepLink('');
+    } else if (BROADCAST_DEEP_LINK_PRESETS.some((p) => p.route === b.deepLink)) {
+      setDeepLinkPreset(b.deepLink);
+      setCustomDeepLink('');
+    } else {
+      setDeepLinkPreset('__custom__');
+      setCustomDeepLink(b.deepLink);
+    }
+    setFormError(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    showToast(bn ? 'কম্পোজারে কপি করা হয়েছে।' : 'Duplicated into composer.', 'success');
+  };
+
+  const handleConfirmCancel = async () => {
+    if (!cancellingItem) return;
+    setCancelling(true);
+    try {
+      await cancelBroadcastPro({
+        broadcast: cancellingItem,
+        actorEmail,
+      });
+      showToast(
+        cancellingItem.status === 'scheduled'
+          ? bn
+            ? 'নির্ধারিত ঘোষণা বাতিল করা হয়েছে।'
+            : 'Scheduled broadcast cancelled.'
+          : bn
+            ? 'সক্রিয় ঘোষণা বাতিল করা হয়েছে।'
+            : 'Active broadcast cancelled.',
+        'success'
       );
       setCancellingItem(null);
       await loadAll();
     } catch (err) {
       showToast(
-        getSafeUiErrorMessage(
-          err,
-          bn ? 'ঘোষণা বাতিল করা যায়নি।' : 'Could not cancel broadcast.'
-        ),
+        getSafeUiErrorMessage(err, bn ? 'বাতিল করা যায়নি।' : 'Failed to cancel broadcast.'),
         'error'
       );
     } finally {
@@ -263,148 +587,297 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
     }
   };
 
-  const segmentOptions: Array<{ id: BroadcastSegment; bn: string; en: string }> = [
-    { id: 'all', bn: 'সব মেস', en: 'All' },
-    { id: 'area', bn: 'এলাকা অনুযায়ী', en: 'By Area' },
-    { id: 'managers_only', bn: 'শুধু ম্যানেজার', en: 'Managers' },
-    { id: 'inactive', bn: 'নিষ্ক্রিয়/ধীর', en: 'Inactive 8d+' },
-    { id: 'single', bn: 'নির্দিষ্ট মেস', en: 'Single Mess' },
+  const filterChips: Array<{ id: HistoryFilter; bn: string; en: string; count: number }> = [
+    { id: 'all', bn: 'সবগুলো', en: 'All', count: broadcasts.length },
+    {
+      id: 'sent',
+      bn: 'প্রেরিত',
+      en: 'Sent',
+      count: broadcasts.filter((b) => b.status === 'sent' && !isBroadcastExpired(b, todayYMD)).length,
+    },
+    {
+      id: 'scheduled',
+      bn: 'নির্ধারিত',
+      en: 'Scheduled',
+      count: broadcasts.filter((b) => b.status === 'scheduled').length,
+    },
+    {
+      id: 'cancelled',
+      bn: 'বাতিল',
+      en: 'Cancelled',
+      count: broadcasts.filter((b) => b.status === 'cancelled').length,
+    },
+    {
+      id: 'expired',
+      bn: 'মেয়াদোত্তীর্ণ',
+      en: 'Expired',
+      count: broadcasts.filter((b) => isBroadcastExpired(b, todayYMD)).length,
+    },
   ];
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-[#14201A] dark:text-[#ECF3EE]">
-            {bn ? 'ঘোষণা (Broadcast)' : 'Broadcasts'}
-          </h1>
-          <p className="text-xs sm:text-sm text-[#5B6B62] dark:text-[#98ABA0] mt-0.5">
-            {bn
-              ? 'সেগমেন্ট অনুযায়ী ঘোষণা পাঠান — বাস্তব ডেলিভারি ও দেখার সংখ্যা সহ'
-              : 'Send segmented announcements with honest delivery & seen counts'}
-          </p>
+    <div className="space-y-5">
+      <AdminPageHeader
+        title={bn ? 'ব্রডকাস্ট প্রো' : 'Broadcast Pro'}
+        subtitle={
+          bn
+            ? 'সেগমেন্ট, শিডিউল (Asia/Dhaka), টেমপ্লেট, টেস্ট সেন্ড ও রিয়েল পঠন পরিসংখ্যান'
+            : 'Targeted segments, Asia/Dhaka scheduling, templates, test send & real read tracking'
+        }
+        actions={
+          <button
+            type="button"
+            onClick={() => void loadAll()}
+            disabled={loading}
+            className="min-h-[44px] sm:min-h-[40px] px-4 rounded-xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] text-sm font-bold text-[#14201A] dark:text-[#EAF2ED] hover:bg-[#F7F8F5] dark:hover:bg-[#1E2E26] inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            <span>{bn ? 'রিফ্রেশ' : 'Refresh'}</span>
+          </button>
+        }
+      />
+
+      {error && (
+        <div className="rounded-xl border border-[#F3C6C6] bg-[#FEF2F2] dark:bg-[#3A1616]/40 dark:border-[#7F1D1D] p-3.5 flex items-start gap-2.5 text-sm text-[#B42318] dark:text-[#FCA5A5]">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{error}</span>
         </div>
+      )}
 
-        <button
-          type="button"
-          onClick={() => void loadAll()}
-          className="min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#13201A] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24] border border-[#E3E9E4] dark:border-[#24372E] text-sm font-semibold text-[#14201A] dark:text-[#ECF3EE] inline-flex items-center gap-1.5 cursor-pointer"
-        >
-          <RefreshCw className="w-4 h-4 text-[#0B5D3B]" />
-          <span>{bn ? 'রিফ্রেশ' : 'Refresh'}</span>
-        </button>
-      </div>
-
-      {/* App Update Notice Shortcut */}
-      <div className="rounded-2xl bg-[#EAF4EE] dark:bg-[#1B2C24] border border-[#0B5D3B]/20 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 text-xs sm:text-sm text-[#063D27] dark:text-[#A7F3D0]">
-          <ArrowUpCircle className="w-4 h-4 shrink-0 text-[#0B5D3B]" />
-          <span>
-            {bn
-              ? 'অ্যাপ ভার্সন আপডেট ব্যানার চালাতে চান? অ্যাপ আপডেট সেটিংস ব্যবহার করুন।'
-              : 'Need a version-gated app update banner? Use App Update settings.'}
-          </span>
-        </div>
-        <Link
-          to="/admin/app-update"
-          className="text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7] hover:underline shrink-0"
-        >
-          {bn ? 'অ্যাপ আপডেট খুলুন →' : 'Open App Update →'}
-        </Link>
-      </div>
-
-      {/* Two-column layout: Compose + Sent List */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Composer */}
-        <section className="lg:col-span-5 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-4">
-          <div className="flex items-center gap-2">
-            <span className="w-8 h-8 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center">
-              <Megaphone className="w-4 h-4" />
-            </span>
-            <h2 className="text-base font-bold text-[#14201A] dark:text-[#ECF3EE]">
-              {bn ? 'নতুন ঘোষণা পাঠান' : 'Compose Broadcast'}
-            </h2>
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="rounded-2xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] p-4">
+          <div className="text-xs font-semibold text-[#5B6B62] dark:text-[#9BB0A4]">
+            {bn ? 'প্রেরিত ঘোষণা' : 'Sent Broadcasts'}
           </div>
+          {loading ? (
+            <div className="h-7 w-14 mt-2 rounded bg-[#EAF0EC] dark:bg-[#1E2E26] animate-pulse" />
+          ) : (
+            <div className="text-2xl font-extrabold text-[#14201A] dark:text-[#EAF2ED] mt-1 tabular-nums">
+              {kpi.sent}
+            </div>
+          )}
+        </div>
 
-          <form onSubmit={handleSend} noValidate className="space-y-4">
-            {formError && (
-              <div
-                role="alert"
-                className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/25 p-3 text-xs font-semibold text-[#DC2626] flex items-start gap-2"
+        <div className="rounded-2xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] p-4">
+          <div className="text-xs font-semibold text-[#5B6B62] dark:text-[#9BB0A4]">
+            {bn ? 'নির্ধারিত (পেন্ডিং)' : 'Scheduled Pending'}
+          </div>
+          {loading ? (
+            <div className="h-7 w-14 mt-2 rounded bg-[#EAF0EC] dark:bg-[#1E2E26] animate-pulse" />
+          ) : (
+            <div className="flex items-baseline gap-2 mt-1">
+              <span className="text-2xl font-extrabold text-[#14201A] dark:text-[#EAF2ED] tabular-nums">
+                {kpi.scheduled}
+              </span>
+              {kpi.dueNow > 0 && (
+                <span className="text-[11px] font-bold text-[#C2410C] dark:text-[#FDBA74] tabular-nums">
+                  {bn ? `${kpi.dueNow}টি সময় হয়েছে` : `${kpi.dueNow} due`}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-2xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] p-4">
+          <div className="text-xs font-semibold text-[#5B6B62] dark:text-[#9BB0A4]">
+            {bn ? 'পৌঁছেছে (নোটিফিকেশন)' : 'Delivered Notifs'}
+          </div>
+          {directoryLoading ? (
+            <div className="h-7 w-16 mt-2 rounded bg-[#EAF0EC] dark:bg-[#1E2E26] animate-pulse" />
+          ) : (
+            <div className="text-2xl font-extrabold text-[#0B5D3B] dark:text-[#6EE7B7] mt-1 tabular-nums">
+              {kpi.deliveredNotifs}
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-2xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] p-4">
+          <div className="text-xs font-semibold text-[#5B6B62] dark:text-[#9BB0A4]">
+            {bn ? 'পড়া হয়েছে (Read)' : 'Real Read Count'}
+          </div>
+          {directoryLoading ? (
+            <div className="h-7 w-20 mt-2 rounded bg-[#EAF0EC] dark:bg-[#1E2E26] animate-pulse" />
+          ) : (
+            <div className="flex items-baseline gap-2 mt-1">
+              <span className="text-2xl font-extrabold text-[#14201A] dark:text-[#EAF2ED] tabular-nums">
+                {kpi.readNotifs}
+              </span>
+              {kpi.deliveredNotifs > 0 && (
+                <span className="text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7] tabular-nums">
+                  {kpi.readRate}%
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Main 2-column grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* LEFT: Composer */}
+        <div className="lg:col-span-5 space-y-4">
+          <form
+            onSubmit={handleSubmitBroadcast}
+            className="rounded-2xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] p-4 sm:p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#EAF0EC] dark:border-[#24382F]">
+              <div className="flex items-center gap-2 min-w-0">
+                <Megaphone className="w-5 h-5 text-[#F97316] shrink-0" />
+                <h2 className="text-base font-extrabold text-[#14201A] dark:text-[#EAF2ED] truncate">
+                  {bn ? 'নতুন ঘোষণা লিখুন' : 'Compose Broadcast'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSaveTemplate((v) => !v)}
+                className="min-h-[36px] px-2.5 rounded-lg text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7] hover:bg-[#EAF4EE] dark:hover:bg-[#1E2E26] inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
               >
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{formError}</span>
-              </div>
-            )}
-
-            {/* Segment Selector */}
-            <div className="space-y-1.5">
-              <div className="text-sm font-semibold text-[#14201A] dark:text-[#ECF3EE]">
-                {bn ? 'কাদের কাছে যাবে (সেগমেন্ট)' : 'Target Segment'}
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {segmentOptions.map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setSegment(opt.id)}
-                    className={`min-h-[40px] px-2.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
-                      segment === opt.id
-                        ? 'bg-[#EAF4EE] border-[#0B5D3B] text-[#0B5D3B]'
-                        : 'bg-white dark:bg-[#0D1612] border-[#E3E9E4] dark:border-[#24372E] text-[#5B6B62]'
-                    }`}
-                  >
-                    {bn ? opt.bn : opt.en}
-                  </button>
-                ))}
-              </div>
+                <Bookmark className="w-3.5 h-3.5" />
+                <span>{bn ? 'টেমপ্লেট সেভ' : 'Save Template'}</span>
+              </button>
             </div>
 
-            {segment === 'area' && (
-              <div className="space-y-2">
-                <label
-                  htmlFor="broadcast-area-select"
-                  className="block text-xs font-semibold text-[#5B6B62] dark:text-[#98ABA0]"
-                >
-                  {bn ? 'এলাকা নির্বাচন করুন' : 'Select area'}
-                </label>
+            {/* Templates Selector */}
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
                 <select
-                  id="broadcast-area-select"
-                  value={segmentArea}
-                  onChange={(e) => setSegmentArea(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-xl bg-white dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-sm text-[#14201A] dark:text-[#ECF3EE] focus:outline-none focus:border-[#0B5D3B]"
+                  aria-label={bn ? 'টেমপ্লেট নির্বাচন করুন' : 'Select template'}
+                  value={selectedTemplateId}
+                  onChange={(e) => handleApplyTemplate(e.target.value)}
+                  className="flex-1 min-h-[42px] rounded-xl border border-[#DCE4DE] dark:border-[#24382F] bg-[#F7F8F5] dark:bg-[#0D1612] px-3 text-sm text-[#14201A] dark:text-[#EAF2ED] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]/30"
                 >
                   <option value="">
-                    {bn ? '-- এলাকা নির্বাচন করুন --' : '-- Select area --'}
+                    {templates.length === 0
+                      ? bn
+                        ? 'সংরক্ষিত কোনো টেমপ্লেট নেই'
+                        : 'No saved templates yet'
+                      : bn
+                        ? `সংরক্ষিত টেমপ্লেট (${templates.length})`
+                        : `Reuse saved template (${templates.length})`}
                   </option>
-                  {areaOptions.map((area) => (
-                    <option key={area} value={area}>
-                      {area}
+                  {templates.map((tpl) => (
+                    <option key={tpl.id} value={tpl.id}>
+                      {tpl.name}
                     </option>
                   ))}
                 </select>
+                {selectedTemplateId && (
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteTemplate()}
+                    disabled={deletingTemplate}
+                    title={bn ? 'টেমপ্লেট মুছুন' : 'Delete template'}
+                    className="min-w-[42px] min-h-[42px] rounded-xl border border-[#F3C6C6] text-[#B42318] hover:bg-[#FEF2F2] dark:hover:bg-[#3A1616]/40 flex items-center justify-center cursor-pointer disabled:opacity-60"
+                  >
+                    {deletingTemplate ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Trash2 className="w-4 h-4" />
+                    )}
+                  </button>
+                )}
+              </div>
+
+              {showSaveTemplate && (
+                <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#DCE4DE] dark:border-[#24382F] p-3 flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={templateName}
+                    onChange={(e) => setTemplateName(e.target.value)}
+                    placeholder={bn ? 'টেমপ্লেটের নাম (যেমন: মাসের শেষ রিমাইন্ডার)' : 'Template name'}
+                    maxLength={80}
+                    className="flex-1 min-h-[40px] rounded-lg border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] px-3 text-sm text-[#14201A] dark:text-[#EAF2ED]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveTemplate()}
+                    disabled={savingTemplate}
+                    className="min-h-[40px] px-4 rounded-lg bg-[#0B5D3B] text-white text-xs font-bold hover:bg-[#063D27] whitespace-nowrap cursor-pointer disabled:opacity-60"
+                  >
+                    {savingTemplate ? (bn ? 'সেভ হচ্ছে...' : 'Saving...') : bn ? 'সংরক্ষণ' : 'Save'}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Segment Selector */}
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-[#14201A] dark:text-[#EAF2ED]">
+                {bn ? 'প্রাপক সেগমেন্ট' : 'Target Segment'}
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {BROADCAST_SEGMENT_OPTIONS.map((opt) => {
+                  const active = segment === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setSegment(opt.id);
+                        setFormError(null);
+                      }}
+                      className={`min-h-[44px] px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
+                        active
+                          ? 'border-[#0B5D3B] bg-[#EAF4EE] dark:bg-[#0B5D3B]/25 text-[#063D27] dark:text-[#6EE7B7]'
+                          : 'border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#0D1612] text-[#14201A] dark:text-[#EAF2ED] hover:bg-[#F7F8F5] dark:hover:bg-[#1E2E26]'
+                      }`}
+                    >
+                      <div className="text-xs font-extrabold leading-tight">
+                        {bn ? opt.bn : opt.en}
+                      </div>
+                      <div className="text-[10px] text-[#5B6B62] dark:text-[#9BB0A4] mt-0.5 line-clamp-1">
+                        {bn ? opt.hintBn : opt.hintEn}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Area Picker */}
+            {segment === 'area' && (
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-[#14201A] dark:text-[#EAF2ED]">
+                  {bn ? 'এলাকা লিখুন বা বেছে নিন' : 'Select or type area'}
+                </label>
+                <input
+                  type="text"
+                  list="broadcast-area-options"
+                  value={segmentArea}
+                  onChange={(e) => setSegmentArea(e.target.value)}
+                  placeholder={bn ? 'যেমন: মিরপুর, উত্তরা, ধানমন্ডি' : 'e.g. Mirpur, Uttara'}
+                  className="w-full min-h-[44px] rounded-xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#0D1612] px-3 text-sm text-[#14201A] dark:text-[#EAF2ED]"
+                />
+                <datalist id="broadcast-area-options">
+                  {availableAreas.map((a) => (
+                    <option key={a.area} value={a.area}>
+                      {a.area} ({a.count})
+                    </option>
+                  ))}
+                </datalist>
               </div>
             )}
 
+            {/* Single Mess Picker */}
             {segment === 'single' && (
               <div className="space-y-2">
+                <label className="block text-xs font-bold text-[#14201A] dark:text-[#EAF2ED]">
+                  {bn ? 'নির্দিষ্ট মেস বেছে নিন' : 'Choose Target Mess'}
+                </label>
                 <input
-                  type="search"
+                  type="text"
                   value={messQuery}
                   onChange={(e) => setMessQuery(e.target.value)}
-                  placeholder={bn ? 'মেস খুঁজুন...' : 'Search mess...'}
-                  className="w-full min-h-[40px] px-3 rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-sm focus:outline-none focus:border-[#0B5D3B]"
+                  placeholder={bn ? 'মেসের নাম বা এলাকা খুঁজুন...' : 'Search mess name or area...'}
+                  className="w-full min-h-[40px] rounded-xl border border-[#DCE4DE] dark:border-[#24382F] bg-[#F7F8F5] dark:bg-[#0D1612] px-3 text-sm text-[#14201A] dark:text-[#EAF2ED]"
                 />
                 <select
-                  aria-label={bn ? 'মেস নির্বাচন' : 'Select mess'}
                   value={selectedMessId}
                   onChange={(e) => setSelectedMessId(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-xl bg-white dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-sm focus:outline-none focus:border-[#0B5D3B]"
+                  className="w-full min-h-[44px] rounded-xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#0D1612] px-3 text-sm text-[#14201A] dark:text-[#EAF2ED]"
                 >
-                  <option value="">
-                    {bn ? '-- মেস নির্বাচন করুন --' : '-- Select mess --'}
-                  </option>
+                  <option value="">{bn ? '-- মেস নির্বাচন করুন --' : '-- Select a mess --'}</option>
                   {filteredMessOptions.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.name} {m.area ? `(${m.area})` : ''}
@@ -414,307 +887,627 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
               </div>
             )}
 
-            {/* Live Segment Preview */}
-            <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] p-3 space-y-1.5">
-              <div className="flex items-center justify-between text-xs font-bold text-[#14201A] dark:text-[#ECF3EE]">
-                <span className="inline-flex items-center gap-1.5">
-                  <Users className="w-3.5 h-3.5 text-[#0B5D3B]" />
-                  <span>{bn ? 'টার্গেট প্রিভিউ' : 'Segment Preview'}</span>
+            {/* Live Recipient Preview */}
+            <div className="rounded-xl border border-[#CFE3D6] dark:border-[#244434] bg-[#F4F9F5] dark:bg-[#0D1C15] p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-[#063D27] dark:text-[#6EE7B7] flex items-center gap-1.5">
+                  <Users className="w-4 h-4" />
+                  {bn ? 'লাইভ প্রাপক হিসাব' : 'Live Recipient Preview'}
                 </span>
-                <span className="text-[#0B5D3B] dark:text-[#6EE7B7] tabular-nums">
-                  {bn
-                    ? `${previewTargets.length}টি মেস`
-                    : `${previewTargets.length} mess(es)`}
+                <span className="text-[11px] font-semibold text-[#5B6B62] dark:text-[#9BB0A4]">
+                  {formatBroadcastSegmentLabel(segment, segmentArea, selectedMessObj?.name, lang)}
                 </span>
               </div>
-              {previewTargets.length === 0 ? (
-                <p className="text-[11px] text-[#5B6B62] dark:text-[#98ABA0]">
-                  {bn
-                    ? 'এই ফিল্টারে কোনো সক্রিয় মেস নেই।'
-                    : 'No active messes match this filter.'}
-                </p>
+              {loading || directoryLoading ? (
+                <div className="grid grid-cols-3 gap-2 pt-1">
+                  <div className="h-10 rounded-lg bg-white/70 dark:bg-[#13201A] animate-pulse" />
+                  <div className="h-10 rounded-lg bg-white/70 dark:bg-[#13201A] animate-pulse" />
+                  <div className="h-10 rounded-lg bg-white/70 dark:bg-[#13201A] animate-pulse" />
+                </div>
               ) : (
-                <p className="text-[11px] text-[#5B6B62] dark:text-[#98ABA0] leading-relaxed">
-                  {previewSamples.map((m) => m.name).join(', ')}
-                  {remainingPreviewCount > 0 &&
-                    (bn
-                      ? ` ও আরও ${remainingPreviewCount}টি`
-                      : ` + ${remainingPreviewCount} more`)}
-                  {segment === 'managers_only' && (
-                    <span className="block mt-1 text-[#C2410C] font-semibold">
-                      {bn
-                        ? 'শিরোনামে “[ম্যানেজার]” ট্যাগ যুক্ত হবে।'
-                        : 'Title will be prefixed with “[ম্যানেজার]”.'}
-                    </span>
-                  )}
-                </p>
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-lg bg-white dark:bg-[#13201A] py-2 px-1">
+                    <div className="text-base font-extrabold text-[#14201A] dark:text-[#EAF2ED] tabular-nums">
+                      {liveAudience.messes.length}
+                    </div>
+                    <div className="text-[10px] font-semibold text-[#5B6B62] dark:text-[#9BB0A4]">
+                      {bn ? 'মেস' : 'Messes'}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-white dark:bg-[#13201A] py-2 px-1">
+                    <div className="text-base font-extrabold text-[#0B5D3B] dark:text-[#6EE7B7] tabular-nums">
+                      {liveAudience.targetUids.length}
+                    </div>
+                    <div className="text-[10px] font-semibold text-[#5B6B62] dark:text-[#9BB0A4]">
+                      {bn ? 'ইউজার' : 'Users'}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-white dark:bg-[#13201A] py-2 px-1">
+                    <div className="text-base font-extrabold text-[#C2410C] dark:text-[#FDBA74] tabular-nums">
+                      {liveAudience.pushEligibleCount}
+                    </div>
+                    <div className="text-[10px] font-semibold text-[#5B6B62] dark:text-[#9BB0A4]">
+                      {bn ? 'পুশ প্রস্তুত' : 'Push Ready'}
+                    </div>
+                  </div>
+                </div>
+              )}
+              {!loading && !directoryLoading && (
+                <div className="text-[11px] text-[#5B6B62] dark:text-[#9BB0A4] tabular-nums">
+                  {bn
+                    ? `ম্যানেজার: ${liveAudience.managerUids.length} • সদস্য: ${liveAudience.memberUids.length}`
+                    : `Managers: ${liveAudience.managerUids.length} • Members: ${liveAudience.memberUids.length}`}
+                </div>
               )}
             </div>
 
-            <div>
-              <label
-                htmlFor="broadcast-title"
-                className="block text-sm font-semibold text-[#14201A] dark:text-[#ECF3EE] mb-1.5"
-              >
-                {bn ? 'শিরোনাম' : 'Title'}
-              </label>
+            {/* Title */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs font-bold text-[#14201A] dark:text-[#EAF2ED]">
+                <label htmlFor="broadcast-title">{bn ? 'শিরোনাম' : 'Title'}</label>
+                <span className="font-medium text-[#5B6B62] dark:text-[#9BB0A4] tabular-nums">
+                  {title.length}/150
+                </span>
+              </div>
               <input
                 id="broadcast-title"
                 type="text"
                 maxLength={150}
-                required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                disabled={sending}
-                placeholder={
-                  bn
-                    ? 'যেমন: জরুরি সার্ভার রক্ষণাবেক্ষণ'
-                    : 'e.g., Scheduled maintenance notice'
-                }
-                className="w-full min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-sm focus:outline-none focus:border-[#0B5D3B]"
+                placeholder={bn ? 'যেমন: গুরুত্বপূর্ণ রক্ষণাবেক্ষণ নোটিশ' : 'e.g. Important update for all messes'}
+                className="w-full min-h-[44px] rounded-xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#0D1612] px-3 text-sm text-[#14201A] dark:text-[#EAF2ED]"
               />
             </div>
 
-            <div>
-              <label
-                htmlFor="broadcast-body"
-                className="block text-sm font-semibold text-[#14201A] dark:text-[#ECF3EE] mb-1.5"
-              >
-                {bn ? 'বিবরণ' : 'Message'}
-              </label>
+            {/* Body */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs font-bold text-[#14201A] dark:text-[#EAF2ED]">
+                <label htmlFor="broadcast-body">{bn ? 'বার্তার বিবরণ' : 'Message Body'}</label>
+                <span className="font-medium text-[#5B6B62] dark:text-[#9BB0A4] tabular-nums">
+                  {body.length}/2000
+                </span>
+              </div>
               <textarea
                 id="broadcast-body"
                 rows={4}
                 maxLength={2000}
-                required
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
-                disabled={sending}
                 placeholder={
-                  bn ? 'বিস্তারিত বার্তা লিখুন...' : 'Write your announcement...'
+                  bn ? 'ব্যবহারকারীদের উদ্দেশ্যে স্পষ্ট বার্তা লিখুন...' : 'Write a clear announcement...'
                 }
-                className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-sm focus:outline-none focus:border-[#0B5D3B] resize-y"
+                className="w-full rounded-xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#0D1612] p-3 text-sm text-[#14201A] dark:text-[#EAF2ED] resize-y"
               />
             </div>
 
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label
-                  htmlFor="broadcast-expiry"
-                  className="text-sm font-semibold text-[#14201A] dark:text-[#ECF3EE]"
-                >
-                  {bn
-                    ? 'মেয়াদ শেষের তারিখ (ঐচ্ছিক)'
-                    : 'Expiry date (optional)'}
+            {/* Deep Link & Expiry */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#14201A] dark:text-[#EAF2ED] flex items-center gap-1">
+                  <Link2 className="w-3.5 h-3.5" />
+                  {bn ? 'ডিপ লিংক (ঐচ্ছিক)' : 'Deep Link (Optional)'}
                 </label>
-                {expiresAt && (
-                  <button
-                    type="button"
-                    onClick={() => setExpiresAt('')}
-                    className="text-xs font-semibold text-[#DC2626] hover:underline cursor-pointer"
-                  >
-                    {bn ? 'মুছুন' : 'Clear'}
-                  </button>
-                )}
+                <select
+                  value={deepLinkPreset}
+                  onChange={(e) => setDeepLinkPreset(e.target.value)}
+                  className="w-full min-h-[42px] rounded-xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#0D1612] px-3 text-sm text-[#14201A] dark:text-[#EAF2ED]"
+                >
+                  {BROADCAST_DEEP_LINK_PRESETS.map((p) => (
+                    <option key={p.route || 'none'} value={p.route}>
+                      {bn ? p.bn : p.en}
+                    </option>
+                  ))}
+                  <option value="__custom__">
+                    {bn ? 'কাস্টম /app/... লিংক' : 'Custom /app/... route'}
+                  </option>
+                </select>
               </div>
-              <input
-                id="broadcast-expiry"
-                type="date"
-                min={todayYMD}
-                value={expiresAt}
-                onChange={(e) => setExpiresAt(e.target.value)}
-                disabled={sending}
-                className="w-full min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-sm tabular-nums focus:outline-none focus:border-[#0B5D3B]"
-              />
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="broadcast-expires"
+                  className="block text-xs font-bold text-[#14201A] dark:text-[#EAF2ED]"
+                >
+                  {bn ? 'মেয়াদ শেষ (ঐচ্ছিক)' : 'Expires On (Optional)'}
+                </label>
+                <input
+                  id="broadcast-expires"
+                  type="date"
+                  min={todayYMD}
+                  value={expiresAt}
+                  onChange={(e) => setExpiresAt(e.target.value)}
+                  className="w-full min-h-[42px] rounded-xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#0D1612] px-3 text-sm text-[#14201A] dark:text-[#EAF2ED]"
+                />
+              </div>
             </div>
 
-            <button
-              type="submit"
-              disabled={sending || previewTargets.length === 0}
-              className="w-full min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-bold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
-            >
-              {sending ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Send className="w-4 h-4" />
-              )}
-              <span>
-                {sending
-                  ? bn
-                    ? 'পাঠানো হচ্ছে...'
-                    : 'Sending...'
-                  : bn
-                    ? 'ঘোষণা পাঠান'
-                    : 'Send Broadcast'}
-              </span>
-            </button>
-          </form>
-        </section>
+            {deepLinkPreset === '__custom__' && (
+              <input
+                type="text"
+                value={customDeepLink}
+                onChange={(e) => setCustomDeepLink(e.target.value)}
+                placeholder="/app/meal"
+                maxLength={120}
+                className="w-full min-h-[42px] rounded-xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#0D1612] px-3 text-sm font-mono text-[#14201A] dark:text-[#EAF2ED]"
+              />
+            )}
 
-        {/* Sent Broadcasts History */}
-        <section className="lg:col-span-7 space-y-3">
-          <h2 className="text-base font-bold text-[#14201A] dark:text-[#ECF3EE]">
-            {bn
-              ? `পাঠানো ঘোষণাসমূহ (${broadcasts.length})`
-              : `Sent Broadcasts (${broadcasts.length})`}
-          </h2>
+            {/* Channels */}
+            <div className="rounded-xl border border-[#DCE4DE] dark:border-[#24382F] bg-[#F7F8F5] dark:bg-[#0D1612] p-3 space-y-2.5">
+              <div className="text-xs font-bold text-[#14201A] dark:text-[#EAF2ED]">
+                {bn ? 'পাঠানোর মাধ্যম' : 'Delivery Channels'}
+              </div>
+              <div className="flex items-center justify-between text-xs text-[#14201A] dark:text-[#EAF2ED]">
+                <span className="flex items-center gap-2 font-semibold">
+                  <CheckCircle2 className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+                  {bn ? 'ইন-অ্যাপ নোটিশ + নোটিফিকেশন বেল' : 'In-app notice + Notification Bell'}
+                </span>
+                <span className="text-[11px] font-bold text-[#0B5D3B] dark:text-[#6EE7B7]">
+                  {bn ? 'চালু' : 'Always ON'}
+                </span>
+              </div>
+              <label className="flex items-center justify-between gap-2 text-xs text-[#14201A] dark:text-[#EAF2ED] cursor-pointer">
+                <span className="flex items-center gap-2 font-semibold">
+                  <Bell className="w-4 h-4 text-[#F97316]" />
+                  {bn
+                    ? `পুশ নোটিফিকেশন (${liveAudience.pushEligibleCount}টি ডিভাইস প্রস্তুত)`
+                    : `Push if enabled (${liveAudience.pushEligibleCount} devices ready)`}
+                </span>
+                <input
+                  type="checkbox"
+                  checked={sendPush}
+                  onChange={(e) => setSendPush(e.target.checked)}
+                  className="w-4 h-4 accent-[#0B5D3B]"
+                />
+              </label>
+            </div>
+
+            {/* Schedule Mode */}
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSendMode('now')}
+                  className={`min-h-[42px] px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                    sendMode === 'now'
+                      ? 'border-[#0B5D3B] bg-[#0B5D3B] text-white'
+                      : 'border-[#DCE4DE] dark:border-[#24382F] text-[#14201A] dark:text-[#EAF2ED]'
+                  }`}
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  {bn ? 'এখনই পাঠান' : 'Send Now'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSendMode('schedule')}
+                  className={`min-h-[42px] px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                    sendMode === 'schedule'
+                      ? 'border-[#F97316] bg-[#F97316] text-white'
+                      : 'border-[#DCE4DE] dark:border-[#24382F] text-[#14201A] dark:text-[#EAF2ED]'
+                  }`}
+                >
+                  <CalendarClock className="w-3.5 h-3.5" />
+                  {bn ? 'শিডিউল করুন' : 'Schedule'}
+                </button>
+              </div>
+
+              {sendMode === 'schedule' && (
+                <div className="rounded-xl border border-[#FDBA74]/60 bg-[#FFF7ED] dark:bg-[#3A220E]/40 p-3 space-y-2">
+                  <div className="text-[11px] font-bold text-[#C2410C] dark:text-[#FDBA74] flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5" />
+                    {bn ? 'সময় অঞ্চল: Asia/Dhaka (UTC+6)' : 'Timezone: Asia/Dhaka (UTC+6)'}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="date"
+                      min={todayYMD}
+                      value={scheduleDate}
+                      onChange={(e) => setScheduleDate(e.target.value)}
+                      className="min-h-[40px] rounded-lg border border-[#FDBA74]/60 bg-white dark:bg-[#13201A] px-2.5 text-sm text-[#14201A] dark:text-[#EAF2ED]"
+                    />
+                    <input
+                      type="time"
+                      value={scheduleTime}
+                      onChange={(e) => setScheduleTime(e.target.value)}
+                      className="min-h-[40px] rounded-lg border border-[#FDBA74]/60 bg-white dark:bg-[#13201A] px-2.5 text-sm text-[#14201A] dark:text-[#EAF2ED]"
+                    />
+                  </div>
+                  <p className="text-[11px] text-[#7C2D12] dark:text-[#FED7AA] leading-relaxed">
+                    {scheduledForMs
+                      ? bn
+                        ? `নির্ধারিত: ${formatDhakaDateTime(scheduledForMs)} (পেন্ডিং তালিকায় থাকবে; সময় হলে অ্যাডমিন প্যানেল থেকে 'এখনই পাঠান' বাটনে ডিসপ্যাচ করবেন)`
+                        : `Scheduled: ${formatDhakaDateTime(scheduledForMs)} (stays pending until dispatched from this panel)`
+                      : bn
+                        ? 'সঠিক তারিখ ও সময় দিন।'
+                        : 'Select valid date and time.'}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {formError && (
+              <div className="rounded-xl border border-[#F3C6C6] bg-[#FEF2F2] dark:bg-[#3A1616]/40 p-3 flex items-start gap-2 text-xs font-semibold text-[#B42318] dark:text-[#FCA5A5]">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{formError}</span>
+              </div>
+            )}
+
+            {/* Submit Actions */}
+            <div className="flex flex-col sm:flex-row gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => void handleTestSend()}
+                disabled={testingSend || sending}
+                className="min-h-[44px] px-4 rounded-xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#0D1612] text-sm font-bold text-[#14201A] dark:text-[#EAF2ED] hover:bg-[#F7F8F5] dark:hover:bg-[#1E2E26] inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-60"
+              >
+                {testingSend ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <FlaskConical className="w-4 h-4 text-[#F97316]" />
+                )}
+                <span>{bn ? 'টেস্ট সেন্ড' : 'Test Send'}</span>
+              </button>
+              <button
+                type="submit"
+                disabled={sending || testingSend || directoryLoading}
+                className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-60"
+              >
+                {sending ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : sendMode === 'schedule' ? (
+                  <CalendarClock className="w-4 h-4" />
+                ) : (
+                  <Send className="w-4 h-4" />
+                )}
+                <span>
+                  {sending
+                    ? bn
+                      ? 'প্রক্রিয়াকরণ...'
+                      : 'Processing...'
+                    : sendMode === 'schedule'
+                      ? bn
+                        ? 'শিডিউল সংরক্ষণ'
+                        : 'Schedule Broadcast'
+                      : bn
+                        ? 'ঘোষণা পাঠান'
+                        : 'Send Broadcast'}
+                </span>
+              </button>
+            </div>
+          </form>
+
+          {/* Compact Notification Preview */}
+          <div className="rounded-2xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] p-4 space-y-2.5">
+            <div className="text-xs font-extrabold text-[#5B6B62] dark:text-[#9BB0A4]">
+              {bn ? 'ইউজার নোটিফিকেশন প্রিভিউ' : 'In-App Notification Preview'}
+            </div>
+            <div className="rounded-xl border border-[#E3E9E4] dark:border-[#24382F] bg-[#EAF4EE]/60 dark:bg-[#0B5D3B]/20 p-3 flex items-start gap-3">
+              <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
+                <Megaphone className="w-4 h-4" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-bold text-[#14201A] dark:text-[#EAF2ED] leading-snug break-words">
+                  {title.trim() || (bn ? 'ঘোষণার শিরোনাম এখানে দেখাবে' : 'Broadcast title appears here')}
+                </div>
+                <p className="text-xs text-[#5B6B62] dark:text-[#9BB0A4] mt-0.5 line-clamp-2 break-words">
+                  {body.trim() ||
+                    (bn
+                      ? 'ইউজাররা নোটিফিকেশন বেল-এ এই বার্তা দেখতে ও পড়েছি চিহ্নিত করতে পারবেন।'
+                      : 'Users will see this in their Notification Bell and can mark it read.')}
+                </p>
+                <div className="flex flex-wrap items-center gap-2 mt-1.5 text-[10px] font-bold">
+                  <span className="rounded bg-[#FFF7ED] dark:bg-[#F97316]/20 px-1.5 py-0.5 text-[#C2410C] dark:text-[#FDBA74]">
+                    {bn ? 'ঘোষণা' : 'Announcement'}
+                  </span>
+                  {normalizedDeepLink && (
+                    <span className="text-[#0B5D3B] dark:text-[#6EE7B7] font-mono">
+                      {normalizedDeepLink} →
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* RIGHT: History & Delivery/Read Stats */}
+        <div className="lg:col-span-7 space-y-3">
+          {/* Status filter chips */}
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            {filterChips.map((chip) => {
+              const active = historyFilter === chip.id;
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => setHistoryFilter(chip.id)}
+                  className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    active
+                      ? 'border-[#0B5D3B] bg-[#0B5D3B] text-white'
+                      : 'border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] text-[#14201A] dark:text-[#EAF2ED] hover:bg-[#F7F8F5] dark:hover:bg-[#1E2E26]'
+                  }`}
+                >
+                  <span>{bn ? chip.bn : chip.en}</span>
+                  <span
+                    className={`tabular-nums ${
+                      active ? 'text-white/85' : 'text-[#5B6B62] dark:text-[#9BB0A4]'
+                    }`}
+                  >
+                    {chip.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
 
           {loading ? (
-            <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-8 flex items-center justify-center gap-2 text-sm text-[#5B6B62]">
-              <Loader2 className="w-5 h-5 animate-spin text-[#0B5D3B]" />
-              <span>{bn ? 'লোড হচ্ছে...' : 'Loading...'}</span>
+            <div className="space-y-3">
+              {[1, 2, 3].map((k) => (
+                <div
+                  key={k}
+                  className="rounded-2xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] p-4 space-y-3"
+                >
+                  <div className="h-4 w-32 rounded bg-[#EAF0EC] dark:bg-[#1E2E26] animate-pulse" />
+                  <div className="h-5 w-3/4 rounded bg-[#EAF0EC] dark:bg-[#1E2E26] animate-pulse" />
+                  <div className="h-12 w-full rounded bg-[#EAF0EC] dark:bg-[#1E2E26] animate-pulse" />
+                </div>
+              ))}
             </div>
-          ) : error ? (
-            <div className="rounded-2xl bg-[#FEF2F2] border border-[#DC2626]/25 p-4 text-sm text-[#DC2626]">
-              {error}
-            </div>
-          ) : broadcasts.length === 0 ? (
-            <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-8 text-center text-sm text-[#5B6B62]">
-              {bn
-                ? 'এখনো কোনো প্ল্যাটফর্ম ঘোষণা পাঠানো হয়নি।'
-                : 'No broadcasts sent yet.'}
+          ) : filteredBroadcasts.length === 0 ? (
+            <div className="rounded-2xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] px-6 py-12 text-center space-y-2">
+              <Megaphone className="w-8 h-8 text-[#9BB0A4] mx-auto" />
+              <div className="text-sm font-bold text-[#14201A] dark:text-[#EAF2ED]">
+                {bn ? 'এই তালিকায় কোনো ঘোষণা নেই' : 'No broadcasts in this filter'}
+              </div>
+              <p className="text-xs text-[#5B6B62] dark:text-[#9BB0A4]">
+                {bn
+                  ? 'নতুন ঘোষণা পাঠান বা ভবিষ্যতের জন্য শিডিউল করুন।'
+                  : 'Send a new announcement or schedule one for later.'}
+              </p>
             </div>
           ) : (
             <div className="space-y-3">
-              {broadcasts.map((b) => {
-                const isExpired = Boolean(b.expiresAt && todayYMD > b.expiresAt);
-                const deliveredCount = b.targetMessIds.length;
-                const seen = seenCounts[b.id];
+              {filteredBroadcasts.map((b) => {
+                const expired = isBroadcastExpired(b, todayYMD);
+                const isDue =
+                  b.status === 'scheduled' &&
+                  Boolean(b.scheduledForMs && b.scheduledForMs <= Date.now());
+                const st = statsMap[b.id] ?? {
+                  deliveredNotifs: b.deliveredNotifCount,
+                  readNotifs: 0,
+                  noticeSeenCount: 0,
+                };
+                const readPct =
+                  st.deliveredNotifs > 0
+                    ? Math.round((st.readNotifs / st.deliveredNotifs) * 100)
+                    : 0;
+
+                const statusBadge =
+                  b.status === 'cancelled'
+                    ? {
+                        label: bn ? 'বাতিল' : 'Cancelled',
+                        cls: 'bg-[#FEF2F2] text-[#B42318] dark:bg-[#3A1616]/60 dark:text-[#FCA5A5]',
+                      }
+                    : b.status === 'scheduled'
+                      ? isDue
+                        ? {
+                            label: bn ? 'সময় হয়েছে' : 'Due Now',
+                            cls: 'bg-[#FFF7ED] text-[#C2410C] dark:bg-[#3A220E]/60 dark:text-[#FDBA74]',
+                          }
+                        : {
+                            label: bn ? 'নির্ধারিত' : 'Scheduled',
+                            cls: 'bg-[#FEFCE8] text-[#A16207] dark:bg-[#3A300E]/60 dark:text-[#FDE047]',
+                          }
+                      : expired
+                        ? {
+                            label: bn ? 'মেয়াদোত্তীর্ণ' : 'Expired',
+                            cls: 'bg-[#F1F5F2] text-[#5B6B62] dark:bg-[#1E2E26] dark:text-[#9BB0A4]',
+                          }
+                        : {
+                            label: bn ? 'প্রেরিত' : 'Sent',
+                            cls: 'bg-[#EAF4EE] text-[#0B5D3B] dark:bg-[#0B5D3B]/30 dark:text-[#6EE7B7]',
+                          };
+
                 return (
-                  <article
+                  <div
                     key={b.id}
-                    className={`rounded-2xl bg-white dark:bg-[#13201A] border shadow-soft p-4 space-y-2.5 ${
-                      !b.active
-                        ? 'border-[#E3E9E4] dark:border-[#24372E] opacity-70'
-                        : 'border-[#F97316]/40'
-                    }`}
+                    className="rounded-2xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] p-4 space-y-3"
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="space-y-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                              !b.active
-                                ? 'bg-[#FEF2F2] text-[#DC2626]'
-                                : isExpired
-                                  ? 'bg-[#F1F5F2] text-[#5B6B62]'
-                                  : 'bg-[#EAF4EE] text-[#0B5D3B]'
-                            }`}
-                          >
-                            {!b.active
-                              ? bn
-                                ? 'বাতিল করা হয়েছে'
-                                : 'Cancelled'
-                              : isExpired
-                                ? bn
-                                  ? 'মেয়াদ শেষ'
-                                  : 'Expired'
-                                : bn
-                                  ? 'সক্রিয়'
-                                  : 'Active'}
-                          </span>
-                          <span className="rounded-full bg-[#FFF7ED] text-[#C2410C] px-2.5 py-0.5 text-[11px] font-semibold">
-                            {b.targetMode === 'all'
-                              ? bn
-                                ? `সকল মেস (${deliveredCount}টি)`
-                                : `All messes (${deliveredCount})`
-                              : `${b.targetMessName || (bn ? 'নির্দিষ্ট মেস' : 'Targeted')} (${deliveredCount})`}
-                          </span>
-                        </div>
-                        <h3 className="text-sm sm:text-base font-bold text-[#14201A] dark:text-[#ECF3EE] break-words">
-                          {b.title}
-                        </h3>
-                      </div>
-
-                      {b.active && (
-                        <button
-                          type="button"
-                          onClick={() => setCancellingItem(b)}
-                          className="min-h-[36px] px-3 rounded-xl bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#DC2626] text-xs font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`rounded-lg px-2 py-0.5 text-[11px] font-bold ${statusBadge.cls}`}
                         >
-                          <XCircle className="w-3.5 h-3.5" />
-                          <span>{bn ? 'বাতিল করুন' : 'Cancel'}</span>
-                        </button>
-                      )}
-                    </div>
-
-                    <p className="text-xs sm:text-sm text-[#5B6B62] dark:text-[#98ABA0] whitespace-pre-line break-words">
-                      {b.body}
-                    </p>
-
-                    <div className="pt-2 border-t border-[#E3E9E4] dark:border-[#24372E] flex flex-wrap items-center justify-between gap-2 text-xs text-[#5B6B62] dark:text-[#98ABA0] tabular-nums">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <span>{formatMsDateTime(b.createdAtMs)}</span>
-                        {b.expiresAt && (
-                          <span className="inline-flex items-center gap-1">
-                            · <CalendarClock className="w-3.5 h-3.5" />{' '}
-                            {bn ? 'মেয়াদ:' : 'Exp:'}{' '}
-                            {formatDisplayDate(b.expiresAt)}
+                          {statusBadge.label}
+                        </span>
+                        <span className="rounded-lg bg-[#F7F8F5] dark:bg-[#1E2E26] px-2 py-0.5 text-[11px] font-semibold text-[#14201A] dark:text-[#EAF2ED]">
+                          {formatBroadcastSegmentLabel(
+                            b.segment,
+                            b.segmentArea,
+                            b.targetMessName,
+                            lang
+                          )}
+                        </span>
+                        {b.sendPush && (
+                          <span className="rounded-lg bg-[#FFF7ED] dark:bg-[#F97316]/20 px-2 py-0.5 text-[11px] font-semibold text-[#C2410C] dark:text-[#FDBA74] inline-flex items-center gap-1">
+                            <Bell className="w-3 h-3" />
+                            Push
                           </span>
                         )}
                       </div>
+                      <span className="text-[11px] font-medium text-[#5B6B62] dark:text-[#9BB0A4] tabular-nums">
+                        {b.status === 'scheduled'
+                          ? formatDhakaDateTime(b.scheduledForMs)
+                          : formatDhakaDateTime(b.sentAtMs ?? b.createdAtMs)}
+                      </span>
+                    </div>
 
-                      <div className="flex items-center gap-3 font-semibold">
-                        <span>
-                          {bn
-                            ? `পাঠানো: ${deliveredCount} মেস`
-                            : `Delivered: ${deliveredCount}`}
-                        </span>
-                        <span className="inline-flex items-center gap-1 text-[#0B5D3B] dark:text-[#6EE7B7]">
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>
-                            {seen === undefined
-                              ? bn
-                                ? 'তথ্য নেই'
-                                : 'N/A'
-                              : bn
-                                ? `${seen} দেখেছেন`
-                                : `${seen} seen`}
+                    <div>
+                      <h3 className="text-sm font-extrabold text-[#14201A] dark:text-[#EAF2ED] leading-snug break-words">
+                        {b.title}
+                      </h3>
+                      <p className="text-xs text-[#5B6B62] dark:text-[#9BB0A4] mt-1 line-clamp-3 leading-relaxed break-words">
+                        {b.body}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-3 mt-1.5 text-[11px] text-[#5B6B62] dark:text-[#9BB0A4]">
+                        <span>{b.createdByEmail}</span>
+                        {b.deepLink && (
+                          <span className="font-mono text-[#0B5D3B] dark:text-[#6EE7B7]">
+                            {b.deepLink}
                           </span>
-                        </span>
+                        )}
+                        {b.expiresAt && (
+                          <span>
+                            {bn ? 'মেয়াদ:' : 'Exp:'} {formatDisplayDate(b.expiresAt, lang)}
+                          </span>
+                        )}
                       </div>
                     </div>
-                  </article>
+
+                    {/* Real delivery & read stats */}
+                    {b.status !== 'scheduled' && (
+                      <div className="grid grid-cols-4 gap-2 rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] p-2.5 text-center tabular-nums">
+                        <div>
+                          <div className="text-sm font-extrabold text-[#14201A] dark:text-[#EAF2ED]">
+                            {b.targetMessIds.length}
+                          </div>
+                          <div className="text-[10px] font-semibold text-[#5B6B62] dark:text-[#9BB0A4]">
+                            {bn ? 'মেস' : 'Messes'}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-sm font-extrabold text-[#14201A] dark:text-[#EAF2ED]">
+                            {st.deliveredNotifs}
+                          </div>
+                          <div className="text-[10px] font-semibold text-[#5B6B62] dark:text-[#9BB0A4]">
+                            {bn ? 'নোটিফ.' : 'Notifs'}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-sm font-extrabold text-[#0B5D3B] dark:text-[#6EE7B7]">
+                            {st.readNotifs}
+                            {st.deliveredNotifs > 0 && (
+                              <span className="text-[10px] font-bold ml-1">({readPct}%)</span>
+                            )}
+                          </div>
+                          <div className="text-[10px] font-semibold text-[#5B6B62] dark:text-[#9BB0A4]">
+                            {bn ? 'পড়া' : 'Read'}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-sm font-extrabold text-[#14201A] dark:text-[#EAF2ED] flex items-center justify-center gap-0.5">
+                            <Eye className="w-3 h-3 text-[#5B6B62]" />
+                            {st.noticeSeenCount}
+                          </div>
+                          <div className="text-[10px] font-semibold text-[#5B6B62] dark:text-[#9BB0A4]">
+                            {bn ? 'সিন' : 'Seen'}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Action Row */}
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {b.status === 'scheduled' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDispatchScheduled(b)}
+                          disabled={dispatchingId === b.id}
+                          className="min-h-[40px] sm:min-h-[36px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                        >
+                          {dispatchingId === b.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Send className="w-3.5 h-3.5" />
+                          )}
+                          <span>{bn ? 'এখনই পাঠান' : 'Dispatch Now'}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleDuplicate(b)}
+                        className="min-h-[40px] sm:min-h-[36px] px-3 rounded-xl border border-[#DCE4DE] dark:border-[#24382F] text-xs font-bold text-[#14201A] dark:text-[#EAF2ED] hover:bg-[#F7F8F5] dark:hover:bg-[#1E2E26] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>{bn ? 'কপি করুন' : 'Duplicate'}</span>
+                      </button>
+                      {(b.status === 'scheduled' || b.active) && (
+                        <button
+                          type="button"
+                          onClick={() => setCancellingItem(b)}
+                          className="min-h-[40px] sm:min-h-[36px] px-3 rounded-xl border border-[#F3C6C6] dark:border-[#7F1D1D] text-xs font-bold text-[#B42318] dark:text-[#FCA5A5] hover:bg-[#FEF2F2] dark:hover:bg-[#3A1616]/40 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>{bn ? 'বাতিল' : 'Cancel'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 );
               })}
             </div>
           )}
-        </section>
+
+          {/* Cross-link to App Update Banner */}
+          <div className="rounded-2xl border border-[#DCE4DE] dark:border-[#24382F] bg-[#F7F8F5] dark:bg-[#0D1612] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <ArrowUpCircle className="w-5 h-5 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0 mt-0.5" />
+              <div className="text-xs text-[#5B6B62] dark:text-[#9BB0A4] leading-relaxed">
+                {bn
+                  ? 'নতুন অ্যাপ ভার্সন আপডেট বা বাধ্যতামূলক রিলিজ ব্যানার পাঠাতে অ্যাপ আপডেট ট্যাব ব্যবহার করুন।'
+                  : 'For new app version releases or force-update banners, use the App Update tab.'}
+              </div>
+            </div>
+            <Link
+              to="/admin/app-update"
+              className="min-h-[40px] px-3.5 rounded-xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7] inline-flex items-center justify-center whitespace-nowrap"
+            >
+              {bn ? 'অ্যাপ আপডেট' : 'App Update'}
+            </Link>
+          </div>
+        </div>
       </div>
 
       {/* Cancel Confirmation Modal */}
       {cancellingItem && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-[#14201A]/55 p-4"
-        >
-          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-xl p-6 space-y-4">
-            <h3 className="text-lg font-bold text-[#14201A] dark:text-[#ECF3EE]">
-              {bn ? 'এই ঘোষণাটি বাতিল করবেন?' : 'Cancel this broadcast?'}
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] p-5 space-y-4 shadow-xl">
+            <h3 className="text-base font-extrabold text-[#14201A] dark:text-[#EAF2ED]">
+              {cancellingItem.status === 'scheduled'
+                ? bn
+                  ? 'নির্ধারিত ঘোষণা বাতিল করবেন?'
+                  : 'Cancel scheduled broadcast?'
+                : bn
+                  ? 'সক্রিয় ঘোষণা বাতিল করবেন?'
+                  : 'Cancel active broadcast?'}
             </h3>
-            <p className="text-sm text-[#5B6B62] dark:text-[#98ABA0] break-words">
-              {bn
-                ? `“${cancellingItem.title}” — বাতিল করলে সব মেসের নোটিশ বোর্ড থেকে এটি সাথে সাথে সরে যাবে।`
-                : `“${cancellingItem.title}” will be removed from all mess notice boards immediately.`}
+            <p className="text-sm text-[#5B6B62] dark:text-[#9BB0A4] leading-relaxed">
+              {cancellingItem.status === 'scheduled'
+                ? bn
+                  ? `"${cancellingItem.title}" পেন্ডিং তালিকা থেকে বাতিল হয়ে যাবে।`
+                  : `"${cancellingItem.title}" will be removed from the pending schedule.`
+                : bn
+                  ? `"${cancellingItem.title}" মেসের নোটিশ বোর্ড থেকে লুকিয়ে ফেলা হবে।`
+                  : `"${cancellingItem.title}" will be marked hidden on target mess notice boards.`}
             </p>
-            <div className="flex gap-2.5 pt-1">
+            <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
+                onClick={() => setCancellingItem(null)}
                 disabled={cancelling}
-                onClick={() => void handleConfirmCancel()}
-                className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                className="min-h-[42px] px-4 rounded-xl border border-[#DCE4DE] dark:border-[#24382F] text-sm font-bold text-[#14201A] dark:text-[#EAF2ED] cursor-pointer"
               >
-                {cancelling && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>{bn ? 'বাতিল করুন' : 'Confirm Cancel'}</span>
+                {bn ? 'ফিরে যান' : 'Keep'}
               </button>
               <button
                 type="button"
+                onClick={() => void handleConfirmCancel()}
                 disabled={cancelling}
-                onClick={() => setCancellingItem(null)}
-                className="flex-1 min-h-[44px] px-4 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] text-sm font-semibold cursor-pointer"
+                className="min-h-[42px] px-4 rounded-xl bg-[#B42318] text-white text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
               >
-                {bn ? 'ফিরে যান' : 'Back'}
+                {cancelling && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>{bn ? 'বাতিল নিশ্চিত করুন' : 'Confirm Cancel'}</span>
               </button>
             </div>
           </div>

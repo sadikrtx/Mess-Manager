@@ -6,7 +6,8 @@ export type MessLifecycleBucket =
   | 'active'       // ≤ 7d
   | 'slow'         // 8–30d
   | 'at_risk'      // 31–90d
-  | 'inactive_90'  // 90d+ or closed
+  | 'inactive_90'  // 90d+ idle
+  | 'closed'       // closed by last member leaving
   | 'deactivated'; // admin deactivated
 
 export type UserLifecycleBucket =
@@ -47,14 +48,21 @@ export function getMessDaysIdle(
   createdAtMs: number | null | undefined,
   nowMs: number = Date.now()
 ): number | null {
-  const ref = lastActivityAtMs ?? createdAtMs ?? null;
+  const validLast =
+    lastActivityAtMs && Number.isFinite(lastActivityAtMs) ? lastActivityAtMs : null;
+  const validCreated =
+    createdAtMs && Number.isFinite(createdAtMs) ? createdAtMs : null;
+  const ref =
+    validLast && validCreated
+      ? Math.max(validLast, validCreated)
+      : validLast ?? validCreated ?? null;
   if (!ref || !Number.isFinite(ref)) return null;
   return Math.max(0, Math.floor((nowMs - ref) / DAY_MS));
 }
 
 /**
- * Classifies a mess into exact Prompt 39 buckets:
- * সক্রিয় ≤7d / ধীর 8–30d / বন্ধপ্রায় 31–90d / বন্ধ 90d+
+ * Classifies a mess into lifecycle buckets:
+ * সক্রিয় ≤7d / ধীর 8–30d / বন্ধপ্রায় 31–90d / নিষ্ক্রিয় 90d+ / বন্ধ মেস / নিষ্ক্রিয়
  */
 export function classifyMessStatus(
   mess: {
@@ -66,7 +74,7 @@ export function classifyMessStatus(
   nowMs: number = Date.now()
 ): MessLifecycleBucket {
   if (mess.deactivated) return 'deactivated';
-  if (mess.closed) return 'inactive_90';
+  if (mess.closed) return 'closed';
   const days = getMessDaysIdle(mess.lastActivityAtMs, mess.createdAtMs, nowMs);
   if (days === null) return 'slow';
   if (days <= 7) return 'active';
@@ -87,7 +95,9 @@ export function getMessStatusLabel(
     case 'at_risk':
       return lang === 'en' ? 'At risk (31–90d)' : 'বন্ধপ্রায় (31–90d)';
     case 'inactive_90':
-      return lang === 'en' ? 'Inactive (90d+)' : 'বন্ধ (90d+)';
+      return lang === 'en' ? 'Inactive (90d+)' : 'নিষ্ক্রিয় (90d+)';
+    case 'closed':
+      return lang === 'en' ? 'Closed' : 'বন্ধ মেস';
     case 'deactivated':
       return lang === 'en' ? 'Deactivated' : 'নিষ্ক্রিয়';
   }
@@ -96,15 +106,17 @@ export function getMessStatusLabel(
 export function getMessStatusBadgeClass(bucket: MessLifecycleBucket): string {
   switch (bucket) {
     case 'active':
-      return 'bg-[#EAF4EE] text-[#0B5D3B]';
+      return 'bg-[#EAF4EE] text-[#0B5D3B] dark:bg-[#153024] dark:text-[#6EE7B7]';
     case 'slow':
-      return 'bg-[#FFF7ED] text-[#C2410C]';
+      return 'bg-[#FFF7ED] text-[#C2410C] dark:bg-[#2F1E10] dark:text-[#FDBA74]';
     case 'at_risk':
-      return 'bg-[#FEF3C7] text-[#92400E]';
+      return 'bg-[#FEF3C7] text-[#92400E] dark:bg-[#2E2510] dark:text-[#FCD34D]';
     case 'inactive_90':
-      return 'bg-[#F1F5F2] text-[#5B6B62]';
+      return 'bg-[#F1F5F2] text-[#5B6B62] dark:bg-[#1D2823] dark:text-[#98ABA0]';
+    case 'closed':
+      return 'bg-[#EEF2F0] text-[#475569] dark:bg-[#1B2420] dark:text-[#98ABA0]';
     case 'deactivated':
-      return 'bg-[#FEF2F2] text-[#DC2626]';
+      return 'bg-[#FEF2F2] text-[#DC2626] dark:bg-[#311618] dark:text-[#FCA5A5]';
   }
 }
 

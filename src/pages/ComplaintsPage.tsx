@@ -61,7 +61,15 @@ import type { MessMember } from '../lib/messService';
 
 export const ComplaintsPage: React.FC = () => {
   const { user, profile, authReady } = useAuth();
-  const { selectedMess, members, rooms, monthsByKey, messesLoading } = useMess();
+  const {
+    selectedMess,
+    members,
+    rooms,
+    monthsByKey,
+    messesLoading,
+    membersLoading,
+    membersReady,
+  } = useMess();
   const { isOnline } = useOfflineSync();
   const { lang, bi, t } = usePreferences();
   const { showToast } = useToast();
@@ -430,6 +438,8 @@ export const ComplaintsPage: React.FC = () => {
         actorRole: isActiveManager ? 'manager' : 'helper',
       });
       setNoteInput('');
+      setActiveTab(nextStatus);
+      setSelectedTicketId(null);
       showToast(
         nextStatus === 'in_progress'
           ? bi('অবস্থা "চলছে" করা হয়েছে ✓', 'Marked in progress ✓')
@@ -437,13 +447,13 @@ export const ComplaintsPage: React.FC = () => {
       );
     } catch (err) {
       console.error('Update progress failed:', err);
-      setDetailError(
-        getSafeUiErrorMessage(
-          err,
-          bi('আপডেট করা যায়নি। আবার চেষ্টা করুন।', 'Could not update ticket.'),
-          lang
-        )
+      const msg = getSafeUiErrorMessage(
+        err,
+        bi('আপডেট করা যায়নি। আবার চেষ্টা করুন।', 'Could not update ticket.'),
+        lang
       );
+      setDetailError(msg);
+      showToast(msg, 'error');
     } finally {
       setDetailBusy(false);
     }
@@ -484,7 +494,13 @@ export const ComplaintsPage: React.FC = () => {
       showToast(bi('মন্তব্য যোগ হয়েছে ✓', 'Note added ✓'));
     } catch (err) {
       console.error('Post note failed:', err);
-      setDetailError(bi('মন্তব্য যোগ করা যায়নি।', 'Could not add note.'));
+      setDetailError(
+        getSafeUiErrorMessage(
+          err,
+          bi('মন্তব্য যোগ করা যায়নি।', 'Could not add note.'),
+          lang
+        )
+      );
     } finally {
       setDetailBusy(false);
     }
@@ -510,12 +526,17 @@ export const ComplaintsPage: React.FC = () => {
             ? 'helper'
             : 'member',
       });
+      setSelectedTicketId(null);
       showToast(bi('সমাধান নিশ্চিত করা হয়েছে ✓', 'Resolution confirmed ✓'));
     } catch (err) {
       console.error('Confirm resolved failed:', err);
-      setDetailError(
-        bi('নিশ্চিত করা যায়নি। আবার চেষ্টা করুন।', 'Could not confirm resolution.')
+      const msg = getSafeUiErrorMessage(
+        err,
+        bi('নিশ্চিত করা যায়নি। আবার চেষ্টা করুন।', 'Could not confirm resolution.'),
+        lang
       );
+      setDetailError(msg);
+      showToast(msg, 'error');
     } finally {
       setDetailBusy(false);
     }
@@ -563,7 +584,9 @@ export const ComplaintsPage: React.FC = () => {
       <main className="max-w-[1280px] mx-auto px-4 pt-4 space-y-4">
         <OfflineBanner />
 
-        {messesLoading || loading ? (
+        {messesLoading ||
+        (Boolean(selectedMess) && (!membersReady || (membersLoading && members.length === 0))) ||
+        loading ? (
           <div className="space-y-3" aria-busy="true">
             {[1, 2, 3].map((i) => (
               <div
@@ -835,6 +858,7 @@ export const ComplaintsPage: React.FC = () => {
 
             <form
               onSubmit={handleCreateSubmit}
+              noValidate
               className="flex-1 overflow-y-auto px-5 py-5 space-y-4"
             >
               {formError && (
@@ -1091,7 +1115,11 @@ export const ComplaintsPage: React.FC = () => {
                   className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
                 >
                   {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <span>{bi('জমা দিন', 'Submit')}</span>
+                  <span>
+                    {submitting
+                      ? bi('জমা হচ্ছে...', 'Submitting...')
+                      : bi('জমা দিন', 'Submit')}
+                  </span>
                 </button>
               </div>
             </form>
@@ -1402,8 +1430,16 @@ export const ComplaintsPage: React.FC = () => {
                         }
                         className="flex-1 min-h-[44px] px-3 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer"
                       >
-                        <Clock className="w-3.5 h-3.5" />
-                        <span>{bi('কাজ চলছে করুন', 'Set in progress')}</span>
+                        {detailBusy ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Clock className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {detailBusy
+                            ? bi('আপডেট হচ্ছে...', 'Updating...')
+                            : bi('কাজ চলছে করুন', 'Set in progress')}
+                        </span>
                       </button>
                     )}
 
@@ -1414,9 +1450,14 @@ export const ComplaintsPage: React.FC = () => {
                         onClick={() =>
                           void handleSaveManagerProgress('in_progress')
                         }
-                        className="flex-1 min-h-[44px] px-3 rounded-xl border border-[#E3E9E4] bg-white hover:bg-[#EAF4EE] text-[#14201A] font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        className="flex-1 min-h-[44px] px-3 rounded-xl border border-[#E3E9E4] bg-white hover:bg-[#EAF4EE] text-[#14201A] font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer"
                       >
-                        <span>{bi('তথ্য আপডেট', 'Save assignment')}</span>
+                        {detailBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        <span>
+                          {detailBusy
+                            ? bi('সংরক্ষণ হচ্ছে...', 'Saving...')
+                            : bi('তথ্য আপডেট', 'Save assignment')}
+                        </span>
                       </button>
                     )}
 
@@ -1530,6 +1571,8 @@ export const ComplaintsPage: React.FC = () => {
           onClose={() => setResolveTicket(null)}
           onResolved={() => {
             setResolveTicket(null);
+            setSelectedTicketId(null);
+            setActiveTab('resolved');
           }}
         />
       )}

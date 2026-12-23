@@ -25,6 +25,7 @@ import {
 } from 'firebase/auth';
 import { auth, createGoogleProvider } from '../lib/firebase';
 import { ensureUserProfile, type UserProfile } from '../lib/userProfile';
+import { ensureUserReferralRecord } from '../lib/growthSeoService';
 
 interface AuthContextValue {
   user: User | null;
@@ -104,6 +105,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const preferred = pendingSignupNameRef.current;
         const loadedProfile = await ensureUserProfile(firebaseUser, preferred);
+        void ensureUserReferralRecord(firebaseUser.uid);
         if (active) {
           setProfile(loadedProfile);
           setProfileLoaded(true);

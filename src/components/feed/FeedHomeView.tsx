@@ -22,6 +22,7 @@ import {
   Plus,
   QrCode,
   RefreshCw,
+  Scale,
   Search,
   Send,
   Share2,
@@ -37,6 +38,12 @@ import { useToast } from '../../contexts/ToastContext';
 import { formatDisplayDate } from '../../lib/dateUtils';
 import { getSafeUiErrorMessage } from '../../lib/authErrors';
 import { trackPostEvent } from '../../lib/feedAnalyticsService';
+import {
+  ModerationAppealModal,
+  type ModerationAppealTarget,
+} from '../ModerationAppealModal';
+import type { ModerationAppeal } from '../../lib/moderationEngine';
+import { fetchMyModerationAppeals } from '../../lib/moderationService';
 import {
   buildUnifiedFeedItems,
   DEFAULT_FEED_FILTER,
@@ -238,6 +245,8 @@ export const FeedHomeView: React.FC = () => {
   const [showEnquiryInbox, setShowEnquiryInbox] = useState(false);
   const [activeChatEnquiry, setActiveChatEnquiry] = useState<ToLetEnquiry | null>(null);
   const [reportTarget, setReportTarget] = useState<FeedReportTarget | null>(null);
+  const [myAppeals, setMyAppeals] = useState<ModerationAppeal[]>([]);
+  const [appealTarget, setAppealTarget] = useState<ModerationAppealTarget | null>(null);
   const isFeedBanned = profile?.feedBanned === true;
 
   // Subscriptions
@@ -300,6 +309,14 @@ export const FeedHomeView: React.FC = () => {
   useEffect(() => {
     fetchCommentCountsByKey().then(setCommentCounts).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!user?.uid) {
+      setMyAppeals([]);
+      return;
+    }
+    void fetchMyModerationAppeals(user.uid).then(setMyAppeals);
+  }, [user?.uid]);
 
   useEffect(() => {
     const unsub = subscribeFeedInterests(
@@ -1297,6 +1314,74 @@ export const FeedHomeView: React.FC = () => {
           </div>
         )}
 
+        {/* Author's own hidden/removed feed posts with Appeal button */}
+        {user?.uid &&
+          (() => {
+            const myModPosts = feedPosts.filter(
+              (fp) =>
+                fp.authorUid === user.uid &&
+                (fp.status === 'hidden' || fp.status === 'removed')
+            );
+            if (myModPosts.length === 0) return null;
+            return (
+              <section className="rounded-2xl bg-[#FFFBEB] dark:bg-[#2B2110] border border-[#F59E0B]/35 p-4 space-y-2.5">
+                <p className="text-xs font-bold text-[#92400E] dark:text-[#FCD34D]">
+                  {bi(
+                    `মডারেশনকৃত আপনার পোস্ট (${myModPosts.length})`,
+                    `Your moderated posts (${myModPosts.length})`
+                  )}
+                </p>
+                <div className="space-y-2">
+                  {myModPosts.map((mp) => {
+                    const existing = myAppeals.find(
+                      (a) =>
+                        a.targetType === 'feed_post' && a.targetId === mp.id
+                    );
+                    return (
+                      <div
+                        key={mp.id}
+                        className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#14201A] dark:text-[#ECF3EE] truncate">
+                            {mp.title} ·{' '}
+                            {mp.status === 'hidden'
+                              ? bi('লুকানো', 'Hidden')
+                              : bi('সরানো', 'Removed')}
+                          </p>
+                          {mp.moderatedReason && (
+                            <p className="text-[11px] text-[#5B6B62] dark:text-[#98ABA0]">
+                              {bi('কারণ:', 'Reason:')} {mp.moderatedReason}
+                            </p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAppealTarget({
+                              targetType: 'feed_post',
+                              targetId: mp.id,
+                              targetLabel: mp.title,
+                              originalReason: mp.moderatedReason || '',
+                            })
+                          }
+                          className="min-h-[38px] px-3 rounded-lg bg-[#0B5D3B] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0"
+                        >
+                          <Scale className="w-3.5 h-3.5" />
+                          <span>
+                            {existing?.status === 'pending'
+                              ? bi('আপিল পর্যালোচনায়', 'Appeal pending')
+                              : bi('আপিল করুন', 'Appeal')}
+                          </span>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })()}
+
         {/* Skeleton Cards (Facebook Post Layout) */}
         {loading ? (
           <div className="space-y-4">
@@ -2247,15 +2332,32 @@ export const FeedHomeView: React.FC = () => {
       )}
 
       {/* Feed Ban Notice Banner */}
-      {isFeedBanned && (
-        <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-6 left-4 right-4 z-40 rounded-2xl border border-red-200 bg-red-50 p-3 text-xs font-semibold text-red-800 shadow-lg flex items-start gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>
-            {bi(
-              `ফিডে আপনার পোস্ট, মন্তব্য ও এনকোয়ারি সাময়িকভাবে বন্ধ আছে${profile?.feedBanReason ? ` (কারণ: ${profile.feedBanReason})` : ''}। আপনার মেসের হিসাব সম্পূর্ণ স্বাভাবিকভাবে চলবে।`,
-              `Your feed posting, commenting, and enquiries are restricted${profile?.feedBanReason ? ` (${profile.feedBanReason})` : ''}. Your mess accounts remain unaffected.`
-            )}
-          </span>
+      {isFeedBanned && user?.uid && (
+        <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-6 left-4 right-4 z-40 rounded-2xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-[#2E1517] p-3 text-xs font-semibold text-red-800 dark:text-red-200 shadow-lg flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div className="flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>
+              {bi(
+                `ফিডে আপনার পোস্ট, মন্তব্য ও এনকোয়ারি সাময়িকভাবে বন্ধ আছে${profile?.feedBanReason ? ` (কারণ: ${profile.feedBanReason})` : ''}। আপনার মেসের হিসাব সম্পূর্ণ স্বাভাবিকভাবে চলবে।`,
+                `Your feed posting, commenting, and enquiries are restricted${profile?.feedBanReason ? ` (${profile.feedBanReason})` : ''}. Your mess accounts remain unaffected.`
+              )}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              setAppealTarget({
+                targetType: 'feed_ban',
+                targetId: user.uid,
+                targetLabel: myDisplayName,
+                originalReason: profile?.feedBanReason || '',
+              })
+            }
+            className="min-h-[38px] px-3 rounded-lg bg-[#DC2626] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0"
+          >
+            <Scale className="w-3.5 h-3.5" />
+            <span>{bi('আপিল করুন', 'Appeal')}</span>
+          </button>
         </div>
       )}
       {/* Public Profile Performance Summary Modal (Prompt 53/56: summary badge ONLY on public feed) */}
@@ -2266,6 +2368,26 @@ export const FeedHomeView: React.FC = () => {
           subtitle={profileModalTarget.subtitle}
           mode="public"
           onClose={() => setProfileModalTarget(null)}
+        />
+      )}
+      {user?.uid && (
+        <ModerationAppealModal
+          target={appealTarget}
+          userId={user.uid}
+          userName={myDisplayName}
+          existingAppeal={
+            appealTarget
+              ? myAppeals.find(
+                  (a) =>
+                    a.targetType === appealTarget.targetType &&
+                    a.targetId === appealTarget.targetId
+                ) ?? null
+              : null
+          }
+          onClose={() => setAppealTarget(null)}
+          onSubmitted={() => {
+            void fetchMyModerationAppeals(user.uid).then(setMyAppeals);
+          }}
         />
       )}
     </div>

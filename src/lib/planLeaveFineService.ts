@@ -73,7 +73,7 @@ export function normalizeWeeklyPlan(raw: unknown): WeeklyPlan {
   return weekly;
 }
 
-function normalizeMealPlanDoc(
+export function normalizeMealPlanDoc(
   id: string,
   messId: string,
   data: Record<string, unknown>
@@ -102,7 +102,7 @@ function normalizeMealPlanDoc(
   };
 }
 
-function normalizeLeaveDoc(
+export function normalizeLeaveDoc(
   id: string,
   messId: string,
   data: Record<string, unknown>
@@ -137,7 +137,7 @@ function normalizeLeaveDoc(
   };
 }
 
-function normalizeFineDoc(
+export function normalizeFineDoc(
   id: string,
   messId: string,
   data: Record<string, unknown>

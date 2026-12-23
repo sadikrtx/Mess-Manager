@@ -9,6 +9,7 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
+import { CrossPromoCard } from '../components/CrossPromoCard';
 import { NotificationBell } from '../components/NotificationCentre';
 import { OfflineBanner } from '../components/OfflineBanner';
 import { FeedHomeView } from '../components/feed/FeedHomeView';
@@ -94,6 +95,7 @@ export const FeedPage: React.FC = () => {
             {bi('পাবলিক সিট পেজ', 'Public Find Seat')}
           </button>
         </div>
+        <CrossPromoCard placement="feed" className="mb-4" />
         <FeedHomeView />
       </main>
 

@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  getDocFromServer,
   limit,
   onSnapshot,
   query,
@@ -42,6 +43,61 @@ import {
   notifyFixedCostSharesAssigned,
 } from './notificationService';
 import { uploadComplaintPhoto } from './photoUpload';
+
+const COMPLAINT_WRITE_TIMEOUT_MS = 12000;
+const COMPLAINT_RECOVERY_TIMEOUT_MS = 5000;
+const COMPLAINT_TIMEOUT_ERROR_MSG = 'নেটওয়ার্ক ধীর বা সংযোগ বিচ্ছিন্ন — আবার চেষ্টা করুন।';
+
+class ComplaintWriteTimeoutError extends Error {
+  constructor() {
+    super(COMPLAINT_TIMEOUT_ERROR_MSG);
+    this.name = 'ComplaintWriteTimeoutError';
+  }
+}
+
+async function runComplaintWriteWithRecovery(
+  writePromise: Promise<unknown>,
+  verifyCommitted?: () => Promise<boolean>
+): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      writePromise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new ComplaintWriteTimeoutError()),
+          COMPLAINT_WRITE_TIMEOUT_MS
+        );
+      }),
+    ]);
+  } catch (err) {
+    if (err instanceof ComplaintWriteTimeoutError) {
+      if (verifyCommitted) {
+        let verifyTimer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          const ok = await Promise.race([
+            verifyCommitted(),
+            new Promise<boolean>((resolve) => {
+              verifyTimer = setTimeout(
+                () => resolve(false),
+                COMPLAINT_RECOVERY_TIMEOUT_MS
+              );
+            }),
+          ]);
+          if (ok) return;
+        } catch {
+          // Fall through to timeout error
+        } finally {
+          if (verifyTimer) clearTimeout(verifyTimer);
+        }
+      }
+      throw err;
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 function normalizeRepairCost(raw: unknown): RepairCostInfo | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -355,8 +411,15 @@ export async function createComplaint(params: {
   };
 
   try {
-    await setDoc(ticketRef, payload);
+    await runComplaintWriteWithRecovery(
+      setDoc(ticketRef, payload),
+      async () => {
+        const snap = await getDocFromServer(ticketRef);
+        return snap.exists();
+      }
+    );
   } catch (error) {
+    if (error instanceof ComplaintWriteTimeoutError) throw error;
     handleFirestoreError(
       error,
       OperationType.CREATE,
@@ -441,20 +504,32 @@ export async function updateComplaintProgress(params: {
 
   const cleanExpectedDate = params.expectedDate?.trim() || null;
 
+  const ticketRef = doc(db, 'messes', params.messId, 'complaints', ticket.id);
   try {
-    await updateDoc(doc(db, 'messes', params.messId, 'complaints', ticket.id), {
-      status: params.nextStatus,
-      assignedToType: nextAssignedToType,
-      assignedToMemberId: nextAssignedToMemberId,
-      assignedToUid: nextAssignedToUid,
-      assignedToName: nextAssignedToName,
-      expectedDate: cleanExpectedDate,
-      resolvedByUid: null,
-      resolvedByName: null,
-      resolvedAt: null,
-      updatedAt: serverTimestamp(),
-    });
+    await runComplaintWriteWithRecovery(
+      updateDoc(ticketRef, {
+        status: params.nextStatus,
+        assignedToType: nextAssignedToType,
+        assignedToMemberId: nextAssignedToMemberId,
+        assignedToUid: nextAssignedToUid,
+        assignedToName: nextAssignedToName,
+        expectedDate: cleanExpectedDate,
+        resolvedByUid: null,
+        resolvedByName: null,
+        resolvedAt: null,
+        updatedAt: serverTimestamp(),
+      }),
+      async () => {
+        const snap = await getDocFromServer(ticketRef);
+        return (
+          snap.exists() &&
+          snap.data()?.status === params.nextStatus &&
+          (snap.data()?.assignedToName ?? null) === nextAssignedToName
+        );
+      }
+    );
   } catch (error) {
+    if (error instanceof ComplaintWriteTimeoutError) throw error;
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 
@@ -462,7 +537,7 @@ export async function updateComplaintProgress(params: {
     ?.trim()
     .slice(0, COMPLAINT_CONSTRAINTS.NOTE_MAX);
   if (cleanProgress) {
-    await addComplaintNote({
+    void addComplaintNote({
       messId: params.messId,
       complaintId: ticket.id,
       text: cleanProgress,
@@ -641,8 +716,15 @@ export async function resolveComplaintWithCost(params: {
     });
 
     try {
-      await batch.commit();
+      await runComplaintWriteWithRecovery(
+        batch.commit(),
+        async () => {
+          const snap = await getDocFromServer(complaintRef);
+          return snap.exists() && snap.data()?.status === 'resolved';
+        }
+      );
     } catch (error) {
+      if (error instanceof ComplaintWriteTimeoutError) throw error;
       handleFirestoreError(
         error,
         OperationType.WRITE,
@@ -672,18 +754,25 @@ export async function resolveComplaintWithCost(params: {
     });
   } else {
     try {
-      await updateDoc(complaintRef, {
-        status: 'resolved',
-        resolutionNote: cleanNote || null,
-        resolvedByUid: params.actorUid,
-        resolvedByName: params.actorName.trim().slice(0, 100),
-        resolvedAt: serverTimestamp(),
-        repairCost: repairCostPayload,
-        linkedFixedCostId: null,
-        linkedFixedCostMonthKey: null,
-        updatedAt: serverTimestamp(),
-      });
+      await runComplaintWriteWithRecovery(
+        updateDoc(complaintRef, {
+          status: 'resolved',
+          resolutionNote: cleanNote || null,
+          resolvedByUid: params.actorUid,
+          resolvedByName: params.actorName.trim().slice(0, 100),
+          resolvedAt: serverTimestamp(),
+          repairCost: repairCostPayload,
+          linkedFixedCostId: null,
+          linkedFixedCostMonthKey: null,
+          updatedAt: serverTimestamp(),
+        }),
+        async () => {
+          const snap = await getDocFromServer(complaintRef);
+          return snap.exists() && snap.data()?.status === 'resolved';
+        }
+      );
     } catch (error) {
+      if (error instanceof ComplaintWriteTimeoutError) throw error;
       handleFirestoreError(
         error,
         OperationType.UPDATE,
@@ -695,7 +784,7 @@ export async function resolveComplaintWithCost(params: {
   const costSummary = repairCostPayload
     ? ` · খরচ ${formatTaka(repairCostPayload.amount)}`
     : '';
-  await addComplaintNote({
+  void addComplaintNote({
     messId: params.messId,
     complaintId: ticket.id,
     text: cleanNote
@@ -743,21 +832,26 @@ export async function confirmComplaintResolved(params: {
   actorRole: 'manager' | 'helper' | 'member';
 }): Promise<void> {
   const path = `messes/${params.messId}/complaints/${params.ticket.id}`;
+  const ticketRef = doc(db, 'messes', params.messId, 'complaints', params.ticket.id);
   try {
-    await updateDoc(
-      doc(db, 'messes', params.messId, 'complaints', params.ticket.id),
-      {
+    await runComplaintWriteWithRecovery(
+      updateDoc(ticketRef, {
         raiserConfirmed: true,
         raiserConfirmedBy: params.actorUid,
         raiserConfirmedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
+      }),
+      async () => {
+        const snap = await getDocFromServer(ticketRef);
+        return snap.exists() && snap.data()?.raiserConfirmed === true;
       }
     );
   } catch (error) {
+    if (error instanceof ComplaintWriteTimeoutError) throw error;
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 
-  await addComplaintNote({
+  void addComplaintNote({
     messId: params.messId,
     complaintId: params.ticket.id,
     text: 'সমাধান পেয়েছি — অভিযোগকারী নিশ্চিত করেছেন।',
@@ -794,16 +888,22 @@ export async function addComplaintNote(params: {
     collection(db, 'messes', params.messId, 'complaints', params.complaintId, 'notes')
   );
   try {
-    await setDoc(ref, {
-      messId: params.messId,
-      complaintId: params.complaintId,
-      text: cleanText,
-      kind: params.kind,
-      authorUid: params.authorUid,
-      authorName: params.authorName.trim().slice(0, 100) || 'সদস্য',
-      authorRole: params.authorRole,
-      createdAt: serverTimestamp(),
-    });
+    await runComplaintWriteWithRecovery(
+      setDoc(ref, {
+        messId: params.messId,
+        complaintId: params.complaintId,
+        text: cleanText,
+        kind: params.kind,
+        authorUid: params.authorUid,
+        authorName: params.authorName.trim().slice(0, 100) || 'সদস্য',
+        authorRole: params.authorRole,
+        createdAt: serverTimestamp(),
+      }),
+      async () => {
+        const snap = await getDocFromServer(ref);
+        return snap.exists();
+      }
+    );
   } catch (error) {
     console.warn('Complaint note write skipped/failed:', error);
   }

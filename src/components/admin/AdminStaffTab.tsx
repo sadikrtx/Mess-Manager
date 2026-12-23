@@ -4,8 +4,10 @@ import {
   ArrowRightLeft,
   Check,
   Copy,
+  Download,
   FileClock,
   KeyRound,
+  Laptop,
   Loader2,
   Lock,
   Plus,
@@ -13,7 +15,16 @@ import {
   ShieldCheck,
   Trash2,
   UserCheck,
+  Users,
 } from 'lucide-react';
+import { AdminAccountModal } from './AdminAccountModal';
+import { AdminPageHeader } from './AdminPageHeader';
+import { DangerConfirmModal } from './DangerConfirmModal';
+import {
+  AdminSessionsAndLoginPanel,
+  AdminTwoFactorSettingsPanel,
+  PermissionMatrixPanel,
+} from './AdminSecurityPanels';
 import { useAdminAuth } from '../../contexts/AdminAuthContext';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useToast } from '../../contexts/ToastContext';
@@ -24,9 +35,14 @@ import {
   type PlatformStaffRole,
 } from '../../lib/adminConfig';
 import {
-  PLATFORM_AUDIT_ACTION_LABELS,
+  getPlatformAuditActionLabel,
   type PlatformAuditTargetType,
 } from '../../lib/adminEngine';
+import {
+  assertCanModifyStaffRole,
+  assertCanRemoveOrSuspendStaff,
+} from '../../lib/adminSecurityEngine';
+import { changePlatformStaffRole } from '../../lib/adminSecurityService';
 import {
   addPlatformStaff,
   cancelSuperAdminTransfer,
@@ -41,11 +57,14 @@ import {
   type SuperAdminConfigState,
 } from '../../lib/adminService';
 import { getSafeUiErrorMessage, mapAdminAuthError } from '../../lib/authErrors';
-import { AdminAccountModal } from './AdminAccountModal';
+import { buildAuditCsv } from '../../lib/systemHealthEngine';
 
 interface AdminStaffTabProps {
+  actorUid?: string | null;
   actorEmail: string;
 }
+
+type StaffSubTab = 'staff' | 'matrix' | '2fa' | 'sessions' | 'audit';
 
 function formatMsDateTime(ms: number | null): string {
   if (!ms) return '—';
@@ -64,7 +83,10 @@ function formatMsDateTime(ms: number | null): string {
   }
 }
 
-export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({ actorEmail }) => {
+export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({
+  actorUid,
+  actorEmail,
+}) => {
   const {
     hasGoogleProvider,
     hasPasswordProvider,
@@ -75,12 +97,14 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({ actorEmail }) => {
   const bn = lang !== 'en';
   const { showToast } = useToast();
 
+  const [subTab, setSubTab] = useState<StaffSubTab>('staff');
   const [accountModalOpen, setAccountModalOpen] = useState(false);
 
   // Super Admin config & verified transfer state
   const [supConfig, setSupConfig] = useState<SuperAdminConfigState | null>(null);
   const [transferTargetEmail, setTransferTargetEmail] = useState('');
   const [transferPassword, setTransferPassword] = useState('');
+  const [transferPassUnlocked, setTransferPassUnlocked] = useState(false);
   const [transferBusy, setTransferBusy] = useState(false);
   const [transferError, setTransferError] = useState<string | null>(null);
   const [issuedCodeInfo, setIssuedCodeInfo] = useState<{
@@ -100,11 +124,16 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({ actorEmail }) => {
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
 
-  // Toggle / Remove state
-  const [togglingEmail, setTogglingEmail] = useState<string | null>(null);
+  // Governed staff mutations (confirm + reason -> audit)
+  const [pendingRoleChange, setPendingRoleChange] = useState<{
+    member: PlatformStaffMember;
+    nextRole: PlatformStaffRole;
+  } | null>(null);
+  const [pendingToggleMember, setPendingToggleMember] =
+    useState<PlatformStaffMember | null>(null);
   const [removingStaff, setRemovingStaff] =
     useState<PlatformStaffMember | null>(null);
-  const [removing, setRemoving] = useState(false);
+  const [mutationBusy, setMutationBusy] = useState(false);
 
   // Audit logs (lazy-loaded with limit increment)
   const [auditLogs, setAuditLogs] = useState<PlatformAuditItem[]>([]);
@@ -127,7 +156,9 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({ actorEmail }) => {
       setStaff(list);
     } catch (err) {
       console.error('Failed to load staff:', err);
-      setStaffError('স্টাফ তালিকা লোড করা যায়নি।');
+      setStaffError(
+        bn ? 'স্টাফ তালিকা লোড করা যায়নি।' : 'Failed to load staff list.'
+      );
     } finally {
       setStaffLoading(false);
     }
@@ -151,7 +182,9 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({ actorEmail }) => {
     void loadAudit(50);
   }, []);
 
-  const activeSuperAdminEmail = supConfig?.activeEmail || normalizeAdminEmail(actorEmail);
+  const activeSuperAdminEmail =
+    supConfig?.activeEmail || normalizeAdminEmail(actorEmail);
+  const activeSuperAdminCount = 1; // Exactly one active owner Super Admin email per platform config
 
   const handleInitiateTransfer = async (verifyMethod: 'google' | 'password') => {
     if (transferBusy) return;
@@ -175,7 +208,9 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({ actorEmail }) => {
     }
     if (verifyMethod === 'password' && !transferPassword) {
       setTransferError(
-        bn ? 'যাচাইয়ের জন্য বর্তমান পাসওয়ার্ড লিখুন।' : 'Enter your current password to verify.'
+        bn
+          ? 'যাচাইয়ের জন্য বর্তমান পাসওয়ার্ড লিখুন।'
+          : 'Enter your current password to verify.'
       );
       return;
     }
@@ -200,11 +235,19 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({ actorEmail }) => {
       });
       setTransferTargetEmail('');
       setTransferPassword('');
-      showToast(bn ? 'ভেরিফিকেশন কোড তৈরি হয়েছে ✓' : 'Verification code generated ✓');
+      setTransferPassUnlocked(false);
+      showToast(
+        bn ? 'ভেরিফিকেশন কোড তৈরি হয়েছে ✓' : 'Verification code generated ✓'
+      );
       await Promise.all([loadSupConfig(), loadAudit(auditLimit)]);
     } catch (err) {
-      const mapped = mapAdminAuthError(err, verifyMethod === 'google' ? 'google' : 'password', lang);
-      const rawMsg = err instanceof Error && !('code' in err) ? err.message : '';
+      const mapped = mapAdminAuthError(
+        err,
+        verifyMethod === 'google' ? 'google' : 'password',
+        lang
+      );
+      const rawMsg =
+        err instanceof Error && !('code' in err) ? err.message : '';
       setTransferError(rawMsg || mapped.message);
     } finally {
       setTransferBusy(false);
@@ -218,10 +261,18 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({ actorEmail }) => {
     try {
       await cancelSuperAdminTransfer(activeSuperAdminEmail);
       setIssuedCodeInfo(null);
-      showToast(bn ? 'হস্তান্তর অনুরোধ বাতিল করা হয়েছে।' : 'Transfer request cancelled.');
+      showToast(
+        bn ? 'হস্তান্তর অনুরোধ বাতিল করা হয়েছে।' : 'Transfer request cancelled.'
+      );
       await Promise.all([loadSupConfig(), loadAudit(auditLimit)]);
     } catch (err) {
-      setTransferError(getSafeUiErrorMessage(err, 'হস্তান্তর বাতিল করা যায়নি।', lang));
+      setTransferError(
+        getSafeUiErrorMessage(
+          err,
+          bn ? 'হস্তান্তর বাতিল করা যায়নি।' : 'Could not cancel transfer.',
+          lang
+        )
+      );
     } finally {
       setTransferBusy(false);
     }
@@ -249,60 +300,163 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({ actorEmail }) => {
         role: newRole,
         actorEmail,
       });
-      showToast('নতুন স্টাফ যোগ করা হয়েছে ✓');
+      showToast(bn ? 'নতুন স্টাফ যোগ করা হয়েছে ✓' : 'Staff member added ✓');
       setNewEmail('');
       setNewRole('support');
       await Promise.all([loadStaff(), loadAudit(auditLimit)]);
     } catch (err) {
-      setAddError(getSafeUiErrorMessage(err, 'স্টাফ যোগ করা যায়নি।'));
+      setAddError(
+        getSafeUiErrorMessage(
+          err,
+          bn ? 'স্টাফ যোগ করা যায়নি।' : 'Could not add staff member.',
+          lang
+        )
+      );
     } finally {
       setAdding(false);
     }
   };
 
-  const handleToggleActive = async (member: PlatformStaffMember) => {
-    if (togglingEmail) return;
-    setTogglingEmail(member.email);
+  const requestRoleChange = (
+    member: PlatformStaffMember,
+    nextRole: PlatformStaffRole
+  ) => {
+    if (nextRole === member.role) return;
+    const guard = assertCanModifyStaffRole({
+      actorEmail,
+      targetEmail: member.email,
+      targetCurrentRole: member.role,
+      nextRole,
+      activeSuperAdminCount,
+      lang,
+    });
+    if (!guard.allowed) {
+      showToast(guard.message || (bn ? 'অনুমতি নেই' : 'Not allowed'), 'error');
+      return;
+    }
+    setPendingRoleChange({ member, nextRole });
+  };
+
+  const handleConfirmRoleChange = async (reason: string) => {
+    if (!pendingRoleChange || mutationBusy) return;
+    setMutationBusy(true);
     try {
-      await togglePlatformStaffActive({
-        email: member.email,
-        active: !member.active,
+      await changePlatformStaffRole({
+        email: pendingRoleChange.member.email,
+        newRole: pendingRoleChange.nextRole,
         actorEmail,
+        reason,
       });
       showToast(
-        member.active
-          ? 'স্টাফ অ্যাক্সেস সাথে সাথে নিষ্ক্রিয় করা হয়েছে।'
-          : 'স্টাফ পুনরায় সক্রিয় করা হয়েছে।'
+        bn
+          ? 'স্টাফের রোল পরিবর্তন করা হয়েছে ✓'
+          : 'Staff role updated ✓',
+        'success'
       );
+      setPendingRoleChange(null);
       await Promise.all([loadStaff(), loadAudit(auditLimit)]);
     } catch (err) {
       showToast(
-        getSafeUiErrorMessage(err, 'স্ট্যাটাস পরিবর্তন করা যায়নি।'),
+        getSafeUiErrorMessage(
+          err,
+          bn ? 'রোল পরিবর্তন করা যায়নি।' : 'Could not change role.',
+          lang
+        ),
         'error'
       );
     } finally {
-      setTogglingEmail(null);
+      setMutationBusy(false);
     }
   };
 
-  const handleConfirmRemove = async () => {
-    if (!removingStaff || removing) return;
-    setRemoving(true);
+  const requestToggleActive = (member: PlatformStaffMember) => {
+    const guard = assertCanRemoveOrSuspendStaff({
+      actorEmail,
+      targetEmail: member.email,
+      targetCurrentRole: member.role,
+      activeSuperAdminCount,
+      lang,
+    });
+    if (!guard.allowed) {
+      showToast(guard.message || (bn ? 'অনুমতি নেই' : 'Not allowed'), 'error');
+      return;
+    }
+    setPendingToggleMember(member);
+  };
+
+  const handleConfirmToggleActive = async (reason: string) => {
+    if (!pendingToggleMember || mutationBusy) return;
+    setMutationBusy(true);
+    try {
+      await togglePlatformStaffActive({
+        email: pendingToggleMember.email,
+        active: !pendingToggleMember.active,
+        actorEmail,
+        reason,
+      });
+      showToast(
+        pendingToggleMember.active
+          ? bn
+            ? 'স্টাফ অ্যাক্সেস সাথে সাথে নিষ্ক্রিয় করা হয়েছে।'
+            : 'Staff access suspended immediately.'
+          : bn
+            ? 'স্টাফ পুনরায় সক্রিয় করা হয়েছে।'
+            : 'Staff member re-enabled.'
+      );
+      setPendingToggleMember(null);
+      await Promise.all([loadStaff(), loadAudit(auditLimit)]);
+    } catch (err) {
+      showToast(
+        getSafeUiErrorMessage(
+          err,
+          bn ? 'স্ট্যাটাস পরিবর্তন করা যায়নি।' : 'Could not toggle staff status.',
+          lang
+        ),
+        'error'
+      );
+    } finally {
+      setMutationBusy(false);
+    }
+  };
+
+  const requestRemoveStaff = (member: PlatformStaffMember) => {
+    const guard = assertCanRemoveOrSuspendStaff({
+      actorEmail,
+      targetEmail: member.email,
+      targetCurrentRole: member.role,
+      activeSuperAdminCount,
+      lang,
+    });
+    if (!guard.allowed) {
+      showToast(guard.message || (bn ? 'অনুমতি নেই' : 'Not allowed'), 'error');
+      return;
+    }
+    setRemovingStaff(member);
+  };
+
+  const handleConfirmRemove = async (reason: string) => {
+    if (!removingStaff || mutationBusy) return;
+    setMutationBusy(true);
     try {
       await removePlatformStaff({
         email: removingStaff.email,
         actorEmail,
+        reason,
       });
-      showToast('স্টাফ সরানো হয়েছে।');
+      showToast(bn ? 'স্টাফ সরানো হয়েছে।' : 'Staff member removed.');
       setRemovingStaff(null);
       await Promise.all([loadStaff(), loadAudit(auditLimit)]);
     } catch (err) {
       showToast(
-        getSafeUiErrorMessage(err, 'স্টাফ সরানো যায়নি।'),
+        getSafeUiErrorMessage(
+          err,
+          bn ? 'স্টাফ সরানো যায়নি।' : 'Could not remove staff member.',
+          lang
+        ),
         'error'
       );
     } finally {
-      setRemoving(false);
+      setMutationBusy(false);
     }
   };
 
@@ -311,560 +465,689 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({ actorEmail }) => {
     return auditLogs.filter((item) => item.targetType === auditFilter);
   }, [auditLogs, auditFilter]);
 
+  const handleExportAuditCsv = () => {
+    const csv = buildAuditCsv(filteredAudit);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `admin-audit-log-${Date.now()}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const subTabs: Array<{
+    id: StaffSubTab;
+    labelBn: string;
+    labelEn: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    { id: 'staff', labelBn: 'স্টাফ ও রোল', labelEn: 'Staff & Roles', icon: Users },
+    { id: 'matrix', labelBn: 'অনুমতি ম্যাট্রিক্স', labelEn: 'Permissions', icon: Lock },
+    { id: '2fa', labelBn: '2FA ও নীতি', labelEn: '2FA & Policy', icon: KeyRound },
+    { id: 'sessions', labelBn: 'সেশন ও লগইন', labelEn: 'Sessions', icon: Laptop },
+    { id: 'audit', labelBn: 'অডিট লগ', labelEn: 'Audit Log', icon: FileClock },
+  ];
+
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-[#14201A]">
-            {bn ? 'স্টাফ ও নিরাপত্তা' : 'Staff & Audit Log'}
-          </h1>
-          <p className="text-xs sm:text-sm text-[#5B6B62] mt-0.5">
-            {bn
-              ? 'শুধুমাত্র সুপার অ্যাডমিনের জন্য · স্কোপড স্টাফ রোল ও প্ল্যাটফর্ম নিরাপত্তা লগ'
-              : 'Super Admin only · Scoped staff roles and platform audit log'}
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            void loadSupConfig();
-            void loadStaff();
-            void loadAudit(auditLimit);
-          }}
-          className="min-h-[40px] px-3.5 rounded-xl bg-white hover:bg-[#EAF4EE] border border-[#E3E9E4] text-sm font-semibold text-[#14201A] inline-flex items-center gap-1.5 cursor-pointer"
-        >
-          <RefreshCw className="w-4 h-4 text-[#0B5D3B]" />
-          <span>{bn ? 'রিফ্রেশ' : 'Refresh'}</span>
-        </button>
-      </div>
-
-      {/* Super Admin Security + Password / Provider Linking + Transfer */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <section className="lg:col-span-5 rounded-2xl bg-[#063D27] text-white p-5 space-y-4 shadow-soft">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Lock className="w-4 h-4 text-[#FDBA74]" />
-              <h2 className="text-base font-bold">
-                {bn ? 'সুপার অ্যাডমিন ও সাইন-ইন নিরাপত্তা' : 'Super Admin & Sign-In'}
-              </h2>
-            </div>
-            <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-[#FDBA74]">
-              Super Admin
-            </span>
-          </div>
-
-          <div className="rounded-xl bg-white/10 border border-white/15 p-3 space-y-1">
-            <div className="text-[11px] text-white/75 font-medium">
-              {bn ? 'সক্রিয় সুপার অ্যাডমিন Gmail' : 'Active Super Admin Gmail'}
-            </div>
-            <div className="text-sm font-bold break-all">{activeSuperAdminEmail}</div>
-            {supConfig?.previousEmail && (
-              <div className="text-[11px] text-white/70">
-                {bn ? 'পূর্বের অ্যাডমিন: ' : 'Previous: '}
-                {supConfig.previousEmail}
-              </div>
-            )}
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            <span className="rounded-xl bg-white/10 border border-white/15 px-2.5 py-1 text-xs font-semibold">
-              Google: {hasGoogleProvider ? (bn ? 'যুক্ত ✓' : 'Linked ✓') : (bn ? 'যুক্ত নয়' : 'Not linked')}
-            </span>
-            <span className="rounded-xl bg-white/10 border border-white/15 px-2.5 py-1 text-xs font-semibold">
-              {bn ? 'পাসওয়ার্ড: ' : 'Password: '}
-              {hasPasswordProvider ? (bn ? 'সেট আছে ✓' : 'Set ✓') : (bn ? 'সেট নেই' : 'Not set')}
-            </span>
-          </div>
-
+    <div className="space-y-5">
+      <AdminPageHeader
+        title={bn ? 'স্টাফ, রোল ও নিরাপত্তা' : 'Staff, Roles & 2FA'}
+        subtitle={
+          bn
+            ? 'শুধুমাত্র সুপার অ্যাডমিনের জন্য · অনুমতি ম্যাট্রিক্স, 2FA, সেশন নিয়ন্ত্রণ ও অডিট লগ'
+            : 'Super Admin only · Permission matrix, 2FA, session control & audit log'
+        }
+        actions={
           <button
             type="button"
-            onClick={() => setAccountModalOpen(true)}
-            className="w-full min-h-[42px] px-4 rounded-xl bg-white text-[#063D27] hover:bg-[#EAF4EE] text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            disabled={staffLoading || auditLoading}
+            onClick={() => {
+              void loadSupConfig();
+              void loadStaff();
+              void loadAudit(auditLimit);
+            }}
+            className="min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#13201A] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24] border border-[#E3E9E4] dark:border-[#24372E] text-sm font-semibold text-[#14201A] dark:text-[#ECF3EE] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
           >
-            <KeyRound className="w-4 h-4" />
-            <span>
-              {bn
-                ? hasPasswordProvider && hasGoogleProvider
-                  ? 'পাসওয়ার্ড বদলান ও লিংক দেখুন'
-                  : 'পাসওয়ার্ড সেট / Google লিংক করুন'
-                : 'Manage password & Google link'}
-            </span>
+            <RefreshCw
+              className={`w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0 ${staffLoading || auditLoading ? 'animate-spin' : ''}`}
+            />
+            <span>{bn ? 'রিফ্রেশ' : 'Refresh'}</span>
           </button>
-        </section>
+        }
+      />
 
-        {/* Verified Super Admin Transfer Card */}
-        <section className="lg:col-span-7 rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 space-y-4">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h2 className="text-base font-bold text-[#14201A] flex items-center gap-2">
-                <ArrowRightLeft className="w-4 h-4 text-[#0B5D3B]" />
-                <span>
-                  {bn ? 'অন্য Gmail-এ সুপার অ্যাডমিন হস্তান্তর' : 'Transfer Super Admin to Another Gmail'}
-                </span>
-              </h2>
-              <p className="text-xs text-[#5B6B62] mt-1 leading-relaxed">
-                {bn
-                  ? 'যাচাইকৃত কোডের মাধ্যমে নতুন Gmail-এ মালিকানা হস্তান্তর হবে। কোনো মেস, সদস্য বা UID ডেটা বদলাবে না।'
-                  : 'Transfers Super Admin to a verified Gmail using a one-time code. All mess, member, and UID data stay unchanged.'}
-              </p>
-            </div>
-          </div>
+      {/* Sticky Scrollable Sub-Tab Chips */}
+      <div className="sticky top-[calc(3.5rem+var(--env-bar-height))] lg:top-[var(--env-bar-height)] z-20 -mx-4 px-4 lg:mx-0 lg:px-0 py-2 bg-[#F7F8F5]/95 dark:bg-[#0D1612]/95 backdrop-blur-sm">
+        <div className="flex gap-2 overflow-x-auto pb-0.5 no-scrollbar">
+          {subTabs.map(({ id, labelBn, labelEn, icon: Icon }) => {
+            const active = subTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setSubTab(id)}
+                className={`min-h-[40px] px-3.5 rounded-xl border text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-[#063D27] border-[#063D27] text-white shadow-sm'
+                    : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E] text-[#14201A] dark:text-[#ECF3EE] hover:border-[#0B5D3B]'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span>{bn ? labelBn : labelEn}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
-          {transferError && (
-            <div
-              role="alert"
-              className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/25 p-3 text-xs font-semibold text-[#DC2626] flex items-start gap-2"
-            >
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{transferError}</span>
-            </div>
-          )}
-
-          {issuedCodeInfo && (
-            <div className="rounded-xl bg-[#EAF4EE] border border-[#0B5D3B]/30 p-4 space-y-2.5">
-              <div className="text-xs font-bold text-[#063D27]">
-                {bn
-                  ? `${issuedCodeInfo.targetEmail}-এর জন্য ভেরিফিকেশন কোড তৈরি হয়েছে (মেয়াদ ২৪ ঘণ্টা):`
-                  : `Verification code generated for ${issuedCodeInfo.targetEmail} (valid 24h):`}
-              </div>
-              <div className="flex items-center gap-2">
-                <div className="px-4 py-2 rounded-xl bg-white border border-[#0B5D3B]/25 text-xl font-extrabold tracking-[0.25em] text-[#063D27] tabular-nums select-all">
-                  {issuedCodeInfo.code}
+      {/* TAB 1: STAFF & ROLES + SUPER ADMIN TRANSFER */}
+      {subTab === 'staff' && (
+        <div className="space-y-5">
+          {/* Super Admin Security + Verified Transfer Cards */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+            <section className="lg:col-span-5 rounded-2xl bg-[#063D27] text-white p-5 flex flex-col justify-between gap-4 shadow-soft">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Lock className="w-4 h-4 text-[#FDBA74] shrink-0" />
+                    <h2 className="text-base font-bold truncate">
+                      {bn ? 'সুপার অ্যাডমিন ও সাইন-ইন' : 'Super Admin & Sign-In'}
+                    </h2>
+                  </div>
+                  <span className="rounded-md bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-[#FDBA74] shrink-0">
+                    Super Admin
+                  </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void handleCopyTransferCode()}
-                  className="min-h-[42px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  {copiedCode ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                  <span>{copiedCode ? (bn ? 'কপি হয়েছে' : 'Copied') : (bn ? 'কোড কপি' : 'Copy code')}</span>
-                </button>
-              </div>
-              <p className="text-xs text-[#14201A]/80 leading-relaxed">
-                {bn
-                  ? `নতুন মালিককে ${issuedCodeInfo.targetEmail} দিয়ে /admin/login-এ লগইন করে এই ৬ অঙ্কের কোডটি দিতে বলুন। গ্রহণ করার সাথে সাথে সুপার অ্যাডমিন নতুন Gmail-এ চলে যাবে।`
-                  : `Ask the new owner to sign into /admin/login as ${issuedCodeInfo.targetEmail} and enter this 6-digit code to accept.`}
-              </p>
-            </div>
-          )}
 
-          {supConfig?.pendingTargetEmail &&
-          supConfig.pendingExpiresAtMs &&
-          supConfig.pendingExpiresAtMs > Date.now() ? (
-            <div className="rounded-xl bg-[#FFFBEB] border border-[#D97706]/30 p-4 space-y-3">
-              <div className="text-xs sm:text-sm font-bold text-[#92400E]">
-                {bn ? 'অপেক্ষমাণ হস্তান্তর অনুরোধ' : 'Pending Super Admin transfer'}
-              </div>
-              <div className="text-xs text-[#78350F] space-y-1">
-                <div>
-                  {bn ? 'নতুন Gmail: ' : 'Target Gmail: '}
-                  <strong className="break-all">{supConfig.pendingTargetEmail}</strong>
+                <div className="rounded-xl bg-white/10 border border-white/15 p-3.5 space-y-1">
+                  <div className="text-[11px] text-white/75 font-medium">
+                    {bn ? 'সক্রিয় সুপার অ্যাডমিন Gmail' : 'Active Super Admin Gmail'}
+                  </div>
+                  <div className="text-sm font-bold break-all">
+                    {activeSuperAdminEmail}
+                  </div>
+                  {supConfig?.previousEmail && (
+                    <div className="text-[11px] text-white/75">
+                      {bn ? 'পূর্বের অ্যাডমিন: ' : 'Previous: '}
+                      {supConfig.previousEmail}
+                    </div>
+                  )}
                 </div>
-                <div>
-                  {bn ? 'মেয়াদ শেষ: ' : 'Expires: '}
-                  {formatMsDateTime(supConfig.pendingExpiresAtMs)}
+
+                <div className="flex flex-wrap gap-2">
+                  <span className="rounded-xl bg-white/10 border border-white/15 px-3 py-1.5 text-xs font-semibold">
+                    Google: {hasGoogleProvider ? (bn ? 'যুক্ত ✓' : 'Linked ✓') : (bn ? 'যুক্ত নয়' : 'Not linked')}
+                  </span>
+                  <span className="rounded-xl bg-white/10 border border-white/15 px-3 py-1.5 text-xs font-semibold">
+                    {bn ? 'পাসওয়ার্ড: ' : 'Password: '}
+                    {hasPasswordProvider ? (bn ? 'সেট আছে ✓' : 'Set ✓') : (bn ? 'সেট নেই' : 'Not set')}
+                  </span>
                 </div>
               </div>
+
               <button
                 type="button"
-                disabled={transferBusy}
-                onClick={() => void handleCancelTransfer()}
-                className="min-h-[40px] px-4 rounded-xl border border-[#DC2626]/30 bg-white hover:bg-[#FEF2F2] text-[#DC2626] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                onClick={() => setAccountModalOpen(true)}
+                className="w-full min-h-[44px] px-4 rounded-xl bg-white text-[#063D27] hover:bg-[#EAF4EE] text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
               >
-                {transferBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>{bn ? 'অপেক্ষমাণ হস্তান্তর বাতিল করুন' : 'Cancel pending transfer'}</span>
+                <KeyRound className="w-4 h-4 shrink-0" />
+                <span>
+                  {bn ? 'পাসওয়ার্ড ও Google লিংক' : 'Manage Password & Google'}
+                </span>
               </button>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              <div>
-                <label
-                  htmlFor="super-transfer-email"
-                  className="block text-xs font-semibold text-[#14201A] mb-1"
-                >
-                  {bn ? 'নতুন সুপার অ্যাডমিন Gmail' : 'New Super Admin Gmail'}
-                </label>
-                <input
-                  id="super-transfer-email"
-                  type="email"
-                  value={transferTargetEmail}
-                  onChange={(e) => setTransferTargetEmail(e.target.value)}
-                  disabled={transferBusy}
-                  placeholder="newowner@gmail.com"
-                  className="w-full min-h-[42px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-sm focus:outline-none focus:border-[#0B5D3B]"
-                />
+            </section>
+
+            {/* Verified Super Admin Transfer Card */}
+            <section className="lg:col-span-7 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 flex flex-col justify-between gap-4">
+              <div className="space-y-4">
+                <div>
+                  <h2 className="text-base font-bold text-[#14201A] dark:text-[#ECF3EE] flex items-center gap-2">
+                    <ArrowRightLeft className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0" />
+                    <span>
+                      {bn
+                        ? 'অন্য Gmail-এ সুপার অ্যাডমিন হস্তান্তর'
+                        : 'Transfer Super Admin to Another Gmail'}
+                    </span>
+                  </h2>
+                  <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0] mt-1 leading-relaxed">
+                    {bn
+                      ? 'শেষ সুপার অ্যাডমিনকে কখনো সরানো বা ডিমোট করা যাবে না — কেবল যাচাইকৃত কোডে অন্য Gmail-এ হস্তান্তর সম্ভব।'
+                      : 'The last Super Admin cannot be removed or demoted — ownership can only move via verified code.'}
+                  </p>
+                </div>
+
+                {transferError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl bg-[#FEF2F2] dark:bg-[#3A1616] border border-[#DC2626]/25 p-3 text-xs font-semibold text-[#DC2626] dark:text-[#FCA5A5] flex items-start gap-2"
+                  >
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{transferError}</span>
+                  </div>
+                )}
+
+                {issuedCodeInfo && (
+                  <div className="rounded-xl bg-[#EAF4EE] dark:bg-[#1B2C24] border border-[#0B5D3B]/30 p-4 space-y-2.5">
+                    <div className="text-xs font-bold text-[#063D27] dark:text-[#A7F3D0]">
+                      {bn
+                        ? `${issuedCodeInfo.targetEmail}-এর জন্য ভেরিফিকেশন কোড তৈরি হয়েছে (মেয়াদ ২৪ ঘণ্টা):`
+                        : `Verification code generated for ${issuedCodeInfo.targetEmail} (valid 24h):`}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="px-4 py-2 rounded-xl bg-white dark:bg-[#0D1612] border border-[#0B5D3B]/25 text-xl font-extrabold tracking-[0.25em] text-[#063D27] dark:text-[#ECF3EE] tabular-nums select-all">
+                        {issuedCodeInfo.code}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyTransferCode()}
+                        className="min-h-[42px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                      >
+                        {copiedCode ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                        <span>{copiedCode ? (bn ? 'কপি হয়েছে' : 'Copied') : (bn ? 'কোড কপি' : 'Copy code')}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {supConfig?.pendingTargetEmail &&
+                supConfig.pendingExpiresAtMs &&
+                supConfig.pendingExpiresAtMs > Date.now() ? (
+                  <div className="rounded-xl bg-[#FFFBEB] dark:bg-[#2A200E] border border-[#D97706]/30 p-4 space-y-3">
+                    <div className="text-xs sm:text-sm font-bold text-[#92400E] dark:text-[#FCD34D]">
+                      {bn ? 'অপেক্ষমাণ হস্তান্তর অনুরোধ' : 'Pending Super Admin transfer'}
+                    </div>
+                    <div className="text-xs text-[#78350F] dark:text-[#FDE68A] space-y-1">
+                      <div>
+                        {bn ? 'নতুন Gmail: ' : 'Target Gmail: '}
+                        <strong className="break-all">{supConfig.pendingTargetEmail}</strong>
+                      </div>
+                      <div className="tabular-nums">
+                        {bn ? 'মেয়াদ শেষ: ' : 'Expires: '}
+                        {formatMsDateTime(supConfig.pendingExpiresAtMs)}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={transferBusy}
+                      onClick={() => void handleCancelTransfer()}
+                      className="min-h-[42px] px-4 rounded-xl border border-[#DC2626]/30 bg-white dark:bg-[#13201A] hover:bg-[#FEF2F2] text-[#DC2626] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                    >
+                      {transferBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>{bn ? 'অপেক্ষমাণ হস্তান্তর বাতিল করুন' : 'Cancel pending transfer'}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div>
+                      <label htmlFor="super-transfer-email" className="block text-xs font-semibold text-[#14201A] dark:text-[#ECF3EE] mb-1">
+                        {bn ? 'নতুন সুপার অ্যাডমিন Gmail' : 'New Super Admin Gmail'}
+                      </label>
+                      <input
+                        id="super-transfer-email"
+                        type="email"
+                        autoComplete="off"
+                        data-lpignore="true"
+                        value={transferTargetEmail}
+                        onChange={(e) => setTransferTargetEmail(e.target.value)}
+                        disabled={transferBusy}
+                        placeholder="newowner@gmail.com"
+                        className="w-full min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-sm focus:outline-none focus:border-[#0B5D3B]"
+                      />
+                    </div>
+                    {hasPasswordProvider && (
+                      <div>
+                        <label htmlFor="super-transfer-pass" className="block text-xs font-semibold text-[#14201A] dark:text-[#ECF3EE] mb-1">
+                          {bn ? 'বর্তমান পাসওয়ার্ড (নিজে টাইপ করুন)' : 'Current password (type manually)'}
+                        </label>
+                        <input
+                          id="super-transfer-pass"
+                          type="password"
+                          autoComplete="new-password"
+                          data-lpignore="true"
+                          data-1p-ignore="true"
+                          readOnly={!transferPassUnlocked}
+                          onFocus={() => setTransferPassUnlocked(true)}
+                          onPointerDown={() => setTransferPassUnlocked(true)}
+                          value={transferPassword}
+                          onChange={(e) => setTransferPassword(e.target.value)}
+                          disabled={transferBusy}
+                          placeholder="••••••••"
+                          className="w-full min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-sm focus:outline-none focus:border-[#0B5D3B]"
+                        />
+                      </div>
+                    )}
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {hasGoogleProvider && (
+                        <button
+                          type="button"
+                          disabled={transferBusy}
+                          onClick={() => void handleInitiateTransfer('google')}
+                          className="min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                        >
+                          {transferBusy && <Loader2 className="w-4 h-4 animate-spin" />}
+                          <span>{bn ? 'Google যাচাই করে কোড তৈরি' : 'Verify Google & Create Code'}</span>
+                        </button>
+                      )}
+                      {hasPasswordProvider && (
+                        <button
+                          type="button"
+                          disabled={transferBusy}
+                          onClick={() => void handleInitiateTransfer('password')}
+                          className="min-h-[44px] px-4 rounded-xl border border-[#0B5D3B] dark:border-[#6EE7B7] text-[#0B5D3B] dark:text-[#6EE7B7] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24] text-xs sm:text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                        >
+                          {transferBusy && <Loader2 className="w-4 h-4 animate-spin" />}
+                          <span>{bn ? 'পাসওয়ার্ড যাচাই করে কোড তৈরি' : 'Verify Password & Create Code'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </section>
+          </div>
+
+          {/* Add Staff + Staff List */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+            <section className="lg:col-span-5 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-4">
+              <div className="flex items-center gap-2">
+                <UserCheck className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+                <h2 className="text-base font-bold text-[#14201A] dark:text-[#ECF3EE]">
+                  {bn ? 'নতুন স্টাফ যোগ করুন' : 'Add Staff Member'}
+                </h2>
               </div>
 
-              {hasPasswordProvider && (
+              <form onSubmit={handleAddStaff} noValidate className="space-y-3.5">
+                {addError && (
+                  <div role="alert" className="rounded-xl bg-[#FEF2F2] dark:bg-[#3A1616] border border-[#DC2626]/25 p-3 text-xs font-semibold text-[#DC2626] flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{addError}</span>
+                  </div>
+                )}
+
                 <div>
-                  <label
-                    htmlFor="super-transfer-pass"
-                    className="block text-xs font-semibold text-[#14201A] mb-1"
-                  >
-                    {bn
-                      ? 'বর্তমান পাসওয়ার্ড (পাসওয়ার্ড দিয়ে যাচাই করতে)'
-                      : 'Current password (to verify with password)'}
+                  <label htmlFor="staff-email-input" className="block text-sm font-semibold mb-1.5">
+                    {bn ? 'স্টাফের ইমেইল' : 'Staff Email'}
                   </label>
                   <input
-                    id="super-transfer-pass"
-                    type="password"
-                    autoComplete="current-password"
-                    value={transferPassword}
-                    onChange={(e) => setTransferPassword(e.target.value)}
-                    disabled={transferBusy}
-                    placeholder="••••••••"
-                    className="w-full min-h-[42px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-sm focus:outline-none focus:border-[#0B5D3B]"
+                    id="staff-email-input"
+                    type="email"
+                    required
+                    value={newEmail}
+                    onChange={(e) => setNewEmail(e.target.value)}
+                    disabled={adding}
+                    placeholder="staff@example.com"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-sm focus:outline-none focus:border-[#0B5D3B]"
                   />
                 </div>
-              )}
 
-              <div className="flex flex-wrap gap-2">
-                {hasGoogleProvider && (
-                  <button
-                    type="button"
-                    disabled={transferBusy}
-                    onClick={() => void handleInitiateTransfer('google')}
-                    className="min-h-[42px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                <div>
+                  <label htmlFor="staff-role-select" className="block text-sm font-semibold mb-1.5">
+                    {bn ? 'ভূমিকা (রোল)' : 'Role'}
+                  </label>
+                  <select
+                    id="staff-role-select"
+                    value={newRole}
+                    onChange={(e) => setNewRole(e.target.value as PlatformStaffRole)}
+                    disabled={adding}
+                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-sm font-semibold focus:outline-none focus:border-[#0B5D3B]"
                   >
-                    {transferBusy && <Loader2 className="w-4 h-4 animate-spin" />}
-                    <span>
+                    <option value="support">
                       {bn
-                        ? 'Google যাচাই করে হস্তান্তর কোড তৈরি করুন'
-                        : 'Verify via Google & create transfer code'}
-                    </span>
-                  </button>
-                )}
-
-                {hasPasswordProvider && (
-                  <button
-                    type="button"
-                    disabled={transferBusy}
-                    onClick={() => void handleInitiateTransfer('password')}
-                    className="min-h-[42px] px-4 rounded-xl border border-[#0B5D3B] text-[#0B5D3B] hover:bg-[#EAF4EE] text-xs sm:text-sm font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
-                  >
-                    {transferBusy && <Loader2 className="w-4 h-4 animate-spin" />}
-                    <span>
+                        ? 'সাপোর্ট (Support) — শুধু দেখা যাবে (Read-only)'
+                        : 'Support — read-only view, no writes'}
+                    </option>
+                    <option value="moderator">
                       {bn
-                        ? 'পাসওয়ার্ড যাচাই করে কোড তৈরি করুন'
-                        : 'Verify via password & create code'}
-                    </span>
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-        </section>
-      </div>
-
-      {/* Staff Management: Add + List */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Add Staff Form */}
-        <section className="lg:col-span-4 rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 space-y-4">
-          <div className="flex items-center gap-2">
-            <UserCheck className="w-4 h-4 text-[#0B5D3B]" />
-            <h2 className="text-base font-bold text-[#14201A]">
-              নতুন স্টাফ যোগ করুন
-            </h2>
-          </div>
-
-          <form onSubmit={handleAddStaff} noValidate className="space-y-3.5">
-            {addError && (
-              <div
-                role="alert"
-                className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/25 p-3 text-xs font-semibold text-[#DC2626] flex items-start gap-2"
-              >
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{addError}</span>
-              </div>
-            )}
-
-            <div>
-              <label
-                htmlFor="staff-email-input"
-                className="block text-sm font-semibold text-[#14201A] mb-1.5"
-              >
-                স্টাফের ইমেইল
-              </label>
-              <input
-                id="staff-email-input"
-                type="email"
-                required
-                value={newEmail}
-                onChange={(e) => setNewEmail(e.target.value)}
-                disabled={adding}
-                placeholder="staff@example.com"
-                className="w-full min-h-[44px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-sm focus:outline-none focus:border-[#0B5D3B]"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="staff-role-select"
-                className="block text-sm font-semibold text-[#14201A] mb-1.5"
-              >
-                ভূমিকা (রোল)
-              </label>
-              <select
-                id="staff-role-select"
-                value={newRole}
-                onChange={(e) =>
-                  setNewRole(e.target.value as PlatformStaffRole)
-                }
-                disabled={adding}
-                className="w-full min-h-[44px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-sm font-semibold text-[#14201A] focus:outline-none focus:border-[#0B5D3B]"
-              >
-                <option value="support">
-                  {bn
-                    ? 'সাপোর্ট (Support) — শুধু ড্যাশবোর্ড, মেস, ইউজার ও সিস্টেম দেখবে'
-                    : 'Support — read-only overview, messes, users & system'}
-                </option>
-                <option value="manager">
-                  {bn
-                    ? 'মডারেটর (Moderator) — মডারেশন, নিষ্ক্রিয়, বদল, ঘোষণা ও আপডেট'
-                    : 'Moderator — moderation, disable/ban, transfer, broadcast & updates'}
-                </option>
-              </select>
-            </div>
-
-            <button
-              type="submit"
-              disabled={adding}
-              className="w-full min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
-            >
-              {adding ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Plus className="w-4 h-4" />
-              )}
-              <span>স্টাফ যোগ করুন</span>
-            </button>
-          </form>
-        </section>
-
-        {/* Staff List */}
-        <section className="lg:col-span-8 rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-bold text-[#14201A] flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-[#0B5D3B]" />
-              <span>অনুমোদিত স্টাফ ({staff.length})</span>
-            </h2>
-          </div>
-
-          {staffLoading ? (
-            <div className="py-8 flex items-center justify-center gap-2 text-sm text-[#5B6B62]">
-              <Loader2 className="w-5 h-5 animate-spin text-[#0B5D3B]" />
-              <span>লোড হচ্ছে...</span>
-            </div>
-          ) : staffError ? (
-            <div className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/25 p-4 text-sm text-[#DC2626]">
-              {staffError}
-            </div>
-          ) : staff.length === 0 ? (
-            <p className="text-sm text-[#5B6B62] py-4">
-              এখনো কোনো অতিরিক্ত স্টাফ যোগ করা হয়নি।
-            </p>
-          ) : (
-            <div className="divide-y divide-[#E3E9E4]">
-              {staff.map((m) => (
-                <div
-                  key={m.email}
-                  className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-bold text-[#14201A] break-all">
-                        {m.email}
-                      </span>
-                      <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-2.5 py-0.5 text-[11px] font-bold">
-                        {getAdminRoleLabel(m.role, lang)}
-                      </span>
-                      {!m.active && (
-                        <span className="rounded-full bg-[#FEF2F2] text-[#DC2626] px-2.5 py-0.5 text-[11px] font-bold">
-                          নিষ্ক্রিয়
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-xs text-[#5B6B62] tabular-nums">
-                      যোগ করেছেন: {m.addedBy} · {formatMsDateTime(m.addedAtMs)} ·
-                      শেষ লগইন: {formatMsDateTime(m.lastLoginAtMs)}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={m.active}
-                      disabled={togglingEmail === m.email}
-                      onClick={() => void handleToggleActive(m)}
-                      className={`min-h-[36px] px-3 rounded-xl text-xs font-bold border transition-colors cursor-pointer disabled:opacity-50 ${
-                        m.active
-                          ? 'bg-[#EAF4EE] border-[#0B5D3B]/30 text-[#0B5D3B]'
-                          : 'bg-[#F7F8F5] border-[#E3E9E4] text-[#5B6B62]'
-                      }`}
-                    >
-                      {m.active ? 'সক্রিয়' : 'নিষ্ক্রিয়'}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setRemovingStaff(m)}
-                      aria-label="স্টাফ সরান"
-                      title="স্টাফ সরান"
-                      className="w-9 h-9 rounded-xl hover:bg-[#FEF2F2] text-[#5B6B62] hover:text-[#DC2626] flex items-center justify-center transition-colors cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
+                        ? 'মডারেটর (Moderator) — রিপোর্ট, ফিড ও সিট মডারেশন'
+                        : 'Moderator — reports, feed & seat moderation only'}
+                    </option>
+                    <option value="admin">
+                      {bn
+                        ? 'অ্যাডমিন (Admin) — ইউজার/মেস/কনটেন্ট (রোল/সেটিংস নয়)'
+                        : 'Admin — users, messes & content (no role/settings)'}
+                    </option>
+                  </select>
                 </div>
-              ))}
-            </div>
-          )}
-        </section>
-      </div>
 
-      {/* Platform Audit Log Viewer (Read-only, append-only) */}
-      <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <FileClock className="w-4 h-4 text-[#0B5D3B]" />
-            <h2 className="text-base font-bold text-[#14201A]">
-              প্ল্যাটফর্ম নিরাপত্তা ও অডিট লগ
-            </h2>
-          </div>
-
-          <select
-            aria-label="অডিট লগ ফিল্টার"
-            value={auditFilter}
-            onChange={(e) =>
-              setAuditFilter(
-                e.target.value as 'all' | PlatformAuditTargetType
-              )
-            }
-            className="min-h-[38px] px-3 rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] text-xs sm:text-sm font-semibold text-[#14201A] focus:outline-none focus:border-[#0B5D3B]"
-          >
-            <option value="all">{bn ? 'সব ধরন' : 'All types'}</option>
-            <option value="auth">{bn ? 'লগইন ও প্রবেশ' : 'Auth & login'}</option>
-            <option value="mess">{bn ? 'মেস' : 'Mess'}</option>
-            <option value="user">{bn ? 'ইউজার' : 'User'}</option>
-            <option value="tolet">{bn ? 'সিট পোস্ট' : 'To-Let'}</option>
-            <option value="feed">{bn ? 'ফিড মডারেশন' : 'Feed moderation'}</option>
-            <option value="broadcast">{bn ? 'ঘোষণা' : 'Broadcast'}</option>
-            <option value="settings">{bn ? 'অ্যাপ আপডেট' : 'App update'}</option>
-            <option value="staff">{bn ? 'স্টাফ' : 'Staff'}</option>
-          </select>
-        </div>
-
-        {auditLoading ? (
-          <div className="py-8 flex items-center justify-center gap-2 text-sm text-[#5B6B62]">
-            <Loader2 className="w-5 h-5 animate-spin text-[#0B5D3B]" />
-            <span>অডিট লগ লোড হচ্ছে...</span>
-          </div>
-        ) : filteredAudit.length === 0 ? (
-          <p className="text-sm text-[#5B6B62] py-4">কোনো লগ পাওয়া যায়নি।</p>
-        ) : (
-          <>
-            <div className="divide-y divide-[#E3E9E4]">
-              {filteredAudit.map((entry) => {
-                const isDenied = entry.action === 'login_denied';
-                return (
-                  <div
-                    key={entry.id}
-                    className="py-3 flex flex-col sm:flex-row sm:items-start justify-between gap-2 text-xs sm:text-sm"
-                  >
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                            isDenied
-                              ? 'bg-[#FEF2F2] text-[#DC2626]'
-                              : 'bg-[#EAF4EE] text-[#0B5D3B]'
-                          }`}
-                        >
-                          {PLATFORM_AUDIT_ACTION_LABELS[entry.action] ??
-                            entry.action}
-                        </span>
-                        <span className="font-semibold text-[#14201A] break-all">
-                          {entry.actorEmail}
-                        </span>
-                      </div>
-                      {entry.details && (
-                        <div className="text-xs text-[#5B6B62] break-words">
-                          {entry.details}
-                        </div>
-                      )}
-                      {entry.reason && (
-                        <div className="text-xs text-[#92400E] break-words">
-                          কারণ: {entry.reason}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="text-[11px] font-medium text-[#5B6B62] shrink-0 tabular-nums">
-                      {formatMsDateTime(entry.atMs)}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {auditLogs.length >= auditLimit && auditLimit < 300 && (
-              <div className="pt-2 text-center">
                 <button
-                  type="button"
-                  onClick={() => {
-                    const next = Math.min(300, auditLimit + 50);
-                    setAuditLimit(next);
-                    void loadAudit(next);
-                  }}
-                  className="min-h-[40px] px-4 rounded-xl bg-[#F7F8F5] hover:bg-[#EAF4EE] border border-[#E3E9E4] text-xs font-bold text-[#14201A] cursor-pointer"
+                  type="submit"
+                  disabled={adding}
+                  className="w-full min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-60"
                 >
-                  আরও লগ দেখুন
+                  {adding ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+                  <span>{bn ? 'স্টাফ যোগ করুন' : 'Add Staff'}</span>
                 </button>
-              </div>
-            )}
-          </>
-        )}
-      </section>
+              </form>
+            </section>
 
-      {/* Confirm Remove Staff Modal */}
-      {removingStaff && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-[#14201A]/55 p-4"
-        >
-          <div className="w-full max-w-md rounded-2xl bg-white border border-[#E3E9E4] shadow-xl p-6 space-y-4">
-            <h3 className="text-lg font-bold text-[#14201A]">
-              স্টাফ সরিয়ে ফেলবেন?
-            </h3>
-            <p className="text-sm text-[#5B6B62] break-all">
-              {removingStaff.email} — সরিয়ে ফেললে সাথে সাথেই তাঁর অ্যাডমিন অ্যাক্সেস বন্ধ হয়ে যাবে।
-            </p>
-            <div className="flex gap-2.5 pt-1">
-              <button
-                type="button"
-                disabled={removing}
-                onClick={() => void handleConfirmRemove()}
-                className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-              >
-                {removing && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>সরিয়ে ফেলুন</span>
-              </button>
-              <button
-                type="button"
-                disabled={removing}
-                onClick={() => setRemovingStaff(null)}
-                className="flex-1 min-h-[44px] px-4 rounded-xl border border-[#E3E9E4] text-sm font-semibold text-[#14201A] cursor-pointer"
-              >
-                বাতিল
-              </button>
-            </div>
+            {/* Staff List with inline Role Switch + Suspend + Remove */}
+            <section className="lg:col-span-7 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base font-bold text-[#14201A] dark:text-[#ECF3EE] flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+                  <span>
+                    {bn
+                      ? `অনুমোদিত স্টাফ (${staff.length})`
+                      : `Authorized Staff (${staff.length})`}
+                  </span>
+                </h2>
+              </div>
+
+              {staffLoading ? (
+                <div className="space-y-2.5">
+                  {Array.from({ length: 3 }).map((_, i) => (
+                    <div key={i} className="h-16 rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] animate-pulse" />
+                  ))}
+                </div>
+              ) : staffError ? (
+                <div className="rounded-xl bg-[#FEF2F2] dark:bg-[#3A1616] border border-[#DC2626]/25 p-4 text-sm text-[#DC2626]">
+                  {staffError}
+                </div>
+              ) : staff.length === 0 ? (
+                <p className="text-sm text-[#5B6B62] dark:text-[#98ABA0] py-6">
+                  {bn
+                    ? 'এখনো কোনো অতিরিক্ত স্টাফ যোগ করা হয়নি।'
+                    : 'No additional staff members have been added yet.'}
+                </p>
+              ) : (
+                <div className="divide-y divide-[#E3E9E4] dark:divide-[#24372E]">
+                  {staff.map((m) => {
+                    const isSelf =
+                      normalizeAdminEmail(m.email) === normalizeAdminEmail(actorEmail);
+                    return (
+                      <div
+                        key={m.email}
+                        className="py-3.5 flex flex-col gap-3"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE] break-all">
+                                {m.email}
+                              </span>
+                              <span className="rounded-md bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] px-2 py-0.5 text-[11px] font-bold">
+                                {getAdminRoleLabel(m.role, lang)}
+                              </span>
+                              {!m.active && (
+                                <span className="rounded-md bg-[#FEF2F2] dark:bg-[#3A1616] text-[#DC2626] px-2 py-0.5 text-[11px] font-bold">
+                                  {bn ? 'স্থগিত' : 'Suspended'}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs text-[#5B6B62] dark:text-[#98ABA0] tabular-nums">
+                              {bn ? 'যোগ করেছেন:' : 'Added by:'} {m.addedBy} · {formatMsDateTime(m.addedAtMs)} ·{' '}
+                              {bn ? 'শেষ লগইন:' : 'Last login:'} {formatMsDateTime(m.lastLoginAtMs)}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            aria-label={bn ? 'রোল পরিবর্তন করুন' : 'Change role'}
+                            value={m.role}
+                            disabled={isSelf || mutationBusy}
+                            onChange={(e) =>
+                              requestRoleChange(m, e.target.value as PlatformStaffRole)
+                            }
+                            className="min-h-[38px] px-2.5 rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-xs font-bold disabled:opacity-50"
+                          >
+                            <option value="support">{getAdminRoleLabel('support', lang)}</option>
+                            <option value="moderator">{getAdminRoleLabel('moderator', lang)}</option>
+                            <option value="admin">{getAdminRoleLabel('admin', lang)}</option>
+                          </select>
+
+                          <button
+                            type="button"
+                            disabled={isSelf || mutationBusy}
+                            onClick={() => requestToggleActive(m)}
+                            className={`min-h-[38px] px-3 rounded-xl text-xs font-bold border whitespace-nowrap cursor-pointer disabled:opacity-50 ${
+                              m.active
+                                ? 'bg-[#FFF7ED] dark:bg-[#2E1E12] border-[#F97316]/30 text-[#C2410C] dark:text-[#FDBA74]'
+                                : 'bg-[#EAF4EE] dark:bg-[#1B2C24] border-[#0B5D3B]/30 text-[#0B5D3B] dark:text-[#6EE7B7]'
+                            }`}
+                          >
+                            {m.active
+                              ? bn ? 'স্থগিত করুন' : 'Suspend'
+                              : bn ? 'পুনরায় সক্রিয়' : 'Reactivate'}
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isSelf || mutationBusy}
+                            onClick={() => requestRemoveStaff(m)}
+                            className="min-h-[38px] px-3 rounded-xl bg-[#FEF2F2] dark:bg-[#3A1616] hover:bg-[#FEE2E2] text-[#DC2626] dark:text-[#FCA5A5] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>{bn ? 'সরান' : 'Remove'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
           </div>
         </div>
       )}
+
+      {/* TAB 2: PERMISSION MATRIX */}
+      {subTab === 'matrix' && (
+        <PermissionMatrixPanel
+          actorEmail={actorEmail}
+          isSuperAdmin
+          onSaved={() => void loadAudit(auditLimit)}
+        />
+      )}
+
+      {/* TAB 3: 2FA & POLICY */}
+      {subTab === '2fa' && (
+        <AdminTwoFactorSettingsPanel
+          actorEmail={actorEmail}
+          isSuperAdmin
+          onUpdated={() => void loadAudit(auditLimit)}
+        />
+      )}
+
+      {/* TAB 4: SESSIONS & LOGIN LOG */}
+      {subTab === 'sessions' && (
+        <AdminSessionsAndLoginPanel
+          actorUid={actorUid}
+          actorEmail={actorEmail}
+          auditLogs={auditLogs}
+          onUpdated={() => void loadAudit(auditLimit)}
+        />
+      )}
+
+      {/* TAB 5: AUDIT LOG */}
+      {subTab === 'audit' && (
+        <section className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <FileClock className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+              <h2 className="text-base font-bold text-[#14201A] dark:text-[#ECF3EE]">
+                {bn ? 'প্ল্যাটফর্ম নিরাপত্তা ও অডিট লগ' : 'Platform Security & Audit Log'}
+              </h2>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label={bn ? 'অডিট লগ ফিল্টার' : 'Filter audit log'}
+                value={auditFilter}
+                onChange={(e) =>
+                  setAuditFilter(e.target.value as 'all' | PlatformAuditTargetType)
+                }
+                className="min-h-[40px] px-3 rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-xs sm:text-sm font-semibold focus:outline-none focus:border-[#0B5D3B]"
+              >
+                <option value="all">{bn ? 'সব ধরন' : 'All types'}</option>
+                <option value="auth">{bn ? 'লগইন, 2FA ও সেশন' : 'Auth, 2FA & sessions'}</option>
+                <option value="staff">{bn ? 'স্টাফ ও রোল' : 'Staff & roles'}</option>
+                <option value="settings">{bn ? 'সেটিংস ও নীতি' : 'Settings & policies'}</option>
+                <option value="mess">{bn ? 'মেস' : 'Mess'}</option>
+                <option value="user">{bn ? 'ইউজার' : 'User'}</option>
+                <option value="tolet">{bn ? 'সিট পোস্ট' : 'To-Let'}</option>
+                <option value="feed">{bn ? 'ফিড মডারেশন' : 'Feed moderation'}</option>
+                <option value="broadcast">{bn ? 'ঘোষণা' : 'Broadcast'}</option>
+              </select>
+
+              <button
+                type="button"
+                disabled={filteredAudit.length === 0}
+                onClick={handleExportAuditCsv}
+                className="min-h-[40px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{bn ? 'CSV ডাউনলোড' : 'Export CSV'}</span>
+              </button>
+            </div>
+          </div>
+
+          {auditLoading ? (
+            <div className="space-y-2.5">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="h-14 rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] animate-pulse" />
+              ))}
+            </div>
+          ) : filteredAudit.length === 0 ? (
+            <p className="text-sm text-[#5B6B62] dark:text-[#98ABA0] py-4">
+              {bn ? 'কোনো অডিট লগ পাওয়া যায়নি।' : 'No audit log entries found.'}
+            </p>
+          ) : (
+            <>
+              <div className="divide-y divide-[#E3E9E4] dark:divide-[#24372E]">
+                {filteredAudit.map((entry) => {
+                  const isDenied = entry.action === 'login_denied';
+                  return (
+                    <div
+                      key={entry.id}
+                      className="py-3 flex flex-col sm:flex-row sm:items-start justify-between gap-2 text-xs sm:text-sm"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                              isDenied
+                                ? 'bg-[#FEF2F2] dark:bg-[#3A1616] text-[#DC2626]'
+                                : 'bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7]'
+                            }`}
+                          >
+                            {getPlatformAuditActionLabel(entry.action, lang)}
+                          </span>
+                          <span className="font-semibold text-[#14201A] dark:text-[#ECF3EE] break-all">
+                            {entry.actorEmail}
+                          </span>
+                        </div>
+                        {entry.details && (
+                          <div className="text-xs text-[#5B6B62] dark:text-[#98ABA0] break-words">
+                            {entry.details}
+                          </div>
+                        )}
+                        {entry.reason && (
+                          <div className="text-xs text-[#92400E] dark:text-[#FCD34D] break-words">
+                            {bn ? 'কারণ:' : 'Reason:'} {entry.reason}
+                          </div>
+                        )}
+                      </div>
+                      <div className="text-[11px] font-medium text-[#5B6B62] dark:text-[#98ABA0] shrink-0 tabular-nums">
+                        {formatMsDateTime(entry.atMs)}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {auditLogs.length >= auditLimit && auditLimit < 300 && (
+                <div className="pt-2 text-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = Math.min(300, auditLimit + 50);
+                      setAuditLimit(next);
+                      void loadAudit(next);
+                    }}
+                    className="min-h-[42px] px-4 rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] hover:bg-[#EAF4EE] border border-[#E3E9E4] dark:border-[#24372E] text-xs font-bold whitespace-nowrap cursor-pointer"
+                  >
+                    {bn ? 'আরও লগ দেখুন' : 'Load More Logs'}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      )}
+
+      {/* Governed Role Change Confirm Modal */}
+      <DangerConfirmModal
+        open={Boolean(pendingRoleChange)}
+        title={bn ? 'স্টাফের রোল পরিবর্তন করবেন?' : 'Change staff role?'}
+        description={
+          pendingRoleChange
+            ? bn
+              ? `${pendingRoleChange.member.email}-এর রোল "${getAdminRoleLabel(pendingRoleChange.member.role, lang)}" থেকে "${getAdminRoleLabel(pendingRoleChange.nextRole, lang)}" করা হবে।`
+              : `Change ${pendingRoleChange.member.email} from "${getAdminRoleLabel(pendingRoleChange.member.role, lang)}" to "${getAdminRoleLabel(pendingRoleChange.nextRole, lang)}".`
+            : ''
+        }
+        confirmWord="ROLE"
+        tone="warning"
+        requireReason
+        busy={mutationBusy}
+        onCancel={() => setPendingRoleChange(null)}
+        onConfirm={(r) => handleConfirmRoleChange(r)}
+      />
+
+      {/* Governed Suspend / Reactivate Modal */}
+      <DangerConfirmModal
+        open={Boolean(pendingToggleMember)}
+        title={
+          pendingToggleMember?.active
+            ? bn ? 'স্টাফ অ্যাক্সেস স্থগিত করবেন?' : 'Suspend staff access?'
+            : bn ? 'স্টাফ পুনরায় সক্রিয় করবেন?' : 'Reactivate staff member?'
+        }
+        description={
+          pendingToggleMember
+            ? `${pendingToggleMember.email} — ${
+                pendingToggleMember.active
+                  ? bn
+                    ? 'স্থগিত করলে সাথে সাথেই তাঁর সেশন বন্ধ হয়ে যাবে।'
+                    : 'Suspending immediately revokes their active session.'
+                  : bn
+                    ? 'পুনরায় অ্যাডমিন প্যানেলে প্রবেশের অনুমতি পাবেন।'
+                    : 'They will regain access to the Admin Portal.'
+              }`
+            : ''
+        }
+        confirmWord={pendingToggleMember?.active ? 'SUSPEND' : 'ACTIVATE'}
+        tone={pendingToggleMember?.active ? 'warning' : 'danger'}
+        requireReason
+        busy={mutationBusy}
+        onCancel={() => setPendingToggleMember(null)}
+        onConfirm={(r) => handleConfirmToggleActive(r)}
+      />
+
+      {/* Governed Remove Staff Modal (type email + reason) */}
+      <DangerConfirmModal
+        open={Boolean(removingStaff)}
+        title={bn ? 'স্টাফ সরিয়ে ফেলবেন?' : 'Remove this staff member?'}
+        description={
+          removingStaff
+            ? `${removingStaff.email} — ${
+                bn
+                  ? 'সরিয়ে ফেললে সাথে সাথেই তাঁর সকল অ্যাডমিন অ্যাক্সেস বন্ধ হয়ে যাবে।'
+                  : 'Removing them immediately revokes all Admin Portal access.'
+              }`
+            : ''
+        }
+        confirmWord="REMOVE"
+        requireReason
+        busy={mutationBusy}
+        confirmLabel={bn ? 'সরিয়ে ফেলুন' : 'Remove Staff'}
+        onCancel={() => setRemovingStaff(null)}
+        onConfirm={(r) => handleConfirmRemove(r)}
+      />
+
       <AdminAccountModal
         open={accountModalOpen}
         onClose={() => setAccountModalOpen(false)}

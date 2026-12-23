@@ -49,6 +49,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
 import { useOfflineSync } from '../contexts/OfflineSyncContext';
 import { usePreferences } from '../contexts/PreferencesContext';
+import { useSystemConfig } from '../contexts/SystemConfigContext';
 import { useToast } from '../contexts/ToastContext';
 import type { AdvanceSummary } from '../lib/advanceEngine';
 import { subscribeMessAdvances } from '../lib/advanceService';
@@ -215,6 +216,7 @@ export const MoreTabView: React.FC = () => {
   } = useMess();
   const { isOnline } = useOfflineSync();
   const { lang, t, bi } = usePreferences();
+  const { isFeatureEnabled } = useSystemConfig();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -592,6 +594,7 @@ export const MoreTabView: React.FC = () => {
       });
 
       if (selectedMess.myStatus === 'active' && !selectedMess.deactivated) {
+      if (isFeatureEnabled('chat')) {
         mgmt.push({
           id: 'chat',
           label: bi('চ্যাট', 'Chat'),
@@ -612,8 +615,9 @@ export const MoreTabView: React.FC = () => {
             }),
         });
       }
+      }
 
-      if (!selectedMess.deactivated) {
+      if (!selectedMess.deactivated && isFeatureEnabled('poll')) {
         mgmt.push({
           id: 'polls',
           label: bi('ভোট', 'Polls'),
@@ -766,16 +770,18 @@ export const MoreTabView: React.FC = () => {
     }
 
     // Group 4: কমিউনিটি (ফিড, সিট খালি পোস্ট [manager-only], সিট খুঁজুন, সিট ম্যাচিং অ্যালার্ট, অভিযোগ, অতিথি)
-    comm.push({
-      id: 'feed',
-      label: bi('ফিড', 'Feed'),
-      searchText: 'মেস ফিড পোস্ট টিপস কমিউনিটি feed community tips seat',
-      icon: Compass,
-      tone: 'green',
-      onClick: () => navigate(`/app/feed${messQuery}`),
-    });
+    if (isFeatureEnabled('feed')) {
+      comm.push({
+        id: 'feed',
+        label: bi('ফিড', 'Feed'),
+        searchText: 'মেস ফিড পোস্ট টিপস কমিউনিটি feed community tips seat',
+        icon: Compass,
+        tone: 'green',
+        onClick: () => navigate(`/app/feed${messQuery}`),
+      });
+    }
 
-    if (selectedMess && isActiveManager && !selectedMess.deactivated) {
+    if (selectedMess && isActiveManager && !selectedMess.deactivated && isFeatureEnabled('seat')) {
       comm.push({
         id: 'post-to-let',
         label: bi('সিট খালি পোস্ট', 'Post Seat'),
@@ -786,14 +792,16 @@ export const MoreTabView: React.FC = () => {
       });
     }
 
-    comm.push({
-      id: 'find-seat',
-      label: bi('সিট খুঁজুন', 'Find Seat'),
-      searchText: 'সিট খুঁজুন খালি রুম টু-লেট find seat vacant to-let',
-      icon: Search,
-      tone: 'orange',
-      onClick: () => navigate('/find-seat'),
-    });
+    if (isFeatureEnabled('seat')) {
+      comm.push({
+        id: 'find-seat',
+        label: bi('সিট খুঁজুন', 'Find Seat'),
+        searchText: 'সিট খুঁজুন খালি রুম টু-লেট find seat vacant to-let',
+        icon: Search,
+        tone: 'orange',
+        onClick: () => navigate('/find-seat'),
+      });
+    }
 
     if (user) {
       comm.push({
@@ -1019,6 +1027,7 @@ export const MoreTabView: React.FC = () => {
     chatUnread.hasMoreThanLimit,
     complaintsReady,
     openComplaintCount,
+    isFeatureEnabled,
     profile?.phoneVerified,
     user,
     t,

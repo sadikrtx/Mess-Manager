@@ -32,6 +32,7 @@ import {
 import { updateMessExitAutoConfirmDays } from '../lib/exitFlowService';
 import { updateMessJoinApprovalRequired } from '../lib/joinProService';
 import { PhoneVerificationCard } from '../components/PhoneVerificationCard';
+import { ReferralInviteCard } from '../components/ReferralInviteCard';
 
 const NOTIFICATION_TOGGLES: {
   key: NotificationCategory;
@@ -588,6 +589,8 @@ export const SettingsPage: React.FC = () => {
             </div>
           </section>
         )}
+
+        <ReferralInviteCard />
       </main>
     </div>
   );

@@ -2339,11 +2339,31 @@ export async function updateMessPollSettings(params: {
   pollMemberCreate: boolean;
 }): Promise<void> {
   const path = `messes/${params.messId}`;
+  const messRef = doc(db, 'messes', params.messId);
   try {
-    await updateDoc(doc(db, 'messes', params.messId), {
-      pollMemberCreate: params.pollMemberCreate,
-    });
+    await withTimeout(
+      updateDoc(messRef, {
+        pollMemberCreate: params.pollMemberCreate,
+      }),
+      12000,
+      'update-poll-settings'
+    );
   } catch (error) {
+    if (isMessTimeoutError(error)) {
+      try {
+        const snap = await withTimeout(
+          getDocFromServer(messRef),
+          5000,
+          'verify-poll-settings'
+        );
+        if (snap.exists() && snap.data()?.pollMemberCreate === params.pollMemberCreate) {
+          return;
+        }
+      } catch {
+        // fall through
+      }
+      throw error;
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }

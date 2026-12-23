@@ -7,6 +7,7 @@ import {
   useParams,
 } from 'react-router-dom';
 import { ArrowLeft, Loader2, LogOut, ShieldX } from 'lucide-react';
+import { AdminAnalyticsTab } from '../../components/admin/AdminAnalyticsTab';
 import { AdminAppUpdateTab } from '../../components/admin/AdminAppUpdateTab';
 import { AdminBroadcastsTab } from '../../components/admin/AdminBroadcastsTab';
 import { AdminDashboardTab } from '../../components/admin/AdminDashboardTab';
@@ -17,28 +18,55 @@ import {
 import { AdminMessesTab } from '../../components/admin/AdminMessesTab';
 import { AdminStaffTab } from '../../components/admin/AdminStaffTab';
 import { AdminSystemTab } from '../../components/admin/AdminSystemTab';
+import { AdminGrowthSeoTab } from '../../components/admin/AdminGrowthSeoTab';
+import { AdminPromosTab } from '../../components/admin/AdminPromosTab';
 import { AdminToLetTab } from '../../components/admin/AdminToLetTab';
 import { AdminUsersTab } from '../../components/admin/AdminUsersTab';
+import { AdminAccessDenied } from '../../components/admin/AdminAccessDenied';
+import { AdminTwoFactorSetupPanel } from '../../components/admin/AdminTwoFactorGate';
 import { useAdminAuth } from '../../contexts/AdminAuthContext';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { bi } from '../../lib/i18n';
 import type { PlatformAdminRole } from '../../lib/adminConfig';
+import type { BroadcastSegment } from '../../lib/adminIntelligenceEngine';
 import {
   canManageStaff,
   canPerformManagerAdminAction,
 } from '../../lib/adminEngine';
 import {
+  canRoleAccessTab,
+  DEFAULT_PERMISSION_MATRIX,
+  type PermissionMatrix,
+} from '../../lib/adminSecurityEngine';
+import {
+  clearLocalAdminSessionId,
+  getLocalAdminSessionId,
+  subscribeAdminSessionDoc,
+  subscribeAdminTwoFactorState,
+  subscribePermissionMatrix,
+  subscribeSecurityPolicy,
+  touchAdminSessionDoc,
+  type AdminSecurityPolicy,
+  type AdminTwoFactorState,
+} from '../../lib/adminSecurityService';
+import {
   appendPlatformAudit,
   clearAdminSession,
+  getAdminDenialDetails,
   getAdminSession,
   hasValidAdminSession,
   resolveAdminAccess,
   subscribeMyStaffRecord,
+  touchAdminLinkedUserLastActive,
   touchAdminSession,
+  type AdminDenialReasonCode,
 } from '../../lib/adminService';
 
 const VALID_ADMIN_TABS: readonly AdminTabId[] = [
   'dashboard',
+  'analytics',
+  'growth',
+  'promos',
   'messes',
   'users',
   'to-let',
@@ -59,7 +87,12 @@ function resolveAdminTab(rawTab?: string): AdminTabId {
 type GateState =
   | { status: 'checking' }
   | { status: 'redirect_login'; reason?: 'idle' | 'revoked' }
-  | { status: 'denied'; message: string }
+  | {
+      status: 'denied';
+      reasonCode: AdminDenialReasonCode;
+      email: string;
+      transferredToEmail?: string | null;
+    }
   | { status: 'granted'; role: PlatformAdminRole; email: string };
 
 export const AdminShellPage: React.FC = () => {
@@ -78,6 +111,21 @@ export const AdminShellPage: React.FC = () => {
   const [gate, setGate] = useState<GateState>({ status: 'checking' });
   const [deepMessId, setDeepMessId] = useState<string | null>(null);
   const [deepUserId, setDeepUserId] = useState<string | null>(null);
+  const [broadcastPrefill, setBroadcastPrefill] = useState<{
+    segment: BroadcastSegment;
+    messId?: string;
+    title?: string;
+    body?: string;
+  } | null>(null);
+  const [permissionMatrix, setPermissionMatrix] = useState<PermissionMatrix>(
+    DEFAULT_PERMISSION_MATRIX
+  );
+  const [securityPolicy, setSecurityPolicy] = useState<AdminSecurityPolicy>({
+    require2FAForAllStaff: false,
+    updatedByEmail: null,
+    updatedAtMs: null,
+  });
+  const [twoFAState, setTwoFAState] = useState<AdminTwoFactorState | null>(null);
   const loggedDeniedRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -90,7 +138,7 @@ export const AdminShellPage: React.FC = () => {
     let cancelled = false;
     setGate({ status: 'checking' });
 
-    void resolveAdminAccess(user).then(async (res) => {
+    void resolveAdminAccess(user, lang).then(async (res) => {
       if (cancelled) return;
       if (!res.allowed) {
         clearAdminSession(user.uid);
@@ -111,7 +159,12 @@ export const AdminShellPage: React.FC = () => {
           });
         }
         if (!cancelled) {
-          setGate({ status: 'denied', message: res.message });
+          setGate({
+            status: 'denied',
+            reasonCode: res.reasonCode,
+            email: res.email,
+            transferredToEmail: res.transferredToEmail ?? null,
+          });
         }
         return;
       }
@@ -129,6 +182,7 @@ export const AdminShellPage: React.FC = () => {
       }
 
       touchAdminSession(user.uid);
+      void touchAdminLinkedUserLastActive(user.uid);
       setGate({ status: 'granted', role: res.role, email: res.email });
     });
 
@@ -146,6 +200,7 @@ export const AdminShellPage: React.FC = () => {
       gate.email,
       () => {
         clearAdminSession(user.uid);
+        clearLocalAdminSessionId(user.uid);
         navigate('/admin/login?reason=revoked', { replace: true });
       },
       (updatedRole) => {
@@ -158,6 +213,40 @@ export const AdminShellPage: React.FC = () => {
     );
     return () => unsub();
   }, [gate.status, gate.status === 'granted' ? gate.role : null, gate.status === 'granted' ? gate.email : null, user?.uid, navigate]);
+
+  // Real-time permission matrix, 2FA policy, and current user's 2FA state
+  useEffect(() => {
+    if (gate.status !== 'granted') return;
+    const unsubMatrix = subscribePermissionMatrix(setPermissionMatrix);
+    const unsubPolicy = subscribeSecurityPolicy(setSecurityPolicy);
+    const unsub2FA = subscribeAdminTwoFactorState(gate.email, setTwoFAState);
+    return () => {
+      unsubMatrix();
+      unsubPolicy();
+      unsub2FA();
+    };
+  }, [gate.status, gate.status === 'granted' ? gate.email : null]);
+
+  // Real-time current-device session revocation listener
+  useEffect(() => {
+    if (gate.status !== 'granted' || !user) return;
+    const sid = getLocalAdminSessionId(user.uid);
+    if (!sid) return;
+    void touchAdminSessionDoc(sid);
+    const unsub = subscribeAdminSessionDoc(sid, () => {
+      clearAdminSession(user.uid);
+      clearLocalAdminSessionId(user.uid);
+      void logout();
+      navigate('/admin/login?reason=revoked', { replace: true });
+    });
+    const hb = window.setInterval(() => {
+      void touchAdminSessionDoc(sid);
+    }, 120_000);
+    return () => {
+      unsub();
+      window.clearInterval(hb);
+    };
+  }, [gate.status, user?.uid, logout, navigate]);
 
   const handleSelectTab = useCallback(
     (tab: AdminTabId) => {
@@ -176,19 +265,21 @@ export const AdminShellPage: React.FC = () => {
       });
     }
     clearAdminSession(user?.uid);
+    clearLocalAdminSessionId(user?.uid);
     await logout();
     navigate('/admin/login', { replace: true });
   }, [gate, user?.uid, logout, navigate]);
 
   const handleIdleTimeout = useCallback(() => {
     clearAdminSession(user?.uid);
+    clearLocalAdminSessionId(user?.uid);
     navigate('/admin/login?reason=idle', { replace: true });
   }, [user?.uid, navigate]);
 
   if (!authReady || gate.status === 'checking') {
     return (
-      <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex items-center justify-center p-4">
-        <div className="flex items-center gap-2.5 text-sm font-semibold text-[#5B6B62]">
+      <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] dark:bg-[#0D1612] flex items-center justify-center p-4">
+        <div className="flex items-center gap-2.5 text-sm font-semibold text-[#5B6B62] dark:text-[#98ABA0]">
           <Loader2 className="w-5 h-5 animate-spin text-[#0B5D3B]" />
           <span>{bi(lang, 'যাচাই করা হচ্ছে...', 'Verifying...')}</span>
         </div>
@@ -208,26 +299,32 @@ export const AdminShellPage: React.FC = () => {
   }
 
   if (gate.status === 'denied') {
+    const denial = getAdminDenialDetails(
+      gate.reasonCode,
+      gate.email,
+      lang,
+      gate.transferredToEmail
+    );
     return (
-      <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex items-center justify-center p-4">
-        <div className="w-full max-w-md rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-6 sm:p-8 text-center space-y-5">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#FEF2F2] text-[#DC2626] flex items-center justify-center">
+      <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] dark:bg-[#0D1612] text-[#14201A] dark:text-[#ECF3EE] flex items-center justify-center p-4">
+        <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-6 sm:p-8 text-center space-y-5">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#FEF2F2] dark:bg-[#311618] text-[#DC2626] flex items-center justify-center">
             <ShieldX className="w-7 h-7" />
           </div>
           <div className="space-y-1.5">
-            <h1 className="text-xl font-bold text-[#14201A]">
-              {bi(lang, 'অনুমতি নেই', 'Access denied')}
+            <h1 className="text-xl font-bold text-[#14201A] dark:text-[#ECF3EE]">
+              {denial.title}
             </h1>
-            <p className="text-sm text-[#5B6B62] leading-relaxed">
-              {gate.message}
+            <p className="text-sm text-[#5B6B62] dark:text-[#98ABA0] leading-relaxed">
+              {denial.message}
             </p>
           </div>
           <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
             <Link
               to="/"
-              className="flex-1 min-h-[46px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
+              className="flex-1 min-h-[46px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors"
             >
-              <ArrowLeft className="w-4 h-4" />
+              <ArrowLeft className="w-4 h-4 shrink-0" />
               <span>{t('admin.backHome')}</span>
             </Link>
             <button
@@ -237,9 +334,9 @@ export const AdminShellPage: React.FC = () => {
                 await logout();
                 navigate('/admin/login', { replace: true });
               }}
-              className="flex-1 min-h-[46px] px-4 rounded-xl border border-[#E3E9E4] hover:bg-[#F7F8F5] text-[#14201A] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="flex-1 min-h-[46px] px-4 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] hover:bg-[#F7F8F5] dark:hover:bg-[#1B2C24] text-[#14201A] dark:text-[#ECF3EE] text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
             >
-              <LogOut className="w-4 h-4" />
+              <LogOut className="w-4 h-4 shrink-0" />
               <span>{bi(lang, 'অন্য অ্যাকাউন্ট', 'Switch account')}</span>
             </button>
           </div>
@@ -248,26 +345,62 @@ export const AdminShellPage: React.FC = () => {
     );
   }
 
-  // Enforce per-tab role access cleanly
-  const effectiveTab: AdminTabId =
-    activeTab === 'staff' && !canManageStaff(gate.role)
-      ? 'dashboard'
-      : (activeTab === 'broadcasts' || activeTab === 'app-update') &&
-          !canPerformManagerAdminAction(gate.role)
-        ? 'dashboard'
-        : activeTab;
+  // Enforce mandatory 2FA setup gate when Super Admin requires 2FA for all staff
+  if (
+    securityPolicy.require2FAForAllStaff &&
+    twoFAState !== null &&
+    !twoFAState.enabled
+  ) {
+    return (
+      <AdminTwoFactorSetupPanel
+        email={gate.email}
+        mandatory
+        onComplete={() =>
+          setTwoFAState((prev) =>
+            prev ? { ...prev, enabled: true } : prev
+          )
+        }
+        onLogout={() => void handleAdminLogout()}
+      />
+    );
+  }
+
+  // Enforce per-tab role access via Permission Matrix — explicit honest denial on direct URL access!
+  const tabAllowed = canRoleAccessTab(gate.role, activeTab, permissionMatrix);
+  const TAB_DENIAL_LABELS: Record<AdminTabId, string> = {
+    dashboard: bi(lang, 'ড্যাশবোর্ড', 'Dashboard'),
+    analytics: bi(lang, 'অ্যানালিটিক্স', 'Analytics'),
+    growth: bi(lang, 'গ্রোথ ও SEO', 'Growth & SEO'),
+    promos: bi(lang, 'ক্রস-প্রোমো', 'Cross-Promo'),
+    messes: bi(lang, 'মেসসমূহ', 'Messes'),
+    users: bi(lang, 'ইউজার', 'Users'),
+    'to-let': bi(lang, 'মডারেশন', 'Moderation'),
+    broadcasts: bi(lang, 'ঘোষণা', 'Broadcasts'),
+    'app-update': bi(lang, 'অ্যাপ আপডেট', 'App Update'),
+    staff: bi(lang, 'স্টাফ ও নিরাপত্তা', 'Staff & Security'),
+    system: bi(lang, 'সিস্টেম সেটিংস', 'System Settings'),
+  };
 
   return (
     <AdminLayout
       uid={user!.uid}
       adminEmail={gate.email}
       adminRole={gate.role}
-      activeTab={effectiveTab}
+      activeTab={activeTab}
+      permissionMatrix={permissionMatrix}
       onSelectTab={handleSelectTab}
       onLogout={() => void handleAdminLogout()}
       onIdleTimeout={handleIdleTimeout}
     >
-      {effectiveTab === 'dashboard' && (
+      {!tabAllowed ? (
+        <AdminAccessDenied
+          role={gate.role}
+          sectionLabel={TAB_DENIAL_LABELS[activeTab]}
+          onGoBack={() => handleSelectTab('dashboard')}
+        />
+      ) : (
+      <>
+      {activeTab === 'dashboard' && (
         <AdminDashboardTab
           onOpenMess={(messId) => {
             setDeepMessId(messId);
@@ -280,27 +413,100 @@ export const AdminShellPage: React.FC = () => {
         />
       )}
 
-      {effectiveTab === 'messes' && (
+      {activeTab === 'analytics' && (
+        <AdminAnalyticsTab
+          canBroadcast={canPerformManagerAdminAction(gate.role)}
+          onOpenMess={(messId) => {
+            setDeepMessId(messId);
+            handleSelectTab('messes');
+          }}
+          onBroadcastMess={(mess) => {
+            setBroadcastPrefill({
+              segment: 'single',
+              messId: mess.id,
+              title:
+                lang === 'en'
+                  ? `Checking in on ${mess.name}`
+                  : `${mess.name} — আপডেট রিমাইন্ডার`,
+              body:
+                lang === 'en'
+                  ? 'We noticed your mess has been inactive for a while. Log in to update meals/bazar or reach out if you need help.'
+                  : 'বেশ কিছুদিন আপনার মেসে কোনো নতুন এন্ট্রি দেখা যায়নি। প্রয়োজনে লগইন করে মিল/বাজার আপডেট করুন অথবা সহায়তা চাইলে জানান।',
+            });
+            handleSelectTab('broadcasts');
+          }}
+          onBroadcastInactive={() => {
+            setBroadcastPrefill({
+              segment: 'inactive',
+              title:
+                lang === 'en'
+                  ? 'Need help keeping your mess updated?'
+                  : 'মেস হিসাব আপডেট রাখতে কোনো সাহায্য লাগবে?',
+              body:
+                lang === 'en'
+                  ? 'We noticed your mess has had low activity recently. Open Mess Manager anytime to resume meals, bazar, and monthly tracking.'
+                  : 'সম্প্রতি আপনার মেসে কার্যক্রম কম দেখা যাচ্ছে। যেকোনো সময় অ্যাপে প্রবেশ করে মিল, বাজার ও মাসের হিসাব চালিয়ে যেতে পারেন।',
+            });
+            handleSelectTab('broadcasts');
+          }}
+        />
+      )}
+
+      {activeTab === 'growth' && (
+        <AdminGrowthSeoTab
+          actorEmail={gate.email}
+          adminRole={gate.role}
+          onOpenUser={(uid) => {
+            setDeepUserId(uid);
+            handleSelectTab('users');
+          }}
+          onBroadcastMess={(messId, title, body) => {
+            setBroadcastPrefill({
+              segment: 'single',
+              messId,
+              title,
+              body,
+            });
+            handleSelectTab('broadcasts');
+          }}
+        />
+      )}
+
+      {activeTab === 'promos' && (
+        <AdminPromosTab actorEmail={gate.email} adminRole={gate.role} />
+      )}
+
+      {activeTab === 'messes' && (
         <AdminMessesTab
           actorUid={user!.uid}
           actorEmail={gate.email}
           adminRole={gate.role}
           initialSelectedMessId={deepMessId}
           onClearInitialSelection={() => setDeepMessId(null)}
+          onBroadcastMess={(mess) => {
+            setBroadcastPrefill({
+              segment: 'single',
+              messId: mess.id,
+              title: '',
+              body: '',
+            });
+            handleSelectTab('broadcasts');
+          }}
         />
       )}
 
-      {effectiveTab === 'users' && (
+      {activeTab === 'users' && (
         <AdminUsersTab
           actorUid={user!.uid}
           actorEmail={gate.email}
           adminRole={gate.role}
           initialSelectedUid={deepUserId}
           onClearInitialSelection={() => setDeepUserId(null)}
+          onOpenModeration={() => handleSelectTab('to-let')}
         />
       )}
 
-      {effectiveTab === 'to-let' && (
+      {activeTab === 'to-let' && (
         <AdminToLetTab
           actorUid={user!.uid}
           actorEmail={gate.email}
@@ -308,24 +514,30 @@ export const AdminShellPage: React.FC = () => {
         />
       )}
 
-      {effectiveTab === 'broadcasts' &&
+      {activeTab === 'broadcasts' &&
         canPerformManagerAdminAction(gate.role) && (
           <AdminBroadcastsTab
             actorUid={user!.uid}
             actorEmail={gate.email}
+            initialPrefill={broadcastPrefill}
+            onClearInitialPrefill={() => setBroadcastPrefill(null)}
           />
         )}
 
-      {effectiveTab === 'app-update' &&
+      {activeTab === 'app-update' &&
         canPerformManagerAdminAction(gate.role) && (
           <AdminAppUpdateTab actorEmail={gate.email} />
         )}
 
-      {effectiveTab === 'staff' && canManageStaff(gate.role) && (
-        <AdminStaffTab actorEmail={gate.email} />
+      {activeTab === 'staff' && canManageStaff(gate.role) && (
+        <AdminStaffTab actorUid={user!.uid} actorEmail={gate.email} />
       )}
 
-      {effectiveTab === 'system' && <AdminSystemTab />}
+      {activeTab === 'system' && (
+        <AdminSystemTab actorEmail={gate.email} adminRole={gate.role} />
+      )}
+      </>
+      )}
     </AdminLayout>
   );
 };

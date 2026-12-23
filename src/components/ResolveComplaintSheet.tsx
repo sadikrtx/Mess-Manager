@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { useToast } from '../contexts/ToastContext';
+import { getSafeUiErrorMessage } from '../lib/authErrors';
 import { formatTaka, roundTaka } from '../lib/bazarEngine';
 import {
   getMessMonthRange,
@@ -321,7 +322,14 @@ export const ResolveComplaintSheet: React.FC<ResolveComplaintSheetProps> = ({
     } catch (err) {
       console.error('Resolve complaint failed:', err);
       setErrorMsg(
-        bi('সমাধান সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।', 'Could not save resolution. Please try again.')
+        getSafeUiErrorMessage(
+          err,
+          bi(
+            'সমাধান সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।',
+            'Could not save resolution. Please try again.'
+          ),
+          lang
+        )
       );
     } finally {
       setSaving(false);
@@ -391,9 +399,13 @@ export const ResolveComplaintSheet: React.FC<ResolveComplaintSheetProps> = ({
     } catch (err) {
       console.error('Resolve with fixed cost failed:', err);
       setErrorMsg(
-        bi(
-          'সংরক্ষণ করা যায়নি। খোলা মাস ও নেটওয়ার্ক যাচাই করে আবার চেষ্টা করুন।',
-          'Could not save. Verify open month and connection.'
+        getSafeUiErrorMessage(
+          err,
+          bi(
+            'সংরক্ষণ করা যায়নি। খোলা মাস ও নেটওয়ার্ক যাচাই করে আবার চেষ্টা করুন।',
+            'Could not save. Verify open month and connection.'
+          ),
+          lang
         )
       );
     } finally {
@@ -452,6 +464,7 @@ export const ResolveComplaintSheet: React.FC<ResolveComplaintSheetProps> = ({
         {step === 'details' ? (
           <form
             onSubmit={handleStep1Submit}
+            noValidate
             className="flex-1 overflow-y-auto px-5 py-5 space-y-5"
           >
             {errorMsg && (
@@ -613,9 +626,11 @@ export const ResolveComplaintSheet: React.FC<ResolveComplaintSheetProps> = ({
               >
                 {saving && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>
-                  {needsFixedCostConfirm
-                    ? bi('পরবর্তী: ফিক্সড খরচ →', 'Next: Fixed cost →')
-                    : bi('সমাধান নিশ্চিত করুন', 'Mark as solved')}
+                  {saving
+                    ? bi('সংরক্ষণ হচ্ছে...', 'Saving...')
+                    : needsFixedCostConfirm
+                      ? bi('পরবর্তী: ফিক্সড খরচ →', 'Next: Fixed cost →')
+                      : bi('সমাধান নিশ্চিত করুন', 'Mark as solved')}
                 </span>
               </button>
             </div>
@@ -846,7 +861,11 @@ export const ResolveComplaintSheet: React.FC<ResolveComplaintSheetProps> = ({
                 ) : (
                   <Check className="w-4 h-4" />
                 )}
-                <span>{bi('নিশ্চিত ও সমাধান ✓', 'Confirm & solve ✓')}</span>
+                <span>
+                  {saving
+                    ? bi('সংরক্ষণ হচ্ছে...', 'Saving...')
+                    : bi('নিশ্চিত ও সমাধান ✓', 'Confirm & solve ✓')}
+                </span>
               </button>
             </div>
           </div>

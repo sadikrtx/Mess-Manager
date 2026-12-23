@@ -15,6 +15,7 @@ import { SeatAlertSheet } from '../components/SeatAlertSheet';
 import { SeatListingCard } from '../components/SeatListingCard';
 import { useAuth } from '../contexts/AuthContext';
 import { usePreferences } from '../contexts/PreferencesContext';
+import { useSeoConfig } from '../contexts/SeoConfigContext';
 import {
   AREA_DIRECTORY,
   DEFAULT_AREA_FILTER,
@@ -47,6 +48,7 @@ export const AreaDiscoveryPage: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { lang, theme, setLanguage, setTheme } = usePreferences();
+  const { seoConfig, isAreaEnabled, getAreaSeoOverride } = useSeoConfig();
   const bn = lang !== 'en';
 
   const areaEntry = useMemo(() => getAreaBySlug(slug), [slug]);
@@ -100,9 +102,9 @@ export const AreaDiscoveryPage: React.FC = () => {
     [areaPosts, filter, areaEntry]
   );
 
-  // Dynamic SEO metadata for /area/:slug
+  // Dynamic SEO metadata for /area/:slug (applies Super Admin saved overrides)
   useEffect(() => {
-    if (!areaEntry) {
+    if (!areaEntry || !isAreaEnabled(areaEntry.slug)) {
       resetDefaultSeoMeta();
       return;
     }
@@ -110,11 +112,20 @@ export const AreaDiscoveryPage: React.FC = () => {
       typeof window !== 'undefined' && window.location.origin
         ? window.location.origin
         : 'https://messmanager.app';
-    applySeoMeta(buildAreaMeta(areaEntry, stats, origin, lang));
+    applySeoMeta(
+      buildAreaMeta(
+        areaEntry,
+        stats,
+        origin,
+        lang,
+        getAreaSeoOverride(areaEntry.slug),
+        seoConfig
+      )
+    );
     return () => {
       resetDefaultSeoMeta();
     };
-  }, [areaEntry, stats, lang]);
+  }, [areaEntry, stats, lang, seoConfig, isAreaEnabled, getAreaSeoOverride]);
 
   const toggleFacility = (id: ToLetFacility) => {
     setFilter((prev) => ({
@@ -141,39 +152,46 @@ export const AreaDiscoveryPage: React.FC = () => {
     setShowAlertSheet(true);
   };
 
-  // Unknown area slug graceful screen
-  if (!areaEntry) {
+  // Unknown or admin-disabled area slug graceful screen
+  if (!areaEntry || !isAreaEnabled(areaEntry.slug)) {
+    const isDisabled = Boolean(areaEntry && !isAreaEnabled(areaEntry.slug));
     return (
-      <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A]">
-        <header className="sticky top-[var(--env-bar-height)] z-30 border-b border-[#E3E9E4] bg-white px-4 py-3">
+      <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] dark:bg-[#0B120E] text-[#14201A] dark:text-[#ECF3EE]">
+        <header className="sticky top-[var(--env-bar-height)] z-30 border-b border-[#E3E9E4] dark:border-[#24372E] bg-white dark:bg-[#13201A] px-4 py-3">
           <div className="mx-auto flex max-w-4xl items-center justify-between">
             <Link
-              to="/"
-              className="inline-flex min-h-[40px] items-center gap-2 text-sm font-bold text-[#0B5D3B]"
+              to="/areas"
+              className="inline-flex min-h-[40px] items-center gap-2 text-sm font-bold text-[#0B5D3B] dark:text-[#6EE7B7]"
             >
               <ArrowLeft className="h-4 w-4" />
-              {bn ? 'হোমে ফিরুন' : 'Back to Home'}
+              {bn ? 'সব এলাকা দেখুন' : 'All Areas'}
             </Link>
           </div>
         </header>
         <main className="mx-auto max-w-xl px-4 py-14 text-center space-y-5">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EAF4EE] text-[#0B5D3B]">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7]">
             <MapPin className="h-7 w-7" />
           </div>
-          <h1 className="text-xl font-extrabold text-[#14201A]">
-            {bn ? 'এই এলাকাটি পাওয়া যায়নি' : 'Area not found'}
+          <h1 className="text-xl font-extrabold text-[#14201A] dark:text-[#ECF3EE]">
+            {isDisabled
+              ? bn
+                ? 'এই এলাকার পেজটি সাময়িকভাবে বন্ধ আছে'
+                : 'This area page is currently turned off'
+              : bn
+                ? 'এই এলাকাটি পাওয়া যায়নি'
+                : 'Area not found'}
           </h1>
-          <p className="text-sm text-[#5B6B62]">
+          <p className="text-sm text-[#5B6B62] dark:text-[#98ABA0]">
             {bn
-              ? 'নিচের গাজীপুর ও জনপ্রিয় এলাকাগুলো থেকে বেছে নিন।'
-              : 'Choose one of our supported Gazipur and Dhaka areas below.'}
+              ? 'নিচের সক্রিয় এলাকাগুলো থেকে বেছে নিন।'
+              : 'Choose one of our currently active areas below.'}
           </p>
           <div className="flex flex-wrap justify-center gap-2 pt-2">
-            {GAZIPUR_DIRECTORY_AREAS.map((area) => (
+            {GAZIPUR_DIRECTORY_AREAS.filter((a) => isAreaEnabled(a.slug)).map((area) => (
               <Link
                 key={area.slug}
                 to={`/area/${area.slug}`}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#E3E9E4] bg-white px-3.5 text-xs font-semibold text-[#14201A] hover:border-[#0B5D3B]/40"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-white dark:bg-[#13201A] px-3.5 text-xs font-semibold text-[#14201A] dark:text-[#ECF3EE] hover:border-[#0B5D3B]/40"
               >
                 <MapPin className="h-3.5 w-3.5 text-[#F97316]" />
                 {getAreaLabel(area, lang)}
@@ -297,7 +315,7 @@ export const AreaDiscoveryPage: React.FC = () => {
 
         {/* Area Switcher (Gazipur first) */}
         <section aria-label={bn ? 'অন্য এলাকা দেখুন' : 'Switch area'} className="flex gap-2 overflow-x-auto pb-1">
-          {AREA_DIRECTORY.map((item) => {
+          {AREA_DIRECTORY.filter((item) => isAreaEnabled(item.slug)).map((item) => {
             const active = item.slug === areaEntry.slug;
             return (
               <Link

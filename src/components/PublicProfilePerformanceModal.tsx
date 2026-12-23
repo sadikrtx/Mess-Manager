@@ -5,6 +5,7 @@ import {
   Building2,
   CalendarClock,
   ChevronRight,
+  Flag,
   Loader2,
   Lock,
   ShieldCheck,
@@ -26,6 +27,7 @@ import {
 } from '../lib/performanceReportService';
 import { PerformanceBadgeChip } from './PerformanceReportCard';
 import { PerformanceScoreRing } from './PerformanceScoreRing';
+import { ModerationReportModal } from './ModerationReportModal';
 
 interface PublicProfilePerformanceModalProps {
   userId: string;
@@ -48,6 +50,7 @@ export const PublicProfilePerformanceModal: React.FC<
   const [summary, setSummary] = useState<PublicPerformanceBadge | null>(null);
   const [selfReport, setSelfReport] = useState<UserPerformanceMetrics | null>(null);
   const [loading, setLoading] = useState(true);
+  const [reportOpen, setReportOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -292,15 +295,42 @@ export const PublicProfilePerformanceModal: React.FC<
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-full min-h-[46px] rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold cursor-pointer"
-          >
-            {bi('ঠিক আছে', 'Close')}
-          </button>
+          <div className="flex items-center gap-2">
+            {!isSelf && user?.uid && (
+              <button
+                type="button"
+                onClick={() => setReportOpen(true)}
+                className="min-h-[46px] px-4 rounded-xl border border-[#DC2626]/30 text-[#DC2626] dark:text-[#FCA5A5] hover:bg-[#FEF2F2] dark:hover:bg-[#311618] text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+              >
+                <Flag className="w-3.5 h-3.5" />
+                <span>{bi('রিপোর্ট', 'Report')}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 min-h-[46px] rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold cursor-pointer"
+            >
+              {bi('ঠিক আছে', 'Close')}
+            </button>
+          </div>
         </div>
       </div>
+      {reportOpen && user?.uid && (
+        <ModerationReportModal
+          target={{
+            targetType: 'user',
+            targetId: userId,
+            messId: 'feed',
+            messName: displayName,
+            postArea: 'বাংলাদেশ',
+            label: displayName,
+          }}
+          reporterUid={user.uid}
+          reporterName={user.displayName || 'ব্যবহারকারী'}
+          onClose={() => setReportOpen(false)}
+        />
+      )}
     </div>
   );
 };

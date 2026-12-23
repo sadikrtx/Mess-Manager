@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   limit,
   onSnapshot,
   orderBy,
@@ -56,6 +57,55 @@ function toMillisSafe(ts: unknown): number {
     return (ts as Timestamp).toMillis();
   }
   return 0;
+}
+
+const POLL_WRITE_TIMEOUT_MS = 12000;
+const POLL_RECOVERY_TIMEOUT_MS = 5000;
+const POLL_TIMEOUT_ERROR_MSG = 'নেটওয়ার্ক ধীর বা সংযোগ বিচ্ছিন্ন — আবার চেষ্টা করুন।';
+
+class PollWriteTimeoutError extends Error {
+  constructor() {
+    super(POLL_TIMEOUT_ERROR_MSG);
+    this.name = 'PollWriteTimeoutError';
+  }
+}
+
+async function runWriteWithRecovery(
+  writePromise: Promise<unknown>,
+  verifyCommitted?: () => Promise<boolean>
+): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      writePromise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new PollWriteTimeoutError()), POLL_WRITE_TIMEOUT_MS);
+      }),
+    ]);
+  } catch (err) {
+    if (err instanceof PollWriteTimeoutError) {
+      if (verifyCommitted) {
+        let verifyTimer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          const ok = await Promise.race([
+            verifyCommitted(),
+            new Promise<boolean>((resolve) => {
+              verifyTimer = setTimeout(() => resolve(false), POLL_RECOVERY_TIMEOUT_MS);
+            }),
+          ]);
+          if (ok) return;
+        } catch {
+          // Fall through to timeout error
+        } finally {
+          if (verifyTimer) clearTimeout(verifyTimer);
+        }
+      }
+      throw err;
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 export function normalizePollDoc(
@@ -589,39 +639,46 @@ export async function createPoll(params: {
   const cleanActorName = params.actorName.trim().slice(0, 100) || 'সদস্য';
 
   try {
-    await setDoc(pollRef, {
-      messId: params.messId,
-      type: params.type,
-      templateKey: params.templateKey ?? null,
-      question: cleanQuestion,
-      options: cleanOptions,
-      optionCounts,
-      totalVotes: 0,
-      multi: params.type === 'election' ? false : Boolean(params.multi),
-      secret: Boolean(params.secret),
-      resultVisibility: params.resultVisibility,
-      allowVoteChange: Boolean(params.allowVoteChange),
-      status,
-      deadlineAt: Timestamp.fromMillis(params.deadlineAtMs),
-      quorum: resolvedQuorum,
-      effectiveFrom: cleanEffectiveFrom,
-      quorumMet: null,
-      winnerOptionId: null,
-      winnerUid: null,
-      runnerUpUid: null,
-      isTie: false,
-      cancelReason: null,
-      lastReminderAt: null,
-      lastReminderBy: null,
-      inactiveTriggered: Boolean(params.inactiveTriggered),
-      createdBy: params.actorUid,
-      createdByName: cleanActorName,
-      createdAt: serverTimestamp(),
-      closedAt: null,
-      closedBy: null,
-      updatedAt: serverTimestamp(),
-    });
+    await runWriteWithRecovery(
+      setDoc(pollRef, {
+        messId: params.messId,
+        type: params.type,
+        templateKey: params.templateKey ?? null,
+        question: cleanQuestion,
+        options: cleanOptions,
+        optionCounts,
+        totalVotes: 0,
+        multi: params.type === 'election' ? false : Boolean(params.multi),
+        secret: Boolean(params.secret),
+        resultVisibility: params.resultVisibility,
+        allowVoteChange: Boolean(params.allowVoteChange),
+        status,
+        deadlineAt: Timestamp.fromMillis(params.deadlineAtMs),
+        quorum: resolvedQuorum,
+        effectiveFrom: cleanEffectiveFrom,
+        quorumMet: null,
+        winnerOptionId: null,
+        winnerUid: null,
+        runnerUpUid: null,
+        isTie: false,
+        cancelReason: null,
+        lastReminderAt: null,
+        lastReminderBy: null,
+        inactiveTriggered: Boolean(params.inactiveTriggered),
+        createdBy: params.actorUid,
+        createdByName: cleanActorName,
+        createdAt: serverTimestamp(),
+        closedAt: null,
+        closedBy: null,
+        updatedAt: serverTimestamp(),
+      }),
+      async () => {
+        const snap = await getDocFromServer(pollRef);
+        return snap.exists();
+      }
+    );
   } catch (error) {
+    if (error instanceof PollWriteTimeoutError) throw error;
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 
@@ -662,12 +719,20 @@ export async function publishDraftPoll(params: {
   members: ReadonlyArray<MessMember>;
 }): Promise<void> {
   const path = `messes/${params.messId}/polls/${params.poll.id}`;
+  const pollDocRef = doc(db, 'messes', params.messId, 'polls', params.poll.id);
   try {
-    await updateDoc(doc(db, 'messes', params.messId, 'polls', params.poll.id), {
-      status: 'open',
-      updatedAt: serverTimestamp(),
-    });
+    await runWriteWithRecovery(
+      updateDoc(pollDocRef, {
+        status: 'open',
+        updatedAt: serverTimestamp(),
+      }),
+      async () => {
+        const snap = await getDocFromServer(pollDocRef);
+        return snap.exists() && snap.data()?.status === 'open';
+      }
+    );
   } catch (error) {
+    if (error instanceof PollWriteTimeoutError) throw error;
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 
@@ -732,89 +797,103 @@ export async function castOrChangeVote(params: {
   const cleanVoterName = params.voterName.trim().slice(0, 100) || 'সদস্য';
 
   try {
-    await runTransaction(db, async (tx) => {
-      const [pollSnap, receiptSnap, ballotSnap] = await Promise.all([
-        tx.get(pollRef),
-        tx.get(receiptRef),
-        tx.get(ballotRef),
-      ]);
+    await runWriteWithRecovery(
+      runTransaction(db, async (tx) => {
+        const [pollSnap, receiptSnap, ballotSnap] = await Promise.all([
+          tx.get(pollRef),
+          tx.get(receiptRef),
+          tx.get(ballotRef),
+        ]);
 
-      if (!pollSnap.exists()) {
-        throw new Error('ভোটটি খুঁজে পাওয়া যায়নি।');
-      }
-      const latest = normalizePollDoc(
-        pollSnap.id,
-        params.messId,
-        pollSnap.data() as Record<string, unknown>
-      );
-      if (latest.status !== 'open') {
-        throw new Error('এই ভোটটি এখন খোলা নেই।');
-      }
-      if (latest.deadlineAtMs > 0 && Date.now() >= latest.deadlineAtMs) {
-        throw new Error('ভোটের সময় শেষ হয়ে গেছে।');
-      }
-
-      const alreadyVoted = receiptSnap.exists();
-      if (alreadyVoted && !latest.allowVoteChange) {
-        throw new Error('এই ভোটে মত বদলানো যাবে না।');
-      }
-
-      const nextCounts: Record<string, number> = { ...latest.optionCounts };
-      let nextTotalVotes = latest.totalVotes;
-
-      if (alreadyVoted && ballotSnap.exists()) {
-        const prevRaw = ballotSnap.data();
-        const prevIds = Array.isArray(prevRaw.optionIds)
-          ? prevRaw.optionIds.filter((x): x is string => typeof x === 'string')
-          : [];
-        for (const oldId of prevIds) {
-          if (typeof nextCounts[oldId] === 'number' && nextCounts[oldId] > 0) {
-            nextCounts[oldId] -= 1;
-          }
+        if (!pollSnap.exists()) {
+          throw new Error('ভোটটি খুঁজে পাওয়া যায়নি।');
         }
-      } else if (!alreadyVoted) {
-        nextTotalVotes += 1;
-      }
+        const latest = normalizePollDoc(
+          pollSnap.id,
+          params.messId,
+          pollSnap.data() as Record<string, unknown>
+        );
+        if (latest.status !== 'open') {
+          throw new Error('এই ভোটটি এখন খোলা নেই।');
+        }
+        if (latest.deadlineAtMs > 0 && Date.now() >= latest.deadlineAtMs) {
+          throw new Error('ভোটের সময় শেষ হয়ে গেছে।');
+        }
 
-      for (const optId of cleanOptionIds) {
-        nextCounts[optId] = (nextCounts[optId] ?? 0) + 1;
-      }
+        const alreadyVoted = receiptSnap.exists();
+        if (alreadyVoted && !latest.allowVoteChange) {
+          throw new Error('এই ভোটে মত বদলানো যাবে না।');
+        }
 
-      const existingVotedAt =
-        receiptSnap.exists() && receiptSnap.data()?.votedAt
-          ? receiptSnap.data().votedAt
-          : serverTimestamp();
+        const nextCounts: Record<string, number> = { ...latest.optionCounts };
+        let nextTotalVotes = latest.totalVotes;
 
-      tx.set(receiptRef, {
-        uid: params.voterUid,
-        votedAt: existingVotedAt,
-        updatedAt: serverTimestamp(),
-      });
+        if (alreadyVoted && ballotSnap.exists()) {
+          const prevRaw = ballotSnap.data();
+          const prevIds = Array.isArray(prevRaw.optionIds)
+            ? prevRaw.optionIds.filter((x): x is string => typeof x === 'string')
+            : [];
+          for (const oldId of prevIds) {
+            if (typeof nextCounts[oldId] === 'number' && nextCounts[oldId] > 0) {
+              nextCounts[oldId] -= 1;
+            }
+          }
+        } else if (!alreadyVoted) {
+          nextTotalVotes += 1;
+        }
 
-      if (latest.secret) {
-        tx.set(ballotRef, {
+        for (const optId of cleanOptionIds) {
+          nextCounts[optId] = (nextCounts[optId] ?? 0) + 1;
+        }
+
+        const existingVotedAt =
+          receiptSnap.exists() && receiptSnap.data()?.votedAt
+            ? receiptSnap.data().votedAt
+            : serverTimestamp();
+
+        tx.set(receiptRef, {
           uid: params.voterUid,
-          optionIds: cleanOptionIds,
           votedAt: existingVotedAt,
           updatedAt: serverTimestamp(),
         });
-      } else {
-        tx.set(ballotRef, {
-          uid: params.voterUid,
-          voterName: cleanVoterName,
-          optionIds: cleanOptionIds,
-          votedAt: existingVotedAt,
+
+        if (latest.secret) {
+          tx.set(ballotRef, {
+            uid: params.voterUid,
+            optionIds: cleanOptionIds,
+            votedAt: existingVotedAt,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          tx.set(ballotRef, {
+            uid: params.voterUid,
+            voterName: cleanVoterName,
+            optionIds: cleanOptionIds,
+            votedAt: existingVotedAt,
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        tx.update(pollRef, {
+          optionCounts: nextCounts,
+          totalVotes: nextTotalVotes,
           updatedAt: serverTimestamp(),
         });
+      }),
+      async () => {
+        const ballotSnap = await getDocFromServer(ballotRef);
+        if (!ballotSnap.exists()) return false;
+        const saved = Array.isArray(ballotSnap.data()?.optionIds)
+          ? (ballotSnap.data().optionIds as string[])
+          : [];
+        return (
+          saved.length === cleanOptionIds.length &&
+          cleanOptionIds.every((id) => saved.includes(id))
+        );
       }
-
-      tx.update(pollRef, {
-        optionCounts: nextCounts,
-        totalVotes: nextTotalVotes,
-        updatedAt: serverTimestamp(),
-      });
-    });
+    );
   } catch (error) {
+    if (error instanceof PollWriteTimeoutError) throw error;
     handleFirestoreError(
       error,
       OperationType.UPDATE,
@@ -840,19 +919,27 @@ export async function closePoll(params: {
   });
 
   const path = `messes/${params.messId}/polls/${params.poll.id}`;
+  const pollDocRef = doc(db, 'messes', params.messId, 'polls', params.poll.id);
   try {
-    await updateDoc(doc(db, 'messes', params.messId, 'polls', params.poll.id), {
-      status: 'closed',
-      quorumMet: params.poll.type === 'election' ? computed.quorumMet : null,
-      winnerOptionId: computed.winnerOptionId,
-      winnerUid: computed.winnerUid,
-      runnerUpUid: computed.runnerUpUid,
-      isTie: computed.isTie,
-      closedAt: serverTimestamp(),
-      closedBy: params.actorUid,
-      updatedAt: serverTimestamp(),
-    });
+    await runWriteWithRecovery(
+      updateDoc(pollDocRef, {
+        status: 'closed',
+        quorumMet: params.poll.type === 'election' ? computed.quorumMet : null,
+        winnerOptionId: computed.winnerOptionId,
+        winnerUid: computed.winnerUid,
+        runnerUpUid: computed.runnerUpUid,
+        isTie: computed.isTie,
+        closedAt: serverTimestamp(),
+        closedBy: params.actorUid,
+        updatedAt: serverTimestamp(),
+      }),
+      async () => {
+        const snap = await getDocFromServer(pollDocRef);
+        return snap.exists() && snap.data()?.status === 'closed';
+      }
+    );
   } catch (error) {
+    if (error instanceof PollWriteTimeoutError) throw error;
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 
@@ -923,20 +1010,32 @@ export async function extendPollDeadline(params: {
     throw new Error('নতুন সময় ভবিষ্যতের হতে হবে।');
   }
   const path = `messes/${params.messId}/polls/${params.poll.id}`;
+  const pollDocRef = doc(db, 'messes', params.messId, 'polls', params.poll.id);
   try {
-    await updateDoc(doc(db, 'messes', params.messId, 'polls', params.poll.id), {
-      status: 'open',
-      deadlineAt: Timestamp.fromMillis(params.newDeadlineAtMs),
-      quorumMet: null,
-      winnerOptionId: null,
-      winnerUid: null,
-      runnerUpUid: null,
-      isTie: false,
-      closedAt: null,
-      closedBy: null,
-      updatedAt: serverTimestamp(),
-    });
+    await runWriteWithRecovery(
+      updateDoc(pollDocRef, {
+        status: 'open',
+        deadlineAt: Timestamp.fromMillis(params.newDeadlineAtMs),
+        quorumMet: null,
+        winnerOptionId: null,
+        winnerUid: null,
+        runnerUpUid: null,
+        isTie: false,
+        closedAt: null,
+        closedBy: null,
+        updatedAt: serverTimestamp(),
+      }),
+      async () => {
+        const snap = await getDocFromServer(pollDocRef);
+        return (
+          snap.exists() &&
+          snap.data()?.status === 'open' &&
+          toMillisSafe(snap.data()?.deadlineAt) === params.newDeadlineAtMs
+        );
+      }
+    );
   } catch (error) {
+    if (error instanceof PollWriteTimeoutError) throw error;
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 
@@ -963,15 +1062,23 @@ export async function cancelPollWithReason(params: {
     throw new Error('বাতিলের কারণ অন্তত ৩ অক্ষরে লিখুন।');
   }
   const path = `messes/${params.messId}/polls/${params.poll.id}`;
+  const pollDocRef = doc(db, 'messes', params.messId, 'polls', params.poll.id);
   try {
-    await updateDoc(doc(db, 'messes', params.messId, 'polls', params.poll.id), {
-      status: 'cancelled',
-      cancelReason: cleanReason,
-      closedAt: serverTimestamp(),
-      closedBy: params.actorUid,
-      updatedAt: serverTimestamp(),
-    });
+    await runWriteWithRecovery(
+      updateDoc(pollDocRef, {
+        status: 'cancelled',
+        cancelReason: cleanReason,
+        closedAt: serverTimestamp(),
+        closedBy: params.actorUid,
+        updatedAt: serverTimestamp(),
+      }),
+      async () => {
+        const snap = await getDocFromServer(pollDocRef);
+        return snap.exists() && snap.data()?.status === 'cancelled';
+      }
+    );
   } catch (error) {
+    if (error instanceof PollWriteTimeoutError) throw error;
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 
@@ -997,9 +1104,17 @@ export async function deletePollBeforeVotes(params: {
     throw new Error('ভোট পড়ার পর মুছে ফেলা যাবে না — কারণসহ বাতিল করুন।');
   }
   const path = `messes/${params.messId}/polls/${params.poll.id}`;
+  const pollDocRef = doc(db, 'messes', params.messId, 'polls', params.poll.id);
   try {
-    await deleteDoc(doc(db, 'messes', params.messId, 'polls', params.poll.id));
+    await runWriteWithRecovery(
+      deleteDoc(pollDocRef),
+      async () => {
+        const snap = await getDocFromServer(pollDocRef);
+        return !snap.exists();
+      }
+    );
   } catch (error) {
+    if (error instanceof PollWriteTimeoutError) throw error;
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 
@@ -1031,13 +1146,21 @@ export async function sendManualPollReminder(params: {
     throw new Error('প্রতি ২ ঘণ্টায় একবার রিমাইন্ডার পাঠানো যাবে।');
   }
   const path = `messes/${params.messId}/polls/${params.poll.id}`;
+  const pollDocRef = doc(db, 'messes', params.messId, 'polls', params.poll.id);
   try {
-    await updateDoc(doc(db, 'messes', params.messId, 'polls', params.poll.id), {
-      lastReminderAt: serverTimestamp(),
-      lastReminderBy: params.actorUid,
-      updatedAt: serverTimestamp(),
-    });
+    await runWriteWithRecovery(
+      updateDoc(pollDocRef, {
+        lastReminderAt: serverTimestamp(),
+        lastReminderBy: params.actorUid,
+        updatedAt: serverTimestamp(),
+      }),
+      async () => {
+        const snap = await getDocFromServer(pollDocRef);
+        return snap.exists() && snap.data()?.lastReminderBy === params.actorUid;
+      }
+    );
   } catch (error) {
+    if (error instanceof PollWriteTimeoutError) throw error;
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 
@@ -1108,13 +1231,20 @@ export async function requestInactiveManagerElection(params: {
     params.actorUid
   );
   try {
-    await setDoc(reqRef, {
-      uid: params.actorUid,
-      memberName: cleanName,
-      managerUid: manager.uid,
-      createdAt: serverTimestamp(),
-    });
+    await runWriteWithRecovery(
+      setDoc(reqRef, {
+        uid: params.actorUid,
+        memberName: cleanName,
+        managerUid: manager.uid,
+        createdAt: serverTimestamp(),
+      }),
+      async () => {
+        const snap = await getDocFromServer(reqRef);
+        return snap.exists();
+      }
+    );
   } catch (error) {
+    if (error instanceof PollWriteTimeoutError) throw error;
     handleFirestoreError(
       error,
       OperationType.CREATE,
@@ -1268,8 +1398,19 @@ async function commitAtomicManagerSwap(params: {
   );
 
   try {
-    await batch.commit();
+    await runWriteWithRecovery(
+      batch.commit(),
+      async () => {
+        const snap = await getDocFromServer(handoverRef);
+        return (
+          snap.exists() &&
+          snap.data()?.status === 'completed' &&
+          snap.data()?.toUid === params.toUid
+        );
+      }
+    );
   } catch (error) {
+    if (error instanceof PollWriteTimeoutError) throw error;
     handleFirestoreError(
       error,
       OperationType.WRITE,
@@ -1330,23 +1471,34 @@ export async function createDirectTransferOffer(params: {
   const handoverType: HandoverType = params.type ?? 'direct';
   const ref = doc(db, 'messes', params.messId, 'handovers', 'active');
   try {
-    await setDoc(ref, {
-      messId: params.messId,
-      type: handoverType,
-      pollId: params.pollId ?? null,
-      fromUid: params.fromMember.uid,
-      fromName: params.fromMember.name,
-      toUid: params.toMember.uid,
-      toName: params.toMember.name,
-      effectiveFrom: cleanEffective,
-      status: 'pending',
-      createdBy: params.fromMember.uid,
-      createdAt: serverTimestamp(),
-      respondedAt: null,
-      completedAt: null,
-      declinedReason: null,
-    });
+    await runWriteWithRecovery(
+      setDoc(ref, {
+        messId: params.messId,
+        type: handoverType,
+        pollId: params.pollId ?? null,
+        fromUid: params.fromMember.uid,
+        fromName: params.fromMember.name,
+        toUid: params.toMember.uid,
+        toName: params.toMember.name,
+        effectiveFrom: cleanEffective,
+        status: 'pending',
+        createdBy: params.fromMember.uid,
+        createdAt: serverTimestamp(),
+        respondedAt: null,
+        completedAt: null,
+        declinedReason: null,
+      }),
+      async () => {
+        const snap = await getDocFromServer(ref);
+        return (
+          snap.exists() &&
+          snap.data()?.status === 'pending' &&
+          snap.data()?.toUid === params.toMember.uid
+        );
+      }
+    );
   } catch (error) {
+    if (error instanceof PollWriteTimeoutError) throw error;
     handleFirestoreError(
       error,
       OperationType.WRITE,
@@ -1395,26 +1547,39 @@ export async function respondToElectionWin(params: {
   }
   const todayYMD = getTodayDhakaYMD();
 
+  const handoverRef = doc(db, 'messes', params.mess.id, 'handovers', 'active');
+
   if (!params.accept) {
     const cleanReason = (params.declinedReason ?? '').trim().slice(0, 200) || null;
     try {
-      await setDoc(doc(db, 'messes', params.mess.id, 'handovers', 'active'), {
-        messId: params.mess.id,
-        type: 'election',
-        pollId: params.poll.id,
-        fromUid: manager.uid,
-        fromName: manager.name,
-        toUid: params.actorUid,
-        toName: params.actorName,
-        effectiveFrom: params.poll.effectiveFrom,
-        status: 'declined',
-        createdBy: params.actorUid,
-        createdAt: serverTimestamp(),
-        respondedAt: serverTimestamp(),
-        completedAt: null,
-        declinedReason: cleanReason,
-      });
+      await runWriteWithRecovery(
+        setDoc(handoverRef, {
+          messId: params.mess.id,
+          type: 'election',
+          pollId: params.poll.id,
+          fromUid: manager.uid,
+          fromName: manager.name,
+          toUid: params.actorUid,
+          toName: params.actorName,
+          effectiveFrom: params.poll.effectiveFrom,
+          status: 'declined',
+          createdBy: params.actorUid,
+          createdAt: serverTimestamp(),
+          respondedAt: serverTimestamp(),
+          completedAt: null,
+          declinedReason: cleanReason,
+        }),
+        async () => {
+          const snap = await getDocFromServer(handoverRef);
+          return (
+            snap.exists() &&
+            snap.data()?.status === 'declined' &&
+            snap.data()?.pollId === params.poll.id
+          );
+        }
+      );
     } catch (error) {
+      if (error instanceof PollWriteTimeoutError) throw error;
       handleFirestoreError(
         error,
         OperationType.WRITE,
@@ -1438,23 +1603,34 @@ export async function respondToElectionWin(params: {
 
   if (params.poll.effectiveFrom && params.poll.effectiveFrom > todayYMD) {
     try {
-      await setDoc(doc(db, 'messes', params.mess.id, 'handovers', 'active'), {
-        messId: params.mess.id,
-        type: 'election',
-        pollId: params.poll.id,
-        fromUid: manager.uid,
-        fromName: manager.name,
-        toUid: params.actorUid,
-        toName: params.actorName,
-        effectiveFrom: params.poll.effectiveFrom,
-        status: 'scheduled',
-        createdBy: params.actorUid,
-        createdAt: serverTimestamp(),
-        respondedAt: serverTimestamp(),
-        completedAt: null,
-        declinedReason: null,
-      });
+      await runWriteWithRecovery(
+        setDoc(handoverRef, {
+          messId: params.mess.id,
+          type: 'election',
+          pollId: params.poll.id,
+          fromUid: manager.uid,
+          fromName: manager.name,
+          toUid: params.actorUid,
+          toName: params.actorName,
+          effectiveFrom: params.poll.effectiveFrom,
+          status: 'scheduled',
+          createdBy: params.actorUid,
+          createdAt: serverTimestamp(),
+          respondedAt: serverTimestamp(),
+          completedAt: null,
+          declinedReason: null,
+        }),
+        async () => {
+          const snap = await getDocFromServer(handoverRef);
+          return (
+            snap.exists() &&
+            snap.data()?.status === 'scheduled' &&
+            snap.data()?.pollId === params.poll.id
+          );
+        }
+      );
     } catch (error) {
+      if (error instanceof PollWriteTimeoutError) throw error;
       handleFirestoreError(
         error,
         OperationType.WRITE,
@@ -1499,15 +1675,24 @@ export async function respondToPendingHandover(params: {
   }
   const todayYMD = getTodayDhakaYMD();
 
+  const handoverRef = doc(db, 'messes', params.mess.id, 'handovers', 'active');
+
   if (!params.accept) {
     const cleanReason = (params.declinedReason ?? '').trim().slice(0, 200) || null;
     try {
-      await updateDoc(doc(db, 'messes', params.mess.id, 'handovers', 'active'), {
-        status: 'declined',
-        respondedAt: serverTimestamp(),
-        declinedReason: cleanReason,
-      });
+      await runWriteWithRecovery(
+        updateDoc(handoverRef, {
+          status: 'declined',
+          respondedAt: serverTimestamp(),
+          declinedReason: cleanReason,
+        }),
+        async () => {
+          const snap = await getDocFromServer(handoverRef);
+          return snap.exists() && snap.data()?.status === 'declined';
+        }
+      );
     } catch (error) {
+      if (error instanceof PollWriteTimeoutError) throw error;
       handleFirestoreError(
         error,
         OperationType.UPDATE,
@@ -1526,11 +1711,18 @@ export async function respondToPendingHandover(params: {
 
   if (params.handover.effectiveFrom && params.handover.effectiveFrom > todayYMD) {
     try {
-      await updateDoc(doc(db, 'messes', params.mess.id, 'handovers', 'active'), {
-        status: 'scheduled',
-        respondedAt: serverTimestamp(),
-      });
+      await runWriteWithRecovery(
+        updateDoc(handoverRef, {
+          status: 'scheduled',
+          respondedAt: serverTimestamp(),
+        }),
+        async () => {
+          const snap = await getDocFromServer(handoverRef);
+          return snap.exists() && snap.data()?.status === 'scheduled';
+        }
+      );
     } catch (error) {
+      if (error instanceof PollWriteTimeoutError) throw error;
       handleFirestoreError(
         error,
         OperationType.UPDATE,
@@ -1610,12 +1802,20 @@ export async function cancelHandoverOffer(params: {
   messId: string;
   actorUid: string;
 }): Promise<void> {
+  const handoverRef = doc(db, 'messes', params.messId, 'handovers', 'active');
   try {
-    await updateDoc(doc(db, 'messes', params.messId, 'handovers', 'active'), {
-      status: 'cancelled',
-      respondedAt: serverTimestamp(),
-    });
+    await runWriteWithRecovery(
+      updateDoc(handoverRef, {
+        status: 'cancelled',
+        respondedAt: serverTimestamp(),
+      }),
+      async () => {
+        const snap = await getDocFromServer(handoverRef);
+        return snap.exists() && snap.data()?.status === 'cancelled';
+      }
+    );
   } catch (error) {
+    if (error instanceof PollWriteTimeoutError) throw error;
     handleFirestoreError(
       error,
       OperationType.UPDATE,

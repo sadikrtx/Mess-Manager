@@ -19,6 +19,7 @@ import {
   Plus,
   QrCode,
   RefreshCw,
+  Scale,
   Sparkles,
   Trash2,
   UserSearch,
@@ -30,6 +31,12 @@ import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { ToLetEnquiryChatModal } from '../components/ToLetEnquiryChatModal';
+import {
+  ModerationAppealModal,
+  type ModerationAppealTarget,
+} from '../components/ModerationAppealModal';
+import type { ModerationAppeal } from '../lib/moderationEngine';
+import { fetchMyModerationAppeals } from '../lib/moderationService';
 import { getSafeUiErrorMessage } from '../lib/authErrors';
 import { formatDisplayDate, getTodayDhakaYMD } from '../lib/dateUtils';
 import type { ToLetDraftRecord } from '../lib/exitSettlementEngine';
@@ -185,6 +192,8 @@ export const ManageToLetPage: React.FC = () => {
   const [reportReason, setReportReason] = useState('');
   const [reportBusy, setReportBusy] = useState(false);
   const [seatQrPost, setSeatQrPost] = useState<ToLetPost | null>(null);
+  const [myAppeals, setMyAppeals] = useState<ModerationAppeal[]>([]);
+  const [appealTarget, setAppealTarget] = useState<ModerationAppealTarget | null>(null);
 
   useEffect(() => {
     if (!activeMess?.id || !isManager) {
@@ -207,6 +216,9 @@ export const ManageToLetPage: React.FC = () => {
     const u4 = subscribeMessToLetStats(activeMess.id, true, setStatsByPost);
     const u5 = subscribeMessToLetMatchCounts(activeMess.id, true, setMatchCountsByPost);
     const u6 = subscribeFeedPosts(setFeedPosts, () => setFeedPosts([]));
+    if (user?.uid) {
+      void fetchMyModerationAppeals(user.uid).then(setMyAppeals);
+    }
     return () => {
       u1();
       u2();
@@ -841,10 +853,47 @@ export const ManageToLetPage: React.FC = () => {
                                   ? `${matchCountsByPost[post.id] ?? 0} জন মিলিত খুঁজছেন`
                                   : `${matchCountsByPost[post.id] ?? 0} matched seeker(s)`}
                               </p>
-                              {post.moderatedReason && isModerated && (
-                                <p className="mt-1 rounded-lg bg-red-50 px-2 py-1 text-[11px] text-red-700 dark:bg-red-950/60 dark:text-red-300">
-                                  {bn ? 'কারণ:' : 'Reason:'} {post.moderatedReason}
-                                </p>
+                              {isModerated && (
+                                <div className="mt-1.5 space-y-1.5">
+                                  {post.moderatedReason && (
+                                    <p className="rounded-lg bg-red-50 px-2 py-1 text-[11px] text-red-700 dark:bg-red-950/60 dark:text-red-300">
+                                      {bn ? 'কারণ:' : 'Reason:'} {post.moderatedReason}
+                                    </p>
+                                  )}
+                                  {(() => {
+                                    const existing = myAppeals.find(
+                                      (a) =>
+                                        a.targetType === 'tolet_post' &&
+                                        a.targetId === post.id
+                                    );
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setAppealTarget({
+                                            targetType: 'tolet_post',
+                                            targetId: post.id,
+                                            targetLabel: `${post.messName} (${post.area})`,
+                                            originalReason:
+                                              post.moderatedReason || '',
+                                          })
+                                        }
+                                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#0B5D3B]/30 bg-[#EAF4EE] px-2.5 text-[11px] font-bold text-[#0B5D3B] dark:border-[#6EE7B7]/30 dark:bg-[#163125] dark:text-[#6EE7B7] whitespace-nowrap cursor-pointer"
+                                      >
+                                        <Scale className="h-3.5 w-3.5" />
+                                        <span>
+                                          {existing?.status === 'pending'
+                                            ? bn
+                                              ? 'আপিল পর্যালোচনায়'
+                                              : 'Appeal pending'
+                                            : bn
+                                              ? 'আপিল করুন'
+                                              : 'Appeal decision'}
+                                        </span>
+                                      </button>
+                                    );
+                                  })()}
+                                </div>
                               )}
                             </div>
                           </div>
@@ -1624,6 +1673,26 @@ export const ManageToLetPage: React.FC = () => {
       )}
 
       <SeatQrModal post={seatQrPost} onClose={() => setSeatQrPost(null)} />
+      {user?.uid && (
+        <ModerationAppealModal
+          target={appealTarget}
+          userId={user.uid}
+          userName={profile?.name || user.displayName || 'ম্যানেজার'}
+          existingAppeal={
+            appealTarget
+              ? myAppeals.find(
+                  (a) =>
+                    a.targetType === appealTarget.targetType &&
+                    a.targetId === appealTarget.targetId
+                ) ?? null
+              : null
+          }
+          onClose={() => setAppealTarget(null)}
+          onSubmitted={() => {
+            void fetchMyModerationAppeals(user.uid).then(setMyAppeals);
+          }}
+        />
+      )}
     </div>
   );
 };

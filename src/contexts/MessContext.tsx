@@ -57,6 +57,7 @@ interface MessContextValue {
   messesLoading: boolean;
   messesError: string | null;
   membersLoading: boolean;
+  membersReady: boolean;
   roomsLoading: boolean;
   selectMess: (messId: string) => Promise<void>;
   refreshMesses: (preferMessId?: string) => Promise<MessWithRole[]>;
@@ -129,7 +130,12 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
     null
   );
   const [membersLoading, setMembersLoading] = useState<boolean>(false);
+  const [membersResolvedForMessId, setMembersResolvedForMessId] = useState<string | null>(
+    null
+  );
   const [roomsLoading, setRoomsLoading] = useState<boolean>(false);
+  const selectedMessIdRef = useRef<string | null>(null);
+  selectedMessIdRef.current = selectedMessId;
 
   const uid = user?.uid ?? null;
   const profileLastMessIdRef = useRef<string | undefined>(profile?.lastMessId);
@@ -199,6 +205,7 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setMesses([]);
         setSelectedMessId(null);
         setMembers([]);
+        setMembersResolvedForMessId(null);
         setRooms([]);
         setMessesError(null);
         setMessesLoading(false);
@@ -226,6 +233,9 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setMesses(list);
         setMessesError(null);
         const chosen = chooseMessId(list, preferMessId);
+        if (!chosen || chosen !== selectedMessIdRef.current) {
+          setMembersResolvedForMessId(null);
+        }
         setSelectedMessId(chosen);
 
         if (chosen) {
@@ -273,6 +283,7 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setMesses([]);
       setSelectedMessId(null);
       setMembers([]);
+      setMembersResolvedForMessId(null);
       setRooms([]);
       setMessesError(null);
       setMessesLoading(false);
@@ -288,17 +299,25 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!uid || !idToFetch) {
         setMembers([]);
         setMembersLoading(false);
+        setMembersResolvedForMessId(null);
         return;
       }
       setMembersLoading(true);
       try {
         const list = await fetchMessMembers(idToFetch);
-        setMembers(list);
+        if (selectedMessIdRef.current === idToFetch || targetMessId === undefined) {
+          setMembers(list);
+        }
       } catch (err) {
         console.error('Failed to load mess members:', err);
-        setMembers([]);
+        if (selectedMessIdRef.current === idToFetch || targetMessId === undefined) {
+          setMembers([]);
+        }
       } finally {
         setMembersLoading(false);
+        if (selectedMessIdRef.current === idToFetch || !selectedMessIdRef.current) {
+          setMembersResolvedForMessId(idToFetch);
+        }
       }
     },
     [uid, selectedMessId]
@@ -330,10 +349,12 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     if (!uid || !selectedMessId) {
       setMembers([]);
+      setMembersResolvedForMessId(null);
       setRooms([]);
       setMonthsByKey(new Map());
       return;
     }
+    setMembersResolvedForMessId((prev) => (prev === selectedMessId ? prev : null));
     void refreshMembers(selectedMessId);
     void refreshRooms(selectedMessId);
     setMonthsByKey(getCachedMessMonths(selectedMessId));
@@ -394,6 +415,9 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // exiting the current active mess and applying via QR/invite link.
       const target = messes.find((m) => m.id === messId);
       if (!target || target.myStatus !== 'active' || target.closed || target.deactivated) return;
+      if (messId !== selectedMessIdRef.current) {
+        setMembersResolvedForMessId(null);
+      }
       setSelectedMessId(messId);
       await persistSelectedMess(uid, messId);
     },
@@ -541,6 +565,11 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
       messesLoading: messesLoading || Boolean(uid && messesResolvedForUid !== uid),
       messesError,
       membersLoading,
+      membersReady:
+        !uid ||
+        (!messesLoading &&
+          !(uid && messesResolvedForUid !== uid) &&
+          (!selectedMessId || membersResolvedForMessId === selectedMessId)),
       roomsLoading,
       selectMess,
       refreshMesses,
@@ -566,6 +595,8 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
       messesLoading,
       messesError,
       messesResolvedForUid,
+      membersResolvedForMessId,
+      selectedMessId,
       uid,
       membersLoading,
       roomsLoading,

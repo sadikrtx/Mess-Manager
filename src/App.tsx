@@ -11,10 +11,15 @@ import { MessProvider } from './contexts/MessContext';
 import { NotificationProvider } from './contexts/NotificationContext';
 import { OfflineSyncProvider } from './contexts/OfflineSyncContext';
 import { PreferencesProvider } from './contexts/PreferencesContext';
+import { MaintenanceBanner } from './components/MaintenanceBanner';
+import { FeatureFlagGuard } from './components/FeatureDisabledScreen';
+import { SystemConfigProvider } from './contexts/SystemConfigContext';
+import { SeoConfigProvider } from './contexts/SeoConfigContext';
 import { ToastProvider } from './contexts/ToastContext';
 import { AddOfflineMemberPage } from './pages/AddOfflineMemberPage';
 import { AdminLoginPage } from './pages/admin/AdminLoginPage';
 import { AdminShellPage } from './pages/admin/AdminShellPage';
+import { AdminViewAsPage } from './pages/admin/AdminViewAsPage';
 import { AgreementsPage } from './pages/AgreementsPage';
 import { AllAreasPage } from './pages/AllAreasPage';
 import { AppShellPage } from './pages/AppShellPage';
@@ -71,18 +76,21 @@ export default function App() {
       <AuthProvider>
         <ToastProvider>
           <PreferencesProvider>
+            <SeoConfigProvider>
+            <SystemConfigProvider>
             <MessProvider>
               <OfflineSyncProvider>
                 <NotificationProvider>
                   <BrowserRouter>
                     <EnvironmentBanner />
+                    <MaintenanceBanner />
                     <Routes>
                       <Route path="/" element={<LandingPage />} />
                       <Route path="/login" element={<LoginPage />} />
                       <Route path="/areas" element={<AllAreasPage />} />
                       <Route path="/area/:slug" element={<AreaDiscoveryPage />} />
-                      <Route path="/find-seat" element={<ToLetSearchPage />} />
-                      <Route path="/find-seat/:postId" element={<ToLetSearchPage />} />
+                      <Route path="/find-seat" element={<FeatureFlagGuard flag="seat"><ToLetSearchPage /></FeatureFlagGuard>} />
+                      <Route path="/find-seat/:postId" element={<FeatureFlagGuard flag="seat"><ToLetSearchPage /></FeatureFlagGuard>} />
                 <Route
                   path="/join/:code"
                   element={
@@ -342,7 +350,9 @@ export default function App() {
                   element={
                     <UserAccountGuard>
                       <DesktopSidebarShell>
-                        <MessChatPage />
+                        <FeatureFlagGuard flag="chat">
+                          <MessChatPage />
+                        </FeatureFlagGuard>
                       </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
@@ -352,7 +362,9 @@ export default function App() {
                   element={
                     <UserAccountGuard>
                       <DesktopSidebarShell>
-                        <PollsPage />
+                        <FeatureFlagGuard flag="poll">
+                          <PollsPage />
+                        </FeatureFlagGuard>
                       </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
@@ -442,7 +454,9 @@ export default function App() {
                   element={
                     <UserAccountGuard>
                       <DesktopSidebarShell>
-                        <ManageToLetPage />
+                        <FeatureFlagGuard flag="seat">
+                          <ManageToLetPage />
+                        </FeatureFlagGuard>
                       </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
@@ -472,7 +486,9 @@ export default function App() {
                   element={
                     <UserAccountGuard>
                       <DesktopSidebarShell>
-                        <FeedPage />
+                        <FeatureFlagGuard flag="feed">
+                          <FeedPage />
+                        </FeatureFlagGuard>
                       </DesktopSidebarShell>
                     </UserAccountGuard>
                   }
@@ -516,6 +532,14 @@ export default function App() {
                   }
                 />
                 <Route
+                  path="/admin/view-as/:messId/:role"
+                  element={
+                    <AdminAuthProvider>
+                      <AdminViewAsPage />
+                    </AdminAuthProvider>
+                  }
+                />
+                <Route
                   path="/admin/:tab"
                   element={
                     <AdminAuthProvider>
@@ -530,6 +554,8 @@ export default function App() {
                 </NotificationProvider>
               </OfflineSyncProvider>
             </MessProvider>
+            </SystemConfigProvider>
+            </SeoConfigProvider>
           </PreferencesProvider>
         </ToastProvider>
       </AuthProvider>

@@ -21,6 +21,7 @@ import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { mapAuthError } from '../lib/authErrors';
 import { bi, type AppLanguage } from '../lib/i18n';
 import { PROFILE_CONSTRAINTS } from '../lib/userProfile';
+import { captureReferralFromUrl } from '../lib/growthSeoService';
 
 type AuthMode = 'login' | 'signup';
 
@@ -84,6 +85,7 @@ export const LoginPage: React.FC = () => {
   const [legalDoc, setLegalDoc] = useState<LegalDocKind | null>(null);
 
   useEffect(() => {
+    captureReferralFromUrl();
     const paramMode = searchParams.get('mode') === 'signup' ? 'signup' : 'login';
     setMode(paramMode);
   }, [searchParams]);
@@ -165,6 +167,10 @@ export const LoginPage: React.FC = () => {
     }
     if (isSafeReturnPath(nextParam)) {
       nextParams.set('next', nextParam);
+    }
+    const refCode = searchParams.get('ref');
+    if (refCode) {
+      nextParams.set('ref', refCode);
     }
     setSearchParams(nextParams, { replace: true });
   };

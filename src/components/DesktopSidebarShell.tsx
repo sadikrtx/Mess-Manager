@@ -37,6 +37,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
 import { useOfflineSync } from '../contexts/OfflineSyncContext';
 import { usePreferences } from '../contexts/PreferencesContext';
+import { useSystemConfig } from '../contexts/SystemConfigContext';
 import { formatDisplayDate } from '../lib/dateUtils';
 import {
   getMembershipRoleLabel,
@@ -120,6 +121,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
   const { selectedMess, members, archivedMesses, membershipPeriods } = useMess();
   const { pendingCount, syncing } = useOfflineSync();
   const { lang, t, bi } = usePreferences();
+  const { isFeatureEnabled } = useSystemConfig();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -270,35 +272,47 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
         labelBn: 'কমিউনিটি',
         labelEn: 'Community',
         items: [
-          {
-            id: 'feed',
-            labelBn: 'মেস ফিড',
-            labelEn: 'Feed',
-            to: `/app/feed${messQuery}`,
-            matchPrefixes: ['/app/feed'],
-            icon: Compass,
-            keywords: 'feed seat post community ফিড সিট পোস্ট',
-          },
-          {
-            id: 'chat',
-            labelBn: 'চ্যাট',
-            labelEn: 'Chat',
-            to: `/app/chat${messQuery}`,
-            matchPrefixes: ['/app/chat'],
-            icon: MessageCircle,
-            requiresMess: true,
-            keywords: 'chat message group চ্যাট মেসেজ',
-          },
-          {
-            id: 'polls',
-            labelBn: 'ভোট',
-            labelEn: 'Polls',
-            to: `/app/polls${messQuery}`,
-            matchPrefixes: ['/app/polls'],
-            icon: Vote,
-            requiresMess: true,
-            keywords: 'poll vote election ভোট নির্বাচন',
-          },
+          ...(isFeatureEnabled('feed')
+            ? [
+                {
+                  id: 'feed',
+                  labelBn: 'মেস ফিড',
+                  labelEn: 'Feed',
+                  to: `/app/feed${messQuery}`,
+                  matchPrefixes: ['/app/feed'],
+                  icon: Compass,
+                  keywords: 'feed seat post community ফিড সিট পোস্ট',
+                },
+              ]
+            : []),
+          ...(isFeatureEnabled('chat')
+            ? [
+                {
+                  id: 'chat',
+                  labelBn: 'চ্যাট',
+                  labelEn: 'Chat',
+                  to: `/app/chat${messQuery}`,
+                  matchPrefixes: ['/app/chat'],
+                  icon: MessageCircle,
+                  requiresMess: true,
+                  keywords: 'chat message group চ্যাট মেসেজ',
+                },
+              ]
+            : []),
+          ...(isFeatureEnabled('poll')
+            ? [
+                {
+                  id: 'polls',
+                  labelBn: 'ভোট',
+                  labelEn: 'Polls',
+                  to: `/app/polls${messQuery}`,
+                  matchPrefixes: ['/app/polls'],
+                  icon: Vote,
+                  requiresMess: true,
+                  keywords: 'poll vote election ভোট নির্বাচন',
+                },
+              ]
+            : []),
           {
             id: 'complaints',
             labelBn: 'অভিযোগ',
@@ -368,7 +382,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
         ],
       },
     ],
-    [messQuery]
+    [messQuery, isFeatureEnabled]
   );
 
   const flatSearchItems = useMemo(() => {

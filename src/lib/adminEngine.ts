@@ -38,7 +38,27 @@ export type PlatformAuditAction =
   | 'mess_verify'
   | 'mess_verify_revoke'
   | 'report_review'
-  | 'report_dismiss';
+  | 'report_dismiss'
+  | 'report_bulk_resolve'
+  | 'appeal_accept'
+  | 'appeal_reject'
+  | 'keyword_update'
+  | 'email_reveal'
+  | 'phone_reveal'
+  | 'view_as_start'
+  | 'view_as_end'
+  | 'staff_role_change'
+  | 'permission_matrix_save'
+  | '2fa_enable'
+  | '2fa_disable'
+  | '2fa_backup_used'
+  | '2fa_policy_change'
+  | 'session_revoke'
+  | 'session_revoke_all'
+  | 'promo_save'
+  | 'promo_toggle'
+  | 'promo_delete'
+  | 'promo_config_save';
 
 export type PlatformAuditTargetType =
   | 'auth'
@@ -48,7 +68,9 @@ export type PlatformAuditTargetType =
   | 'settings'
   | 'staff'
   | 'tolet'
-  | 'feed';
+  | 'feed'
+  | 'appeal'
+  | 'moderation';
 
 export const PLATFORM_AUDIT_ACTION_LABELS: Record<PlatformAuditAction, string> = {
   login_success: 'অ্যাডমিন লগইন',
@@ -85,7 +107,93 @@ export const PLATFORM_AUDIT_ACTION_LABELS: Record<PlatformAuditAction, string> =
   mess_verify_revoke: 'মেস যাচাইকৃত ব্যাজ বাতিল',
   report_review: 'রিপোর্ট পর্যালোচনাকৃত',
   report_dismiss: 'রিপোর্ট বাতিল করা হয়েছে',
+  report_bulk_resolve: 'একসাথে একাধিক রিপোর্ট নিষ্পত্তি',
+  appeal_accept: 'আপিল গ্রহণ ও কনটেন্ট ফিরিয়ে আনা হয়েছে',
+  appeal_reject: 'আপিল প্রত্যাখ্যান করা হয়েছে',
+  keyword_update: 'অটো-ফ্ল্যাগ কীওয়ার্ড তালিকা হালনাগাদ',
+  email_reveal: 'ইউজার ইমেইল প্রদর্শন (অডিট)',
+  phone_reveal: 'ইউজার ফোন প্রদর্শন (অডিট)',
+  view_as_start: 'রিড-অনলি ভিউ-অ্যাজ শুরু',
+  view_as_end: 'রিড-অনলি ভিউ-অ্যাজ সমাপ্ত',
+  staff_role_change: 'স্টাফ রোল পরিবর্তন',
+  permission_matrix_save: 'অনুমতি ম্যাট্রিক্স হালনাগাদ',
+  '2fa_enable': '2FA চালু করা হয়েছে',
+  '2fa_disable': '2FA বন্ধ করা হয়েছে',
+  '2fa_backup_used': '2FA ব্যাকআপ কোড ব্যবহৃত',
+  '2fa_policy_change': '2FA বাধ্যতামূলক নীতি পরিবর্তন',
+  session_revoke: 'স্টাফ সেশন বাতিল',
+  session_revoke_all: 'অন্যান্য সকল সেশন বাতিল',
+  promo_save: 'ক্রস-প্রোমো সংরক্ষিত',
+  promo_toggle: 'ক্রস-প্রোমো ON/OFF পরিবর্তন',
+  promo_delete: 'ক্রস-প্রোমো মুছে ফেলা হয়েছে',
+  promo_config_save: 'ক্রস-প্রোমো গ্লোবাল সুইচ পরিবর্তন',
 };
+
+export const PLATFORM_AUDIT_ACTION_LABELS_EN: Record<PlatformAuditAction, string> = {
+  login_success: 'Admin login',
+  login_denied: 'Admin access denied',
+  logout: 'Admin logout',
+  mess_deactivate: 'Mess deactivated',
+  mess_reactivate: 'Mess reactivated',
+  manager_transfer: 'Manager transferred (Support)',
+  user_deactivate: 'User account disabled',
+  user_reactivate: 'User account re-enabled',
+  broadcast_send: 'Broadcast sent',
+  broadcast_cancel: 'Broadcast cancelled',
+  app_update_save: 'App version policy updated',
+  staff_add: 'Staff member added',
+  staff_toggle: 'Staff status toggled',
+  staff_remove: 'Staff member removed',
+  super_admin_transfer_request: 'Super Admin transfer requested',
+  super_admin_transfer_cancel: 'Super Admin transfer cancelled',
+  super_admin_transfer_accept: 'Super Admin transfer accepted',
+  tolet_verify: 'Seat post verified',
+  tolet_unverify: 'Seat post verification removed',
+  tolet_hide: 'Seat post hidden',
+  tolet_unhide: 'Seat post restored',
+  tolet_remove: 'Fake seat post removed',
+  feed_hide: 'Feed post hidden',
+  feed_restore: 'Feed post restored',
+  feed_remove: 'Feed post removed',
+  feed_comment_hide: 'Feed comment hidden',
+  feed_comment_restore: 'Feed comment restored',
+  feed_user_warn: 'Warning sent to user',
+  feed_user_ban: 'User banned from feed',
+  feed_user_unban: 'Feed ban lifted',
+  mess_verify: 'Mess Verified badge granted',
+  mess_verify_revoke: 'Mess Verified badge revoked',
+  report_review: 'Report marked reviewed',
+  report_dismiss: 'Report dismissed',
+  report_bulk_resolve: 'Bulk reports resolved',
+  appeal_accept: 'Appeal accepted & content restored',
+  appeal_reject: 'Appeal rejected',
+  keyword_update: 'Auto-flag keyword list updated',
+  email_reveal: 'User email revealed (audited)',
+  phone_reveal: 'User phone revealed (audited)',
+  view_as_start: 'Read-only View-As started',
+  view_as_end: 'Read-only View-As ended',
+  staff_role_change: 'Staff role changed',
+  permission_matrix_save: 'Permission matrix updated',
+  '2fa_enable': '2FA enabled',
+  '2fa_disable': '2FA disabled',
+  '2fa_backup_used': '2FA backup code used',
+  '2fa_policy_change': '2FA enforcement policy changed',
+  session_revoke: 'Staff session revoked',
+  session_revoke_all: 'All other sessions revoked',
+  promo_save: 'Cross-promo saved',
+  promo_toggle: 'Cross-promo toggled',
+  promo_delete: 'Cross-promo deleted',
+  promo_config_save: 'Global cross-promo switch updated',
+};
+
+export function getPlatformAuditActionLabel(
+  action: PlatformAuditAction,
+  lang: 'bn' | 'en' = 'bn'
+): string {
+  return lang === 'en'
+    ? PLATFORM_AUDIT_ACTION_LABELS_EN[action] || action
+    : PLATFORM_AUDIT_ACTION_LABELS[action] || action;
+}
 
 export interface AdminSessionRecord {
   grantedAt: number;
@@ -170,7 +278,11 @@ export function isAdminSessionValid(
 }
 
 export function canPerformManagerAdminAction(role: PlatformAdminRole): boolean {
-  return role === 'super_admin' || role === 'manager';
+  return role === 'super_admin' || role === 'admin';
+}
+
+export function canPerformModerationAction(role: PlatformAdminRole): boolean {
+  return role === 'super_admin' || role === 'admin' || role === 'moderator';
 }
 
 export function canManageStaff(role: PlatformAdminRole): boolean {
@@ -302,26 +414,41 @@ export interface MessVerificationChecklist {
   eligible: boolean;
   isActive: boolean;
   hasMinMembers: boolean;
+  hasMinAgeDays: boolean;
+  ageDays: number | null;
   hasRecentHisabActivity: boolean;
 }
 
 /**
- * Evaluates explicit criteria before admin may manually grant a Mess Verified badge.
+ * Evaluates explicit criteria before admin may manually grant a Mess Verified badge:
+ * active (not deactivated/closed), 3+ members, 7+ days old, and recent activity.
  * Never auto-grants and never involves payment.
  */
 export function evaluateMessVerificationCriteria(params: {
   deactivated: boolean;
+  closed?: boolean;
   memberCount: number;
+  createdAtMs?: number | null;
   hasMealsActivity: boolean;
   hasBazarActivity: boolean;
+  nowMs?: number;
 }): MessVerificationChecklist {
-  const isActive = !params.deactivated;
-  const hasMinMembers = params.memberCount >= 2;
+  const now = params.nowMs ?? Date.now();
+  const isActive = !params.deactivated && !params.closed;
+  const hasMinMembers = params.memberCount >= 3;
+  const ageDays =
+    params.createdAtMs && Number.isFinite(params.createdAtMs)
+      ? Math.max(0, Math.floor((now - params.createdAtMs) / (24 * 60 * 60 * 1000)))
+      : null;
+  const hasMinAgeDays = ageDays !== null && ageDays >= 7;
   const hasRecentHisabActivity = params.hasMealsActivity || params.hasBazarActivity;
   return {
-    eligible: isActive && hasMinMembers && hasRecentHisabActivity,
+    eligible:
+      isActive && hasMinMembers && hasMinAgeDays && hasRecentHisabActivity,
     isActive,
     hasMinMembers,
+    hasMinAgeDays,
+    ageDays,
     hasRecentHisabActivity,
   };
 }

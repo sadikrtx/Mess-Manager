@@ -44,6 +44,7 @@ import { useMess } from '../contexts/MessContext';
 import { useOfflineSync } from '../contexts/OfflineSyncContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { useToast } from '../contexts/ToastContext';
+import { CrossPromoCard } from './CrossPromoCard';
 import {
   formatDisplayDate,
   getDhakaNowHHMM,
@@ -232,7 +233,8 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
   membersLoading,
 }) => {
   const { user, profile } = useAuth();
-  const { monthsByKey, planLeave, refreshMembers, refreshMesses } = useMess();
+  const { monthsByKey, planLeave, membersReady, refreshMembers, refreshMesses } =
+    useMess();
   const { isOnline, outboxItems, enqueueOfflineWrite } = useOfflineSync();
   const { lang, t, bi } = usePreferences();
   const { showToast } = useToast();
@@ -2355,9 +2357,13 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
   const hasVotedTopPoll = Boolean(
     user && topPollReceipts.some((r) => r.uid === user.uid)
   );
+  const pollCardLoading =
+    !pollsReady || !membersReady || (membersLoading && members.length === 0);
   const renderActivePollCard =
-    !isLeft && !mess.deactivated && (!pollsReady || topOpenPoll || activeHandover?.status === 'scheduled') ? (
-      !pollsReady ? (
+    !isLeft &&
+    !mess.deactivated &&
+    (pollCardLoading || topOpenPoll || activeHandover?.status === 'scheduled') ? (
+      pollCardLoading ? (
         <div className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-4 sm:p-5 animate-pulse space-y-2.5">
           <div className="h-4 w-28 rounded bg-[#EAF4EE]" />
           <div className="h-5 w-3/4 rounded bg-[#EAF4EE]" />
@@ -2646,6 +2652,7 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
         {renderUpcomingMeetingCard}
         {renderInviteCard}
         {renderFeedCard}
+        {!isDesktop && <CrossPromoCard placement="home" />}
         {!isDesktop && !isLeft && hisabRaw?.ready && (
           <BestMemberCard
             messId={mess.id}
@@ -2923,6 +2930,7 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
             {renderUpcomingMeetingCard}
             {renderInviteCard}
             {renderFeedCard}
+            {isDesktop && <CrossPromoCard placement="home" />}
           </div>
         </div>
       </div>

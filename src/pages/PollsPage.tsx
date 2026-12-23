@@ -370,8 +370,15 @@ const PollCard: React.FC<PollCardProps> = ({
         members,
       });
       showToast(bi('ভোট প্রকাশ করা হয়েছে ✓', 'Poll published ✓'));
-    } catch {
-      showToast(bi('ভোট প্রকাশ করা যায়নি।', 'Could not publish poll.'), 'error');
+    } catch (err) {
+      showToast(
+        getSafeUiErrorMessage(
+          err,
+          bi('ভোট প্রকাশ করা যায়নি।', 'Could not publish poll.'),
+          lang
+        ),
+        'error'
+      );
     } finally {
       setWorkingAction(null);
     }
@@ -396,8 +403,15 @@ const PollCard: React.FC<PollCardProps> = ({
         isLazyAutoClose: false,
       });
       showToast(bi('ভোট বন্ধ করা হয়েছে ✓', 'Poll closed ✓'));
-    } catch {
-      showToast(bi('ভোট বন্ধ করা যায়নি।', 'Could not close poll.'), 'error');
+    } catch (err) {
+      showToast(
+        getSafeUiErrorMessage(
+          err,
+          bi('ভোট বন্ধ করা যায়নি।', 'Could not close poll.'),
+          lang
+        ),
+        'error'
+      );
     } finally {
       setWorkingAction(null);
     }
@@ -996,6 +1010,8 @@ export const PollsPage: React.FC = () => {
     selectedMess,
     members,
     messesLoading,
+    membersLoading,
+    membersReady,
     selectMess,
     patchLocalMess,
     refreshMembers,
@@ -1319,21 +1335,25 @@ export const PollsPage: React.FC = () => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [memberCreateInput, setMemberCreateInput] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
 
   // Extend deadline modal
   const [extendTarget, setExtendTarget] = useState<Poll | null>(null);
   const [extendDate, setExtendDate] = useState('');
   const [extendTime, setExtendTime] = useState('');
   const [extending, setExtending] = useState(false);
+  const [extendError, setExtendError] = useState<string | null>(null);
 
   // Cancel poll modal
   const [cancelTarget, setCancelTarget] = useState<Poll | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
 
   // Delete poll confirm modal
   const [deleteTarget, setDeleteTarget] = useState<Poll | null>(null);
   const [deletingPoll, setDeletingPoll] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // Direct manager transfer modal
   const [transferOpen, setTransferOpen] = useState(false);
@@ -1341,6 +1361,7 @@ export const PollsPage: React.FC = () => {
   const [transferScheduleMode, setTransferScheduleMode] = useState<'immediate' | 'next_month' | 'custom'>('immediate');
   const [transferCustomDate, setTransferCustomDate] = useState('');
   const [submittingTransfer, setSubmittingTransfer] = useState(false);
+  const [transferError, setTransferError] = useState<string | null>(null);
 
   // Handover response / decline reason / inactivity request busy
   const [declineReason, setDeclineReason] = useState('');
@@ -1357,6 +1378,7 @@ export const PollsPage: React.FC = () => {
   const [specialMealSlot, setSpecialMealSlot] = useState<MealSlot>('lunch');
   const [specialMealNotify, setSpecialMealNotify] = useState(true);
   const [savingSpecialMeal, setSavingSpecialMeal] = useState(false);
+  const [specialMealError, setSpecialMealError] = useState<string | null>(null);
 
   const todayYMD = getTodayDhakaYMD();
   const nextMessMonthStartYMD = selectedMess
@@ -1418,7 +1440,7 @@ export const PollsPage: React.FC = () => {
   useEffect(() => {
     if (urlTemplateHandledRef.current) return;
     if (urlTemplate !== 'special_meal') return;
-    if (!selectedMess || messesLoading || !user || isLeft || isDeactivated) return;
+    if (!selectedMess || messesLoading || !membersReady || !user || isLeft || isDeactivated) return;
     if (!canCreatePoll({ member: myMember, mess: selectedMess })) return;
     const tpl = POLL_TEMPLATES.find((item) => item.key === 'special_meal');
     if (!tpl) return;
@@ -1431,6 +1453,7 @@ export const PollsPage: React.FC = () => {
     urlTemplate,
     selectedMess,
     messesLoading,
+    membersReady,
     user,
     isLeft,
     isDeactivated,
@@ -1440,6 +1463,7 @@ export const PollsPage: React.FC = () => {
   ]);
 
   const handleOpenSpecialMealApply = (poll: Poll, dish: string) => {
+    setSpecialMealError(null);
     setSpecialMealTarget({ poll, dish: dish.slice(0, MENU_CONSTRAINTS.DISH_MAX) });
     setSpecialMealDate(getTodayDhakaYMD());
     setSpecialMealSlot('lunch');
@@ -1450,14 +1474,15 @@ export const PollsPage: React.FC = () => {
     e.preventDefault();
     if (!selectedMess || !user || !specialMealTarget || savingSpecialMeal) return;
     if (!isOnline) {
-      showToast(t('common.offlineDisabled'), 'error');
+      setSpecialMealError(t('common.offlineDisabled'));
       return;
     }
     if (!isValidYMD(specialMealDate)) {
-      showToast(bi('সঠিক তারিখ দিন।', 'Enter a valid date.'), 'error');
+      setSpecialMealError(bi('সঠিক তারিখ দিন।', 'Enter a valid date.'));
       return;
     }
     setSavingSpecialMeal(true);
+    setSpecialMealError(null);
     try {
       await saveMenuOverride({
         messId: selectedMess.id,
@@ -1489,10 +1514,13 @@ export const PollsPage: React.FC = () => {
       );
     } catch (err) {
       console.error('Apply special meal poll failed:', err);
-      showToast(
+      const msg = getSafeUiErrorMessage(
+        err,
         bi('মেনুতে যোগ করা যায়নি।', 'Could not add to menu.'),
-        'error'
+        lang
       );
+      setSpecialMealError(msg);
+      showToast(msg, 'error');
     } finally {
       setSavingSpecialMeal(false);
     }
@@ -1649,10 +1677,11 @@ export const PollsPage: React.FC = () => {
     e.preventDefault();
     if (!selectedMess || !isActiveManager || savingSettings) return;
     if (!isOnline) {
-      showToast(t('common.offlineDisabled'), 'error');
+      setSettingsError(t('common.offlineDisabled'));
       return;
     }
     setSavingSettings(true);
+    setSettingsError(null);
     try {
       await updateMessPollSettings({
         messId: selectedMess.id,
@@ -1661,8 +1690,14 @@ export const PollsPage: React.FC = () => {
       patchLocalMess(selectedMess.id, { pollMemberCreate: memberCreateInput });
       setSettingsOpen(false);
       showToast(t('common.saved'));
-    } catch {
-      showToast(bi('সেটিংস সংরক্ষণ করা যায়নি।', 'Could not save settings.'), 'error');
+    } catch (err) {
+      const msg = getSafeUiErrorMessage(
+        err,
+        bi('সেটিংস সংরক্ষণ করা যায়নি।', 'Could not save settings.'),
+        lang
+      );
+      setSettingsError(msg);
+      showToast(msg, 'error');
     } finally {
       setSavingSettings(false);
     }
@@ -1671,6 +1706,7 @@ export const PollsPage: React.FC = () => {
   const handleOpenExtendModal = (poll: Poll) => {
     const baseMs = Math.max(Date.now() + 3600_000, (poll.deadlineAtMs || Date.now()) + 24 * 3600_000);
     const parts = msToDhakaDateTimeParts(baseMs);
+    setExtendError(null);
     setExtendDate(parts.ymd);
     setExtendTime(parts.hhmm);
     setExtendTarget(poll);
@@ -1679,12 +1715,17 @@ export const PollsPage: React.FC = () => {
   const handleExtendSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedMess || !user || !extendTarget || extending) return;
+    if (!isOnline) {
+      setExtendError(t('common.offlineDisabled'));
+      return;
+    }
     const ms = dhakaDateTimeToMs(extendDate, extendTime);
     if (!ms || ms <= Date.now() + 60000) {
-      showToast(bi('ভবিষ্যতের সঠিক সময় দিন।', 'Enter a valid future deadline.'), 'error');
+      setExtendError(bi('ভবিষ্যতের সঠিক সময় দিন।', 'Enter a valid future deadline.'));
       return;
     }
     setExtending(true);
+    setExtendError(null);
     try {
       await extendPollDeadline({
         messId: selectedMess.id,
@@ -1696,14 +1737,13 @@ export const PollsPage: React.FC = () => {
       setExtendTarget(null);
       showToast(bi('ভোটের সময় বাড়ানো হয়েছে ✓', 'Poll deadline extended ✓'));
     } catch (err) {
-      showToast(
-        getSafeUiErrorMessage(
-          err,
-          bi('সময় বাড়ানো যায়নি।', 'Could not extend deadline.'),
-          lang
-        ),
-        'error'
+      const msg = getSafeUiErrorMessage(
+        err,
+        bi('সময় বাড়ানো যায়নি।', 'Could not extend deadline.'),
+        lang
       );
+      setExtendError(msg);
+      showToast(msg, 'error');
     } finally {
       setExtending(false);
     }
@@ -1712,14 +1752,18 @@ export const PollsPage: React.FC = () => {
   const handleCancelPollSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedMess || !user || !cancelTarget || cancelling) return;
+    if (!isOnline) {
+      setCancelError(t('common.offlineDisabled'));
+      return;
+    }
     if (cancelReason.trim().length < POLL_CONSTRAINTS.CANCEL_REASON_MIN) {
-      showToast(
-        bi('অন্তত ৩ অক্ষরে কারণ লিখুন।', 'Enter at least 3 characters.'),
-        'error'
+      setCancelError(
+        bi('অন্তত ৩ অক্ষরে কারণ লিখুন।', 'Enter at least 3 characters.')
       );
       return;
     }
     setCancelling(true);
+    setCancelError(null);
     try {
       await cancelPollWithReason({
         messId: selectedMess.id,
@@ -1732,14 +1776,13 @@ export const PollsPage: React.FC = () => {
       setCancelReason('');
       showToast(bi('ভোট বাতিল হয়েছে', 'Poll cancelled'));
     } catch (err) {
-      showToast(
-        getSafeUiErrorMessage(
-          err,
-          bi('বাতিল করা যায়নি।', 'Could not cancel poll.'),
-          lang
-        ),
-        'error'
+      const msg = getSafeUiErrorMessage(
+        err,
+        bi('বাতিল করা যায়নি।', 'Could not cancel poll.'),
+        lang
       );
+      setCancelError(msg);
+      showToast(msg, 'error');
     } finally {
       setCancelling(false);
     }
@@ -1747,7 +1790,12 @@ export const PollsPage: React.FC = () => {
 
   const handleConfirmDeletePoll = async () => {
     if (!selectedMess || !user || !deleteTarget || deletingPoll) return;
+    if (!isOnline) {
+      setDeleteError(t('common.offlineDisabled'));
+      return;
+    }
     setDeletingPoll(true);
+    setDeleteError(null);
     try {
       await deletePollBeforeVotes({
         messId: selectedMess.id,
@@ -1759,14 +1807,13 @@ export const PollsPage: React.FC = () => {
       setDeleteTarget(null);
       showToast(bi('ভোট মুছে ফেলা হয়েছে ✓', 'Poll deleted ✓'));
     } catch (err) {
-      showToast(
-        getSafeUiErrorMessage(
-          err,
-          bi('মুছে ফেলা যায়নি।', 'Could not delete poll.'),
-          lang
-        ),
-        'error'
+      const msg = getSafeUiErrorMessage(
+        err,
+        bi('মুছে ফেলা যায়নি।', 'Could not delete poll.'),
+        lang
       );
+      setDeleteError(msg);
+      showToast(msg, 'error');
     } finally {
       setDeletingPoll(false);
     }
@@ -1979,8 +2026,15 @@ export const PollsPage: React.FC = () => {
         actorUid: user.uid,
       });
       showToast(bi('হস্তান্তর অনুরোধ বাতিল হয়েছে', 'Handover cancelled'));
-    } catch {
-      showToast(bi('বাতিল করা যায়নি।', 'Could not cancel handover.'), 'error');
+    } catch (err) {
+      showToast(
+        getSafeUiErrorMessage(
+          err,
+          bi('বাতিল করা যায়নি।', 'Could not cancel handover.'),
+          lang
+        ),
+        'error'
+      );
     } finally {
       setHandoverBusy(false);
     }
@@ -1990,12 +2044,12 @@ export const PollsPage: React.FC = () => {
     e.preventDefault();
     if (!selectedMess || !currentManager || submittingTransfer) return;
     if (!isOnline) {
-      showToast(t('common.offlineDisabled'), 'error');
+      setTransferError(t('common.offlineDisabled'));
       return;
     }
     const target = eligibleVoters.find((m) => m.uid === transferTargetUid);
     if (!target) {
-      showToast(bi('সক্রিয় অ্যাপ সদস্য নির্বাচন করুন।', 'Select an active app member.'), 'error');
+      setTransferError(bi('সক্রিয় অ্যাপ সদস্য নির্বাচন করুন।', 'Select an active app member.'));
       return;
     }
     let effectiveFrom: string | null = null;
@@ -2003,13 +2057,14 @@ export const PollsPage: React.FC = () => {
       effectiveFrom = nextMessMonthStartYMD;
     } else if (transferScheduleMode === 'custom') {
       if (!isValidYMD(transferCustomDate) || transferCustomDate <= todayYMD) {
-        showToast(bi('ভবিষ্যতের সঠিক তারিখ দিন।', 'Select a future effective date.'), 'error');
+        setTransferError(bi('ভবিষ্যতের সঠিক তারিখ দিন।', 'Select a future effective date.'));
         return;
       }
       effectiveFrom = transferCustomDate;
     }
 
     setSubmittingTransfer(true);
+    setTransferError(null);
     try {
       await createDirectTransferOffer({
         messId: selectedMess.id,
@@ -2027,20 +2082,23 @@ export const PollsPage: React.FC = () => {
         )
       );
     } catch (err) {
-      showToast(
-        getSafeUiErrorMessage(
-          err,
-          bi('অনুরোধ পাঠানো যায়নি।', 'Could not send request.'),
-          lang
-        ),
-        'error'
+      const msg = getSafeUiErrorMessage(
+        err,
+        bi('অনুরোধ পাঠানো যায়নি।', 'Could not send request.'),
+        lang
       );
+      setTransferError(msg);
+      showToast(msg, 'error');
     } finally {
       setSubmittingTransfer(false);
     }
   };
 
-  if (!authReady || messesLoading) {
+  if (
+    !authReady ||
+    messesLoading ||
+    (Boolean(selectedMess) && (!membersReady || (membersLoading && members.length === 0)))
+  ) {
     return (
       <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
         <header className="sticky top-[var(--env-bar-height)] lg:top-[calc(var(--env-bar-height)+64px)] z-30 h-16 bg-white border-b border-[#E3E9E4] px-4 flex items-center">
@@ -2397,6 +2455,7 @@ export const PollsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
+                  setSettingsError(null);
                   setMemberCreateInput(Boolean(selectedMess.pollMemberCreate));
                   setSettingsOpen(true);
                 }}
@@ -2565,10 +2624,14 @@ export const PollsPage: React.FC = () => {
                         highlighted={urlPollId === poll.id}
                         onExtendClick={handleOpenExtendModal}
                         onCancelClick={(p) => {
+                          setCancelError(null);
                           setCancelReason('');
                           setCancelTarget(p);
                         }}
-                        onDeleteClick={setDeleteTarget}
+                        onDeleteClick={(p) => {
+                          setDeleteError(null);
+                          setDeleteTarget(p);
+                        }}
                         onShareToChat={handleSharePollToChat}
                       />
                     ))}
@@ -2596,10 +2659,14 @@ export const PollsPage: React.FC = () => {
                         highlighted={urlPollId === poll.id}
                         onExtendClick={handleOpenExtendModal}
                         onCancelClick={(p) => {
+                          setCancelError(null);
                           setCancelReason('');
                           setCancelTarget(p);
                         }}
-                        onDeleteClick={setDeleteTarget}
+                        onDeleteClick={(p) => {
+                          setDeleteError(null);
+                          setDeleteTarget(p);
+                        }}
                         onShareToChat={handleSharePollToChat}
                       />
                     ))}
@@ -2627,10 +2694,14 @@ export const PollsPage: React.FC = () => {
                         highlighted={urlPollId === poll.id}
                         onExtendClick={handleOpenExtendModal}
                         onCancelClick={(p) => {
+                          setCancelError(null);
                           setCancelReason('');
                           setCancelTarget(p);
                         }}
-                        onDeleteClick={setDeleteTarget}
+                        onDeleteClick={(p) => {
+                          setDeleteError(null);
+                          setDeleteTarget(p);
+                        }}
                         onShareToChat={handleSharePollToChat}
                         onApplySpecialMealClick={handleOpenSpecialMealApply}
                       />
@@ -2708,6 +2779,7 @@ export const PollsPage: React.FC = () => {
                     type="button"
                     disabled={!isOnline || nonManagerEligibleTargets.length === 0}
                     onClick={() => {
+                      setTransferError(null);
                       setTransferTargetUid(nonManagerEligibleTargets[0]?.uid ?? '');
                       setTransferScheduleMode('immediate');
                       setTransferCustomDate(nextMessMonthStartYMD);
@@ -2808,6 +2880,7 @@ export const PollsPage: React.FC = () => {
 
             <form
               onSubmit={handleCreatePollSubmit}
+              noValidate
               className="flex-1 overflow-y-auto p-5 space-y-4"
             >
               {/* Template Chips */}
@@ -3173,9 +3246,13 @@ export const PollsPage: React.FC = () => {
                 >
                   {creatingPoll && <Loader2 className="w-4 h-4 animate-spin" />}
                   <span>
-                    {formSaveDraft && isActiveManager
-                      ? bi('খসড়া সংরক্ষণ', 'Save draft')
-                      : bi('ভোট চালু করুন', 'Start poll')}
+                    {creatingPoll
+                      ? formSaveDraft && isActiveManager
+                        ? bi('সংরক্ষণ হচ্ছে...', 'Saving...')
+                        : bi('চালু হচ্ছে...', 'Starting...')
+                      : formSaveDraft && isActiveManager
+                        ? bi('খসড়া সংরক্ষণ', 'Save draft')
+                        : bi('ভোট চালু করুন', 'Start poll')}
                   </span>
                 </button>
                 <button
@@ -3212,6 +3289,7 @@ export const PollsPage: React.FC = () => {
               </h2>
               <button
                 type="button"
+                disabled={savingSettings}
                 onClick={() => setSettingsOpen(false)}
                 aria-label={t('common.close')}
                 className="w-9 h-9 rounded-xl hover:bg-[#F7F8F5] text-[#5B6B62] flex items-center justify-center cursor-pointer"
@@ -3219,6 +3297,16 @@ export const PollsPage: React.FC = () => {
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {settingsError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3 text-xs sm:text-sm text-[#DC2626] font-semibold flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{settingsError}</span>
+              </div>
+            )}
 
             <div className="rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] px-4 py-3 flex items-center justify-between gap-3">
               <div>
@@ -3236,6 +3324,7 @@ export const PollsPage: React.FC = () => {
                 type="button"
                 role="switch"
                 aria-checked={memberCreateInput}
+                disabled={savingSettings}
                 onClick={() => setMemberCreateInput((v) => !v)}
                 className={`relative w-12 h-7 rounded-full transition-colors shrink-0 cursor-pointer ${
                   memberCreateInput ? 'bg-[#0B5D3B]' : 'bg-[#CBD5CF]'
@@ -3256,10 +3345,15 @@ export const PollsPage: React.FC = () => {
                 className="flex-1 min-h-[48px] rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-bold text-base inline-flex items-center justify-center gap-2 disabled:opacity-55 cursor-pointer"
               >
                 {savingSettings && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>{t('common.save')}</span>
+                <span>
+                  {savingSettings
+                    ? bi('সংরক্ষণ হচ্ছে...', 'Saving...')
+                    : t('common.save')}
+                </span>
               </button>
               <button
                 type="button"
+                disabled={savingSettings}
                 onClick={() => setSettingsOpen(false)}
                 className="flex-1 min-h-[48px] rounded-xl border border-[#E3E9E4] text-[#14201A] font-semibold text-base cursor-pointer"
               >
@@ -3282,23 +3376,41 @@ export const PollsPage: React.FC = () => {
         >
           <form
             onSubmit={handleExtendSubmit}
+            noValidate
             className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-6 space-y-4"
           >
             <h2 className="text-lg font-bold text-[#14201A]">
               {bi('ভোটের সময় বাড়ান', 'Extend poll deadline')}
             </h2>
+            {extendError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3 text-xs sm:text-sm text-[#DC2626] font-semibold flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{extendError}</span>
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <input
                 type="date"
                 min={todayYMD}
+                disabled={extending}
                 value={extendDate}
-                onChange={(e) => setExtendDate(e.target.value)}
+                onChange={(e) => {
+                  setExtendError(null);
+                  setExtendDate(e.target.value);
+                }}
                 className="w-full min-h-[46px] px-3 rounded-xl bg-white border border-[#E3E9E4] text-sm tabular-nums"
               />
               <input
                 type="time"
+                disabled={extending}
                 value={extendTime}
-                onChange={(e) => setExtendTime(e.target.value)}
+                onChange={(e) => {
+                  setExtendError(null);
+                  setExtendTime(e.target.value);
+                }}
                 className="w-full min-h-[46px] px-3 rounded-xl bg-white border border-[#E3E9E4] text-sm tabular-nums"
               />
             </div>
@@ -3306,10 +3418,14 @@ export const PollsPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={extending || !isOnline}
-                className="flex-1 min-h-[48px] rounded-xl bg-[#0B5D3B] text-white font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+                className="flex-1 min-h-[48px] rounded-xl bg-[#0B5D3B] text-white font-bold text-sm inline-flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
               >
                 {extending && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>{t('common.save')}</span>
+                <span>
+                  {extending
+                    ? bi('সংরক্ষণ হচ্ছে...', 'Saving...')
+                    : t('common.save')}
+                </span>
               </button>
               <button
                 type="button"
@@ -3336,18 +3452,32 @@ export const PollsPage: React.FC = () => {
         >
           <form
             onSubmit={handleCancelPollSubmit}
+            noValidate
             className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-6 space-y-4"
           >
             <h2 className="text-lg font-bold text-[#14201A]">
               {bi('কারণসহ ভোট বাতিল করুন', 'Cancel poll with reason')}
             </h2>
+            {cancelError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3 text-xs sm:text-sm text-[#DC2626] font-semibold flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{cancelError}</span>
+              </div>
+            )}
             <input
               type="text"
               required
               minLength={POLL_CONSTRAINTS.CANCEL_REASON_MIN}
               maxLength={POLL_CONSTRAINTS.CANCEL_REASON_MAX}
+              disabled={cancelling}
               value={cancelReason}
-              onChange={(e) => setCancelReason(e.target.value)}
+              onChange={(e) => {
+                setCancelError(null);
+                setCancelReason(e.target.value);
+              }}
               placeholder={bi('বাতিলের কারণ লিখুন...', 'Reason for cancellation...')}
               className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-sm text-[#14201A]"
             />
@@ -3355,10 +3485,14 @@ export const PollsPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={cancelling || !isOnline}
-                className="flex-1 min-h-[48px] rounded-xl bg-[#DC2626] text-white font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+                className="flex-1 min-h-[48px] rounded-xl bg-[#DC2626] text-white font-bold text-sm inline-flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
               >
                 {cancelling && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>{bi('বাতিল করুন', 'Cancel poll')}</span>
+                <span>
+                  {cancelling
+                    ? bi('বাতিল হচ্ছে...', 'Cancelling...')
+                    : bi('বাতিল করুন', 'Cancel poll')}
+                </span>
               </button>
               <button
                 type="button"
@@ -3387,6 +3521,15 @@ export const PollsPage: React.FC = () => {
             <h2 className="text-lg font-bold text-[#14201A]">
               {bi('ভোটটি মুছে ফেলবেন?', 'Delete this poll?')}
             </h2>
+            {deleteError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3 text-xs sm:text-sm text-[#DC2626] font-semibold flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{deleteError}</span>
+              </div>
+            )}
             <p className="text-sm text-[#5B6B62]">
               {bi(
                 'এখনো কোনো ভোট পড়েনি, তাই পোলটি সম্পূর্ণ মুছে ফেলা যাবে।',
@@ -3398,10 +3541,14 @@ export const PollsPage: React.FC = () => {
                 type="button"
                 disabled={deletingPoll || !isOnline}
                 onClick={() => void handleConfirmDeletePoll()}
-                className="flex-1 min-h-[48px] rounded-xl bg-[#DC2626] text-white font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+                className="flex-1 min-h-[48px] rounded-xl bg-[#DC2626] text-white font-bold text-sm inline-flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
               >
                 {deletingPoll && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>{bi('মুছে ফেলুন', 'Delete')}</span>
+                <span>
+                  {deletingPoll
+                    ? bi('মুছে ফেলা হচ্ছে...', 'Deleting...')
+                    : bi('মুছে ফেলুন', 'Delete')}
+                </span>
               </button>
               <button
                 type="button"
@@ -3428,6 +3575,7 @@ export const PollsPage: React.FC = () => {
         >
           <form
             onSubmit={handleDirectTransferSubmit}
+            noValidate
             className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 sm:p-6 space-y-4"
           >
             <div className="flex items-center justify-between pb-3 border-b border-[#E3E9E4]">
@@ -3436,6 +3584,7 @@ export const PollsPage: React.FC = () => {
               </h2>
               <button
                 type="button"
+                disabled={submittingTransfer}
                 onClick={() => setTransferOpen(false)}
                 aria-label={t('common.close')}
                 className="w-9 h-9 rounded-xl hover:bg-[#F7F8F5] text-[#5B6B62] flex items-center justify-center cursor-pointer"
@@ -3443,6 +3592,16 @@ export const PollsPage: React.FC = () => {
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {transferError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3 text-xs sm:text-sm text-[#DC2626] font-semibold flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{transferError}</span>
+              </div>
+            )}
 
             <div>
               <label
@@ -3453,8 +3612,12 @@ export const PollsPage: React.FC = () => {
               </label>
               <select
                 id="transfer-member-select"
+                disabled={submittingTransfer}
                 value={transferTargetUid}
-                onChange={(e) => setTransferTargetUid(e.target.value)}
+                onChange={(e) => {
+                  setTransferError(null);
+                  setTransferTargetUid(e.target.value);
+                }}
                 className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-sm font-semibold text-[#14201A]"
               >
                 {nonManagerEligibleTargets.map((m) => (
@@ -3474,12 +3637,14 @@ export const PollsPage: React.FC = () => {
               </label>
               <select
                 id="transfer-effective-select"
+                disabled={submittingTransfer}
                 value={transferScheduleMode}
-                onChange={(e) =>
+                onChange={(e) => {
+                  setTransferError(null);
                   setTransferScheduleMode(
                     e.target.value as 'immediate' | 'next_month' | 'custom'
-                  )
-                }
+                  );
+                }}
                 className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-sm text-[#14201A]"
               >
                 <option value="immediate">
@@ -3501,8 +3666,12 @@ export const PollsPage: React.FC = () => {
               <input
                 type="date"
                 min={addDaysYMD(todayYMD, 1)}
+                disabled={submittingTransfer}
                 value={transferCustomDate}
-                onChange={(e) => setTransferCustomDate(e.target.value)}
+                onChange={(e) => {
+                  setTransferError(null);
+                  setTransferCustomDate(e.target.value);
+                }}
                 className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-sm text-[#14201A] tabular-nums"
               />
             )}
@@ -3518,13 +3687,18 @@ export const PollsPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={submittingTransfer || !isOnline || !transferTargetUid}
-                className="flex-1 min-h-[48px] rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+                className="flex-1 min-h-[48px] rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-bold text-sm inline-flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
               >
                 {submittingTransfer && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>{bi('অনুরোধ পাঠান', 'Send offer')}</span>
+                <span>
+                  {submittingTransfer
+                    ? bi('পাঠানো হচ্ছে...', 'Sending...')
+                    : bi('অনুরোধ পাঠান', 'Send offer')}
+                </span>
               </button>
               <button
                 type="button"
+                disabled={submittingTransfer}
                 onClick={() => setTransferOpen(false)}
                 className="flex-1 min-h-[48px] rounded-xl border border-[#E3E9E4] text-[#14201A] font-semibold text-sm cursor-pointer"
               >
@@ -3541,9 +3715,15 @@ export const PollsPage: React.FC = () => {
           role="dialog"
           aria-modal="true"
           className="fixed inset-0 z-50 bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !savingSpecialMeal) {
+              setSpecialMealTarget(null);
+            }
+          }}
         >
           <form
             onSubmit={handleSaveSpecialMealToMenu}
+            noValidate
             className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white border border-[#E3E9E4] shadow-xl p-5 space-y-4"
           >
             <div className="flex items-center justify-between gap-2">
@@ -3552,6 +3732,7 @@ export const PollsPage: React.FC = () => {
               </h3>
               <button
                 type="button"
+                disabled={savingSpecialMeal}
                 onClick={() => setSpecialMealTarget(null)}
                 aria-label={t('common.close')}
                 className="w-10 h-10 rounded-xl hover:bg-[#F7F8F5] flex items-center justify-center text-[#5B6B62] cursor-pointer"
@@ -3559,6 +3740,16 @@ export const PollsPage: React.FC = () => {
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {specialMealError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3 text-xs sm:text-sm text-[#DC2626] font-semibold flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{specialMealError}</span>
+              </div>
+            )}
 
             <div className="rounded-xl bg-[#FFF7ED] border border-[#F97316]/30 px-3.5 py-2.5 text-sm font-bold text-[#14201A]">
               {specialMealTarget.dish}
@@ -3575,8 +3766,12 @@ export const PollsPage: React.FC = () => {
                 id="special-meal-date"
                 type="date"
                 required
+                disabled={savingSpecialMeal}
                 value={specialMealDate}
-                onChange={(e) => setSpecialMealDate(e.target.value)}
+                onChange={(e) => {
+                  setSpecialMealError(null);
+                  setSpecialMealDate(e.target.value);
+                }}
                 className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-sm text-[#14201A]"
               />
             </div>
@@ -3593,6 +3788,7 @@ export const PollsPage: React.FC = () => {
                   <button
                     key={slot}
                     type="button"
+                    disabled={savingSpecialMeal}
                     onClick={() => setSpecialMealSlot(slot)}
                     className={`min-h-[44px] rounded-xl border text-xs sm:text-sm font-bold cursor-pointer ${
                       specialMealSlot === slot
@@ -3612,6 +3808,7 @@ export const PollsPage: React.FC = () => {
               <input
                 type="checkbox"
                 checked={specialMealNotify}
+                disabled={savingSpecialMeal}
                 onChange={(e) => setSpecialMealNotify(e.target.checked)}
                 className="w-4 h-4 accent-[#F97316] rounded"
               />
@@ -3630,10 +3827,15 @@ export const PollsPage: React.FC = () => {
                 className="flex-1 min-h-[48px] rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 {savingSpecialMeal && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>{bi('মেনুতে যোগ করুন', 'Add to menu')}</span>
+                <span>
+                  {savingSpecialMeal
+                    ? bi('যোগ হচ্ছে...', 'Saving...')
+                    : bi('মেনুতে যোগ করুন', 'Add to menu')}
+                </span>
               </button>
               <button
                 type="button"
+                disabled={savingSpecialMeal}
                 onClick={() => setSpecialMealTarget(null)}
                 className="flex-1 min-h-[48px] rounded-xl border border-[#E3E9E4] text-[#14201A] font-semibold text-sm cursor-pointer"
               >

@@ -179,6 +179,12 @@ export function getNotificationDisplayTitle(
   lang: AppLanguage
 ): string {
   const mapped = NOTIFICATION_TITLES[notif.titleKey];
+  if (notif.titleKey === 'notice_platform') {
+    const raw = notif.title?.trim();
+    if (raw && raw !== mapped?.bn && raw !== mapped?.en) {
+      return raw;
+    }
+  }
   if (mapped) {
     return lang === 'en' ? mapped.en : mapped.bn;
   }

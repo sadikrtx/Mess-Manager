@@ -1,5 +1,7 @@
 import type { User } from 'firebase/auth';
 import {
+  addDoc,
+  collection,
   doc,
   getDoc,
   serverTimestamp,
@@ -345,8 +347,47 @@ export async function saveUserFcmToken(
 
 const lastActiveTouchedUids = new Set<string>();
 
+function parseClientDeviceInfo(): {
+  device: string;
+  browser: string;
+  platform: string;
+  userAgent: string;
+} {
+  if (typeof navigator === 'undefined') {
+    return { device: 'Unknown', browser: 'Unknown', platform: 'Web', userAgent: '' };
+  }
+  const ua = (navigator.userAgent || '').slice(0, 250);
+  const browser = /Edg\//.test(ua)
+    ? 'Edge'
+    : /OPR\//.test(ua)
+      ? 'Opera'
+      : /Chrome\//.test(ua)
+        ? 'Chrome'
+        : /Firefox\//.test(ua)
+          ? 'Firefox'
+          : /Safari\//.test(ua)
+            ? 'Safari'
+            : 'Browser';
+  const device = /iPhone/.test(ua)
+    ? 'iPhone'
+    : /iPad/.test(ua)
+      ? 'iPad'
+      : /Android/.test(ua)
+        ? 'Android'
+        : /Macintosh|Mac OS/.test(ua)
+          ? 'Mac'
+          : /Windows/.test(ua)
+            ? 'Windows PC'
+            : /Linux/.test(ua)
+              ? 'Linux'
+              : 'Web Device';
+  const platform = /Mobi|Android|iPhone/i.test(ua) ? 'Mobile Web' : 'Desktop Web';
+  return { device, browser, platform, userAgent: ua };
+}
+
 /**
- * Best-effort session heartbeat updating users/{uid}.lastActiveAt once per browser session.
+ * Best-effort session heartbeat updating users/{uid}.lastActiveAt and appending
+ * a real device/browser entry to users/{uid}/loginLogs once per browser session.
  */
 export async function touchUserLastActive(uid: string): Promise<void> {
   if (!uid || lastActiveTouchedUids.has(uid)) return;
@@ -356,5 +397,17 @@ export async function touchUserLastActive(uid: string): Promise<void> {
     await updateDoc(doc(db, 'users', uid), { lastActiveAt: serverTimestamp() });
   } catch {
     // non-critical heartbeat
+  }
+  try {
+    const info = parseClientDeviceInfo();
+    await addDoc(collection(db, 'users', uid, 'loginLogs'), {
+      at: serverTimestamp(),
+      device: info.device,
+      browser: info.browser,
+      platform: info.platform,
+      userAgent: info.userAgent,
+    });
+  } catch {
+    // non-critical login log (never blocks normal user login)
   }
 }

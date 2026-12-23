@@ -2,6 +2,7 @@ import React from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { ENV_BAR_HEIGHT_PX, formatDocumentTitle, IS_TEST_ENV } from '../lib/env';
+import { captureClientError } from '../lib/errorLogger';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -26,6 +27,7 @@ export class ErrorBoundary extends React.Component<
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
     console.error('Application ErrorBoundary caught an error:', error, info);
+    captureClientError({ error, source: 'boundary' });
     try {
       document.documentElement.style.setProperty(
         '--env-bar-height',

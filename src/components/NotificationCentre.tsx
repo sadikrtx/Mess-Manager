@@ -120,7 +120,7 @@ export const NotificationBell: React.FC = () => {
         aria-label={t('header.notifications')}
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
-        className="relative min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-[#14201A] hover:bg-[#F7F8F5] transition-colors cursor-pointer"
+        className="relative min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-[#14201A] dark:text-[#EAF2ED] hover:bg-[#F7F8F5] dark:hover:bg-[#1E2E26] transition-colors cursor-pointer"
       >
         <Bell className="w-5 h-5" />
         {unreadCount > 0 && (
@@ -133,15 +133,15 @@ export const NotificationBell: React.FC = () => {
       {open && (
         <>
           {/* Mobile Full-Screen Sheet / Desktop Popover Panel */}
-          <div className="fixed inset-0 top-[var(--env-bar-height)] z-50 lg:inset-auto lg:top-full lg:right-0 lg:mt-2 lg:w-[400px] lg:max-h-[75vh] bg-white lg:rounded-2xl lg:border lg:border-[#E3E9E4] lg:shadow-soft flex flex-col overflow-hidden">
+          <div className="fixed inset-0 top-[var(--env-bar-height)] z-50 lg:inset-auto lg:top-full lg:right-0 lg:mt-2 lg:w-[400px] lg:max-h-[75vh] bg-white dark:bg-[#13201A] lg:rounded-2xl lg:border lg:border-[#E3E9E4] dark:lg:border-[#24382F] lg:shadow-soft flex flex-col overflow-hidden">
             {/* Header */}
-            <div className="px-4 py-3.5 border-b border-[#E3E9E4] flex items-center justify-between gap-2 shrink-0">
+            <div className="px-4 py-3.5 border-b border-[#E3E9E4] dark:border-[#24382F] flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
-                <h2 className="text-base font-bold text-[#14201A] truncate">
+                <h2 className="text-base font-bold text-[#14201A] dark:text-[#EAF2ED] truncate">
                   {t('notif.title')}
                 </h2>
                 {unreadCount > 0 && (
-                  <span className="rounded-full bg-[#FFF7ED] text-[#F97316] px-2 py-0.5 text-[11px] font-bold tabular-nums">
+                  <span className="rounded-full bg-[#FFF7ED] dark:bg-[#F97316]/20 text-[#F97316] px-2 py-0.5 text-[11px] font-bold tabular-nums">
                     {unreadCount}
                   </span>
                 )}
@@ -152,7 +152,7 @@ export const NotificationBell: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => void markAllRead()}
-                    className="min-h-[34px] px-2.5 rounded-lg text-xs font-bold text-[#0B5D3B] hover:bg-[#EAF4EE] inline-flex items-center gap-1 transition-colors cursor-pointer"
+                    className="min-h-[34px] px-2.5 rounded-lg text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7] hover:bg-[#EAF4EE] dark:hover:bg-[#1E2E26] inline-flex items-center gap-1 transition-colors cursor-pointer"
                   >
                     <CheckCheck className="w-3.5 h-3.5" />
                     <span>{t('notif.markAllRead')}</span>
@@ -162,7 +162,7 @@ export const NotificationBell: React.FC = () => {
                   type="button"
                   onClick={() => setOpen(false)}
                   aria-label={t('common.close')}
-                  className="w-9 h-9 rounded-xl text-[#5B6B62] hover:bg-[#F7F8F5] flex items-center justify-center cursor-pointer"
+                  className="w-9 h-9 rounded-xl text-[#5B6B62] dark:text-[#9BB0A4] hover:bg-[#F7F8F5] dark:hover:bg-[#1E2E26] flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -170,16 +170,16 @@ export const NotificationBell: React.FC = () => {
             </div>
 
             {/* Notification List */}
-            <div className="flex-1 overflow-y-auto divide-y divide-[#E3E9E4]">
+            <div className="flex-1 overflow-y-auto divide-y divide-[#E3E9E4] dark:divide-[#24382F]">
               {notifications.length === 0 ? (
                 <div className="px-6 py-12 text-center space-y-2">
-                  <div className="w-12 h-12 rounded-2xl bg-[#F7F8F5] text-[#5B6B62] flex items-center justify-center mx-auto">
+                  <div className="w-12 h-12 rounded-2xl bg-[#F7F8F5] dark:bg-[#1E2E26] text-[#5B6B62] dark:text-[#9BB0A4] flex items-center justify-center mx-auto">
                     <Bell className="w-6 h-6" />
                   </div>
-                  <div className="text-sm font-bold text-[#14201A]">
+                  <div className="text-sm font-bold text-[#14201A] dark:text-[#EAF2ED]">
                     {t('notif.emptyTitle')}
                   </div>
-                  <p className="text-xs text-[#5B6B62] max-w-xs mx-auto leading-relaxed">
+                  <p className="text-xs text-[#5B6B62] dark:text-[#9BB0A4] max-w-xs mx-auto leading-relaxed">
                     {t('notif.emptyBody')}
                   </p>
                 </div>
@@ -190,15 +190,24 @@ export const NotificationBell: React.FC = () => {
                   const isPastMess =
                     Boolean(itemMessId) &&
                     archivedMesses.some((m) => m.id === itemMessId);
+                  const isBroadcast = item.titleKey === 'notice_platform';
+                  const hasDeepLink = Boolean(item.link.route);
                   return (
-                    <button
+                    <div
                       key={item.id}
-                      type="button"
+                      role="button"
+                      tabIndex={0}
                       onClick={() => void handleOpenNotification(item)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          void handleOpenNotification(item);
+                        }
+                      }}
                       className={`w-full px-4 py-3.5 text-left flex items-start gap-3 transition-colors cursor-pointer ${
                         item.read
-                          ? 'hover:bg-[#F7F8F5]'
-                          : 'bg-[#EAF4EE]/60 hover:bg-[#EAF4EE]'
+                          ? 'hover:bg-[#F7F8F5] dark:hover:bg-[#1E2E26]'
+                          : 'bg-[#EAF4EE]/60 hover:bg-[#EAF4EE] dark:bg-[#0B5D3B]/20 dark:hover:bg-[#0B5D3B]/30'
                       }`}
                     >
                       <span
@@ -208,26 +217,50 @@ export const NotificationBell: React.FC = () => {
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-2">
-                          <span className="text-sm font-bold text-[#14201A] leading-snug">
+                          <span className="text-sm font-bold text-[#14201A] dark:text-[#EAF2ED] leading-snug">
                             {getNotificationDisplayTitle(item, lang)}
                           </span>
                           {!item.read && (
                             <span className="w-2 h-2 rounded-full bg-[#F97316] shrink-0 mt-1.5" />
                           )}
                         </div>
-                        <p className="text-xs text-[#5B6B62] mt-0.5 line-clamp-2 leading-relaxed">
+                        <p className="text-xs text-[#5B6B62] dark:text-[#9BB0A4] mt-0.5 line-clamp-2 leading-relaxed">
                           {item.body}
                         </p>
-                        <div className="flex items-center gap-2 text-[11px] font-medium text-[#5B6B62] mt-1 tabular-nums">
-                          <span>{formatRelativeTimeLocalized(item.createdAtMs, lang)}</span>
-                          {isPastMess && (
-                            <span className="rounded bg-[#F1F5F2] px-1.5 py-0.5 text-[10px] font-semibold text-[#5B6B62]">
-                              {lang === 'en' ? 'Past mess' : 'পুরনো মেস'}
-                            </span>
+                        <div className="flex flex-wrap items-center justify-between gap-2 mt-1.5">
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-[#5B6B62] dark:text-[#9BB0A4] tabular-nums">
+                            <span>{formatRelativeTimeLocalized(item.createdAtMs, lang)}</span>
+                            {isBroadcast && (
+                              <span className="rounded bg-[#FFF7ED] dark:bg-[#F97316]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#C2410C] dark:text-[#FDBA74]">
+                                {lang === 'en' ? 'Announcement' : 'ঘোষণা'}
+                              </span>
+                            )}
+                            {isPastMess && (
+                              <span className="rounded bg-[#F1F5F2] dark:bg-[#1E2E26] px-1.5 py-0.5 text-[10px] font-semibold text-[#5B6B62] dark:text-[#9BB0A4]">
+                                {lang === 'en' ? 'Past mess' : 'পুরনো মেস'}
+                              </span>
+                            )}
+                            {isBroadcast && hasDeepLink && (
+                              <span className="text-[10px] font-bold text-[#0B5D3B] dark:text-[#6EE7B7]">
+                                {lang === 'en' ? 'Open →' : 'খুলুন →'}
+                              </span>
+                            )}
+                          </div>
+                          {isBroadcast && !item.read && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void markRead(item.id);
+                              }}
+                              className="min-h-[28px] px-2 rounded-lg text-[11px] font-bold text-[#0B5D3B] dark:text-[#6EE7B7] hover:bg-white/80 dark:hover:bg-[#1E2E26] transition-colors whitespace-nowrap cursor-pointer"
+                            >
+                              {lang === 'en' ? 'Mark read' : 'পড়েছি'}
+                            </button>
                           )}
                         </div>
                       </div>
-                    </button>
+                    </div>
                   );
                 })
               )}

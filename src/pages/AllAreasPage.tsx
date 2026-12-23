@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Loader2, MapPin, Search } from 'lucide-react';
 import { usePreferences } from '../contexts/PreferencesContext';
+import { useSeoConfig } from '../contexts/SeoConfigContext';
 import {
   AREA_DIRECTORY,
   countVacantSeatsByAreaSlug,
@@ -14,6 +15,7 @@ import { subscribePublishedToLetPosts } from '../lib/toLetService';
 
 export const AllAreasPage: React.FC = () => {
   const { lang } = usePreferences();
+  const { isAreaEnabled } = useSeoConfig();
   const bn = lang !== 'en';
   const bnRef = useRef(bn);
   bnRef.current = bn;
@@ -55,12 +57,12 @@ export const AllAreasPage: React.FC = () => {
   const areaCounts = useMemo(() => countVacantSeatsByAreaSlug(posts), [posts]);
 
   const gazipurAreas = useMemo(
-    () => AREA_DIRECTORY.filter((a) => a.isGazipur),
-    []
+    () => AREA_DIRECTORY.filter((a) => a.isGazipur && isAreaEnabled(a.slug)),
+    [isAreaEnabled]
   );
   const dhakaAreas = useMemo(
-    () => AREA_DIRECTORY.filter((a) => !a.isGazipur),
-    []
+    () => AREA_DIRECTORY.filter((a) => !a.isGazipur && isAreaEnabled(a.slug)),
+    [isAreaEnabled]
   );
 
   const renderAreaGrid = (areas: ReadonlyArray<AreaDirectoryEntry>) => (

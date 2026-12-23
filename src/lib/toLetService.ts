@@ -253,9 +253,17 @@ function mapToLetReport(id: string, raw: Record<string, unknown>): ToLetReport {
     targetTypeRaw === 'enquiry' ||
     targetTypeRaw === 'looking' ||
     targetTypeRaw === 'tips' ||
-    targetTypeRaw === 'comment'
+    targetTypeRaw === 'comment' ||
+    targetTypeRaw === 'user' ||
+    targetTypeRaw === 'mess'
       ? targetTypeRaw
       : 'post';
+  const matchedKeywords = Array.isArray(raw.matchedKeywords)
+    ? raw.matchedKeywords
+        .filter((k): k is string => typeof k === 'string' && k.trim().length > 0)
+        .slice(0, 10)
+    : [];
+  const resolvedMs = tsToMs(raw.resolvedAt) || tsToMs(raw.reviewedAt);
   return {
     id,
     targetType,
@@ -272,6 +280,13 @@ function mapToLetReport(id: string, raw: Record<string, unknown>): ToLetReport {
       typeof raw.reviewedByEmail === 'string' ? raw.reviewedByEmail : null,
     reviewedAt: (raw.reviewedAt as Timestamp | null | undefined) ?? null,
     reviewedAtMs: tsToMs(raw.reviewedAt),
+    autoFlagged: raw.autoFlagged === true,
+    matchedKeywords,
+    resolutionAction:
+      typeof raw.resolutionAction === 'string' ? raw.resolutionAction : null,
+    resolutionNote:
+      typeof raw.resolutionNote === 'string' ? raw.resolutionNote : null,
+    resolvedAtMs: resolvedMs || 0,
     createdAt: (raw.createdAt as Timestamp | null | undefined) ?? null,
     createdAtMs: tsToMs(raw.createdAt),
   };

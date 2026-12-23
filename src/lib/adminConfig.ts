@@ -26,26 +26,56 @@ export const APP_VERSION = '1.0.0';
  */
 export const ADMIN_IDLE_TIMEOUT_MS = 12 * 60 * 60 * 1000;
 
-export type PlatformAdminRole = 'super_admin' | 'manager' | 'support';
-export type PlatformStaffRole = 'manager' | 'support';
+export type PlatformAdminRole = 'super_admin' | 'admin' | 'moderator' | 'support';
+export type PlatformStaffRole = 'admin' | 'moderator' | 'support';
+
+export const PLATFORM_ADMIN_ROLES: readonly PlatformAdminRole[] = [
+  'super_admin',
+  'admin',
+  'moderator',
+  'support',
+];
+
+export const PLATFORM_STAFF_ROLES: readonly PlatformStaffRole[] = [
+  'admin',
+  'moderator',
+  'support',
+];
 
 export const ADMIN_ROLE_LABELS: Record<PlatformAdminRole, string> = {
   super_admin: 'সুপার অ্যাডমিন',
-  manager: 'মডারেটর',
+  admin: 'অ্যাডমিন',
+  moderator: 'মডারেটর',
   support: 'সাপোর্ট',
 };
 
 export const ADMIN_ROLE_LABELS_EN: Record<PlatformAdminRole, string> = {
   super_admin: 'Super Admin',
-  manager: 'Moderator',
+  admin: 'Admin',
+  moderator: 'Moderator',
   support: 'Support',
 };
 
+/**
+ * Normalizes stored Firestore role strings (keeping legacy 'manager' mapped to 'moderator').
+ */
+export function normalizeStaffRole(raw?: unknown): PlatformStaffRole {
+  if (raw === 'admin') return 'admin';
+  if (raw === 'moderator' || raw === 'manager') return 'moderator';
+  return 'support';
+}
+
+export function normalizeAdminRole(raw?: unknown): PlatformAdminRole {
+  if (raw === 'super_admin') return 'super_admin';
+  return normalizeStaffRole(raw);
+}
+
 export function getAdminRoleLabel(
-  role: PlatformAdminRole,
+  role: PlatformAdminRole | string,
   lang: 'bn' | 'en' = 'bn'
 ): string {
-  return lang === 'en' ? ADMIN_ROLE_LABELS_EN[role] : ADMIN_ROLE_LABELS[role];
+  const norm = normalizeAdminRole(role);
+  return lang === 'en' ? ADMIN_ROLE_LABELS_EN[norm] : ADMIN_ROLE_LABELS[norm];
 }
 
 export function normalizeAdminEmail(email?: string | null): string {
@@ -82,9 +112,12 @@ export function maskEmailForDisplay(email: string): string {
 /**
  * Partially masks a phone number so admin views never reveal full personal numbers.
  */
-export function maskPhoneForDisplay(phone?: string | null): string {
+export function maskPhoneForDisplay(
+  phone?: string | null,
+  lang: 'bn' | 'en' = 'bn'
+): string {
   const digits = (phone ?? '').replace(/[^\d+]/g, '');
-  if (!digits) return 'তথ্য নেই';
+  if (!digits) return lang === 'en' ? 'No phone' : 'তথ্য নেই';
   if (digits.length <= 5) return '***';
   return `${digits.slice(0, 3)}****${digits.slice(-3)}`;
 }

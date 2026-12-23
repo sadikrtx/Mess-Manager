@@ -29,6 +29,7 @@ import {
   type SeatAlertPref,
 } from './feedEngine';
 import type { ToLetPreferredType } from './toLetEngine';
+import { flagContentByKeywordsIfMatched } from './moderationService';
 
 function tsToMs(val: unknown): number {
   if (val instanceof Timestamp) return val.toMillis();
@@ -194,6 +195,17 @@ export async function createFeedPost(params: {
   };
 
   const ref = await addDoc(collection(db, 'feedPosts'), payload);
+  void flagContentByKeywordsIfMatched({
+    text: `${payload.title} ${payload.body} ${payload.area}`,
+    targetType: params.type,
+    targetId: ref.id,
+    postId: ref.id,
+    messId: payload.authorMessId || 'feed',
+    messName: payload.authorMessName || payload.title,
+    postArea: payload.area,
+    authorUid: payload.authorUid,
+    authorName: payload.authorName,
+  });
   return ref.id;
 }
 
@@ -281,6 +293,7 @@ export async function createFeedComment(params: {
   authorMessName?: string | null;
   text: string;
 }): Promise<string> {
+  const cleanText = params.text.trim().slice(0, FEED_CONSTRAINTS.COMMENT_MAX);
   const ref = await addDoc(collection(db, 'feedComments'), {
     targetType: params.targetType,
     targetId: params.targetId,
@@ -292,12 +305,23 @@ export async function createFeedComment(params: {
     authorMessName: params.authorMessName
       ? params.authorMessName.trim().slice(0, 100)
       : null,
-    text: params.text.trim().slice(0, FEED_CONSTRAINTS.COMMENT_MAX),
+    text: cleanText,
     deleted: false,
     hidden: false,
     hiddenReason: null,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
+  });
+  void flagContentByKeywordsIfMatched({
+    text: cleanText,
+    targetType: 'comment',
+    targetId: ref.id,
+    postId: params.targetId,
+    messId: 'feed',
+    messName: params.authorMessName || 'মন্তব্য',
+    postArea: 'বাংলাদেশ',
+    authorUid: params.authorUid,
+    authorName: params.authorName.trim() || 'ব্যবহারকারী',
   });
   return ref.id;
 }

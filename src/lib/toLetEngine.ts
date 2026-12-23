@@ -29,7 +29,14 @@ export type ToLetEnquiryStatus = 'pending' | 'accepted' | 'declined' | 'withdraw
 export type ToLetEnquiryTargetType = 'tolet' | 'looking';
 export type ToLetEnquiryPostType = ToLetType | 'looking';
 export type ToLetJoinOfferStatus = 'none' | 'offered' | 'requested' | 'joined';
-export type ToLetReportTargetType = 'post' | 'enquiry' | 'looking' | 'tips' | 'comment';
+export type ToLetReportTargetType =
+  | 'post'
+  | 'enquiry'
+  | 'looking'
+  | 'tips'
+  | 'comment'
+  | 'user'
+  | 'mess';
 export type ToLetReportStatus = 'open' | 'reviewed' | 'dismissed';
 export type ToLetSortOption = 'newest' | 'rent_asc' | 'rent_desc' | 'available_soon';
 
@@ -256,6 +263,11 @@ export interface ToLetReport {
   reviewedByEmail: string | null;
   reviewedAt?: Timestamp | null;
   reviewedAtMs: number;
+  autoFlagged?: boolean;
+  matchedKeywords?: string[];
+  resolutionAction?: string | null;
+  resolutionNote?: string | null;
+  resolvedAtMs?: number;
   createdAt?: Timestamp | null;
   createdAtMs: number;
 }

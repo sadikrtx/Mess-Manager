@@ -1,32 +1,25 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   AlertTriangle,
-  ArrowRightLeft,
-  BedDouble,
   Building2,
-  Calendar,
   ChevronLeft,
   ChevronRight,
-  DoorOpen,
   Download,
   Loader2,
-  Lock,
-  Mail,
-  MessageSquareText,
   RefreshCw,
   Search,
-  ShieldCheck,
-  ShieldOff,
-  X,
 } from 'lucide-react';
+import { AdminPageHeader } from './AdminPageHeader';
+import { DangerConfirmModal } from './DangerConfirmModal';
+import { AdminMess360Drawer } from './AdminMess360Drawer';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useToast } from '../../contexts/ToastContext';
 import {
   maskEmailForDisplay,
   type PlatformAdminRole,
 } from '../../lib/adminConfig';
-import { canPerformManagerAdminAction } from '../../lib/adminEngine';
 import {
   buildMessesCsv,
   classifyMessStatus,
@@ -34,15 +27,15 @@ import {
   getMessStatusLabel,
   type MessLifecycleBucket,
 } from '../../lib/adminIntelligenceEngine';
+import { canPerformManagerAdminAction } from '../../lib/adminEngine';
 import {
-  fetchAdminMessDetail,
   fetchAllAdminUsersAndMesses,
   setMessDeactivated,
   transferMessManager,
-  type AdminMessDetail,
   type AdminMessSummary,
   type AdminUserSummary,
 } from '../../lib/adminService';
+import type { Mess360Data } from '../../lib/admin360Service';
 import { getSafeUiErrorMessage } from '../../lib/authErrors';
 import { getTodayDhakaYMD } from '../../lib/dateUtils';
 
@@ -52,6 +45,7 @@ interface AdminMessesTabProps {
   adminRole: PlatformAdminRole;
   initialSelectedMessId?: string | null;
   onClearInitialSelection?: () => void;
+  onBroadcastMess?: (mess: AdminMessSummary) => void;
 }
 
 const PAGE_SIZE = 15;
@@ -76,10 +70,12 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
   adminRole,
   initialSelectedMessId,
   onClearInitialSelection,
+  onBroadcastMess,
 }) => {
   const { lang } = usePreferences();
   const bn = lang !== 'en';
   const { showToast } = useToast();
+  const navigate = useNavigate();
   const canAct = canPerformManagerAdminAction(adminRole);
 
   const [messes, setMesses] = useState<AdminMessSummary[]>([]);
@@ -99,11 +95,11 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
   );
   const [page, setPage] = useState(1);
 
-  // Detail modal state
-  const [selectedMessId, setSelectedMessId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<AdminMessDetail | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [detailError, setDetailError] = useState<string | null>(null);
+  // Mess 360 Drawer state
+  const [selectedMess, setSelectedMess] = useState<AdminMessSummary | null>(
+    null
+  );
+  const [detail, setDetail] = useState<Mess360Data | null>(null);
 
   // Deactivate / Reactivate modal
   const [statusModalOpen, setStatusModalOpen] = useState(false);
@@ -137,34 +133,15 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
     void loadMesses();
   }, []);
 
-  const openMessDetail = async (
-    messObj: AdminMessSummary,
-    userMap: Map<string, AdminUserSummary> = usersById
-  ) => {
-    setSelectedMessId(messObj.id);
-    setDetail(null);
-    setDetailError(null);
-    setDetailLoading(true);
-    try {
-      const d = await fetchAdminMessDetail(messObj, userMap);
-      setDetail(d);
-    } catch (err) {
-      console.error('Failed to load mess detail:', err);
-      setDetailError(
-        bn
-          ? 'মেসের বিস্তারিত তথ্য লোড করা যায়নি।'
-          : 'Could not load mess metadata.'
-      );
-    } finally {
-      setDetailLoading(false);
-    }
+  const openMessDetail = (messObj: AdminMessSummary) => {
+    setSelectedMess(messObj);
   };
 
   useEffect(() => {
     if (!initialSelectedMessId || loading || messes.length === 0) return;
     const found = messes.find((m) => m.id === initialSelectedMessId);
     if (found) {
-      void openMessDetail(found, usersById);
+      openMessDetail(found);
     }
     onClearInitialSelection?.();
   }, [initialSelectedMessId, loading, messes]);
@@ -258,11 +235,10 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
     );
   };
 
-  const handleConfirmStatusToggle = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const executeStatusToggle = async (reasonValue: string) => {
     if (!detail || !canAct || statusSaving) return;
     const targetDeactivate = !detail.mess.deactivated;
-    if (targetDeactivate && statusReason.trim().length < 3) {
+    if (targetDeactivate && reasonValue.trim().length < 3) {
       setStatusError(
         bn
           ? 'নিষ্ক্রিয় করার কারণ লিখুন (কমপক্ষে ৩ অক্ষর)।'
@@ -278,7 +254,7 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
         messId: detail.mess.id,
         messName: detail.mess.name,
         deactivated: targetDeactivate,
-        reason: statusReason.trim(),
+        reason: reasonValue.trim(),
         actorEmail,
       });
       showToast(
@@ -298,7 +274,7 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
         deactivated: targetDeactivate,
         deactivatedReason: targetDeactivate ? statusReason.trim() : null,
       };
-      await openMessDetail(updatedMess);
+      setSelectedMess(updatedMess);
     } catch (err) {
       setStatusError(
         getSafeUiErrorMessage(
@@ -309,6 +285,11 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
     } finally {
       setStatusSaving(false);
     }
+  };
+
+  const handleConfirmStatusToggle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await executeStatusToggle(statusReason);
   };
 
   const handleConfirmTransfer = async (e: React.FormEvent) => {
@@ -354,7 +335,7 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
       setNewManagerId('');
       setTransferReason('');
       await loadMesses();
-      await openMessDetail(detail.mess);
+      setSelectedMess({ ...detail.mess });
     } catch (err) {
       setTransferError(
         getSafeUiErrorMessage(
@@ -378,47 +359,85 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
     );
   }, [detail]);
 
+  const lifecycleOptions: Array<'all' | MessLifecycleBucket> = [
+    'all',
+    'active',
+    'slow',
+    'at_risk',
+    'inactive_90',
+    'closed',
+    'deactivated',
+  ];
+
   return (
-    <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-[#14201A] dark:text-[#ECF3EE]">
-            {bn ? 'মেসসমূহ' : 'Messes'}
-          </h1>
-          <p className="text-xs sm:text-sm text-[#5B6B62] dark:text-[#98ABA0] tabular-nums mt-0.5">
-            {bn
-              ? `মোট ${filteredMesses.length}টি মেস (সর্বমোট ${messes.length}টি)`
-              : `${filteredMesses.length} shown (${messes.length} total)`}
-          </p>
-        </div>
+    <div className="space-y-4">
+      <AdminPageHeader
+        title={bn ? 'মেসসমূহ' : 'Messes'}
+        subtitle={
+          bn
+            ? `মোট ${filteredMesses.length}টি মেস (সর্বমোট ${messes.length}টি) · সদস্য সংখ্যায় অফলাইন সদস্যও অন্তর্ভুক্ত`
+            : `${filteredMesses.length} shown (${messes.length} total) · member counts include offline members`
+        }
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={loading || filteredMesses.length === 0}
+              className="min-h-[44px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+            >
+              <Download className="w-4 h-4 shrink-0" />
+              <span>{bn ? 'CSV এক্সপোর্ট' : 'Export CSV'}</span>
+            </button>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            disabled={loading || filteredMesses.length === 0}
-            className="min-h-[40px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-          >
-            <Download className="w-4 h-4" />
-            <span>{bn ? 'CSV এক্সপোর্ট' : 'Export CSV'}</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => void loadMesses()}
+              disabled={loading}
+              className="min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#13201A] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24] border border-[#E3E9E4] dark:border-[#24372E] text-sm font-semibold text-[#14201A] dark:text-[#ECF3EE] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw
+                className={`w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0 ${loading ? 'animate-spin' : ''}`}
+              />
+              <span>{bn ? 'রিফ্রেশ' : 'Refresh'}</span>
+            </button>
+          </>
+        }
+      />
 
-          <button
-            type="button"
-            onClick={() => void loadMesses()}
-            className="min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#13201A] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24] border border-[#E3E9E4] dark:border-[#24372E] text-sm font-semibold text-[#14201A] dark:text-[#ECF3EE] inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <RefreshCw className="w-4 h-4 text-[#0B5D3B]" />
-            <span>{bn ? 'রিফ্রেশ' : 'Refresh'}</span>
-          </button>
+      {/* Sticky Mobile Filter Chips */}
+      <div className="sticky top-[calc(var(--env-bar-height)+3.5rem)] lg:static z-20 -mx-4 px-4 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 py-2 lg:py-0 bg-[#F7F8F5]/95 dark:bg-[#0D1612]/95 lg:bg-transparent backdrop-blur-sm lg:backdrop-blur-none border-b border-[#E3E9E4] dark:border-[#24372E] lg:border-none">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          {lifecycleOptions.map((st) => {
+            const active = statusFilter === st;
+            const label =
+              st === 'all'
+                ? bn
+                  ? 'সব স্ট্যাটাস'
+                  : 'All'
+                : getMessStatusLabel(st, lang);
+            return (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={`min-h-[38px] px-3 rounded-xl border text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#0B5D3B] border-[#0B5D3B] text-white'
+                    : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E] text-[#5B6B62] dark:text-[#98ABA0] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24]'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* Search + Filters */}
-      <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 flex flex-col lg:flex-row gap-3">
+      {/* Search + Area & Sort Controls */}
+      <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-3.5 sm:p-4 flex flex-col lg:flex-row gap-3">
         <div className="relative flex-1 min-w-0">
-          <Search className="w-4 h-4 text-[#5B6B62] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-[#5B6B62] dark:text-[#98ABA0] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
             value={search}
@@ -428,11 +447,11 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
                 ? 'মেসের নাম, এলাকা বা ম্যানেজার খুঁজুন...'
                 : 'Search mess name, area, or manager...'
             }
-            className="w-full min-h-[44px] pl-10 pr-3.5 rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-sm text-[#14201A] dark:text-[#ECF3EE] focus:outline-none focus:bg-white dark:focus:bg-[#13201A] focus:border-[#0B5D3B]"
+            className="w-full min-h-[44px] pl-10 pr-3.5 rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-sm text-[#14201A] dark:text-[#ECF3EE] placeholder:text-[#5B6B62] dark:placeholder:text-[#98ABA0] focus:outline-none focus:bg-white dark:focus:bg-[#13201A] focus:border-[#0B5D3B]"
           />
         </div>
 
-        <div className="flex flex-wrap sm:flex-nowrap gap-2">
+        <div className="grid grid-cols-2 sm:flex sm:flex-nowrap gap-2 shrink-0">
           <select
             aria-label={bn ? 'এলাকা ফিল্টার' : 'Filter by area'}
             value={areaFilter}
@@ -445,26 +464,6 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
                 {area}
               </option>
             ))}
-          </select>
-
-          <select
-            aria-label={bn ? 'স্ট্যাটাস ফিল্টার' : 'Filter by lifecycle'}
-            value={statusFilter}
-            onChange={(e) =>
-              setStatusFilter(e.target.value as 'all' | MessLifecycleBucket)
-            }
-            className="min-h-[44px] px-3 rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-sm font-semibold text-[#14201A] dark:text-[#ECF3EE] focus:outline-none focus:border-[#0B5D3B]"
-          >
-            <option value="all">{bn ? 'সব স্ট্যাটাস' : 'All statuses'}</option>
-            <option value="active">{getMessStatusLabel('active', lang)}</option>
-            <option value="slow">{getMessStatusLabel('slow', lang)}</option>
-            <option value="at_risk">{getMessStatusLabel('at_risk', lang)}</option>
-            <option value="inactive_90">
-              {getMessStatusLabel('inactive_90', lang)}
-            </option>
-            <option value="deactivated">
-              {getMessStatusLabel('deactivated', lang)}
-            </option>
           </select>
 
           <select
@@ -484,110 +483,129 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
         </div>
       </div>
 
-      {/* Loading / Error / Empty */}
+      {/* Loading Skeleton / Error / Empty */}
       {loading ? (
-        <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-10 flex items-center justify-center gap-2 text-sm text-[#5B6B62]">
-          <Loader2 className="w-5 h-5 animate-spin text-[#0B5D3B]" />
-          <span>{bn ? 'মেস তালিকা লোড হচ্ছে...' : 'Loading messes...'}</span>
+        <div className="space-y-3">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <div
+              key={i}
+              className="h-20 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] animate-pulse"
+            />
+          ))}
         </div>
       ) : error ? (
-        <div className="rounded-2xl bg-[#FEF2F2] border border-[#DC2626]/25 p-5 flex items-center gap-2.5 text-sm font-semibold text-[#DC2626]">
+        <div className="rounded-2xl bg-[#FEF2F2] dark:bg-[#3A1616] border border-[#DC2626]/25 p-5 flex items-center gap-2.5 text-sm font-semibold text-[#DC2626] dark:text-[#FCA5A5]">
           <AlertCircle className="w-5 h-5 shrink-0" />
           <span>{error}</span>
         </div>
       ) : pageItems.length === 0 ? (
-        <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-10 text-center space-y-2">
-          <Building2 className="w-8 h-8 text-[#5B6B62] mx-auto" />
+        <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-10 text-center space-y-2.5">
+          <Building2 className="w-9 h-9 text-[#5B6B62] dark:text-[#98ABA0] mx-auto" />
           <p className="text-sm font-semibold text-[#14201A] dark:text-[#ECF3EE]">
             {bn ? 'কোনো মেস পাওয়া যায়নি।' : 'No messes found.'}
           </p>
+          {(statusFilter !== 'all' || areaFilter !== 'all' || search.trim()) && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setAreaFilter('all');
+                setStatusFilter('all');
+              }}
+              className="min-h-[40px] px-4 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24] whitespace-nowrap cursor-pointer"
+            >
+              {bn ? 'সব ফিল্টার রিসেট করুন' : 'Reset filters'}
+            </button>
+          )}
         </div>
       ) : (
         <>
-          {/* Desktop Table */}
-          <div className="hidden lg:block rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-[#F7F8F5] dark:bg-[#0D1612] border-b border-[#E3E9E4] dark:border-[#24372E] text-xs font-bold text-[#5B6B62] dark:text-[#98ABA0]">
-                  <th className="py-3 px-4">{bn ? 'মেস ও এলাকা' : 'Mess & Area'}</th>
-                  <th className="py-3 px-4">{bn ? 'ম্যানেজার (মাস্ক)' : 'Manager'}</th>
-                  <th className="py-3 px-4">{bn ? 'সদস্য / খালি' : 'Members / Vacant'}</th>
-                  <th className="py-3 px-4">{bn ? 'তৈরি / শেষ কাজ' : 'Created / Active'}</th>
-                  <th className="py-3 px-4">{bn ? 'স্ট্যাটাস ও ফ্ল্যাগ' : 'Status & Flags'}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E3E9E4] dark:divide-[#24372E] text-sm">
-                {pageItems.map((m) => {
-                  const bucket = m.activityStatus ?? classifyMessStatus(m);
-                  const flags = m.healthFlags ?? [];
-                  return (
-                    <tr
-                      key={m.id}
-                      onClick={() => void openMessDetail(m)}
-                      className="hover:bg-[#F7F8F5] dark:hover:bg-[#1B2C24] cursor-pointer transition-colors"
-                    >
-                      <td className="py-3.5 px-4">
-                        <div className="font-bold text-[#14201A] dark:text-[#ECF3EE]">
-                          {m.name}
-                        </div>
-                        <div className="text-xs text-[#5B6B62] dark:text-[#98ABA0]">
-                          {m.area || (bn ? 'এলাকা নেই' : 'No area')}
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <div className="font-medium text-[#14201A] dark:text-[#ECF3EE]">
-                          {m.managerName}
-                        </div>
-                        <div className="text-xs text-[#5B6B62] dark:text-[#98ABA0] tabular-nums">
-                          {maskEmailForDisplay(m.managerEmail)}
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 tabular-nums">
-                        <div className="font-bold text-[#0B5D3B] dark:text-[#6EE7B7]">
-                          {m.memberCount} {bn ? 'সদস্য' : ''}
-                        </div>
-                        <div className="text-xs text-[#F97316] font-semibold">
-                          {bn
-                            ? `খালি: ${m.vacantSeats ?? 0}`
-                            : `Vacant: ${m.vacantSeats ?? 0}`}
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 text-xs text-[#5B6B62] dark:text-[#98ABA0] tabular-nums">
-                        <div>{formatMsDate(m.createdAtMs)}</div>
-                        <div>{formatMsDate(m.lastActivityAtMs)}</div>
-                      </td>
-                      <td className="py-3.5 px-4 space-y-1">
-                        <span
-                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${getMessStatusBadgeClass(bucket)}`}
-                        >
-                          {getMessStatusLabel(bucket, lang)}
-                        </span>
-                        {flags.length > 0 && (
-                          <div className="flex flex-wrap gap-1">
-                            {flags.map((f) => (
-                              <span
-                                key={f.id}
-                                className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                                  f.severity === 'danger'
-                                    ? 'bg-[#FEF2F2] text-[#DC2626]'
-                                    : 'bg-[#FEF3C7] text-[#92400E]'
-                                }`}
-                              >
-                                <AlertTriangle className="w-2.5 h-2.5" />
-                                {bn ? f.bn : f.en}
-                              </span>
-                            ))}
+          {/* Desktop Table with sticky header */}
+          <div className="hidden lg:block rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft overflow-hidden">
+            <div className="max-h-[66dvh] overflow-auto">
+              <table className="w-full text-left border-collapse">
+                <thead className="sticky top-0 z-10 bg-[#F7F8F5] dark:bg-[#0D1612] border-b border-[#E3E9E4] dark:border-[#24372E]">
+                  <tr className="text-xs font-bold text-[#5B6B62] dark:text-[#98ABA0]">
+                    <th className="py-3.5 px-4">{bn ? 'মেস ও এলাকা' : 'Mess & Area'}</th>
+                    <th className="py-3.5 px-4">{bn ? 'ম্যানেজার (মাস্ক)' : 'Manager'}</th>
+                    <th className="py-3.5 px-4">{bn ? 'সদস্য / খালি' : 'Members / Vacant'}</th>
+                    <th className="py-3.5 px-4">{bn ? 'তৈরি / শেষ কাজ' : 'Created / Active'}</th>
+                    <th className="py-3.5 px-4">{bn ? 'স্ট্যাটাস ও ফ্ল্যাগ' : 'Status & Flags'}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E3E9E4] dark:divide-[#24372E] text-sm">
+                  {pageItems.map((m) => {
+                    const bucket = m.activityStatus ?? classifyMessStatus(m);
+                    const flags = m.healthFlags ?? [];
+                    return (
+                      <tr
+                        key={m.id}
+                        onClick={() => void openMessDetail(m)}
+                        className="hover:bg-[#F7F8F5] dark:hover:bg-[#1B2C24] cursor-pointer transition-colors"
+                      >
+                        <td className="py-3.5 px-4">
+                          <div className="font-bold text-[#14201A] dark:text-[#ECF3EE]">
+                            {m.name}
                           </div>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                          <div className="text-xs text-[#5B6B62] dark:text-[#98ABA0]">
+                            {m.area || (bn ? 'এলাকা নেই' : 'No area')}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <div className="font-medium text-[#14201A] dark:text-[#ECF3EE]">
+                            {m.managerName}
+                          </div>
+                          <div className="text-xs text-[#5B6B62] dark:text-[#98ABA0] tabular-nums">
+                            {maskEmailForDisplay(m.managerEmail)}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 tabular-nums">
+                          <div className="font-bold text-[#0B5D3B] dark:text-[#6EE7B7]">
+                            {m.memberCount} {bn ? 'সদস্য' : 'members'}
+                          </div>
+                          <div className="text-xs text-[#F97316] font-semibold">
+                            {bn
+                              ? `খালি: ${m.vacantSeats ?? 0}`
+                              : `Vacant: ${m.vacantSeats ?? 0}`}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 text-xs text-[#5B6B62] dark:text-[#98ABA0] tabular-nums">
+                          <div>{formatMsDate(m.createdAtMs)}</div>
+                          <div>{formatMsDate(m.lastActivityAtMs)}</div>
+                        </td>
+                        <td className="py-3.5 px-4 space-y-1">
+                          <span
+                            className={`inline-flex items-center rounded-md px-2.5 py-0.5 text-xs font-bold ${getMessStatusBadgeClass(bucket)}`}
+                          >
+                            {getMessStatusLabel(bucket, lang)}
+                          </span>
+                          {flags.length > 0 && (
+                            <div className="flex flex-wrap gap-1">
+                              {flags.map((f) => (
+                                <span
+                                  key={f.id}
+                                  className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                    f.severity === 'danger'
+                                      ? 'bg-[#FEF2F2] dark:bg-[#3A1616] text-[#DC2626] dark:text-[#FCA5A5]'
+                                      : 'bg-[#FEF3C7] dark:bg-[#33270E] text-[#92400E] dark:text-[#FCD34D]'
+                                  }`}
+                                >
+                                  <AlertTriangle className="w-2.5 h-2.5" />
+                                  {bn ? f.bn : f.en}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
 
-          {/* Mobile Cards */}
+          {/* Mobile Compact Cards: Name + 1 status badge + 2-column metadata grid */}
           <div className="lg:hidden space-y-2.5">
             {pageItems.map((m) => {
               const bucket = m.activityStatus ?? classifyMessStatus(m);
@@ -597,7 +615,7 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
                   key={m.id}
                   type="button"
                   onClick={() => void openMessDetail(m)}
-                  className="w-full rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 text-left space-y-2 cursor-pointer"
+                  className="w-full rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 text-left space-y-3 cursor-pointer"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
@@ -609,24 +627,61 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
                       </div>
                     </div>
                     <span
-                      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold shrink-0 ${getMessStatusBadgeClass(bucket)}`}
+                      className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold shrink-0 ${getMessStatusBadgeClass(bucket)}`}
                     >
                       {getMessStatusLabel(bucket, lang)}
                     </span>
                   </div>
-                  <div className="text-xs text-[#5B6B62] dark:text-[#98ABA0] truncate tabular-nums">
-                    {bn ? 'ম্যানেজার:' : 'Manager:'} {m.managerName} (
-                    {maskEmailForDisplay(m.managerEmail)})
+
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] p-2.5 text-xs tabular-nums">
+                    <div className="min-w-0">
+                      <div className="text-[11px] text-[#5B6B62] dark:text-[#98ABA0]">
+                        {bn ? 'ম্যানেজার' : 'Manager'}
+                      </div>
+                      <div className="font-semibold text-[#14201A] dark:text-[#ECF3EE] truncate">
+                        {m.managerName}
+                      </div>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[11px] text-[#5B6B62] dark:text-[#98ABA0]">
+                        {bn ? 'সদস্য / খালি' : 'Members / Vacant'}
+                      </div>
+                      <div className="font-bold text-[#0B5D3B] dark:text-[#6EE7B7]">
+                        {m.memberCount} ·{' '}
+                        <span className="text-[#F97316]">
+                          {bn
+                            ? `খালি ${m.vacantSeats ?? 0}`
+                            : `${m.vacantSeats ?? 0} vac`}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[11px] text-[#5B6B62] dark:text-[#98ABA0]">
+                        {bn ? 'তৈরি' : 'Created'}
+                      </div>
+                      <div className="font-medium text-[#14201A] dark:text-[#ECF3EE]">
+                        {formatMsDate(m.createdAtMs)}
+                      </div>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[11px] text-[#5B6B62] dark:text-[#98ABA0]">
+                        {bn ? 'শেষ সক্রিয়' : 'Last Active'}
+                      </div>
+                      <div className="font-medium text-[#14201A] dark:text-[#ECF3EE]">
+                        {formatMsDate(m.lastActivityAtMs)}
+                      </div>
+                    </div>
                   </div>
+
                   {flags.length > 0 && (
                     <div className="flex flex-wrap gap-1">
-                      {flags.map((f) => (
+                      {flags.slice(0, 2).map((f) => (
                         <span
                           key={f.id}
                           className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold ${
                             f.severity === 'danger'
-                              ? 'bg-[#FEF2F2] text-[#DC2626]'
-                              : 'bg-[#FEF3C7] text-[#92400E]'
+                              ? 'bg-[#FEF2F2] dark:bg-[#3A1616] text-[#DC2626] dark:text-[#FCA5A5]'
+                              : 'bg-[#FEF3C7] dark:bg-[#33270E] text-[#92400E] dark:text-[#FCD34D]'
                           }`}
                         >
                           <AlertTriangle className="w-2.5 h-2.5" />
@@ -635,17 +690,6 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
                       ))}
                     </div>
                   )}
-                  <div className="flex items-center justify-between text-xs text-[#5B6B62] dark:text-[#98ABA0] pt-1 border-t border-[#E3E9E4] dark:border-[#24372E] tabular-nums">
-                    <span className="font-bold text-[#0B5D3B] dark:text-[#6EE7B7]">
-                      {m.memberCount} {bn ? 'সদস্য' : 'members'} ·{' '}
-                      <span className="text-[#F97316]">
-                        {bn
-                          ? `খালি: ${m.vacantSeats ?? 0}`
-                          : `Vacant: ${m.vacantSeats ?? 0}`}
-                      </span>
-                    </span>
-                    <span>{formatMsDate(m.lastActivityAtMs)}</span>
-                  </div>
                 </button>
               );
             })}
@@ -664,7 +708,7 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
                   type="button"
                   disabled={safePage <= 1}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="min-h-[38px] px-3 rounded-xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
+                  className="min-h-[40px] px-3 rounded-xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] text-xs font-semibold text-[#14201A] dark:text-[#ECF3EE] inline-flex items-center gap-1 disabled:opacity-40 whitespace-nowrap cursor-pointer"
                 >
                   <ChevronLeft className="w-4 h-4" />
                   <span>{bn ? 'আগের' : 'Prev'}</span>
@@ -673,7 +717,7 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
                   type="button"
                   disabled={safePage >= totalPages}
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="min-h-[38px] px-3 rounded-xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
+                  className="min-h-[40px] px-3 rounded-xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] text-xs font-semibold text-[#14201A] dark:text-[#ECF3EE] inline-flex items-center gap-1 disabled:opacity-40 whitespace-nowrap cursor-pointer"
                 >
                   <span>{bn ? 'পরের' : 'Next'}</span>
                   <ChevronRight className="w-4 h-4" />
@@ -684,277 +728,77 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
         </>
       )}
 
-      {/* Privacy-hardened Mess Metadata Detail Modal */}
-      {selectedMessId && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={bn ? 'মেসের বিস্তারিত' : 'Mess metadata'}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#14201A]/50 backdrop-blur-[2px] p-0 sm:p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setSelectedMessId(null);
-              setDetail(null);
+      {/* Mess 360 Drawer */}
+      {selectedMess && (
+        <AdminMess360Drawer
+          mess={selectedMess}
+          usersById={usersById}
+          actorEmail={actorEmail}
+          canAct={canAct}
+          onClose={() => {
+            setSelectedMess(null);
+            setDetail(null);
+          }}
+          onBroadcastMess={(mess) => {
+            setSelectedMess(null);
+            if (onBroadcastMess) {
+              onBroadcastMess(mess);
+            } else {
+              navigate('/admin/broadcasts');
             }
           }}
-        >
-          <div className="w-full sm:max-w-2xl max-h-[90dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-[#E3E9E4] dark:border-[#24372E] flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className="text-lg font-bold text-[#14201A] dark:text-[#ECF3EE] truncate">
-                  {detail?.mess.name ?? (bn ? 'মেসের বিস্তারিত' : 'Mess Details')}
-                </h2>
-                <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0]">
-                  {bn
-                    ? 'মেটাডেটা ও সারাংশ (শুধু দেখার জন্য)'
-                    : 'Metadata & aggregates only (read-only)'}
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label={bn ? 'বন্ধ করুন' : 'Close'}
-                onClick={() => {
-                  setSelectedMessId(null);
-                  setDetail(null);
-                }}
-                className="w-9 h-9 rounded-xl hover:bg-[#F7F8F5] dark:hover:bg-[#1B2C24] text-[#5B6B62] flex items-center justify-center shrink-0 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-5 overflow-y-auto space-y-4">
-              {detailLoading ? (
-                <div className="py-12 flex flex-col items-center justify-center gap-2 text-sm text-[#5B6B62]">
-                  <Loader2 className="w-6 h-6 animate-spin text-[#0B5D3B]" />
-                  <span>
-                    {bn ? 'মেসের তথ্য লোড হচ্ছে...' : 'Loading mess metadata...'}
-                  </span>
-                </div>
-              ) : detailError || !detail ? (
-                <div className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/25 p-4 text-sm text-[#DC2626]">
-                  {detailError || (bn ? 'তথ্য পাওয়া যায়নি।' : 'Not available.')}
-                </div>
-              ) : (
-                <>
-                  {/* Privacy Guarantee Banner */}
-                  <div className="rounded-xl bg-[#EAF4EE] dark:bg-[#1B2C24] px-3.5 py-2.5 text-xs font-semibold text-[#063D27] dark:text-[#A7F3D0] flex items-center gap-2">
-                    <Lock className="w-4 h-4 shrink-0" />
-                    <span>
-                      {bn
-                        ? 'হিসাব/মিল/বাজার/চ্যাট/ফোন অ্যাডমিনের জন্য গোপন রাখা হয়েছে।'
-                        : 'Hisab, meals, bazar, private chats, and phone numbers are hidden from admins.'}
-                    </span>
-                  </div>
-
-                  {/* Status Banners */}
-                  {detail.mess.deactivated && (
-                    <div className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/30 p-3.5 text-sm text-[#991B1B] space-y-1">
-                      <div className="font-bold">
-                        {bn
-                          ? 'এই মেসটি বর্তমানে নিষ্ক্রিয়'
-                          : 'This mess is deactivated'}
-                      </div>
-                      {detail.mess.deactivatedReason && (
-                        <div className="text-xs">
-                          {bn ? 'কারণ:' : 'Reason:'}{' '}
-                          {detail.mess.deactivatedReason}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {detail.healthFlags.length > 0 && (
-                    <div className="rounded-xl bg-[#FFFBEB] border border-[#D97706]/30 p-3.5 space-y-1.5">
-                      <div className="text-xs font-bold text-[#92400E] flex items-center gap-1.5">
-                        <AlertTriangle className="w-4 h-4" />
-                        <span>{bn ? 'হেলথ ফ্ল্যাগ' : 'Health Flags'}</span>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {detail.healthFlags.map((f) => (
-                          <span
-                            key={f.id}
-                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                              f.severity === 'danger'
-                                ? 'bg-[#FEF2F2] text-[#DC2626]'
-                                : 'bg-[#FEF3C7] text-[#92400E]'
-                            }`}
-                          >
-                            {bn ? f.bn : f.en}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Metadata & Manager */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] p-4 space-y-1.5">
-                      <div className="text-xs font-bold text-[#5B6B62] dark:text-[#98ABA0]">
-                        {bn ? 'মেস তথ্য' : 'Mess Metadata'}
-                      </div>
-                      <div className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE]">
-                        {detail.mess.name}
-                      </div>
-                      <div className="text-xs text-[#5B6B62] dark:text-[#98ABA0]">
-                        {bn ? 'এলাকা:' : 'Area:'} {detail.mess.area || '—'}
-                      </div>
-                      <div className="text-xs text-[#5B6B62] dark:text-[#98ABA0] tabular-nums flex items-center gap-1.5">
-                        <Calendar className="w-3.5 h-3.5" />
-                        {bn ? 'তৈরি:' : 'Created:'}{' '}
-                        {formatMsDate(detail.mess.createdAtMs)} ·{' '}
-                        {bn ? 'শেষ কাজ:' : 'Active:'}{' '}
-                        {formatMsDate(detail.mess.lastActivityAtMs)}
-                      </div>
-                      <div className="text-xs text-[#5B6B62] dark:text-[#98ABA0] tabular-nums flex items-center gap-1.5">
-                        <BedDouble className="w-3.5 h-3.5" />
-                        {bn
-                          ? `মোট রুম: ${detail.roomsCount}টি`
-                          : `Rooms: ${detail.roomsCount}`}
-                      </div>
-                    </div>
-
-                    <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] p-4 space-y-1.5">
-                      <div className="text-xs font-bold text-[#5B6B62] dark:text-[#98ABA0]">
-                        {bn ? 'ম্যানেজার' : 'Manager'}
-                      </div>
-                      <div className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE]">
-                        {detail.manager.name}
-                      </div>
-                      <div className="text-xs text-[#5B6B62] dark:text-[#98ABA0] flex items-center gap-1.5 tabular-nums">
-                        <Mail className="w-3.5 h-3.5 shrink-0" />
-                        <span>{maskEmailForDisplay(detail.manager.email)}</span>
-                      </div>
-                      <div className="text-xs text-[#5B6B62] dark:text-[#98ABA0]">
-                        {bn
-                          ? 'ফোন নম্বর গোপনীয়তার কারণে দেখানো হয় না।'
-                          : 'Phone number hidden for privacy.'}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Member Counts */}
-                  <div className="grid grid-cols-3 gap-2.5">
-                    <div className="rounded-xl bg-[#EAF4EE] dark:bg-[#1B2C24] p-3 text-center">
-                      <div className="text-xs font-semibold text-[#0B5D3B] dark:text-[#A7F3D0]">
-                        {bn ? 'সক্রিয় সদস্য' : 'Active Members'}
-                      </div>
-                      <div className="text-xl font-bold text-[#0B5D3B] dark:text-[#ECF3EE] tabular-nums">
-                        {detail.activeMemberCount}
-                      </div>
-                    </div>
-                    <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] p-3 text-center">
-                      <div className="text-xs font-semibold text-[#5B6B62] dark:text-[#98ABA0]">
-                        {bn ? 'চলে যাওয়া' : 'Left'}
-                      </div>
-                      <div className="text-xl font-bold text-[#14201A] dark:text-[#ECF3EE] tabular-nums">
-                        {detail.leftMemberCount}
-                      </div>
-                    </div>
-                    <div className="rounded-xl bg-[#FFF7ED] dark:bg-[#2A1D12] p-3 text-center">
-                      <div className="text-xs font-semibold text-[#C2410C] dark:text-[#FDBA74]">
-                        {bn ? 'অফলাইন' : 'Offline'}
-                      </div>
-                      <div className="text-xl font-bold text-[#C2410C] dark:text-[#FDBA74] tabular-nums">
-                        {detail.offlineMemberCount}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Published To-Let Aggregates */}
-                  <div className="grid grid-cols-3 gap-2.5">
-                    <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] p-3">
-                      <div className="text-xs text-[#5B6B62] dark:text-[#98ABA0] flex items-center gap-1">
-                        <DoorOpen className="w-3.5 h-3.5 text-[#F97316]" />
-                        <span>{bn ? 'খালি সিট' : 'Vacant Seats'}</span>
-                      </div>
-                      <div className="text-lg font-bold text-[#14201A] dark:text-[#ECF3EE] tabular-nums mt-0.5">
-                        {detail.vacantSeats}
-                      </div>
-                    </div>
-                    <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] p-3">
-                      <div className="text-xs text-[#5B6B62] dark:text-[#98ABA0]">
-                        {bn ? 'প্রকাশিত পোস্ট' : 'Published Posts'}
-                      </div>
-                      <div className="text-lg font-bold text-[#14201A] dark:text-[#ECF3EE] tabular-nums mt-0.5">
-                        {detail.publishedPostCount}
-                      </div>
-                    </div>
-                    <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] p-3">
-                      <div className="text-xs text-[#5B6B62] dark:text-[#98ABA0] flex items-center gap-1">
-                        <MessageSquareText className="w-3.5 h-3.5 text-[#0B5D3B]" />
-                        <span>{bn ? 'এনকোয়ারি' : 'Enquiries'}</span>
-                      </div>
-                      <div className="text-lg font-bold text-[#14201A] dark:text-[#ECF3EE] tabular-nums mt-0.5">
-                        {detail.enquiriesAggregate === null
-                          ? bn
-                            ? 'তথ্য নেই'
-                            : 'N/A'
-                          : detail.enquiriesAggregate}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Support Actions (Moderator + Super Admin only) */}
-                  {canAct && (
-                    <div className="pt-2 border-t border-[#E3E9E4] dark:border-[#24372E] flex flex-col sm:flex-row gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setStatusReason('');
-                          setStatusError(null);
-                          setStatusModalOpen(true);
-                        }}
-                        className={`flex-1 min-h-[44px] px-4 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
-                          detail.mess.deactivated
-                            ? 'bg-[#0B5D3B] hover:bg-[#063D27] text-white'
-                            : 'bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#DC2626] border border-[#DC2626]/25'
-                        }`}
-                      >
-                        {detail.mess.deactivated ? (
-                          <>
-                            <ShieldCheck className="w-4 h-4" />
-                            <span>
-                              {bn ? 'আবার সক্রিয় করুন' : 'Reactivate Mess'}
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <ShieldOff className="w-4 h-4" />
-                            <span>
-                              {bn ? 'মেস নিষ্ক্রিয় করুন' : 'Deactivate Mess'}
-                            </span>
-                          </>
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={eligibleNewManagers.length === 0}
-                        onClick={() => {
-                          setNewManagerId(eligibleNewManagers[0]?.id ?? '');
-                          setTransferReason('');
-                          setTransferError(null);
-                          setTransferOpen(true);
-                        }}
-                        className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#FFF7ED] hover:bg-[#FFEDD5] text-[#C2410C] border border-[#F97316]/30 text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-45 cursor-pointer"
-                      >
-                        <ArrowRightLeft className="w-4 h-4" />
-                        <span>
-                          {bn ? 'ম্যানেজার বদল' : 'Transfer Manager'}
-                        </span>
-                      </button>
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-          </div>
-        </div>
+          onOpenViewAs={(messId, role) => {
+            const params = new URLSearchParams({
+              name: selectedMess.name,
+              from: 'messes',
+            });
+            navigate(`/admin/view-as/${messId}/${role}?${params.toString()}`);
+          }}
+          onRequestToggleStatus={(d) => {
+            setDetail(d);
+            setStatusReason('');
+            setStatusError(null);
+            setStatusModalOpen(true);
+          }}
+          onRequestTransferManager={(d) => {
+            setDetail(d);
+            const firstEligible = d.members.find(
+              (m) =>
+                m.status === 'active' &&
+                !m.isOffline &&
+                m.uid != null &&
+                m.role !== 'manager'
+            );
+            setNewManagerId(firstEligible?.id ?? '');
+            setTransferReason('');
+            setTransferError(null);
+            setTransferOpen(true);
+          }}
+          onUpdated={loadMesses}
+        />
       )}
 
-      {/* Confirm Deactivate / Reactivate Modal */}
-      {statusModalOpen && detail && (
+      {/* Confirm Deactivate (Type-to-confirm) / Reactivate Modal */}
+      {statusModalOpen && detail && !detail.mess.deactivated && (
+        <DangerConfirmModal
+          open
+          title={bn ? 'মেসটি নিষ্ক্রিয় করবেন?' : 'Deactivate this mess?'}
+          description={
+            bn
+              ? `“${detail.mess.name}” নিষ্ক্রিয় করলে কোনো ডেটা মুছে যাবে না, শুধু নতুন এন্ট্রি বন্ধ থাকবে। অডিট লগে সংরক্ষিত হবে।`
+              : `“${detail.mess.name}” will pause new edits with all records preserved. Logged in audit log.`
+          }
+          confirmWord={detail.mess.name}
+          requireReason
+          busy={statusSaving}
+          error={statusError}
+          confirmLabel={bn ? 'নিষ্ক্রিয় করুন' : 'Deactivate Mess'}
+          onCancel={() => setStatusModalOpen(false)}
+          onConfirm={(r) => executeStatusToggle(r)}
+        />
+      )}
+
+      {statusModalOpen && detail && detail.mess.deactivated && (
         <div
           role="dialog"
           aria-modal="true"
@@ -965,64 +809,31 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
             className="w-full max-w-md rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-xl p-6 space-y-4"
           >
             <h3 className="text-lg font-bold text-[#14201A] dark:text-[#ECF3EE]">
-              {detail.mess.deactivated
-                ? bn
-                  ? 'মেসটি পুনরায় সক্রিয় করবেন?'
-                  : 'Reactivate this mess?'
-                : bn
-                  ? 'মেসটি নিষ্ক্রিয় করবেন?'
-                  : 'Deactivate this mess?'}
+              {bn ? 'মেসটি পুনরায় সক্রিয় করবেন?' : 'Reactivate this mess?'}
             </h3>
             <p className="text-sm text-[#5B6B62] dark:text-[#98ABA0]">
-              {detail.mess.deactivated
-                ? bn
-                  ? `“${detail.mess.name}” আবার স্বাভাবিকভাবে ব্যবহার করা যাবে।`
-                  : `“${detail.mess.name}” will become active again.`
-                : bn
-                  ? `“${detail.mess.name}” নিষ্ক্রিয় করলে কোনো ডেটা মুছে যাবে না, শুধু নতুন এন্ট্রি বন্ধ থাকবে।`
-                  : `“${detail.mess.name}” will pause new edits with all records preserved.`}
+              {bn
+                ? `“${detail.mess.name}” আবার স্বাভাবিকভাবে ব্যবহার করা যাবে।`
+                : `“${detail.mess.name}” will become active again.`}
             </p>
-
             {statusError && (
-              <div className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/25 p-3 text-xs font-semibold text-[#DC2626]">
+              <div className="rounded-xl bg-[#FEF2F2] dark:bg-[#3A1616] border border-[#DC2626]/25 p-3 text-xs font-semibold text-[#DC2626] dark:text-[#FCA5A5]">
                 {statusError}
               </div>
             )}
-
-            <div>
-              <label
-                htmlFor="mess-status-reason"
-                className="block text-sm font-semibold text-[#14201A] dark:text-[#ECF3EE] mb-1.5"
-              >
-                {bn ? 'কারণ' : 'Reason'}{' '}
-                {detail.mess.deactivated
-                  ? bn
-                    ? '(ঐচ্ছিক)'
-                    : '(optional)'
-                  : bn
-                    ? '(বাধ্যতামূলক)'
-                    : '(required)'}
-              </label>
-              <input
-                id="mess-status-reason"
-                type="text"
-                maxLength={300}
-                value={statusReason}
-                onChange={(e) => setStatusReason(e.target.value)}
-                placeholder={bn ? 'কারণ লিখুন...' : 'Enter reason...'}
-                className="w-full min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-sm focus:outline-none focus:border-[#0B5D3B]"
-              />
-            </div>
-
+            <input
+              type="text"
+              maxLength={300}
+              value={statusReason}
+              onChange={(e) => setStatusReason(e.target.value)}
+              placeholder={bn ? 'কারণ (ঐচ্ছিক)...' : 'Reason (optional)...'}
+              className="w-full min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-sm text-[#14201A] dark:text-[#ECF3EE]"
+            />
             <div className="flex gap-2.5 pt-1">
               <button
                 type="submit"
                 disabled={statusSaving}
-                className={`flex-1 min-h-[44px] px-4 rounded-xl text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 ${
-                  detail.mess.deactivated
-                    ? 'bg-[#0B5D3B] hover:bg-[#063D27]'
-                    : 'bg-[#DC2626] hover:bg-[#B91C1C]'
-                }`}
+                className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-60"
               >
                 {statusSaving && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>{bn ? 'নিশ্চিত করুন' : 'Confirm'}</span>
@@ -1031,7 +842,7 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
                 type="button"
                 disabled={statusSaving}
                 onClick={() => setStatusModalOpen(false)}
-                className="flex-1 min-h-[44px] px-4 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] text-sm font-semibold cursor-pointer"
+                className="flex-1 min-h-[44px] px-4 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] text-sm font-semibold text-[#14201A] dark:text-[#ECF3EE] whitespace-nowrap cursor-pointer"
               >
                 {bn ? 'বাতিল' : 'Cancel'}
               </button>
@@ -1061,7 +872,7 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
             </p>
 
             {transferError && (
-              <div className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/25 p-3 text-xs font-semibold text-[#DC2626]">
+              <div className="rounded-xl bg-[#FEF2F2] dark:bg-[#3A1616] border border-[#DC2626]/25 p-3 text-xs font-semibold text-[#DC2626] dark:text-[#FCA5A5]">
                 {transferError}
               </div>
             )}
@@ -1077,7 +888,7 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
                 id="new-manager-select"
                 value={newManagerId}
                 onChange={(e) => setNewManagerId(e.target.value)}
-                className="w-full min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-sm focus:outline-none focus:border-[#0B5D3B]"
+                className="w-full min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-sm text-[#14201A] dark:text-[#ECF3EE] focus:outline-none focus:border-[#0B5D3B]"
               >
                 {eligibleNewManagers.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -1106,7 +917,7 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
                     ? 'যেমন: পূর্ববর্তী ম্যানেজারের ফোন হারিয়ে গেছে'
                     : 'e.g., previous manager lost access'
                 }
-                className="w-full min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-sm focus:outline-none focus:border-[#0B5D3B]"
+                className="w-full min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-sm text-[#14201A] dark:text-[#ECF3EE] focus:outline-none focus:border-[#0B5D3B]"
               />
             </div>
 
@@ -1114,7 +925,7 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
               <button
                 type="submit"
                 disabled={transferSaving}
-                className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-60"
               >
                 {transferSaving && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>{bn ? 'ম্যানেজার বদল করুন' : 'Confirm Transfer'}</span>
@@ -1123,7 +934,7 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
                 type="button"
                 disabled={transferSaving}
                 onClick={() => setTransferOpen(false)}
-                className="flex-1 min-h-[44px] px-4 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] text-sm font-semibold cursor-pointer"
+                className="flex-1 min-h-[44px] px-4 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] text-sm font-semibold text-[#14201A] dark:text-[#ECF3EE] whitespace-nowrap cursor-pointer"
               >
                 {bn ? 'বাতিল' : 'Cancel'}
               </button>
