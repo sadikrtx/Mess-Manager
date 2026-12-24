@@ -46,16 +46,17 @@ interface DevelopedByXadikProps {
 }
 
 /**
- * Studio-grade "hairline — Developed by [X]ADIK — hairline" footer credit.
- * Combines a crisp inline geometric X monogram with tracked Outfit display type;
- * zero external images, balanced optical midline in light & dark modes.
+ * Signature "hairline — Developed by 𝕏ADIK — hairline" footer credit.
+ * Combines a crisp custom double-struck hollow 𝕏 monogram with smaller
+ * baseline-aligned uppercase ADIK lettering for a cohesive luxury wordmark.
  */
 export const DevelopedByXadik: React.FC<DevelopedByXadikProps> = ({
   mobileBottomNavOffset = false,
   className = '',
 }) => {
   const reactId = useId().replace(/:/g, '');
-  const gradId = `xadik-x-grad-${reactId}`;
+  const xAccentId = `xadik-x-accent-${reactId}`;
+  const xMetalId = `xadik-x-metal-${reactId}`;
 
   const spacingClass = mobileBottomNavOffset
     ? 'pt-4 pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:pt-4 lg:pb-5'
@@ -76,7 +77,7 @@ export const DevelopedByXadik: React.FC<DevelopedByXadikProps> = ({
           aria-label="XADIK — opens in a new tab"
           className="xadik-wordmark-link"
         >
-          <span className="xadik-wordmark" aria-hidden="true">
+          <span className="xadik-lockup" aria-hidden="true">
             <svg
               className="xadik-monogram-x"
               viewBox="0 0 24 22"
@@ -86,34 +87,45 @@ export const DevelopedByXadik: React.FC<DevelopedByXadikProps> = ({
             >
               <defs>
                 <linearGradient
-                  id={gradId}
-                  x1="2.5"
-                  y1="2"
-                  x2="21.5"
-                  y2="20"
+                  id={xAccentId}
+                  x1="2"
+                  y1="1.5"
+                  x2="22"
+                  y2="20.5"
                   gradientUnits="userSpaceOnUse"
                 >
-                  <stop offset="0%" className="xadik-stop-start" />
-                  <stop offset="52%" className="xadik-stop-mid" />
-                  <stop offset="100%" className="xadik-stop-end" />
+                  <stop offset="0%" className="xadik-accent-start" />
+                  <stop offset="50%" className="xadik-accent-mid" />
+                  <stop offset="100%" className="xadik-accent-end" />
+                </linearGradient>
+                <linearGradient
+                  id={xMetalId}
+                  x1="2"
+                  y1="1.5"
+                  x2="22"
+                  y2="20.5"
+                  gradientUnits="userSpaceOnUse"
+                >
+                  <stop offset="0%" className="xadik-metal-start" />
+                  <stop offset="55%" className="xadik-metal-mid" />
+                  <stop offset="100%" className="xadik-metal-end" />
                 </linearGradient>
               </defs>
-              {/* Primary sweeping diagonal */}
+              {/* Crisp opposing counter-arms connecting to the outer walls */}
               <polygon
-                points="2.5,2 7.8,2 21.5,20 16.2,20"
-                fill={`url(#${gradId})`}
-                className="xadik-x-primary"
-              />
-              {/* Symmetric split cross-wings with crisp 1.6px negative-space cut */}
-              <polygon
-                points="16.2,2 21.5,2 15.45,9.95 12.8,6.47"
-                fill={`url(#${gradId})`}
-                className="xadik-x-wing"
+                points="19.4,1.5 21.6,1.5 14.4,9.55 13.43,8.17"
+                fill={`url(#${xMetalId})`}
               />
               <polygon
-                points="2.5,20 7.8,20 11.2,15.53 8.55,12.05"
-                fill={`url(#${gradId})`}
-                className="xadik-x-wing"
+                points="2.4,20.5 4.6,20.5 10.57,13.83 9.6,12.45"
+                fill={`url(#${xMetalId})`}
+              />
+              {/* Authentic double-struck hollow 𝕏 ribbon */}
+              <path
+                d="M 2.0 1.5 H 8.8 L 22.0 20.5 H 15.2 Z M 4.8 2.8 H 7.8 L 19.2 19.2 H 16.2 Z"
+                fillRule="evenodd"
+                fill={`url(#${xAccentId})`}
+                className="xadik-accent-layer"
               />
             </svg>
             <span className="xadik-letters-adik">ADIK</span>

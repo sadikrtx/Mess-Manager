@@ -26,7 +26,7 @@ if (appEnv !== 'production') {
 const missing = REQUIRED_VARS.filter((key) => !(process.env[key] || '').trim());
 if (missing.length > 0) {
   console.error(
-    `FAIL: Missing required production Firebase env vars: ${missing.join(', ')}`
+    `FAIL: Missing required production Firebase env vars: ${missing.join(', ')}. Set them in GitHub Settings → Secrets and variables → Actions → Variables.`
   );
   process.exit(1);
 }

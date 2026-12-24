@@ -320,35 +320,35 @@ html.dark .env-test-bar {
 }
 
 /* ============================================================================
- * Stylish "hairline — Developed by [X]ADIK — hairline" footer credit
- * Custom beveled SVG X monogram paired with tracked Outfit display lettering,
- * exact optical midline alignment, and refined light/dark metallic finishes.
+ * Signature "hairline — Developed by 𝕏ADIK — hairline" footer credit
+ * Custom double-struck hollow 𝕏 monogram locked on the exact baseline with
+ * smaller wide-tracked Montserrat uppercase ADIK lettering.
  * ============================================================================ */
 .xadik-credit-row {
   width: 100%;
-  max-width: 440px;
+  max-width: 400px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.55rem;
+  gap: 0.45rem;
   white-space: nowrap;
   font-family: "Inter", system-ui, -apple-system, sans-serif;
 }
 
 @media (min-width: 640px) {
   .xadik-credit-row {
-    gap: 0.85rem;
+    gap: 0.65rem;
   }
 }
 
 .xadik-hairline {
   flex: 1 1 0%;
   min-width: 18px;
-  max-width: 96px;
+  max-width: 88px;
   height: 1px;
   border-radius: 9999px;
+  opacity: 0.78;
   transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1);
-  opacity: 0.8;
 }
 
 .xadik-credit-row:hover .xadik-hairline {
@@ -372,13 +372,13 @@ html.dark .xadik-hairline-right {
 }
 
 .xadik-credit-label {
-  font-size: 11px;
+  font-size: 10.5px;
   line-height: 1;
   font-weight: 500;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   color: #5B6B62;
   user-select: none;
-  transform: translateY(0.5px);
+  padding-top: 1px;
 }
 
 html.dark .xadik-credit-label {
@@ -386,46 +386,20 @@ html.dark .xadik-credit-label {
 }
 
 .xadik-wordmark-link {
-  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 36px;
-  padding: 0 4px;
+  min-height: 32px;
+  padding: 0 2px;
   border-radius: 6px;
   text-decoration: none;
   cursor: pointer;
   transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), filter 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.xadik-wordmark-link::after {
-  content: "";
-  position: absolute;
-  left: 4px;
-  right: 4px;
-  bottom: 7px;
-  height: 1.5px;
-  border-radius: 9999px;
-  background: linear-gradient(90deg, #0B5D3B 0%, #0D9488 55%, #0284C7 100%);
-  transform: scaleX(0);
-  transform-origin: center;
-  opacity: 0;
-  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), opacity 180ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-html.dark .xadik-wordmark-link::after {
-  background: linear-gradient(90deg, #6EE7B7 0%, #2DD4BF 52%, #38BDF8 100%);
-}
-
 .xadik-wordmark-link:hover {
   transform: translateY(-0.5px);
-  filter: brightness(1.06);
-}
-
-.xadik-wordmark-link:hover::after,
-.xadik-wordmark-link:focus-visible::after {
-  transform: scaleX(1);
-  opacity: 0.9;
+  filter: brightness(1.07);
 }
 
 .xadik-wordmark-link:focus-visible {
@@ -437,84 +411,111 @@ html.dark .xadik-wordmark-link:focus-visible {
   outline-color: #2DD4BF;
 }
 
-.xadik-wordmark {
+/* Compact baseline lock so small ADIK sits dead-flush beside hollow 𝕏 */
+.xadik-lockup {
   display: inline-flex;
-  align-items: center;
-  gap: 2.5px;
+  align-items: flex-end;
+  gap: 1.5px;
   line-height: 1;
+  transform: translateY(-0.5px);
 }
 
 .xadik-monogram-x {
-  width: 17.5px;
-  height: 16px;
   display: block;
+  width: 17px;
+  height: 15.5px;
   flex-shrink: 0;
   transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .xadik-wordmark-link:hover .xadik-monogram-x {
-  transform: scale(1.05);
+  transform: scale(1.04);
 }
 
-.xadik-stop-start {
-  stop-color: #0B5D3B;
-}
-
-.xadik-stop-mid {
-  stop-color: #0D9488;
-}
-
-.xadik-stop-end {
-  stop-color: #0284C7;
-}
-
-html.dark .xadik-stop-start {
-  stop-color: #6EE7B7;
-}
-
-html.dark .xadik-stop-mid {
-  stop-color: #2DD4BF;
-}
-
-html.dark .xadik-stop-end {
-  stop-color: #38BDF8;
-}
-
-.xadik-x-wing {
-  opacity: 0.72;
-}
-
-html.dark .xadik-x-wing {
-  opacity: 0.8;
-}
-
-html.dark .xadik-monogram-x {
-  filter: drop-shadow(0 0 6px rgba(45, 212, 191, 0.28));
-}
-
+/* Refined small-caps proportion (~50% of 𝕏 ink height) in Montserrat */
 .xadik-letters-adik {
   display: inline-block;
-  font-family: "Outfit", "Inter", system-ui, -apple-system, sans-serif;
-  font-size: 16px;
-  line-height: 1;
+  font-family: "Montserrat", "Inter", system-ui, -apple-system, sans-serif;
+  font-size: 9.5px;
+  line-height: 0.85;
   font-weight: 700;
   letter-spacing: 0.14em;
   margin-right: -0.14em;
-  background-image: linear-gradient(180deg, #091B14 0%, #15382B 58%, #36574B 100%);
+  padding-top: 2px;
+  padding-bottom: 0.45px;
+  text-transform: uppercase;
+  background-image: linear-gradient(180deg, #091B14 0%, #153A2C 58%, #345A4C 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
   -webkit-text-fill-color: transparent;
-  transform: translateY(0.5px);
 }
 
 html.dark .xadik-letters-adik {
-  background-image: linear-gradient(180deg, #FFFFFF 0%, #E7F2ED 52%, #A9C4B8 100%);
+  background-image: linear-gradient(180deg, #FFFFFF 0%, #EAF4EE 55%, #A7C4B6 100%);
+}
+
+/* Light mode metallic & accent stops */
+.xadik-metal-start {
+  stop-color: #091B14;
+}
+
+.xadik-metal-mid {
+  stop-color: #163A2D;
+}
+
+.xadik-metal-end {
+  stop-color: #34574A;
+}
+
+.xadik-accent-start {
+  stop-color: #0A6640;
+}
+
+.xadik-accent-mid {
+  stop-color: #0D9488;
+}
+
+.xadik-accent-end {
+  stop-color: #0284C7;
+}
+
+/* Dark mode metallic & accent stops */
+html.dark .xadik-metal-start {
+  stop-color: #FFFFFF;
+}
+
+html.dark .xadik-metal-mid {
+  stop-color: #E4F0EA;
+}
+
+html.dark .xadik-metal-end {
+  stop-color: #A6C2B5;
+}
+
+html.dark .xadik-accent-start {
+  stop-color: #34D399;
+}
+
+html.dark .xadik-accent-mid {
+  stop-color: #2DD4BF;
+}
+
+html.dark .xadik-accent-end {
+  stop-color: #38BDF8;
+}
+
+html.dark .xadik-accent-layer {
+  filter: drop-shadow(0 0 5px rgba(45, 212, 191, 0.28));
 }
 
 @media (min-width: 640px) {
   .xadik-credit-label {
-    font-size: 11.5px;
+    font-size: 11px;
+  }
+
+  .xadik-lockup {
+    gap: 2px;
   }
 
   .xadik-monogram-x {
@@ -523,16 +524,16 @@ html.dark .xadik-letters-adik {
   }
 
   .xadik-letters-adik {
-    font-size: 17.5px;
+    font-size: 10.5px;
     letter-spacing: 0.15em;
     margin-right: -0.15em;
+    padding-bottom: 0.5px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .xadik-hairline,
   .xadik-wordmark-link,
-  .xadik-wordmark-link::after,
   .xadik-monogram-x {
     transition: none;
   }
