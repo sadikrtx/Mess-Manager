@@ -327,14 +327,18 @@ export async function regenerateMyPerformanceReport(params: {
   let bestMemberBadgesCount = 0;
 
   const uniqueMessIds = Array.from(
-    new Set(periods.map((p) => p.messId).filter(Boolean))
+    new Set([
+      ...periods.map((p) => p.messId).filter(Boolean),
+      ...messes.map((m) => m.id).filter(Boolean),
+    ])
   );
 
   await Promise.all(
     uniqueMessIds.map(async (messId) => {
       const myPeriod = periods.find((p) => p.messId === messId && p.status === 'active')
         ?? periods.find((p) => p.messId === messId);
-      const isMgr = myPeriod?.role === 'manager';
+      const myMess = messes.find((m) => m.id === messId);
+      const isMgr = myPeriod?.role === 'manager' || myMess?.myRole === 'manager';
 
       const [
         bStats,
@@ -378,7 +382,7 @@ export async function regenerateMyPerformanceReport(params: {
               const data = d.data();
               if (data.assignedMemberId === uid || data.memberId === uid) {
                 assigned++;
-                if (data.status === 'done' || data.completed === true) done++;
+                if (data.done === true || data.status === 'done' || data.completed === true) done++;
                 else if (data.status === 'missed') missed++;
               }
             }
@@ -422,7 +426,7 @@ export async function regenerateMyPerformanceReport(params: {
           let before10 = 0;
           for (const d of snap.docs) {
             const data = d.data();
-            if (data.status === 'rejected' || data.voided === true) continue;
+            if (data.status === 'void' || data.status === 'rejected' || data.voided === true) continue;
             const dateStr = typeof data.date === 'string' ? data.date : '';
             const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
             if (!m) continue;
@@ -511,7 +515,16 @@ export async function regenerateMyPerformanceReport(params: {
           let guests = 0;
           for (const d of snap.docs) {
             const data = d.data();
-            if (typeof data.guestMeals === 'number' && data.guestMeals > 0) {
+            const gObj =
+              data.guests && typeof data.guests === 'object'
+                ? (data.guests as Record<string, unknown>)
+                : null;
+            if (gObj) {
+              const gb = typeof gObj.breakfast === 'number' && gObj.breakfast > 0 ? gObj.breakfast : 0;
+              const gl = typeof gObj.lunch === 'number' && gObj.lunch > 0 ? gObj.lunch : 0;
+              const gd = typeof gObj.dinner === 'number' && gObj.dinner > 0 ? gObj.dinner : 0;
+              guests += gb + gl + gd;
+            } else if (typeof data.guestMeals === 'number' && data.guestMeals > 0) {
               guests += data.guestMeals;
             } else if (typeof data.guest === 'number' && data.guest > 0) {
               guests += data.guest;
@@ -564,12 +577,24 @@ export async function regenerateMyPerformanceReport(params: {
             let count = 0;
             for (const d of snap.docs) {
               const data = d.data();
-              if (typeof data.ratingSum === 'number' && typeof data.ratingCount === 'number') {
+              if (typeof data.sumStars === 'number' && typeof data.totalRatings === 'number') {
+                sum += data.sumStars;
+                count += data.totalRatings;
+              } else if (typeof data.ratingSum === 'number' && typeof data.ratingCount === 'number') {
                 sum += data.ratingSum;
                 count += data.ratingCount;
               } else if (typeof data.average === 'number' && typeof data.count === 'number') {
                 sum += data.average * data.count;
                 count += data.count;
+              } else if (data.starCounts && typeof data.starCounts === 'object') {
+                const sc = data.starCounts as Record<string, unknown>;
+                for (let s = 1; s <= 5; s++) {
+                  const n = typeof sc[String(s)] === 'number' ? (sc[String(s)] as number) : 0;
+                  if (n > 0) {
+                    sum += s * n;
+                    count += n;
+                  }
+                }
               }
             }
             return { sum, count };
@@ -1097,12 +1122,18 @@ export async function refreshMessPerformanceReport(params: {
       for (const d of snap.docs) {
         const data = d.data();
         if (data.status === 'closed') closed++;
+        const snapObj =
+          data.snapshot && typeof data.snapshot === 'object'
+            ? (data.snapshot as Record<string, unknown>)
+            : null;
         const r =
-          typeof data.mealRate === 'number' && data.mealRate > 0
-            ? data.mealRate
-            : typeof data.finalMealRate === 'number' && data.finalMealRate > 0
-              ? data.finalMealRate
-              : null;
+          typeof snapObj?.mealRate === 'number' && snapObj.mealRate > 0
+            ? snapObj.mealRate
+            : typeof data.mealRate === 'number' && data.mealRate > 0
+              ? data.mealRate
+              : typeof data.finalMealRate === 'number' && data.finalMealRate > 0
+                ? data.finalMealRate
+                : null;
         if (r !== null) rates.push({ id: d.id, rate: r });
       }
       rates.sort((a, b) => a.id.localeCompare(b.id));
@@ -1135,12 +1166,24 @@ export async function refreshMessPerformanceReport(params: {
       let count = 0;
       for (const d of snap.docs) {
         const data = d.data();
-        if (typeof data.ratingSum === 'number' && typeof data.ratingCount === 'number') {
+        if (typeof data.sumStars === 'number' && typeof data.totalRatings === 'number') {
+          sum += data.sumStars;
+          count += data.totalRatings;
+        } else if (typeof data.ratingSum === 'number' && typeof data.ratingCount === 'number') {
           sum += data.ratingSum;
           count += data.ratingCount;
         } else if (typeof data.average === 'number' && typeof data.count === 'number') {
           sum += data.average * data.count;
           count += data.count;
+        } else if (data.starCounts && typeof data.starCounts === 'object') {
+          const sc = data.starCounts as Record<string, unknown>;
+          for (let s = 1; s <= 5; s++) {
+            const n = typeof sc[String(s)] === 'number' ? (sc[String(s)] as number) : 0;
+            if (n > 0) {
+              sum += s * n;
+              count += n;
+            }
+          }
         }
       }
       return { sum, count };

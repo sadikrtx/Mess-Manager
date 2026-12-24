@@ -510,9 +510,8 @@ export async function approveJoinRequest(params: {
     memberCount: increment(1),
   });
   if (mess.inviteCode && inviteMatches) {
-    batch.update(doc(db, 'invites', mess.inviteCode), {
-      memberCount: increment(1),
-    });
+    // Updated best-effort after atomic approval commit below so stale invite docs
+    // and batch cross-doc rule budgets never deny valid member approvals.
   }
   batch.set(doc(db, 'users', targetUid, 'memberships', mess.id), {
     messId: mess.id,
@@ -544,6 +543,13 @@ export async function approveJoinRequest(params: {
       OperationType.WRITE,
       `messes/${mess.id}/joinRequests/${targetUid}`
     );
+  }
+
+  // Best-effort: keep public invite card memberCount in sync after commit
+  if (mess.inviteCode && inviteMatches) {
+    void updateDoc(doc(db, 'invites', mess.inviteCode), {
+      memberCount: increment(1),
+    }).catch(() => {});
   }
 
   // Best-effort: if request came from a specific Seat QR post, decrement seatsRemaining

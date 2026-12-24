@@ -560,6 +560,8 @@ export function computeSettleUpPlan(params: {
   const totalPlanned = totalToFund + totalToMembers;
   const targetSum = activeTargets.reduce((acc, t) => acc + t.amount, 0);
 
+  const cleanPoishaAdjustment = Math.round(poishaAdjustment * 100) / 100;
+
   return {
     transfers,
     fundShortfall,
@@ -568,7 +570,7 @@ export function computeSettleUpPlan(params: {
     totalToMembers,
     totalPlanned,
     reconciliationDifference: Math.abs(totalPlanned - targetSum) + Math.abs(totalFromDebtors - totalPlanned),
-    poishaAdjustment,
+    poishaAdjustment: Math.abs(cleanPoishaAdjustment) < 0.01 ? 0 : cleanPoishaAdjustment,
   };
 }
 

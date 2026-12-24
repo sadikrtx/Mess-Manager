@@ -276,14 +276,19 @@ const PollCard: React.FC<PollCardProps> = ({
     nowMs,
   });
 
+  const activeMemberCount = useMemo(
+    () => members.filter((m) => m.status === 'active').length,
+    [members]
+  );
+  const turnoutDenominator = Math.max(activeMemberCount, eligibleVoters.length);
   const resultsVisible = canViewPollResults({ poll, nowMs });
   const computed = useMemo(
     () =>
       computePollResults({
         poll,
-        eligibleCount: eligibleVoters.length,
+        eligibleCount: turnoutDenominator,
       }),
-    [poll, eligibleVoters.length]
+    [poll, turnoutDenominator]
   );
 
   const safeOpenVotes = useMemo(
@@ -785,8 +790,8 @@ const PollCard: React.FC<PollCardProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[#5B6B62] tabular-nums">
             <span>
               {bi(
-                `ভোট দিয়েছেন: ${computed.totalBallots}/${Math.max(eligibleVoters.length, computed.totalBallots)} জন (${computed.turnoutPct}%)`,
-                `Turnout: ${computed.totalBallots}/${Math.max(eligibleVoters.length, computed.totalBallots)} (${computed.turnoutPct}%)`
+                `ভোট দিয়েছেন: ${computed.totalBallots}/${Math.max(turnoutDenominator, computed.totalBallots)} জন (${computed.turnoutPct}%)`,
+                `Turnout: ${computed.totalBallots}/${Math.max(turnoutDenominator, computed.totalBallots)} (${computed.turnoutPct}%)`
               )}
             </span>
             {nonVoters.length > 0 && (

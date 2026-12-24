@@ -1257,10 +1257,10 @@ export const SettleUpPage: React.FC = () => {
                           'Members'
                         )} ${formatTaka(plan.totalToMembers)})`
                       : ''}
-                    {plan.poishaAdjustment !== 0
+                    {Math.abs(plan.poishaAdjustment) >= 0.01
                       ? ` · ${bi('পয়সা সমন্বয়', 'Poisha adj.')}: ${
                           plan.poishaAdjustment > 0 ? '+' : '−'
-                        }৳${Math.abs(plan.poishaAdjustment)}`
+                        }${formatTaka(Math.abs(plan.poishaAdjustment))}`
                       : ''}
                   </span>
                   <span className="font-bold text-[#0B5D3B]">

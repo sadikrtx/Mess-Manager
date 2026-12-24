@@ -978,29 +978,36 @@ export const NoticesPage: React.FC = () => {
                 </h4>
                 {seenModalStats.unseenMembers.length === 0 ? (
                   <p className="text-sm text-[#0B5D3B] font-medium">
-                    {bi('সব সক্রিয় অ্যাপ সদস্য দেখেছেন ✓', 'All active app members have seen this ✓')}
+                    {bi('সব সক্রিয় সদস্য দেখেছেন ✓', 'All active members have seen this ✓')}
                   </p>
                 ) : (
                   <div className="space-y-2">
                     {seenModalStats.unseenMembers.map((m) => (
                       <div
                         key={m.id}
-                        className="flex items-center gap-2.5 rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] px-3 py-2"
+                        className="flex items-center justify-between gap-2.5 rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] px-3 py-2"
                       >
-                        {m.photoURL ? (
-                          <img
-                            src={m.photoURL}
-                            alt={m.name}
-                            className="w-8 h-8 rounded-full object-cover shrink-0"
-                          />
-                        ) : (
-                          <span className="w-8 h-8 rounded-full bg-[#E3E9E4] text-[#14201A] text-xs font-bold flex items-center justify-center shrink-0">
-                            {getInitials(m.name)}
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {m.photoURL ? (
+                            <img
+                              src={m.photoURL}
+                              alt={m.name}
+                              className="w-8 h-8 rounded-full object-cover shrink-0"
+                            />
+                          ) : (
+                            <span className="w-8 h-8 rounded-full bg-[#E3E9E4] text-[#14201A] text-xs font-bold flex items-center justify-center shrink-0">
+                              {getInitials(m.name)}
+                            </span>
+                          )}
+                          <span className="text-sm font-medium text-[#14201A] truncate">
+                            {m.name}
+                          </span>
+                        </div>
+                        {m.isOffline && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white text-[#5B6B62] border border-[#E3E9E4] shrink-0">
+                            {bi('অফলাইন', 'Offline')}
                           </span>
                         )}
-                        <span className="text-sm font-medium text-[#14201A] truncate">
-                          {m.name}
-                        </span>
                       </div>
                     ))}
                   </div>

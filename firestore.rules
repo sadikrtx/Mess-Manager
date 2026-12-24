@@ -36,7 +36,9 @@ service cloud.firestore {
       return string(d.year()) + '-' + pad2(d.month()) + '-' + pad2(d.day());
     }
     function dhakaOffsetYMD(days) {
-      return timestampToDhakaYMD(request.time + duration.value(days, 'd'));
+      return timestampToDhakaYMD(days < 0
+        ? request.time - duration.value(-days, 'd')
+        : request.time + duration.value(days, 'd'));
     }
     function todayYMD() { return dhakaOffsetYMD(0); }
     function tomorrowYMD() { return dhakaOffsetYMD(1); }
@@ -1130,13 +1132,13 @@ service cloud.firestore {
         && ((!isNew() && onlyChg(['memberCount', 'joinApprovalRequired', 'lastActivityAt', 'managerLastActiveAt']))
           ? (irIn('memberCount', 0, 10000) && onBool(inc(), 'joinApprovalRequired'))
           : ((!('mealSettings' in inc()) || validMessMealSettings(inc().mealSettings))
-            && ((!isNew() && onlyChg(['mealSettings']))
+            && (!('dutySettings' in inc()) || validMessDutySettings(inc().dutySettings))
+            && ((!isNew() && onlyChg(['mealSettings', 'dutySettings']))
               || (iSz(32)
               && nmN(inc()) && smIn('area', 150) && irIn('monthStartDay', 1, 28)
               && iCr(inc()) && tcr() && validInviteCode(inc().inviteCode)
               && iB('inviteEnabled') && irIn('memberCount', 0, 10000)
               && (!('bazarSettings' in inc()) || validMessBazarSettings(inc().bazarSettings))
-              && (!('dutySettings' in inc()) || validMessDutySettings(inc().dutySettings))
               && ob2(inc(), 'deactivated', 'chatEnabled') && ob2(inc(), 'chatManagerOnly', 'pollMemberCreate') && onBool(inc(), 'closed')
               && onBool(inc(), 'joinApprovalRequired') && onBool(inc(), 'verified')
               && ns2(inc(), 300, 'deactivatedReason', 'verifiedReason') && o1('closedReason')
@@ -1581,11 +1583,11 @@ service cloud.firestore {
         && listMax(inc().comments, 50))
           && (isNew() ? (roleMgr(mid) && inM() == mid && mCr() && inA() && inc().comments.size() == 0 && dmoIn(mid) && inMem(mid)) : (dmoEx(mid) && ((roleMgr(mid) && ocUS(fineKeys())) || (exMM() && onlyChgU(['comments']) && inc().comments.size() == exc().comments.size() + 1))));
       }
+      function validSL0(s) {
+        return s is map && s.size() == 4 && idF(s, 'itemId') && strRange(s.itemName, 1, 80) && numPos(s, 'qty', 10000) && s.unit is string && s.unit in iunits();
+      }
       function validStockLinks(sl) {
-        let s0 = sl[0];
-        return listMax(sl, 20) && (sl.size() == 0 || (s0 is map && s0.size() == 4
-          && idF(s0, 'itemId') && strRange(s0.itemName, 1, 80)
-          && numPos(s0, 'qty', 10000) && s0.unit is string && s0.unit in iunits()));
+        return listMax(sl, 20) && (sl.size() == 0 || validSL0(sl[0]));
       }
       match /bazar/{entryId} {
         allow read: if canReadDated(mid);

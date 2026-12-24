@@ -272,21 +272,40 @@ export const DutyRosterPage: React.FC = () => {
     }
     setSavingSettings(true);
 
+    const cleanParticipantIds = Array.from(
+      new Set(draftParticipants.filter((id) => typeof id === 'string' && id.trim().length > 0))
+    ).slice(0, 100);
     const safeStartDate = resetToToday
       ? todayYMD
       : isValidYMD(draftStartDate)
         ? draftStartDate
         : todayYMD;
     const safeStartIndex =
-      draftParticipants.length > 0
-        ? Math.min(draftParticipants.length - 1, Math.max(0, draftStartIndex))
+      cleanParticipantIds.length > 0
+        ? Math.min(cleanParticipantIds.length - 1, Math.max(0, Math.floor(draftStartIndex)))
         : 0;
 
+    const sanitizeSibling = (cfg: DutySettings['bazar']) => {
+      const ids = Array.from(
+        new Set(cfg.participantIds.filter((id) => typeof id === 'string' && id.trim().length > 0))
+      ).slice(0, 100);
+      return {
+        enabled: Boolean(cfg.enabled),
+        participantIds: ids,
+        startDate: isValidYMD(cfg.startDate) ? cfg.startDate : todayYMD,
+        startIndex:
+          ids.length > 0
+            ? Math.min(ids.length - 1, Math.max(0, Math.floor(cfg.startIndex || 0)))
+            : 0,
+      };
+    };
+
     const nextSettings: DutySettings = {
-      ...selectedMess.dutySettings,
+      bazar: sanitizeSibling(selectedMess.dutySettings.bazar),
+      cleaning: sanitizeSibling(selectedMess.dutySettings.cleaning),
       [activeType]: {
-        enabled: draftEnabled,
-        participantIds: draftParticipants,
+        enabled: Boolean(draftEnabled),
+        participantIds: cleanParticipantIds,
         startDate: safeStartDate,
         startIndex: resetToToday ? 0 : safeStartIndex,
       },
@@ -295,7 +314,7 @@ export const DutyRosterPage: React.FC = () => {
     const dutyLabel = DUTY_TYPE_LABELS[activeType];
     const auditText = resetToToday
       ? `${dutyLabel} রোস্টার আজ থেকে রিসেট করেছেন`
-      : `${dutyLabel} রোস্টার সেটিংস বদলেছেন (${draftEnabled ? 'চালু' : 'বন্ধ'}, ${draftParticipants.length} জন)`;
+      : `${dutyLabel} রোস্টার সেটিংস বদলেছেন (${draftEnabled ? 'চালু' : 'বন্ধ'}, ${cleanParticipantIds.length} জন)`;
 
     try {
       await updateMessDutySettings({
@@ -330,7 +349,14 @@ export const DutyRosterPage: React.FC = () => {
       showToast(resetToToday ? bi('রোস্টার রিসেট হয়েছে ✓', 'Roster reset ✓') : bi('রোস্টার সংরক্ষণ হয়েছে ✓', 'Roster saved ✓'));
     } catch (err) {
       console.error('Update duty settings failed:', err);
-      showToast(bi('রোস্টার সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।', 'Could not save roster.'), 'error');
+      const raw = err instanceof Error ? err.message : '';
+      const isDenied = raw.toLowerCase().includes('permission');
+      showToast(
+        isDenied
+          ? bi('রোস্টার সংরক্ষণের অনুমতি মেলেনি। পৃষ্ঠাটি রিফ্রেশ করে আবার চেষ্টা করুন।', 'Permission denied saving roster. Please refresh and try again.')
+          : bi('রোস্টার সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।', 'Could not save roster.'),
+        'error'
+      );
     } finally {
       setSavingSettings(false);
     }

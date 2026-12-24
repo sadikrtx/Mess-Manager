@@ -92,9 +92,29 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
   } | null>(null);
   const [saving, setSaving] = useState<boolean>(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const wasOpenRef = React.useRef<boolean>(false);
+  const lastEditKeyRef = React.useRef<string>('');
+  const errorBannerRef = React.useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (formError) {
+      errorBannerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [formError]);
+
+  useEffect(() => {
+    if (!open) {
+      wasOpenRef.current = false;
+      lastEditKeyRef.current = '';
+      return;
+    }
+
+    const editKey = editingDeposit ? `edit:${editingDeposit.id}` : `add:${defaultMemberId ?? ''}`;
+    if (wasOpenRef.current && lastEditKeyRef.current === editKey) {
+      return;
+    }
+    wasOpenRef.current = true;
+    lastEditKeyRef.current = editKey;
 
     if (editingDeposit) {
       const resolvedMember = memberById.get(editingDeposit.memberId);
@@ -118,7 +138,11 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
       setDupWarning(null);
       setFormError(null);
     } else {
-      const preselected = defaultMemberId ? memberById.get(defaultMemberId) : null;
+      const preselected = defaultMemberId
+        ? memberById.get(defaultMemberId) ??
+          members.find((m) => m.id === defaultMemberId || m.uid === defaultMemberId) ??
+          null
+        : null;
       setMemberId(preselected && preselected.status === 'active' ? preselected.id : '');
       setAmountRaw('');
       setDate(defaultDate);
@@ -129,7 +153,7 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
       setDupWarning(null);
       setFormError(null);
     }
-  }, [open, editingDeposit, defaultMemberId, defaultDate, memberById]);
+  }, [open, editingDeposit, defaultMemberId, defaultDate, memberById, members]);
 
   useEffect(() => {
     if (!open) return;
@@ -310,11 +334,18 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
       }
     } catch (err) {
       console.error('Failed to save deposit:', err);
+      const rawMsg = err instanceof Error ? err.message : '';
+      const isDenied = rawMsg.toLowerCase().includes('permission');
       setFormError(
-        bi(
-          'জমা সংরক্ষণ করা যায়নি। আপনার লেখা তথ্য রাখা আছে, আবার চেষ্টা করুন।',
-          'Could not save deposit. Your input is preserved, please try again.'
-        )
+        isDenied
+          ? bi(
+              'জমা সংরক্ষণের অনুমতি মেলেনি। পৃষ্ঠাটি রিফ্রেশ করে আবার চেষ্টা করুন।',
+              'Permission denied while saving deposit. Please refresh and try again.'
+            )
+          : bi(
+              'জমা সংরক্ষণ করা যায়নি। আপনার লেখা তথ্য রাখা আছে, আবার চেষ্টা করুন।',
+              'Could not save deposit. Your input is preserved, please try again.'
+            )
       );
     } finally {
       setSaving(false);
@@ -361,6 +392,7 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
         >
           {formError && (
             <div
+              ref={errorBannerRef}
               role="alert"
               className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3.5 text-sm text-[#DC2626] font-medium flex items-start gap-2.5"
             >
@@ -611,6 +643,16 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
               className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-base text-[#14201A] placeholder:text-[#5B6B62]/65 focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15"
             />
           </div>
+
+          {formError && (
+            <div
+              role="alert"
+              className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3 text-xs sm:text-sm text-[#DC2626] font-medium flex items-start gap-2"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{formError}</span>
+            </div>
+          )}
 
           {/* Actions */}
           <div className="flex flex-col sm:flex-row gap-2.5 pt-2 pb-safe">

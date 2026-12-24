@@ -143,36 +143,38 @@ export interface NoticeSeenStats {
   unseenMembers: NoticeMemberRef[];
   seenCount: number;
   totalEligible: number;
+  offlineCount: number;
 }
 
 /**
- * Computes who saw and who has not yet seen a notice among active app members.
+ * Computes who saw and who has not yet seen a notice across all active mess members.
+ * Offline members cannot tap "দেখেছি", so they count in totalEligible and unseenMembers
+ * with offlineCount surfaced for transparent UI display.
  */
 export function computeNoticeSeenStats(
   notice: Notice,
   members: NoticeMemberRef[]
 ): NoticeSeenStats {
   const seenSet = new Set(notice.seenBy);
-  const seenUids = new Set<string>();
+  const seenKeys = new Set<string>();
   const eligible: NoticeMemberRef[] = [];
+  let offlineCount = 0;
+
   for (const m of members) {
-    if (
-      m.status === 'active' &&
-      !m.isOffline &&
-      typeof m.uid === 'string' &&
-      m.uid.length > 0 &&
-      !seenUids.has(m.uid)
-    ) {
-      seenUids.add(m.uid);
-      eligible.push(m);
-    }
+    if (m.status !== 'active') continue;
+    const isAppLinked = !m.isOffline && typeof m.uid === 'string' && m.uid.length > 0;
+    const key = isAppLinked ? `uid:${m.uid}` : `id:${m.id}`;
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    eligible.push(m);
+    if (!isAppLinked) offlineCount += 1;
   }
 
   const seenMembers: NoticeMemberRef[] = [];
   const unseenMembers: NoticeMemberRef[] = [];
 
   for (const m of eligible) {
-    if (m.uid && seenSet.has(m.uid)) {
+    if (!m.isOffline && m.uid && seenSet.has(m.uid)) {
       seenMembers.push(m);
     } else {
       unseenMembers.push(m);
@@ -184,5 +186,6 @@ export function computeNoticeSeenStats(
     unseenMembers,
     seenCount: seenMembers.length,
     totalEligible: eligible.length,
+    offlineCount,
   };
 }

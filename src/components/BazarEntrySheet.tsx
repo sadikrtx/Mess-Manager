@@ -165,6 +165,15 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
   const [stockRows, setStockRows] = useState<Array<{ itemId: string; qtyRaw: string }>>([]);
   const [saving, setSaving] = useState<boolean>(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const wasOpenRef = React.useRef<boolean>(false);
+  const lastEditIdRef = React.useRef<string | null>(null);
+  const errorBannerRef = React.useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (formError) {
+      errorBannerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [formError]);
 
   useEffect(() => {
     if (!open || !canManageBazar) return;
@@ -177,7 +186,17 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
   }, [open, canManageBazar, mess.id]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      lastEditIdRef.current = null;
+      return;
+    }
+    const currentEditId = editingEntry?.id ?? null;
+    if (wasOpenRef.current && lastEditIdRef.current === currentEditId) {
+      return;
+    }
+    wasOpenRef.current = true;
+    lastEditIdRef.current = currentEditId;
 
     if (editingEntry) {
       setMemberId(editingEntry.memberId);
@@ -578,6 +597,8 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
       }
     } catch (err) {
       console.error('Failed to save bazar entry:', err);
+      const rawMsg = err instanceof Error ? err.message : '';
+      const isDenied = rawMsg.toLowerCase().includes('permission');
       const customMsg =
         err instanceof Error &&
         (err.message.includes('০-এর নিচে') || err.message.includes('পাওয়া যায়নি'))
@@ -585,10 +606,15 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
           : null;
       setFormError(
         customMsg ??
-          bi(
-            'বাজার সংরক্ষণ করা যায়নি। আপনার লেখা তথ্য রাখা আছে, আবার চেষ্টা করুন।',
-            'Could not save bazar. Your input is preserved, please try again.'
-          )
+          (isDenied
+            ? bi(
+                'বাজার সংরক্ষণের অনুমতি মেলেনি। পৃষ্ঠাটি রিফ্রেশ করে আবার চেষ্টা করুন।',
+                'Permission denied while saving bazar. Please refresh and try again.'
+              )
+            : bi(
+                'বাজার সংরক্ষণ করা যায়নি। আপনার লেখা তথ্য রাখা আছে, আবার চেষ্টা করুন।',
+                'Could not save bazar. Your input is preserved, please try again.'
+              ))
       );
     } finally {
       setSaving(false);
@@ -648,6 +674,7 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
 
           {formError && (
             <div
+              ref={errorBannerRef}
               role="alert"
               className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3.5 text-sm text-[#DC2626] font-medium flex items-start gap-2.5"
             >
@@ -1186,6 +1213,16 @@ export const BazarEntrySheet: React.FC<BazarEntrySheetProps> = ({
                 'এই বাজার ম্যানেজারের অনুমোদনের পর মাসের হিসাবে যোগ হবে।',
                 'This bazar will be added to monthly Hisab after manager approval.'
               )}
+            </div>
+          )}
+
+          {formError && (
+            <div
+              role="alert"
+              className="rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3 text-xs sm:text-sm text-[#DC2626] font-medium flex items-start gap-2"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{formError}</span>
             </div>
           )}
 
