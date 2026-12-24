@@ -420,6 +420,9 @@ export const PersonalHistoryPage: React.FC = () => {
                 refreshing={perfRefreshing}
                 onRefresh={handleRefreshPerfReport}
                 disputes={perfDisputes}
+                totalDeposits={analytics.totalDeposits}
+                totalOwnBazar={analytics.totalOwnBazar}
+                totalMeals={analytics.totalMeals}
               />
             )}
             <section className="rounded-3xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] shadow-soft p-8 text-center space-y-3">
@@ -454,6 +457,9 @@ export const PersonalHistoryPage: React.FC = () => {
                     refreshing={perfRefreshing}
                     onRefresh={handleRefreshPerfReport}
                     disputes={perfDisputes}
+                    totalDeposits={analytics.totalDeposits}
+                    totalOwnBazar={analytics.totalOwnBazar}
+                    totalMeals={analytics.totalMeals}
                   />
                 )}
                 {activeMess && (

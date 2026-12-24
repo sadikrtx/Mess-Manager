@@ -125,6 +125,9 @@ interface UserPerformanceReportCardProps {
   disputes?: ReadonlyArray<PerformanceDisputeRecord>;
   onDisputeSubmitted?: () => void;
   expiresNote?: string;
+  totalDeposits?: number;
+  totalOwnBazar?: number;
+  totalMeals?: number;
 }
 
 export const UserPerformanceReportCard: React.FC<UserPerformanceReportCardProps> = ({
@@ -136,6 +139,9 @@ export const UserPerformanceReportCard: React.FC<UserPerformanceReportCardProps>
   disputes = [],
   onDisputeSubmitted,
   expiresNote,
+  totalDeposits,
+  totalOwnBazar,
+  totalMeals,
 }) => {
   const { lang, bi } = usePreferences();
   const { showToast } = useToast();
@@ -365,15 +371,30 @@ export const UserPerformanceReportCard: React.FC<UserPerformanceReportCardProps>
             <div className="rounded-2xl bg-[#F7F8F5] dark:bg-[#0E1813] border border-[#E3E9E4] dark:border-[#24372D] p-3.5 flex flex-col justify-between gap-1.5 min-w-0">
               <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#5B6B62] dark:text-[#9CB0A5]">
                 <Wallet className="w-3.5 h-3.5 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0" />
-                <span className="truncate">{bi('টাকা দেওয়া', 'Payments')}</span>
+                <span className="truncate">{bi('মোট জমা', 'Total deposits')}</span>
               </div>
               <div className="text-xl font-extrabold leading-none text-[#0B5D3B] dark:text-[#6EE7B7] whitespace-nowrap">
-                {report.depositOnTimePct !== null ? `${report.depositOnTimePct}%` : '—'}
+                {typeof totalDeposits === 'number' && totalDeposits > 0
+                  ? formatTaka(totalDeposits)
+                  : report.depositOnTimePct !== null
+                    ? `${report.depositOnTimePct}%`
+                    : typeof totalDeposits === 'number'
+                      ? formatTaka(totalDeposits)
+                      : '—'}
               </div>
               <div className="text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] leading-snug">
-                {report.outstandingDueTotal > 0
-                  ? bi(`বকেয়া: ${formatTaka(report.outstandingDueTotal)}`, `Due: ${formatTaka(report.outstandingDueTotal)}`)
-                  : bi('কোনো বকেয়া নেই', 'Zero exit due')}
+                {typeof totalDeposits === 'number' && totalDeposits > 0
+                  ? report.depositOnTimePct !== null
+                    ? bi(
+                        `সময়মতো ${report.depositOnTimePct}%${totalOwnBazar && totalOwnBazar > 0 ? ` · নিজস্ব ${formatTaka(totalOwnBazar)}` : ''}`,
+                        `On time ${report.depositOnTimePct}%${totalOwnBazar && totalOwnBazar > 0 ? ` · Own ${formatTaka(totalOwnBazar)}` : ''}`
+                      )
+                    : totalOwnBazar && totalOwnBazar > 0
+                      ? bi(`নিজস্ব বাজার ${formatTaka(totalOwnBazar)}`, `Own bazar ${formatTaka(totalOwnBazar)}`)
+                      : bi('কোনো বকেয়া নেই', 'Zero exit due')
+                  : report.outstandingDueTotal > 0
+                    ? bi(`বকেয়া: ${formatTaka(report.outstandingDueTotal)}`, `Due: ${formatTaka(report.outstandingDueTotal)}`)
+                    : bi('কোনো বকেয়া নেই', 'Zero exit due')}
               </div>
             </div>
 
@@ -398,19 +419,34 @@ export const UserPerformanceReportCard: React.FC<UserPerformanceReportCardProps>
             <div className="rounded-2xl bg-[#F7F8F5] dark:bg-[#0E1813] border border-[#E3E9E4] dark:border-[#24372D] p-3.5 flex flex-col justify-between gap-1.5 min-w-0">
               <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#5B6B62] dark:text-[#9CB0A5]">
                 <Utensils className="w-3.5 h-3.5 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0" />
-                <span className="truncate">{bi('মিল', 'Meals')}</span>
+                <span className="truncate">{bi('মোট মিল', 'Total meals')}</span>
               </div>
               <div className="text-xl font-extrabold leading-none text-[#14201A] dark:text-[#F0F5F2] whitespace-nowrap">
-                {extra?.avgMealsPerMonth != null ? `${extra.avgMealsPerMonth}` : '—'}
-                <span className="text-[11px] font-semibold text-[#5B6B62] dark:text-[#9CB0A5] ml-1">
-                  /{bi('মাস', 'mo')}
-                </span>
+                {typeof totalMeals === 'number' && totalMeals > 0 ? (
+                  <>{Math.round(totalMeals * 10) / 10}</>
+                ) : extra?.avgMealsPerMonth != null ? (
+                  <>
+                    {extra.avgMealsPerMonth}
+                    <span className="text-[11px] font-semibold text-[#5B6B62] dark:text-[#9CB0A5] ml-1">
+                      /{bi('মাস', 'mo')}
+                    </span>
+                  </>
+                ) : typeof totalMeals === 'number' ? (
+                  <>{totalMeals}</>
+                ) : (
+                  '—'
+                )}
               </div>
               <div className="text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] leading-snug">
-                {bi(
-                  `গেস্ট ${extra?.guestMealsHosted ?? 0} · ছুটি ${extra?.leavesCount ?? 0}`,
-                  `Guest ${extra?.guestMealsHosted ?? 0} · Leave ${extra?.leavesCount ?? 0}`
-                )}
+                {typeof totalMeals === 'number' && totalMeals > 0 && extra?.avgMealsPerMonth != null
+                  ? bi(
+                      `গড় ${extra.avgMealsPerMonth}/মাস · গেস্ট ${extra.guestMealsHosted}`,
+                      `Avg ${extra.avgMealsPerMonth}/mo · Guest ${extra.guestMealsHosted}`
+                    )
+                  : bi(
+                      `গেস্ট ${extra?.guestMealsHosted ?? 0} · ছুটি ${extra?.leavesCount ?? 0}`,
+                      `Guest ${extra?.guestMealsHosted ?? 0} · Leave ${extra?.leavesCount ?? 0}`
+                    )}
               </div>
             </div>
 

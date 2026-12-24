@@ -83,7 +83,8 @@ export const DepositsPage: React.FC = () => {
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const monthParam = searchParams.get('month');
-  const rawMemberParam = searchParams.get('member');
+  const rawMemberParam =
+    searchParams.get('member') || searchParams.get('memberId');
   const actionParam = searchParams.get('action');
 
   const todayYMD = getTodayDhakaYMD();
@@ -170,7 +171,7 @@ export const DepositsPage: React.FC = () => {
   }, [rawMemberParam, myMember?.id, user?.uid]);
 
   useEffect(() => {
-    if (!selectedMess || actionParam !== 'add') return;
+    if (!selectedMess || messesLoading || actionParam !== 'add') return;
     const isMgr =
       selectedMess.myStatus === 'active' &&
       (selectedMess.myRole === 'manager' || selectedMess.myIsHelper);
@@ -188,6 +189,7 @@ export const DepositsPage: React.FC = () => {
   }, [
     actionParam,
     selectedMess,
+    messesLoading,
     monthsByKey,
     monthRange.monthKey,
     currentMonthRange.monthKey,
@@ -633,6 +635,7 @@ export const DepositsPage: React.FC = () => {
                 return;
               }
               setEditingDeposit(null);
+              setDefaultAddMemberId(memberFilterId);
               setAddSheetOpen(true);
             }}
             className={`w-full min-h-[52px] px-5 rounded-xl font-bold text-base shadow-soft inline-flex items-center justify-center gap-2 transition-colors ${

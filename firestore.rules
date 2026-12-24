@@ -1155,7 +1155,7 @@ service cloud.firestore {
           : canUpdateMess(mid));
       function validMemberWrite(mid, memId) {
         let d = inc();
-        let e = exc();
+        let e = isNew() ? null : exc();
         return signedIn()
           && koCU(d, ['uid', 'name', 'role', 'mobile', 'photoURL', 'status', 'isOffline', 'roomId', 'bed', 'joinDate', 'leaveDate', 'joinedAt', 'appJoinedAt', 'activeClaimCode', 'claimedFromCode', 'previousMemberId', 'isHelper', 'helperAssignedBy', 'helperAssignedAt', 'dueReminderOptOut'])
           && (iN('uid') || (d.uid == memId && viIn('uid')))
@@ -1416,7 +1416,7 @@ service cloud.firestore {
       let mf = dhakaOffsetYMD(30);
       let maxG = messAutoApproveGuestMax(ms);
       let g = inc().guests;
-      let eg = exc().guests;
+      let eg = isNew() ? null : exc().guests;
       let ok = roleMgrOrHelper(mid) || (mMI() && memberMatchesMessWeights(ms, inc()) && ((!messRequireApprovalForRequests(ms)
         && dt <= mf
         && (dt >= td || messAllowPastDateRequests(ms))) || (dt >= td && dt <= mf && (isNew()
@@ -1429,7 +1429,7 @@ service cloud.firestore {
       let isMH = roleMgrOrHelper(mid);
       let reqApp = hasBS(ms, 'approvalRequired') ? ms.bazarSettings.approvalRequired : false;
       let td = todayYMD();
-      let recent = inD() == td || inD() == dhakaOffsetYMD(-1);
+      let recent = isMH || inD() == td || inD() == dhakaOffsetYMD(-1);
       return isNew()
         ? (mCr() && updVoidNull() && (
             (isMH && inApp() && (!('approvedBy' in inc()) || iN('approvedBy') || mine('approvedBy')))
@@ -1599,7 +1599,7 @@ service cloud.firestore {
         && vDtIn() && inc().date <= todayYMD() && iMC(inc()) && numPos(inc(), 'amount', 10000000)
         && srIn('items', 1, 500) && iIn('source', ['fund', 'own']) && oNote(inc())
         && (onIn('receiptUrl') || mediaUrl(inc().receiptUrl))
-        && inS() in ['approved', 'pending', 'void', 'rejected'] && tcr()
+        && tcr()
         && ni2(inc(), 'updatedBy', 'approvedBy') && otU(inc()) && o2('voidReason')
         && (onIn('stockLinks') || validStockLinks(inc().stockLinks))
         && onBoolN(inc(), 'stockApplied'))

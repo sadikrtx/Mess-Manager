@@ -538,6 +538,15 @@ export async function approveJoinRequest(params: {
   try {
     await batch.commit();
   } catch (error) {
+    console.error('approveJoinRequest batch failed:', {
+      messId: mess.id,
+      targetUid,
+      actorUid,
+      requestStatus: request.status,
+      memberCount: mess.memberCount,
+      inviteCode: mess.inviteCode,
+      error,
+    });
     handleFirestoreError(
       error,
       OperationType.WRITE,

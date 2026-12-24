@@ -94,6 +94,7 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const wasOpenRef = React.useRef<boolean>(false);
   const lastEditKeyRef = React.useRef<string>('');
+  const appliedDefaultRef = React.useRef<boolean>(false);
   const errorBannerRef = React.useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -106,17 +107,42 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
     if (!open) {
       wasOpenRef.current = false;
       lastEditKeyRef.current = '';
+      appliedDefaultRef.current = false;
       return;
     }
 
+    const resolvePreselectedId = (): string => {
+      if (!defaultMemberId) return '';
+      const preselected =
+        memberById.get(defaultMemberId) ??
+        members.find(
+          (m) =>
+            m.id === defaultMemberId ||
+            m.uid === defaultMemberId ||
+            m.previousMemberId === defaultMemberId
+        ) ??
+        null;
+      return preselected && preselected.status === 'active' ? preselected.id : '';
+    };
+
     const editKey = editingDeposit ? `edit:${editingDeposit.id}` : `add:${defaultMemberId ?? ''}`;
     if (wasOpenRef.current && lastEditKeyRef.current === editKey) {
+      // If members finished loading after the sheet opened in Add mode,
+      // apply the preselected member once without clobbering any typed fields.
+      if (!editingDeposit && defaultMemberId && !appliedDefaultRef.current) {
+        const resolved = resolvePreselectedId();
+        if (resolved) {
+          appliedDefaultRef.current = true;
+          setMemberId((prev) => prev || resolved);
+        }
+      }
       return;
     }
     wasOpenRef.current = true;
     lastEditKeyRef.current = editKey;
 
     if (editingDeposit) {
+      appliedDefaultRef.current = true;
       const resolvedMember = memberById.get(editingDeposit.memberId);
       setMemberId(resolvedMember?.id ?? editingDeposit.memberId);
       setAmountRaw(String(editingDeposit.amount));
@@ -138,12 +164,9 @@ export const DepositEntrySheet: React.FC<DepositEntrySheetProps> = ({
       setDupWarning(null);
       setFormError(null);
     } else {
-      const preselected = defaultMemberId
-        ? memberById.get(defaultMemberId) ??
-          members.find((m) => m.id === defaultMemberId || m.uid === defaultMemberId) ??
-          null
-        : null;
-      setMemberId(preselected && preselected.status === 'active' ? preselected.id : '');
+      const resolved = resolvePreselectedId();
+      appliedDefaultRef.current = Boolean(resolved) || !defaultMemberId;
+      setMemberId(resolved);
       setAmountRaw('');
       setDate(defaultDate);
       setMethodChip('নগদ');
