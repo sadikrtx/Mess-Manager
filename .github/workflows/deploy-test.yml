@@ -7,6 +7,9 @@ on:
 jobs:
   deploy-test:
     runs-on: ubuntu-latest
+    env:
+      FIREBASE_PROJECT: mess-manager-test
+      RULES_FILE: firestore.rules
     steps:
       - uses: actions/checkout@v4
 
@@ -17,11 +20,25 @@ jobs:
       - run: npm install
       - run: npm run build
 
-      - name: Deploy hosting + rules to TEST
+      - name: Deploy and verify firestore.rules on TEST
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_MESS_MANAGER_TEST }}
         run: |
-          echo "$FIREBASE_SERVICE_ACCOUNT" > /tmp/service-account.json
+          set -euo pipefail
+          test -f "$RULES_FILE"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > /tmp/service-account.json
           export GOOGLE_APPLICATION_CREDENTIALS=/tmp/service-account.json
-          npx firebase-tools deploy --only hosting --project mess-manager-test --non-interactive
           python3 scripts/deploy-rules.py
+
+      - name: Deploy hosting to TEST
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_MESS_MANAGER_TEST }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > /tmp/service-account.json
+          export GOOGLE_APPLICATION_CREDENTIALS=/tmp/service-account.json
+          npx firebase-tools deploy --only hosting --project "$FIREBASE_PROJECT" --non-interactive
+
+      - name: Cleanup credentials
+        if: always()
+        run: rm -f /tmp/service-account.json

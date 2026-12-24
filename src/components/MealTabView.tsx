@@ -1087,9 +1087,29 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
           ? bi('ম্যানুয়াল মোড চালু হয়েছে', 'Manual mode active')
           : bi('অটো ডিফল্ট মোড চালু হয়েছে', 'Auto Default mode active')
       );
-    } catch {
+    } catch (err) {
       patchLocalMess(mess.id, { mealSettings: prevSettings });
-      showToast(bi('মোড বদলানো যায়নি। আবার চেষ্টা করুন।', 'Could not switch mode.'));
+      console.error('[mealMode] switch failed:', err);
+      const lower = (err instanceof Error ? err.message : String(err ?? '')).toLowerCase();
+      if (lower.includes('permission')) {
+        showToast(
+          bi(
+            'মোড বদলানোর অনুমতি সার্ভার দেয়নি। পৃষ্ঠাটি রিফ্রেশ করে আবার চেষ্টা করুন।',
+            'Server denied permission to switch meal mode. Please refresh and try again.'
+          ),
+          'error'
+        );
+      } else if (lower.includes('unavailable') || lower.includes('network')) {
+        showToast(
+          bi(
+            'ইন্টারনেট সংযোগ দুর্বল। কিছুক্ষণ পর আবার চেষ্টা করুন।',
+            'Weak internet connection. Please try again shortly.'
+          ),
+          'error'
+        );
+      } else {
+        showToast(bi('মোড বদলানো যায়নি। আবার চেষ্টা করুন।', 'Could not switch mode.'), 'error');
+      }
     } finally {
       setModeSaving(false);
     }

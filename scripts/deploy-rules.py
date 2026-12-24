@@ -1,14 +1,24 @@
 #!/usr/bin/env python3
-"""Deploy firestore.rules via Firebase Rules REST API.
+"""Deploy and verify firestore.rules via Firebase Rules REST API.
 
 firebase-tools fails here with HTTP 409 on release update, so this creates a
-new ruleset and PATCHes the existing cloud.firestore release to point at it.
+new ruleset, PATCHes (or creates) the cloud.firestore release to point at it,
+and performs a live GET read-back to confirm the active ruleset matches.
 Stdlib + openssl only. Never prints the token or private key.
 """
-import base64, json, os, subprocess, sys, tempfile, time
-import urllib.request, urllib.error, urllib.parse
+import base64
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
 
 PROJECT = os.environ.get("FIREBASE_PROJECT", "mess-manager-test")
+DATABASE = os.environ.get("FIREBASE_DATABASE", "").strip()
 CRED = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS", "/tmp/service-account.json")
 RULES = os.environ.get("RULES_FILE", "firestore.rules")
 
@@ -24,7 +34,8 @@ def access_token(sa: dict) -> str:
         "iss": sa["client_email"],
         "scope": "https://www.googleapis.com/auth/cloud-platform",
         "aud": "https://oauth2.googleapis.com/token",
-        "iat": now, "exp": now + 3600,
+        "iat": now,
+        "exp": now + 3600,
     }).encode())
     signing_input = f"{header}.{claims}".encode()
     with tempfile.NamedTemporaryFile("w", suffix=".pem", delete=False) as f:
@@ -33,7 +44,10 @@ def access_token(sa: dict) -> str:
     try:
         sig = subprocess.run(
             ["openssl", "dgst", "-sha256", "-sign", key_path],
-            input=signing_input, capture_output=True, check=True).stdout
+            input=signing_input,
+            capture_output=True,
+            check=True,
+        ).stdout
     finally:
         os.unlink(key_path)
     jwt = signing_input.decode() + "." + b64url(sig)
@@ -42,48 +56,96 @@ def access_token(sa: dict) -> str:
         "assertion": jwt,
     }).encode()
     req = urllib.request.Request("https://oauth2.googleapis.com/token", data=body)
-    with urllib.request.urlopen(req) as r:
+    with urllib.request.urlopen(req, timeout=30) as r:
         return json.load(r)["access_token"]
 
 
-def api(token: str, method: str, url: str, payload: dict):
-    req = urllib.request.Request(
-        url, method=method, data=json.dumps(payload).encode(),
-        headers={"Authorization": f"Bearer {token}",
-                 "Content-Type": "application/json"})
+def parse_body(raw: bytes) -> dict:
+    if not raw:
+        return {}
+    text = raw.decode("utf-8", errors="replace")
     try:
-        with urllib.request.urlopen(req) as r:
-            return r.status, json.load(r)
+        parsed = json.loads(text)
+        return parsed if isinstance(parsed, dict) else {"value": parsed}
+    except json.JSONDecodeError:
+        return {"raw": text[:500]}
+
+
+def api(token: str, method: str, url: str, payload: dict | None = None):
+    data = json.dumps(payload).encode() if payload is not None else None
+    headers = {"Authorization": f"Bearer {token}"}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, method=method, data=data, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, parse_body(r.read())
     except urllib.error.HTTPError as e:
-        return e.code, json.loads(e.read() or b"{}")
+        return e.code, parse_body(e.read())
 
 
 def main() -> int:
-    sa = json.load(open(CRED))
+    if not os.path.isfile(RULES):
+        print(f"FAIL rules file not found: {RULES}")
+        return 1
+    if not os.path.isfile(CRED):
+        print(f"FAIL credentials file not found: {CRED}")
+        return 1
+
+    with open(CRED, encoding="utf-8") as cf:
+        sa = json.load(cf)
+    with open(RULES, encoding="utf-8") as rf:
+        content = rf.read()
+
+    source_bytes = len(content.encode("utf-8"))
+    print(f"Deploying {RULES} ({source_bytes} bytes source) to project {PROJECT}")
+
     token = access_token(sa)
-    content = open(RULES).read()
     base = f"https://firebaserules.googleapis.com/v1/projects/{PROJECT}"
 
-    status, resp = api(token, "POST", f"{base}/rulesets",
-                       {"source": {"files": [{"name": "firestore.rules",
-                                               "content": content}]}})
+    status, resp = api(
+        token,
+        "POST",
+        f"{base}/rulesets",
+        {"source": {"files": [{"name": "firestore.rules", "content": content}]}},
+    )
     if status not in (200, 201) or "name" not in resp:
         print(f"FAIL create ruleset: HTTP {status} {json.dumps(resp)[:500]}")
         return 1
     ruleset = resp["name"]
     print(f"Created ruleset {ruleset}")
 
-    release = f"projects/{PROJECT}/releases/cloud.firestore"
-    status, resp = api(token, "PATCH",
-                       f"{base}/releases/cloud.firestore?updateMask=rulesetName",
-                       {"release": {"name": release, "rulesetName": ruleset}})
+    release_id = f"cloud.firestore/{DATABASE}" if DATABASE else "cloud.firestore"
+    release_name = f"projects/{PROJECT}/releases/{release_id}"
+    release_url = f"{base}/releases/{release_id}"
+
+    status, resp = api(
+        token,
+        "PATCH",
+        f"{release_url}?updateMask=rulesetName",
+        {"release": {"name": release_name, "rulesetName": ruleset}},
+    )
     if status == 404:
-        status, resp = api(token, "POST", f"{base}/releases",
-                           {"name": release, "rulesetName": ruleset})
+        status, resp = api(
+            token,
+            "POST",
+            f"{base}/releases",
+            {"name": release_name, "rulesetName": ruleset},
+        )
     if status not in (200, 201):
         print(f"FAIL update release: HTTP {status} {json.dumps(resp)[:500]}")
         return 1
-    print(f"SUCCESS rules live: {release} -> {ruleset}")
+
+    verify_status, verify_resp = api(token, "GET", release_url)
+    live_ruleset = verify_resp.get("rulesetName") if isinstance(verify_resp, dict) else None
+    if verify_status != 200 or live_ruleset != ruleset:
+        print(
+            f"FAIL verify live release: HTTP {verify_status} "
+            f"expected={ruleset} actual={live_ruleset} body={json.dumps(verify_resp)[:300]}"
+        )
+        return 1
+
+    print(f"SUCCESS rules verified live: {release_name} -> {live_ruleset}")
     return 0
 
 

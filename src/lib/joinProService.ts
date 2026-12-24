@@ -487,7 +487,10 @@ export async function approveJoinRequest(params: {
         invSnap.exists() &&
         invData?.messId === mess.id &&
         typeof invData?.active === 'boolean' &&
-        typeof invData?.memberCount === 'number';
+        typeof invData?.memberCount === 'number' &&
+        Number.isInteger(invData.memberCount) &&
+        invData.memberCount >= 0 &&
+        invData.memberCount < 10000;
     } catch {
       inviteMatches = false;
     }
