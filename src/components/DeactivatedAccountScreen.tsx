@@ -35,8 +35,8 @@ export const DeactivatedAccountScreen: React.FC = () => {
           </h1>
           <p className="text-sm text-[#5B6B62] leading-relaxed">
             {bi(
-              'এই অ্যাকাউন্ট থেকে এখন মেস ম্যানেজার ব্যবহার করা যাচ্ছে না। আপনার কোনো ডেটা মুছে ফেলা হয়নি। পুনরায় চালু করতে সাপোর্ট টিমের সাথে যোগাযোগ করুন।',
-              'Mess Manager cannot be used with this account right now. None of your data has been deleted. Contact support to reactivate.'
+              'এই অ্যাকাউন্ট থেকে এখন মেস ফ্যামিলি ব্যবহার করা যাচ্ছে না। আপনার কোনো ডেটা মুছে ফেলা হয়নি। পুনরায় চালু করতে সাপোর্ট টিমের সাথে যোগাযোগ করুন।',
+              'MessFamily cannot be used with this account right now. None of your data has been deleted. Contact support to reactivate.'
             )}
           </p>
         </div>

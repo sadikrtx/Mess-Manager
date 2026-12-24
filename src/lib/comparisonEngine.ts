@@ -972,6 +972,6 @@ export function formatComparisonShareText(params: {
     }
   }
 
-  lines.push('— Mess Manager');
+  lines.push('— MessFamily');
   return lines.join('\n');
 }

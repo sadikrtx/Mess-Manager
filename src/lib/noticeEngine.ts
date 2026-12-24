@@ -51,7 +51,7 @@ export function normalizeNoticeDoc(
     typeof data.senderName === 'string' && data.senderName.trim()
       ? data.senderName.trim()
       : source === 'platform'
-        ? 'Mess Manager টিম'
+        ? 'মেস ফ্যামিলি টিম'
         : null;
   const broadcastId =
     typeof data.broadcastId === 'string' && data.broadcastId.trim()

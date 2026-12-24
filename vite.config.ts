@@ -28,9 +28,9 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/app',
-          name: isProdManifest ? 'Mess Manager' : '[TEST] Mess Manager',
-          short_name: isProdManifest ? 'Mess Manager' : '[TEST] Mess',
-          description: 'মেসের হিসাব, ঝামেলা শেষ।',
+          name: isProdManifest ? 'MessFamily — মেস ফ্যামিলি' : '[TEST] MessFamily',
+          short_name: isProdManifest ? 'MessFamily' : '[TEST] MessFamily',
+          description: 'মেস ফ্যামিলি — মেসের হিসাব, ঝামেলা শেষ।',
           theme_color: '#0B5D3B',
           background_color: '#F7F8F5',
           display: 'standalone',

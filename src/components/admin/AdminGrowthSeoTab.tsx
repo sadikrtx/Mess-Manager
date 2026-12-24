@@ -26,6 +26,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { AdminPageHeader } from './AdminPageHeader';
+import { BrandLogoSlotCard } from './BrandLogoSlotCard';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useToast } from '../../contexts/ToastContext';
 import type { PlatformAdminRole } from '../../lib/adminConfig';
@@ -178,7 +179,7 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
   const origin =
     typeof window !== 'undefined' && window.location.origin
       ? window.location.origin.replace(/\/+$/, '')
-      : 'https://messmanager.app';
+      : 'https://messfamily.web.app';
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -840,7 +841,7 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
                       </div>
                     ) : (
                       <div className="aspect-[1.91/1] w-full bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white flex flex-col items-center justify-center p-4 text-center">
-                        <span className="text-lg font-bold tracking-tight">Mess Manager</span>
+                        <span className="text-lg font-bold tracking-tight">মেস ফ্যামিলি · MessFamily</span>
                         <span className="text-xs text-white/75 mt-1">
                           {bn ? 'কোনো OG ইমেজ URL দেওয়া হয়নি' : 'No OG image URL set'}
                         </span>
@@ -859,6 +860,9 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
                     </div>
                   </div>
                 </div>
+
+                {/* Owner Brand Logo Upload Slot */}
+                <BrandLogoSlotCard bn={bn} canEdit={isSuperAdmin} />
               </div>
             </div>
           )}

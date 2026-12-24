@@ -252,8 +252,8 @@ export function formatShoppingListWhatsAppText(params: {
 
   const footer =
     lang === 'en'
-      ? 'Shared from Mess Manager'
-      : 'Mess Manager থেকে পাঠানো হয়েছে';
+      ? 'Shared from MessFamily'
+      : 'মেস ফ্যামিলি থেকে পাঠানো হয়েছে';
 
   return `${header}\n\n${lines.join('\n')}\n\n${footer}`;
 }

@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, FileText, ShieldCheck } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
+import { DevelopedByXadik } from '../components/DevelopedByXadik';
 import type { LegalDocKind } from '../components/LegalSheet';
 import { usePreferences } from '../contexts/PreferencesContext';
 import { formatDocumentTitle } from '../lib/env';
@@ -19,11 +20,11 @@ export const LegalPage: React.FC<LegalPageProps> = ({ kind }) => {
     document.title = formatDocumentTitle(
       isPrivacy
         ? bn
-          ? 'গোপনীয়তা নীতি — Mess Manager'
-          : 'Privacy Policy — Mess Manager'
+          ? 'গোপনীয়তা নীতি — মেস ফ্যামিলি (MessFamily)'
+          : 'Privacy Policy — MessFamily'
         : bn
-          ? 'ব্যবহারের শর্তাবলী — Mess Manager'
-          : 'Terms of Use — Mess Manager'
+          ? 'ব্যবহারের শর্তাবলী — মেস ফ্যামিলি (MessFamily)'
+          : 'Terms of Use — MessFamily'
     );
   }, [bn, isPrivacy]);
 
@@ -61,7 +62,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ kind }) => {
                     : 'Terms of Use'}
               </h1>
               <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0] mt-0.5">
-                {bn ? 'Mess Manager · বাংলাদেশের মেস সদস্যদের জন্য' : 'Mess Manager · Shared Mess Management'}
+                {bn ? 'মেস ফ্যামিলি (MessFamily) · messfamily.web.app' : 'MessFamily · messfamily.web.app'}
               </p>
             </div>
           </div>
@@ -71,7 +72,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ kind }) => {
               bn ? (
                 <>
                   <p>
-                    <strong>Mess Manager</strong> আপনার মেসের মিল, বাজার ও হিসাব গোপনীয়ভাবে পরিচালনা করতে
+                    <strong>মেস ফ্যামিলি (MessFamily)</strong> আপনার মেসের মিল, বাজার ও হিসাব গোপনীয়ভাবে পরিচালনা করতে
                     তৈরি করা হয়েছে। কোনো ব্যক্তিগত তথ্য বিজ্ঞাপনের জন্য বিক্রি বা তৃতীয় পক্ষকে দেওয়া হয় না।
                   </p>
                   <section className="space-y-1.5">
@@ -101,7 +102,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ kind }) => {
               ) : (
                 <>
                   <p>
-                    <strong>Mess Manager</strong> helps shared messes track meals, bazar, and monthly
+                    <strong>MessFamily</strong> helps shared messes track meals, bazar, and monthly
                     balances privately. Personal data is never sold or shared for advertising.
                   </p>
                   <section className="space-y-1.5">
@@ -142,7 +143,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ kind }) => {
                 <section className="space-y-1.5">
                   <h2 className="font-bold text-[#0B5D3B] dark:text-[#6EE7B7]">২. হিসাব ও অর্থ লেনদেন</h2>
                   <p className="text-[#5B6B62] dark:text-[#98ABA0]">
-                    Mess Manager কেবল হিসাব রাখার একটি মাধ্যম; এটি কোনো পেমেন্ট গেটওয়ে নয়। অর্থের লেনদেন সদস্য ও
+                    মেস ফ্যামিলি (MessFamily) কেবল হিসাব রাখার একটি মাধ্যম; এটি কোনো পেমেন্ট গেটওয়ে নয়। অর্থের লেনদেন সদস্য ও
                     ম্যানেজার নিজেদের মধ্যে যাচাই করে সম্পন্ন করবেন।
                   </p>
                 </section>
@@ -156,7 +157,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ kind }) => {
               </>
             ) : (
               <>
-                <p>By using Mess Manager, you agree to these basic terms.</p>
+                <p>By using MessFamily, you agree to these basic terms.</p>
                 <section className="space-y-1.5">
                   <h2 className="font-bold text-[#0B5D3B] dark:text-[#6EE7B7]">1. Accurate information</h2>
                   <p className="text-[#5B6B62] dark:text-[#98ABA0]">
@@ -167,7 +168,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ kind }) => {
                 <section className="space-y-1.5">
                   <h2 className="font-bold text-[#0B5D3B] dark:text-[#6EE7B7]">2. Accounting tool only</h2>
                   <p className="text-[#5B6B62] dark:text-[#98ABA0]">
-                    Mess Manager is a recordkeeping tool, not a payment processor. All money transfers
+                    MessFamily is a recordkeeping tool, not a payment processor. All money transfers
                     are settled directly between members and managers.
                   </p>
                 </section>
@@ -205,6 +206,9 @@ export const LegalPage: React.FC<LegalPageProps> = ({ kind }) => {
           </div>
         </article>
       </main>
+      <footer className="border-t border-[#E3E9E4] dark:border-[#24372E] bg-white dark:bg-[#13201A]">
+        <DevelopedByXadik className="py-3" />
+      </footer>
     </div>
   );
 };

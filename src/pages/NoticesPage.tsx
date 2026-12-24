@@ -380,7 +380,7 @@ export const NoticesPage: React.FC = () => {
             {isPlatform && (
               <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF7ED] border border-[#F97316]/35 text-[#C2410C] px-2.5 py-0.5 text-[11px] font-bold">
                 <Megaphone className="w-3 h-3" />
-                {notice.senderName || bi('Mess Manager টিম', 'Mess Manager Team')}
+                {notice.senderName && notice.senderName !== 'Mess Manager টিম' ? notice.senderName : bi('মেস ফ্যামিলি টিম', 'MessFamily Team')}
               </span>
             )}
             {notice.pinned && !isExpiredSection && !isPlatform && (
@@ -433,7 +433,7 @@ export const NoticesPage: React.FC = () => {
 
         {/* Meta row */}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-[#5B6B62] tabular-nums">
-          <span>{isPlatform ? (notice.senderName || 'Mess Manager') : notice.createdByName}</span>
+          <span>{isPlatform ? (notice.senderName && notice.senderName !== 'Mess Manager টিম' ? notice.senderName : bi('মেস ফ্যামিলি টিম', 'MessFamily Team')) : notice.createdByName}</span>
           {postedTime && (
             <>
               <span className="text-[#CBD5CF]">·</span>

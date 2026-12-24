@@ -22,6 +22,7 @@ import {
 import { SeatListingCard } from '../components/SeatListingCard';
 import { SeatAlertSheet } from '../components/SeatAlertSheet';
 import { DevelopedByXadik } from '../components/DevelopedByXadik';
+import { BrandIcon } from '../components/BrandLogo';
 import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
 import { usePreferences } from '../contexts/PreferencesContext';
@@ -113,7 +114,7 @@ export const LandingPage: React.FC = () => {
     const origin =
       typeof window !== 'undefined' && window.location.origin
         ? window.location.origin
-        : 'https://messmanager.app';
+        : 'https://messfamily.web.app';
     applySeoMeta(
       buildPublicHomeMeta(
         sections.totalVacantSeats,
@@ -169,12 +170,10 @@ export const LandingPage: React.FC = () => {
             to="/"
             className="flex shrink-0 items-center gap-2.5 whitespace-nowrap"
           >
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0B5D3B] text-white shadow-sm">
-              <Home className="h-5 w-5" />
-            </div>
+            <BrandIcon className="h-9 w-9 shrink-0" />
             <div className="leading-tight">
               <span className="block text-sm font-extrabold tracking-tight text-[#14201A] sm:text-base">
-                Mess Manager
+                {bn ? 'মেস ফ্যামিলি' : 'MessFamily'}
               </span>
               <span className="hidden text-[11px] font-medium text-[#5B6B62] sm:block">
                 {bn ? 'ফ্রি মেস ও সিট খোঁজা' : 'Free Mess & Seat Finder'}
@@ -608,7 +607,7 @@ export const LandingPage: React.FC = () => {
         <section className="space-y-5">
           <div className="max-w-xl">
             <h2 className="text-xl font-extrabold text-[#14201A] sm:text-2xl">
-              {bn ? 'মেস কীভাবে কাজ করে' : 'How Mess Manager Works'}
+              {bn ? 'মেস ফ্যামিলি কীভাবে কাজ করে' : 'How MessFamily Works'}
             </h2>
             <p className="mt-1 text-xs text-[#5B6B62] sm:text-sm">
               {bn
@@ -702,7 +701,7 @@ export const LandingPage: React.FC = () => {
       <footer className="border-t border-[#E3E9E4] bg-white">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 py-6 text-center text-xs text-[#5B6B62] sm:flex-row sm:px-6 sm:text-left">
           <p className="font-semibold text-[#14201A]">
-            Mess Manager · {bn ? 'বাংলাদেশের মেস সদস্যদের জন্য সম্পূর্ণ ফ্রি' : '100% Free for Bangladesh'}
+            {bn ? 'মেস ফ্যামিলি (MessFamily)' : 'MessFamily'} · {bn ? 'বাংলাদেশের মেস সদস্যদের জন্য সম্পূর্ণ ফ্রি' : '100% Free for Bangladesh'}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-4">
             <Link to="/find-seat" className="hover:text-[#0B5D3B]">

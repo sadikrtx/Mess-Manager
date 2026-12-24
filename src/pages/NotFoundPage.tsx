@@ -12,8 +12,8 @@ export const NotFoundPage: React.FC = () => {
   useEffect(() => {
     document.title = formatDocumentTitle(
       bn
-        ? 'পেজটি পাওয়া যায়নি — Mess Manager'
-        : 'Page Not Found — Mess Manager'
+        ? 'পেজটি পাওয়া যায়নি — মেস ফ্যামিলি'
+        : 'Page Not Found — MessFamily'
     );
   }, [bn]);
 

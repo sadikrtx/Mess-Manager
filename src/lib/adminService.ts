@@ -1392,7 +1392,7 @@ export async function transferMessManager(params: {
   batch.set(messAuditRef, {
     at: serverTimestamp(),
     actorUid: params.actorUid,
-    actorName: 'Mess Manager সাপোর্ট',
+    actorName: 'MessFamily সাপোর্ট',
     actorRole: 'admin',
     type: 'member',
     monthKey: null,

@@ -34,7 +34,7 @@ export class ErrorBoundary extends React.Component<
         `${ENV_BAR_HEIGHT_PX}px`
       );
       document.title = formatDocumentTitle(
-        'সমস্যা হয়েছে — Mess Manager'
+        'সমস্যা হয়েছে — মেস ফ্যামিলি'
       );
     } catch {
       // Ignore DOM access errors in restricted contexts

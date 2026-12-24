@@ -7,7 +7,7 @@ interface EnvironmentBannerProps {
 }
 
 export const EnvironmentBanner: React.FC<EnvironmentBannerProps> = ({
-  pageTitle = 'Mess Manager — মেসের হিসাব, ঝামেলা শেষ।',
+  pageTitle = 'মেস ফ্যামিলি (MessFamily) — মেসের হিসাব, ঝামেলা শেষ।',
 }) => {
   const { lang } = usePreferences();
 

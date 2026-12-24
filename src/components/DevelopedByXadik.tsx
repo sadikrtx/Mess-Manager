@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 
 export const XADIK_URL = 'https://xadik-bd.web.app';
 
@@ -46,13 +46,17 @@ interface DevelopedByXadikProps {
 }
 
 /**
- * Pure CSS "hairline — Developed by XADIK — hairline" footer credit.
- * Uses zero images; readable in both light and dark modes.
+ * Studio-grade "hairline — Developed by [X]ADIK — hairline" footer credit.
+ * Combines a crisp inline geometric X monogram with tracked Outfit display type;
+ * zero external images, balanced optical midline in light & dark modes.
  */
 export const DevelopedByXadik: React.FC<DevelopedByXadikProps> = ({
   mobileBottomNavOffset = false,
   className = '',
 }) => {
+  const reactId = useId().replace(/:/g, '');
+  const gradId = `xadik-x-grad-${reactId}`;
+
   const spacingClass = mobileBottomNavOffset
     ? 'pt-4 pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:pt-4 lg:pb-5'
     : 'py-4';
@@ -73,13 +77,46 @@ export const DevelopedByXadik: React.FC<DevelopedByXadikProps> = ({
           className="xadik-wordmark-link"
         >
           <span className="xadik-wordmark" aria-hidden="true">
-            <span className="xadik-letter-x">X</span>
-            <span className="xadik-letters-adik">
-              <span className="xadik-letter-a">
-                <span className="xadik-metallic-text">A</span>
-              </span>
-              <span className="xadik-metallic-text">DIK</span>
-            </span>
+            <svg
+              className="xadik-monogram-x"
+              viewBox="0 0 24 22"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              focusable="false"
+            >
+              <defs>
+                <linearGradient
+                  id={gradId}
+                  x1="2.5"
+                  y1="2"
+                  x2="21.5"
+                  y2="20"
+                  gradientUnits="userSpaceOnUse"
+                >
+                  <stop offset="0%" className="xadik-stop-start" />
+                  <stop offset="52%" className="xadik-stop-mid" />
+                  <stop offset="100%" className="xadik-stop-end" />
+                </linearGradient>
+              </defs>
+              {/* Primary sweeping diagonal */}
+              <polygon
+                points="2.5,2 7.8,2 21.5,20 16.2,20"
+                fill={`url(#${gradId})`}
+                className="xadik-x-primary"
+              />
+              {/* Symmetric split cross-wings with crisp 1.6px negative-space cut */}
+              <polygon
+                points="16.2,2 21.5,2 15.45,9.95 12.8,6.47"
+                fill={`url(#${gradId})`}
+                className="xadik-x-wing"
+              />
+              <polygon
+                points="2.5,20 7.8,20 11.2,15.53 8.55,12.05"
+                fill={`url(#${gradId})`}
+                className="xadik-x-wing"
+              />
+            </svg>
+            <span className="xadik-letters-adik">ADIK</span>
           </span>
         </a>
         <span aria-hidden="true" className="xadik-hairline xadik-hairline-right" />

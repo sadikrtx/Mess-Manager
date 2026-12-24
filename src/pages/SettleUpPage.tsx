@@ -2080,7 +2080,7 @@ export const SettleUpPage: React.FC = () => {
 
             <div className="flex items-center justify-between text-xs text-[#5B6B62] pt-1">
               <span>#{slipSettlement.id.slice(0, 8)}</span>
-              <span>Mess Manager</span>
+              <span>MessFamily</span>
             </div>
           </div>
         </div>

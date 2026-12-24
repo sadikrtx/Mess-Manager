@@ -400,7 +400,7 @@ export const LoginPage: React.FC = () => {
         </div>
 
         <p className="text-sm text-white/70">
-          {bi(lang, 'সম্পূর্ণ ফ্রি • © Mess Manager', '100% Free • © Mess Manager')}
+          {bi(lang, 'সম্পূর্ণ ফ্রি • © মেস ফ্যামিলি', '100% Free • © MessFamily')}
         </p>
       </aside>
 

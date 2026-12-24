@@ -227,7 +227,7 @@ export function buildUserReferralUrl(code: string): string {
   const origin =
     typeof window !== 'undefined' && window.location.origin
       ? window.location.origin.replace(/\/+$/, '')
-      : 'https://messmanager.app';
+      : 'https://messfamily.web.app';
   return `${origin}/login?mode=signup&ref=${encodeURIComponent(code)}`;
 }
 

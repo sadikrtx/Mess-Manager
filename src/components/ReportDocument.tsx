@@ -139,7 +139,7 @@ const ReportFooter: React.FC<{
   <div className="mt-auto bg-[#F7F8F5] border-t border-[#E3E9E4] px-7 py-3.5 flex items-center justify-between gap-4 text-[12px]">
     <div className="flex items-center gap-2 text-[#14201A] font-bold">
       <span className="inline-block w-2 h-2 rounded-full bg-[#0B5D3B]" />
-      <span>{bi(lang, 'Mess Manager অ্যাপে তৈরি', 'Generated with Mess Manager')}</span>
+      <span>{bi(lang, 'মেস ফ্যামিলি অ্যাপে তৈরি', 'Generated with MessFamily')}</span>
       <span className="text-[#CBD5CF]">·</span>
       <span className="text-[#5B6B62] font-semibold">
         {bi(lang, 'মেসের হিসাব, ঝামেলা শেষ।', 'Mess accounts, zero hassle.')}

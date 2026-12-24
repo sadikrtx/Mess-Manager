@@ -643,13 +643,13 @@ export const MemberDetailPage: React.FC = () => {
   const handleShareClaimCode = async () => {
     if (!claimCodeData) return;
     const shareText = bi(
-      `Mess Manager অ্যাপে আপনার হিসাব যুক্ত করতে এই কোডটি দিন: ${claimCodeData.code}`,
-      `Use this code to link your record on Mess Manager: ${claimCodeData.code}`
+      `মেস ফ্যামিলি (MessFamily) অ্যাপে আপনার হিসাব যুক্ত করতে এই কোডটি দিন: ${claimCodeData.code}`,
+      `Use this code to link your record on MessFamily: ${claimCodeData.code}`
     );
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {
         await navigator.share({
-          title: 'Mess Manager',
+          title: 'MessFamily',
           text: shareText,
         });
         return;

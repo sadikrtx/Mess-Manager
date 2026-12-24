@@ -265,7 +265,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             </span>
             <div className="min-w-0">
               <div className="text-sm font-bold leading-tight truncate">
-                Mess Manager
+                MessFamily
               </div>
               <div className="text-[11px] text-white/75 font-medium tabular-nums">
                 {t('admin.portal')} · v{APP_VERSION}
@@ -420,7 +420,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             <div className="p-4 border-b border-white/10 flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="text-sm font-bold truncate">
-                  {bi(lang, 'Mess Manager অ্যাডমিন', 'Mess Manager Admin')}
+                  {bi(lang, 'মেস ফ্যামিলি অ্যাডমিন', 'MessFamily Admin')}
                 </div>
                 <div className="text-xs text-white/75 truncate">{adminEmail}</div>
               </div>

@@ -481,7 +481,7 @@ export const AdminShellPage: React.FC = () => {
                   : 'মেস হিসাব আপডেট রাখতে কোনো সাহায্য লাগবে?',
               body:
                 lang === 'en'
-                  ? 'We noticed your mess has had low activity recently. Open Mess Manager anytime to resume meals, bazar, and monthly tracking.'
+                  ? 'We noticed your mess has had low activity recently. Open MessFamily anytime to resume meals, bazar, and monthly tracking.'
                   : 'সম্প্রতি আপনার মেসে কার্যক্রম কম দেখা যাচ্ছে। যেকোনো সময় অ্যাপে প্রবেশ করে মিল, বাজার ও মাসের হিসাব চালিয়ে যেতে পারেন।',
             });
             handleSelectTab('broadcasts');

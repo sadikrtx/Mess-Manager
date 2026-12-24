@@ -217,7 +217,7 @@ const DICTIONARY = {
   'common.install': { bn: 'ইনস্টল', en: 'Install' },
   'common.installBanner': {
     bn: 'ফোনে অ্যাপ হিসেবে ইনস্টল করুন',
-    en: 'Install Mess Manager on your phone',
+    en: 'Install MessFamily on your phone',
   },
   'common.viewAll': { bn: 'সব দেখুন', en: 'View all' },
   'common.noData': { bn: 'কোনো তথ্য নেই', en: 'No data yet' },
@@ -492,7 +492,7 @@ const DICTIONARY = {
   'landing.login': { bn: 'লগইন', en: 'Log in' },
   'landing.installApp': { bn: 'অ্যাপ ইনস্টল করুন', en: 'Install app' },
   'landing.openApp': { bn: 'অ্যাপে যান', en: 'Open app' },
-  'landing.whyTitle': { bn: 'কেন Mess Manager?', en: 'Why Mess Manager?' },
+  'landing.whyTitle': { bn: 'কেন মেস ফ্যামিলি?', en: 'Why MessFamily?' },
   'landing.f1Title': { bn: 'দৈনিক মিল ও গেস্ট হিসাব', en: 'Daily meals & guests' },
   'landing.f1Desc': {
     bn: 'কাট-অফ টাইম, মিল ওজন আর গেস্ট মিল — স্বয়ংক্রিয়ভাবে হিসাব হবে।',
@@ -514,7 +514,7 @@ const DICTIONARY = {
   },
 
   // Login & Onboarding
-  'login.title': { bn: 'Mess Manager-এ লগইন', en: 'Sign in to Mess Manager' },
+  'login.title': { bn: 'মেস ফ্যামিলি-তে লগইন', en: 'Sign in to MessFamily' },
   'login.signupTitle': { bn: 'নতুন অ্যাকাউন্ট তৈরি করুন', en: 'Create a new account' },
   'login.googleBtn': { bn: 'Google দিয়ে চালিয়ে যান', en: 'Continue with Google' },
   'login.orEmail': { bn: 'অথবা ইমেইল ও পাসওয়ার্ড', en: 'or email & password' },

@@ -12,3 +12,5 @@ Disallow: /admin
 Disallow: /join/
 Disallow: /login
 Disallow: /api/
+
+Sitemap: https://messfamily.web.app/sitemap.xml

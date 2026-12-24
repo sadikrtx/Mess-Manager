@@ -934,7 +934,7 @@ export const ComparisonPage: React.FC = () => {
               </div>
               <div className="text-right text-xs text-white/80 tabular-nums">
                 <div>{formatDisplayDate(todayYMD, lang)}</div>
-                <div>Mess Manager</div>
+                <div>MessFamily</div>
               </div>
             </div>
 
@@ -995,7 +995,7 @@ export const ComparisonPage: React.FC = () => {
 
             <div className="pt-2 border-t border-[#E3E9E4] flex items-center justify-between text-xs text-[#5B6B62]">
               <span>{selectedMess.name}</span>
-              <span>Mess Manager · Verified Calculation</span>
+              <span>MessFamily · Verified Calculation</span>
             </div>
           </div>
         </div>

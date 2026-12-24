@@ -370,7 +370,7 @@ export function buildOtpAuthUri(params: {
   email: string;
   issuer?: string;
 }): string {
-  const issuer = params.issuer || 'Mess Manager Admin';
+  const issuer = params.issuer || 'MessFamily Admin';
   const account = normalizeAdminEmail(params.email);
   const label = `${encodeURIComponent(issuer)}:${encodeURIComponent(account)}`;
   const query = new URLSearchParams({

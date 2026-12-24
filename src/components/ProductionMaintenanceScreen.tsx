@@ -9,7 +9,7 @@ import { BrandLogo } from './BrandLogo';
 export const ProductionMaintenanceScreen: React.FC = () => {
   useEffect(() => {
     document.documentElement.style.setProperty('--env-bar-height', '0px');
-    document.title = 'Mess Manager — সাইট এখনো চালু হয়নি';
+    document.title = 'মেস ফ্যামিলি (MessFamily) — সাইট এখনো চালু হয়নি';
   }, []);
 
   return (
@@ -25,7 +25,7 @@ export const ProductionMaintenanceScreen: React.FC = () => {
           সাইট এখনো চালু হয়নি।
         </h1>
         <p className="mt-2.5 text-sm text-[#5B6B62] leading-relaxed">
-          সার্ভার কনফিগারেশন সম্পন্ন হলেই মেস ম্যানেজার চালু হবে। অনুগ্রহ করে পরে আবার চেষ্টা করুন।
+          সার্ভার কনফিগারেশন সম্পন্ন হলেই মেস ফ্যামিলি (MessFamily) চালু হবে। অনুগ্রহ করে পরে আবার চেষ্টা করুন।
         </p>
       </section>
     </main>

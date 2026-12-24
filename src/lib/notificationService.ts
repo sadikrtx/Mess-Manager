@@ -65,7 +65,7 @@ export const NOTIFICATION_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 
 const NOTIFICATION_TITLES: Record<string, { bn: string; en: string }> = {
   notice_new: { bn: 'নতুন নোটিশ', en: 'New notice' },
-  notice_platform: { bn: 'Mess Manager টিমের ঘোষণা', en: 'Announcement from Mess Manager' },
+  notice_platform: { bn: 'মেস ফ্যামিলি টিমের ঘোষণা', en: 'Announcement from MessFamily' },
   bazar_pending: { bn: 'বাজার অনুমোদন বাকি', en: 'Bazar needs approval' },
   bazar_approved: { bn: 'বাজার অনুমোদিত হয়েছে', en: 'Bazar approved' },
   bazar_rejected: { bn: 'বাজার প্রত্যাখ্যাত হয়েছে', en: 'Bazar rejected' },

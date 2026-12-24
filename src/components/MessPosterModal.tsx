@@ -276,7 +276,7 @@ export const MessPosterModal: React.FC<MessPosterModalProps> = ({
 
             {/* Footer */}
             <div className="bg-[#063D27] px-5 py-2.5 text-center text-[11px] font-semibold text-emerald-100">
-              Mess Manager · {bi('সহজ ও স্বচ্ছ মেস হিসাব', 'Simple & transparent mess management')}
+              মেস ফ্যামিলি (MessFamily) · {bi('সহজ ও স্বচ্ছ মেস হিসাব', 'Simple & transparent mess management')}
             </div>
           </div>
 

@@ -58,10 +58,10 @@ export const ReferralInviteCard: React.FC = () => {
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
-          title: 'Mess Manager',
+          title: 'MessFamily',
           text: bn
-            ? 'Mess Manager অ্যাপে সহজে মেসের হিসাব ও খালি সিট খুঁজুন। আমার ইনভাইট লিংক:'
-            : 'Manage your mess accounts and find vacant seats with Mess Manager:',
+            ? 'মেস ফ্যামিলি (MessFamily) অ্যাপে সহজে মেসের হিসাব ও খালি সিট খুঁজুন। আমার ইনভাইট লিংক:'
+            : 'Manage your mess accounts and find vacant seats with MessFamily:',
           url: inviteUrl,
         });
         return;

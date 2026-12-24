@@ -28,8 +28,8 @@ export const AllAreasPage: React.FC = () => {
   useEffect(() => {
     document.title = formatDocumentTitle(
       bn
-        ? 'সব এলাকা — খালি মেসের সিট ও রুম | Mess Manager'
-        : 'All Areas — Vacant Mess Seats & Rooms | Mess Manager'
+        ? 'সব এলাকা — খালি মেসের সিট ও রুম | মেস ফ্যামিলি'
+        : 'All Areas — Vacant Mess Seats & Rooms | MessFamily'
     );
   }, [bn]);
 

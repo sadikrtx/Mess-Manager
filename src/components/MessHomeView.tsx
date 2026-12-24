@@ -2267,7 +2267,7 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
             </span>
             {latestNotice.source === 'platform' ? (
               <span className="inline-flex items-center rounded-full bg-[#FFF7ED] border border-[#F97316]/35 text-[#C2410C] px-2 py-0.5 text-[10px] font-bold">
-                {latestNotice.senderName || bi('Mess Manager টিম', 'Mess Manager Team')}
+                {latestNotice.senderName && latestNotice.senderName !== 'Mess Manager টিম' ? latestNotice.senderName : bi('মেস ফ্যামিলি টিম', 'MessFamily Team')}
               </span>
             ) : (
               latestNotice.pinned && (

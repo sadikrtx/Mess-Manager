@@ -57,7 +57,7 @@ export const AdminTwoFactorSetupPanel: React.FC<AdminTwoFactorSetupPanelProps> =
     const uri = buildOtpAuthUri({
       secretBase32: secret,
       email,
-      issuer: 'Mess Manager Admin',
+      issuer: 'MessFamily Admin',
     });
     QRCode.toDataURL(uri, { width: 220, margin: 1 })
       .then((url) => {
@@ -130,7 +130,7 @@ export const AdminTwoFactorSetupPanel: React.FC<AdminTwoFactorSetupPanelProps> =
   const handleDownloadBackups = () => {
     if (!backupCodes) return;
     const content = [
-      'Mess Manager Admin — One-Time 2FA Backup Codes',
+      'MessFamily Admin — One-Time 2FA Backup Codes',
       `Account: ${email}`,
       'Each code can be used ONCE if you lose your authenticator app.',
       '',

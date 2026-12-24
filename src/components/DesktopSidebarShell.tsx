@@ -116,7 +116,7 @@ function getPageTitle(pathname: string, bi: (bn: string, en: string) => string):
   if (pathname.startsWith('/app/archive')) return bi('পূর্বের মেসের ইতিহাস', 'Past Mess Archive');
   if (pathname.startsWith('/app/my')) return bi('আমার ড্যাশবোর্ড', 'My Dashboard');
   if (pathname.startsWith('/app/settings')) return bi('সেটিংস', 'Settings');
-  return bi('মেস ম্যানেজার', 'Mess Manager');
+  return bi('মেস ফ্যামিলি', 'MessFamily');
 }
 
 export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({

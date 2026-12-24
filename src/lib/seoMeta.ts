@@ -3,6 +3,8 @@ import type { AreaDirectoryEntry, AreaStats } from './areaDiscoveryEngine';
 import { formatToLetTypeLabel, type ToLetPost } from './toLetEngine';
 
 import type { AreaSeoOverride, SeoSettings } from './growthSeoEngine';
+import { BRAND_NAME_BN, BRAND_NAME_EN, BRAND_PROD_ORIGIN } from './brand';
+import { formatDocumentTitle } from './env';
 
 export interface SeoMetaPayload {
   title: string;
@@ -17,7 +19,7 @@ export interface SeoMetaPayload {
   jsonLd?: Record<string, unknown> | null;
 }
 
-const DEFAULT_TITLE = '[TEST] Mess Manager — মেস ম্যানেজার ও সিট খুঁজুন';
+const DEFAULT_TITLE = `${BRAND_NAME_BN} (${BRAND_NAME_EN}) — মেসের হিসাব, ঝামেলা শেষ।`;
 const DEFAULT_DESCRIPTION =
   'বাংলাদেশের মেস সদস্যদের জন্য ফ্রি মিল, বাজার, হিসাব এবং এলাকাভিত্তিক খালি সিট/রুম খোঁজার প্ল্যাটফর্ম।';
 const JSON_LD_SCRIPT_ID = 'mm-dynamic-jsonld';
@@ -106,9 +108,9 @@ export function resetDefaultSeoMeta(): void {
   const origin =
     typeof window !== 'undefined' && window.location.origin
       ? window.location.origin
-      : 'https://messmanager.app';
+      : BRAND_PROD_ORIGIN;
   applySeoMeta({
-    title: DEFAULT_TITLE,
+    title: formatDocumentTitle(DEFAULT_TITLE),
     description: DEFAULT_DESCRIPTION,
     canonicalUrl: `${origin}/`,
     ogType: 'website',
@@ -140,8 +142,8 @@ export function buildPublicHomeMeta(
   const safeOrigin = origin.replace(/\/+$/, '');
   const defaultTitle =
     lang === 'en'
-      ? '[TEST] Mess Manager — Find Vacant Mess Seats & Rooms in Bangladesh'
-      : '[TEST] Mess Manager — মেসের সিট খুঁজুন ও সহজ হিসাব রাখুন';
+      ? `${BRAND_NAME_EN} — Find Vacant Mess Seats & Rooms in Bangladesh`
+      : `${BRAND_NAME_BN} (${BRAND_NAME_EN}) — মেসের সিট খুঁজুন ও সহজ হিসাব রাখুন`;
   const defaultDesc =
     postCount > 0 && vacantSeats > 0
       ? lang === 'en'
@@ -151,9 +153,9 @@ export function buildPublicHomeMeta(
         ? 'Search real vacant mess seats and rooms by area in Gazipur and Bangladesh. Free meal, bazar, and account management for mess teams.'
         : 'গাজীপুর ও বাংলাদেশের এলাকা অনুযায়ী খালি মেসের সিট ও রুম খুঁজুন। মেসের মিল, বাজার ও হিসাব রাখার সম্পূর্ণ ফ্রি অ্যাপ।';
 
-  const title = seoOverride?.siteTitle?.trim() || defaultTitle;
+  const title = formatDocumentTitle(seoOverride?.siteTitle?.trim() || defaultTitle);
   const description = seoOverride?.metaDescription?.trim() || defaultDesc;
-  const ogTitle = seoOverride?.ogTitle?.trim() || title;
+  const ogTitle = seoOverride?.ogTitle?.trim() || defaultTitle;
   const ogDescription = seoOverride?.ogDescription?.trim() || description;
   const ogImage =
     seoOverride?.ogImage?.trim().startsWith('https://')
@@ -172,7 +174,7 @@ export function buildPublicHomeMeta(
     jsonLd: {
       '@context': 'https://schema.org',
       '@type': 'WebSite',
-      name: 'Mess Manager',
+      name: `${BRAND_NAME_EN} — ${BRAND_NAME_BN}`,
       url: `${safeOrigin}/`,
       potentialAction: {
         '@type': 'SearchAction',
@@ -198,8 +200,8 @@ export function buildAreaMeta(
 
   const defaultTitle =
     lang === 'en'
-      ? `[TEST] Mess Seats & Rooms in ${area.nameEn}, ${area.cityEn} — Mess Manager`
-      : `[TEST] ${area.nameBn} মেসের খালি সিট ও রুম — Mess Manager`;
+      ? `Mess Seats & Rooms in ${area.nameEn}, ${area.cityEn} — ${BRAND_NAME_EN}`
+      : `${area.nameBn} মেসের খালি সিট ও রুম — ${BRAND_NAME_BN}`;
 
   let defaultDescription: string;
   if (stats.postCount > 0 && stats.minRent !== null && stats.maxRent !== null) {
@@ -218,7 +220,7 @@ export function buildAreaMeta(
         : `${name} (${city}) এলাকার প্রকাশিত খালি মেসের সিট ও রুম দেখুন। কোনো ভুয়া পোস্ট নেই — নতুন সিট এলে অ্যালার্ট পান।`;
   }
 
-  const title = areaOverride?.seoTitle?.trim() || defaultTitle;
+  const title = formatDocumentTitle(areaOverride?.seoTitle?.trim() || defaultTitle);
   const description = areaOverride?.seoDescription?.trim() || defaultDescription;
   const ogImage =
     globalSeo?.ogImage?.trim().startsWith('https://')
@@ -260,10 +262,11 @@ export function buildToLetPostMeta(
   const cleanMess = scrubPhoneDigits(post.messName);
   const cleanArea = scrubPhoneDigits(post.area);
 
-  const title =
+  const title = formatDocumentTitle(
     lang === 'en'
-      ? `[TEST] ${typeLabel} in ${cleanArea} — ${rentStr}/mo | ${cleanMess}`
-      : `[TEST] ${cleanArea} — ${typeLabel} ${rentStr}/মাস | ${cleanMess}`;
+      ? `${typeLabel} in ${cleanArea} — ${rentStr}/mo | ${cleanMess}`
+      : `${cleanArea} — ${typeLabel} ${rentStr}/মাস | ${cleanMess}`
+  );
 
   const rawDesc = scrubPhoneDigits(post.description || '').slice(0, 120);
   const summaryParts =

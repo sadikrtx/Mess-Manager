@@ -111,7 +111,7 @@ export const AreaDiscoveryPage: React.FC = () => {
     const origin =
       typeof window !== 'undefined' && window.location.origin
         ? window.location.origin
-        : 'https://messmanager.app';
+        : 'https://messfamily.web.app';
     applySeoMeta(
       buildAreaMeta(
         areaEntry,

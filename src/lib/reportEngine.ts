@@ -260,7 +260,7 @@ export function formatFullReportTextSummary(params: {
     );
   }
 
-  lines.push('— Mess Manager');
+  lines.push('— MessFamily');
   return lines.join('\n');
 }
 
@@ -318,7 +318,7 @@ export function formatPersonalReportTextSummary(params: {
       ? `Final balance: ${formatBalanceLabel(row.balance, 'Settled', 'en')}`
       : `শেষ হিসাব: ${formatBalanceLabel(row.balance, 'হিসাব মিলেছে', 'bn')}`
   );
-  lines.push('— Mess Manager');
+  lines.push('— MessFamily');
   return lines.join('\n');
 }
 
@@ -414,7 +414,7 @@ export function formatBazarReportTextSummary(params: {
     en
       ? `From Fund: ${formatTaka(data.fundTotal)} | Own pocket: ${formatTaka(data.ownTotal)}`
       : `ফান্ড থেকে: ${formatTaka(data.fundTotal)} | নিজের পকেট: ${formatTaka(data.ownTotal)}`,
-    '— Mess Manager',
+    '— MessFamily',
   ];
   return lines.join('\n');
 }

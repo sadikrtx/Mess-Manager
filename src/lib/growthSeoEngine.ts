@@ -28,15 +28,15 @@ export interface SeoSettings {
 }
 
 export const DEFAULT_SEO_SETTINGS: SeoSettings = {
-  siteTitle: 'Mess Manager — মেসের হিসাব, ঝামেলা শেষ।',
+  siteTitle: 'মেস ফ্যামিলি (MessFamily) — মেসের হিসাব, ঝামেলা শেষ।',
   metaDescription:
     'বাংলাদেশের মেস সদস্যদের জন্য ফ্রি মিল, বাজার, হিসাব এবং এলাকাভিত্তিক খালি সিট ও রুম খোঁজার প্ল্যাটফর্ম।',
-  ogTitle: 'Mess Manager — মেসের সিট খুঁজুন ও সহজ হিসাব রাখুন',
+  ogTitle: 'মেস ফ্যামিলি (MessFamily) — মেসের সিট খুঁজুন ও সহজ হিসাব রাখুন',
   ogDescription:
     'বাজার, মিল, রুম ভাড়া আর মাস শেষের হিসাব — সব এক জায়গায়, বাংলায়।',
   ogImage: '',
   keywords:
-    'mess manager, মেস ম্যানেজার, খালি সিট, মেসের হিসাব, Gazipur mess, Dhaka mess, bachelor seat, to-let',
+    'MessFamily, মেস ফ্যামিলি, খালি সিট, মেসের হিসাব, Gazipur mess, Dhaka mess, bachelor seat, to-let',
   areas: {},
   updatedByEmail: null,
   updatedAtMs: null,

@@ -63,7 +63,7 @@ export const LegalSheet: React.FC<LegalSheetProps> = ({ kind, lang, onClose }) =
             bn ? (
               <>
                 <p>
-                  <strong>Mess Manager</strong> আপনার মেসের মিল, বাজার ও হিসাব গোপনীয়ভাবে পরিচালনা
+                  <strong>মেস ফ্যামিলি (MessFamily)</strong> আপনার মেসের মিল, বাজার ও হিসাব গোপনীয়ভাবে পরিচালনা
                   করতে তৈরি করা হয়েছে। কোনো ব্যক্তিগত তথ্য বিজ্ঞাপনের জন্য বিক্রি বা তৃতীয় পক্ষকে
                   দেওয়া হয় না।
                 </p>
@@ -87,7 +87,7 @@ export const LegalSheet: React.FC<LegalSheetProps> = ({ kind, lang, onClose }) =
             ) : (
               <>
                 <p>
-                  <strong>Mess Manager</strong> helps shared messes track meals, bazar, and monthly
+                  <strong>MessFamily</strong> helps shared messes track meals, bazar, and monthly
                   balances privately. Personal data is never sold or shared for advertising.
                 </p>
                 <div>
@@ -123,7 +123,7 @@ export const LegalSheet: React.FC<LegalSheetProps> = ({ kind, lang, onClose }) =
               <div>
                 <h3 className="font-bold text-[#0B5D3B] mb-1">হিসাব ও অর্থ লেনদেন</h3>
                 <p className="text-[#5B6B62]">
-                  Mess Manager কেবল হিসাব রাখার একটি মাধ্যম; এটি কোনো পেমেন্ট গেটওয়ে নয়। অর্থের
+                  মেস ফ্যামিলি (MessFamily) কেবল হিসাব রাখার একটি মাধ্যম; এটি কোনো পেমেন্ট গেটওয়ে নয়। অর্থের
                   লেনদেন সদস্য ও ম্যানেজার নিজেদের মধ্যে যাচাই করে সম্পন্ন করবেন।
                 </p>
               </div>
@@ -138,7 +138,7 @@ export const LegalSheet: React.FC<LegalSheetProps> = ({ kind, lang, onClose }) =
             </>
           ) : (
             <>
-              <p>By using Mess Manager, you agree to these basic terms.</p>
+              <p>By using MessFamily, you agree to these basic terms.</p>
               <div>
                 <h3 className="font-bold text-[#0B5D3B] mb-1">Accurate information</h3>
                 <p className="text-[#5B6B62]">
@@ -149,7 +149,7 @@ export const LegalSheet: React.FC<LegalSheetProps> = ({ kind, lang, onClose }) =
               <div>
                 <h3 className="font-bold text-[#0B5D3B] mb-1">Accounting tool only</h3>
                 <p className="text-[#5B6B62]">
-                  Mess Manager is a recordkeeping tool, not a payment processor. All money transfers
+                  MessFamily is a recordkeeping tool, not a payment processor. All money transfers
                   are settled directly between members and managers.
                 </p>
               </div>
