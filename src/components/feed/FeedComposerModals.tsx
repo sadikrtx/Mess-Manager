@@ -1458,7 +1458,7 @@ export const FeedEnquiryModal: React.FC<FeedEnquiryModalProps> = ({
 // ============================================================================
 
 export interface FeedReportTarget {
-  targetType: 'post' | 'looking' | 'tips' | 'comment';
+  targetType: 'post' | 'looking' | 'tips' | 'general' | 'mess_report' | 'comment';
   targetId: string;
   postId: string;
   messId?: string | null;

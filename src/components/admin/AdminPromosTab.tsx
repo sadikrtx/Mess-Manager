@@ -14,6 +14,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { AdminFeedStudioPanel } from './AdminFeedStudioPanel';
 import { AdminPageHeader } from './AdminPageHeader';
 import { DangerConfirmModal } from './DangerConfirmModal';
 import { PromoCardVisual } from '../CrossPromoCard';
@@ -42,6 +43,7 @@ import {
 interface AdminPromosTabProps {
   actorEmail: string;
   adminRole: PlatformAdminRole;
+  onOpenModeration?: () => void;
 }
 
 interface PromoFormDraft {
@@ -74,11 +76,13 @@ const EMPTY_DRAFT: PromoFormDraft = {
 export const AdminPromosTab: React.FC<AdminPromosTabProps> = ({
   actorEmail,
   adminRole,
+  onOpenModeration,
 }) => {
   const { lang } = usePreferences();
   const bn = lang !== 'en';
   const { showToast } = useToast();
   const canEdit = canPerformManagerAdminAction(adminRole);
+  const [studioTab, setStudioTab] = useState<'ads' | 'studio'>('ads');
 
   const [config, setConfig] = useState<CrossPromoConfig>({
     enabled: true,
@@ -357,39 +361,75 @@ export const AdminPromosTab: React.FC<AdminPromosTabProps> = ({
   return (
     <div className="space-y-5">
       <AdminPageHeader
-        title={bn ? 'ক্রস-প্রোমো (নিজস্ব পণ্য)' : 'Cross-Promo Manager'}
+        title={bn ? 'ফিড অ্যাড ও পোস্ট স্টুডিও' : 'Feed Ads & Post Studio'}
         subtitle={
           bn
-            ? 'ফ্রি ব্যবহারকারীদের হোম ও ফিডে আপনার নিজস্ব পণ্য/ওয়েবসাইট (যেমন KenaX BD) দেখান'
-            : 'Showcase your own products & websites (e.g. KenaX BD) on Home & Feed'
+            ? 'স্পন্সরড পণ্য অ্যাড, মেস রিপোর্ট কার্ড, ফিচার্ড মেস, পোল, ঘোষণা ও অফার পরিচালনা করুন'
+            : 'Manage sponsored product ads, mess reports, featured messes, polls, announcements & offers'
         }
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => void loadData()}
-              className="min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
-            >
-              <RefreshCw
-                className={`w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7] ${loading ? 'animate-spin' : ''}`}
-              />
-              <span>{bn ? 'রিফ্রেশ' : 'Refresh'}</span>
-            </button>
-            {canEdit && (
+          studioTab === 'ads' ? (
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={openCreate}
-                className="min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                disabled={loading}
+                onClick={() => void loadData()}
+                className="min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
               >
-                <Plus className="w-4 h-4" />
-                <span>{bn ? 'নতুন প্রোমো' : 'New Promo'}</span>
+                <RefreshCw
+                  className={`w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7] ${loading ? 'animate-spin' : ''}`}
+                />
+                <span>{bn ? 'রিফ্রেশ' : 'Refresh'}</span>
               </button>
-            )}
-          </div>
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={openCreate}
+                  className="min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>{bn ? 'নতুন অ্যাড' : 'New Ad'}</span>
+                </button>
+              )}
+            </div>
+          ) : undefined
         }
       />
 
+      {/* Segmented Switcher: Product Ads vs 8-Type Feed Post & Report Studio */}
+      <div className="inline-flex rounded-2xl bg-[#EEF2EF] dark:bg-[#101C16] p-1 border border-[#E3E9E4] dark:border-[#24372E]">
+        <button
+          type="button"
+          onClick={() => setStudioTab('ads')}
+          className={`min-h-[40px] px-4 rounded-xl text-xs sm:text-sm font-bold cursor-pointer transition-colors ${
+            studioTab === 'ads'
+              ? 'bg-white dark:bg-[#1A2C23] text-[#0B5D3B] dark:text-[#6EE7B7] shadow-sm'
+              : 'text-[#5B6B62] dark:text-[#9CB0A5] hover:text-[#14201A] dark:hover:text-[#F0F5F2]'
+          }`}
+        >
+          {bn ? 'ফিড অ্যাড ও প্রোমো' : 'Product Ads'}
+        </button>
+        <button
+          type="button"
+          onClick={() => setStudioTab('studio')}
+          className={`min-h-[40px] px-4 rounded-xl text-xs sm:text-sm font-bold cursor-pointer transition-colors ${
+            studioTab === 'studio'
+              ? 'bg-white dark:bg-[#1A2C23] text-[#0B5D3B] dark:text-[#6EE7B7] shadow-sm'
+              : 'text-[#5B6B62] dark:text-[#9CB0A5] hover:text-[#14201A] dark:hover:text-[#F0F5F2]'
+          }`}
+        >
+          {bn ? 'মেস রিপোর্ট ও পোস্ট স্টুডিও' : 'Mess Reports & Post Studio'}
+        </button>
+      </div>
+
+      {studioTab === 'studio' ? (
+        <AdminFeedStudioPanel
+          actorEmail={actorEmail}
+          canEdit={canEdit}
+          onOpenModeration={onOpenModeration}
+        />
+      ) : (
+        <>
       {/* Global ON/OFF + KPI Strip */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
         <div className="md:col-span-5 rounded-2xl bg-[#063D27] text-white p-4 sm:p-5 flex items-center justify-between gap-4 shadow-soft">
@@ -911,6 +951,8 @@ export const AdminPromosTab: React.FC<AdminPromosTabProps> = ({
         onCancel={() => setDeleteTarget(null)}
         onConfirm={() => handleConfirmDelete()}
       />
+        </>
+      )}
     </div>
   );
 };

@@ -78,22 +78,7 @@ export const FeedPage: React.FC = () => {
 
       <OfflineBanner />
 
-      <main className="flex-1 w-full max-w-[1280px] mx-auto px-3.5 sm:px-6 xl:px-8 pt-4 sm:pt-5 lg:pt-6 pb-2 lg:pb-2">
-        <div className="hidden lg:flex items-center justify-between gap-4 mb-5">
-          <p className="text-sm font-medium text-[#5B6B62] dark:text-[#A7B8AE]">
-            {bi(
-              'ভেরিফায়েড সিট পোস্ট, খালি সিট ও মেস কমিউনিটি আপডেট',
-              'Verified vacant seats, mess posts, and community updates'
-            )}
-          </p>
-          <button
-            type="button"
-            onClick={() => navigate('/find-seat')}
-            className="min-h-[40px] px-4 rounded-xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] hover:border-[#0B5D3B]/45 text-[#0B5D3B] dark:text-[#6EE7B7] text-xs font-bold inline-flex items-center whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-          >
-            {bi('পাবলিক সিট পেজ', 'Public Find Seat')}
-          </button>
-        </div>
+      <main className="flex-1 w-full max-w-[1040px] mx-auto px-3 sm:px-5 pt-3.5 sm:pt-4 lg:pt-5 pb-2">
         <FeedHomeView />
       </main>
 

@@ -8,13 +8,140 @@ import type {
 } from './toLetEngine';
 import { getTodayDhakaYMD, isValidYMD } from './dateUtils';
 
-export type FeedPostType = 'looking' | 'tips';
+export type FeedPostType = 'general' | 'looking' | 'tips' | 'mess_report';
+export type FeedPostAudience = 'public' | 'mess_only';
+export type FeedReactionType = 'like' | 'love' | 'support' | 'wow' | 'sad';
 export type FeedPostStatus = 'active' | 'closed' | 'hidden' | 'removed';
 export type FeedTargetType = 'tolet' | 'post';
-export type FeedFilterChip = 'all' | 'seat' | 'room' | 'looking' | 'tips';
+export type FeedFilterChip = 'all' | 'post' | 'seat' | 'room' | 'looking' | 'tips' | 'report';
 export type FeedSortOption = 'nearby' | 'newest' | 'rent_asc';
 export type FeedAudience = 'non_member' | 'member' | 'manager' | 'left';
 export type FeedAuthorRole = 'user' | 'member' | 'manager' | 'admin';
+
+export type AdminFeedPostKind =
+  | 'product_ad'
+  | 'mess_report'
+  | 'announcement'
+  | 'tips'
+  | 'featured_mess'
+  | 'poll'
+  | 'notice'
+  | 'offer';
+
+export type AdminFeedTargetAudience = 'all' | 'members' | 'managers' | 'non_members';
+
+export interface FeedMessReportMeta {
+  messName?: string;
+  messNumber?: string;
+  area?: string;
+  progressPct?: number;
+  perfLabel?: string;
+  goodPoints?: string;
+  badPoints?: string;
+  /** Compact optional JSON/flag metadata keeping reportMeta <= 8 keys for Firestore rules */
+  meta?: string;
+  /** Direct studio keys (used when publishing non-report admin posts, always <= 8 keys total) */
+  kind?: AdminFeedPostKind;
+  linkUrl?: string;
+  btnLabel?: string;
+  badge?: string;
+  messId?: string;
+  options?: string[];
+  pinned?: boolean;
+  scheduleAt?: string;
+  aud?: AdminFeedTargetAudience;
+}
+
+export interface ParsedAdminPostMeta {
+  kind: AdminFeedPostKind | null;
+  pinned: boolean;
+  scheduleAt: string | null;
+  aud: AdminFeedTargetAudience;
+  messId: string | null;
+  messName: string;
+  messNumber: string;
+  area: string;
+  progressPct: number;
+  perfLabel: string;
+  goodPoints: string;
+  badPoints: string;
+  linkUrl: string;
+  btnLabel: string;
+  badge: string;
+  options: string[];
+  avgMealRate: number | null;
+  mealRateTrend: 'up' | 'down' | 'stable' | 'none';
+  transparencyPct: number | null;
+  overallVerdict: 'good' | 'average' | 'needs_work';
+}
+
+export const ADMIN_POST_KIND_META: Record<
+  AdminFeedPostKind,
+  { bn: string; en: string; descBn: string; descEn: string }
+> = {
+  product_ad: {
+    bn: 'প্রোডাক্ট অ্যাড',
+    en: 'Product Ad',
+    descBn: 'স্পন্সরড পণ্য কার্ড — ক্লিকে সরাসরি পণ্যের পেজে যাবে',
+    descEn: 'Sponsored card — clicks directly to product page',
+  },
+  mess_report: {
+    bn: 'মেস রিপোর্ট',
+    en: 'Mess Report',
+    descBn: 'মেসের অগ্রগতি, মিল রেট ট্রেন্ড, স্বচ্ছতা ও ভালো/খারাপ দিক',
+    descEn: 'Mess progress, meal rate trend, transparency & good/bad',
+  },
+  announcement: {
+    bn: 'ঘোষণা',
+    en: 'Announcement',
+    descBn: 'অফিশিয়াল প্ল্যাটফর্ম ঘোষণা (পিন করা যায়)',
+    descEn: 'Official platform announcement (pinnable)',
+  },
+  featured_mess: {
+    bn: 'ফিচার্ড মেস',
+    en: 'Featured Mess',
+    descBn: 'সেরা স্বচ্ছ মেস হাইলাইট — ট্যাপে মেস প্রোফাইল খোলে',
+    descEn: 'Spotlight a top transparent mess — opens Mess Profile',
+  },
+  poll: {
+    bn: 'পোল / মতামত',
+    en: 'Poll',
+    descBn: 'ব্যবহারকারীদের মতামত নেওয়ার জন্য ২–৪ অপশনের পোল',
+    descEn: 'Interactive 2–4 option poll for community feedback',
+  },
+  notice: {
+    bn: 'নোটিশ',
+    en: 'Notice',
+    descBn: 'গুরুত্বপূর্ণ নিয়ম বা আপডেট নোটিশ',
+    descEn: 'Important policy or platform update notice',
+  },
+  offer: {
+    bn: 'অফার / ডিল',
+    en: 'Offer',
+    descBn: 'বিশেষ অফার কার্ড — ক্লিকে সরাসরি লিংকে যাবে',
+    descEn: 'Special offer card with direct link CTA',
+  },
+  tips: {
+    bn: 'টিপস',
+    en: 'Tips',
+    descBn: 'মেস পরিচালনা ও সাশ্রয়ী থাকার পরামর্শ',
+    descEn: 'Practical mess management & living tips',
+  },
+};
+
+export const FEED_REACTIONS: ReadonlyArray<{
+  id: FeedReactionType;
+  emoji: string;
+  bn: string;
+  en: string;
+  color: string;
+}> = [
+  { id: 'like', emoji: '👍', bn: 'লাইক', en: 'Like', color: '#0B5D3B' },
+  { id: 'love', emoji: '❤️', bn: 'ভালোবাসা', en: 'Love', color: '#E11D48' },
+  { id: 'support', emoji: '🙌', bn: 'সাপোর্ট', en: 'Support', color: '#F97316' },
+  { id: 'wow', emoji: '😮', bn: 'বাহ', en: 'Wow', color: '#D97706' },
+  { id: 'sad', emoji: '😢', bn: 'দুঃখিত', en: 'Sad', color: '#2563EB' },
+];
 
 export const FEED_POPULAR_AREAS: ReadonlyArray<string> = [
   'গাজীপুর চৌরাস্তা',
@@ -41,13 +168,18 @@ export interface FeedPost {
   type: FeedPostType;
   authorUid: string;
   authorName: string;
+  authorPhotoURL?: string | null;
   authorRole: FeedAuthorRole;
-  /** Only populated on manager/admin tips posts — NEVER on member looking posts */
+  /** Only populated on manager/admin tips or mess_report posts — NEVER on member looking posts */
   authorMessId: string | null;
   authorMessName: string | null;
   area: string;
   title: string;
   body: string;
+  photos?: string[];
+  audience?: FeedPostAudience;
+  shareCount?: number;
+  reportMeta?: FeedMessReportMeta | null;
   budgetMin: number | null;
   budgetMax: number | null;
   moveInDate: string | null;
@@ -374,10 +506,14 @@ export function filterAndSortUnifiedFeed(
       if (item.kind !== 'tolet' || item.tolet.type !== 'seat') return false;
     } else if (filter.chip === 'room') {
       if (item.kind !== 'tolet' || item.tolet.type !== 'room') return false;
+    } else if (filter.chip === 'post') {
+      if (item.kind !== 'post' || item.post.type !== 'general') return false;
     } else if (filter.chip === 'looking') {
       if (item.kind !== 'post' || item.post.type !== 'looking') return false;
     } else if (filter.chip === 'tips') {
       if (item.kind !== 'post' || item.post.type !== 'tips') return false;
+    } else if (filter.chip === 'report') {
+      if (item.kind !== 'post' || item.post.type !== 'mess_report') return false;
     }
 
     // Area filter
@@ -385,12 +521,12 @@ export function filterAndSortUnifiedFeed(
       return false;
     }
 
-    // Rent range filter (applies to to-let and looking posts with budget; keeps tips out when rent range active)
+    // Rent range filter (applies to to-let and looking posts with budget; keeps general/tips/reports out when rent range active)
     const rentRangeActive =
       (filter.minRent !== null && Number.isFinite(filter.minRent)) ||
       (filter.maxRent !== null && Number.isFinite(filter.maxRent));
     if (rentRangeActive) {
-      if (item.kind === 'post' && item.post.type === 'tips') return false;
+      if (item.kind === 'post' && item.post.type !== 'looking') return false;
       if (filter.minRent !== null && Number.isFinite(filter.minRent) && item.rentValue < filter.minRent) {
         return false;
       }
@@ -422,6 +558,10 @@ export function filterAndSortUnifiedFeed(
 
   const sorted = [...filtered];
   sorted.sort((a, b) => {
+    const aPin = a.kind === 'post' && parseAdminPostMeta(a.post).pinned ? 1 : 0;
+    const bPin = b.kind === 'post' && parseAdminPostMeta(b.post).pinned ? 1 : 0;
+    if (aPin !== bPin) return bPin - aPin;
+
     if (filter.sortBy === 'rent_asc') {
       const aRent = a.rentValue > 0 ? a.rentValue : Number.MAX_SAFE_INTEGER;
       const bRent = b.rentValue > 0 ? b.rentValue : Number.MAX_SAFE_INTEGER;
@@ -523,16 +663,16 @@ export function validateFeedPostInput(
   if (area.length < 2 || area.length > FEED_CONSTRAINTS.AREA_MAX) {
     return t('সঠিক এলাকার নাম লিখুন।', 'Enter a valid area name.');
   }
-  if (title.length < 3 || title.length > FEED_CONSTRAINTS.TITLE_MAX) {
+  if (title.length < 2 || title.length > FEED_CONSTRAINTS.TITLE_MAX) {
     return t(
-      `শিরোনাম ৩ থেকে ${FEED_CONSTRAINTS.TITLE_MAX} অক্ষরের মধ্যে রাখুন।`,
-      `Title must be between 3 and ${FEED_CONSTRAINTS.TITLE_MAX} characters.`
+      `শিরোনাম ২ থেকে ${FEED_CONSTRAINTS.TITLE_MAX} অক্ষরের মধ্যে রাখুন।`,
+      `Title must be between 2 and ${FEED_CONSTRAINTS.TITLE_MAX} characters.`
     );
   }
-  if (body.length < 5 || body.length > FEED_CONSTRAINTS.BODY_MAX) {
+  if (body.length < 2 || body.length > 1200) {
     return t(
-      `বিবরণ ৫ থেকে ${FEED_CONSTRAINTS.BODY_MAX} অক্ষরের মধ্যে রাখুন।`,
-      `Details must be between 5 and ${FEED_CONSTRAINTS.BODY_MAX} characters.`
+      'বিবরণ ২ থেকে ১২০০ অক্ষরের মধ্যে রাখুন।',
+      'Details must be between 2 and 1200 characters.'
     );
   }
   if (containsProfanity(title) || containsProfanity(body)) {
@@ -594,4 +734,159 @@ export function validateFeedCommentInput(
     );
   }
   return null;
+}
+
+export function formatFeedRelativeTime(
+  ms: number,
+  lang: AppLanguage = 'bn'
+): string {
+  if (!ms || !Number.isFinite(ms)) return '';
+  const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  const en = lang === 'en';
+  if (diffSec < 45) return en ? 'Just now' : 'এইমাত্র';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return en ? `${diffMin}m` : `${diffMin} মি.`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return en ? `${diffHr}h` : `${diffHr} ঘ.`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 7) return en ? `${diffDay}d` : `${diffDay} দিন`;
+  try {
+    return new Date(ms).toLocaleDateString(en ? 'en-GB' : 'bn-BD', {
+      day: 'numeric',
+      month: 'short',
+    });
+  } catch {
+    return '';
+  }
+}
+
+export function parseAdminPostMeta(post: FeedPost | null | undefined): ParsedAdminPostMeta {
+  const empty: ParsedAdminPostMeta = {
+    kind: post?.type === 'mess_report' ? 'mess_report' : null,
+    pinned: false,
+    scheduleAt: null,
+    aud: 'all',
+    messId: post?.authorMessId ?? null,
+    messName: '',
+    messNumber: '',
+    area: '',
+    progressPct: 0,
+    perfLabel: '',
+    goodPoints: '',
+    badPoints: '',
+    linkUrl: '',
+    btnLabel: '',
+    badge: '',
+    options: [],
+    avgMealRate: null,
+    mealRateTrend: 'none',
+    transparencyPct: null,
+    overallVerdict: 'average',
+  };
+  if (!post?.reportMeta || typeof post.reportMeta !== 'object') return empty;
+
+  const rm = post.reportMeta as Record<string, unknown>;
+  let packed: Record<string, unknown> = {};
+  if (typeof rm.meta === 'string' && rm.meta.trim().startsWith('{')) {
+    try {
+      packed = JSON.parse(rm.meta) as Record<string, unknown>;
+    } catch {
+      packed = {};
+    }
+  }
+
+  const rawKind = (rm.kind ?? packed.kind) as string | undefined;
+  const validKinds: ReadonlyArray<AdminFeedPostKind> = [
+    'product_ad',
+    'mess_report',
+    'announcement',
+    'tips',
+    'featured_mess',
+    'poll',
+    'notice',
+    'offer',
+  ];
+  const kind: AdminFeedPostKind | null = validKinds.includes(rawKind as AdminFeedPostKind)
+    ? (rawKind as AdminFeedPostKind)
+    : post.type === 'mess_report'
+    ? 'mess_report'
+    : null;
+
+  const rawAud = (rm.aud ?? packed.aud) as string | undefined;
+  const aud: AdminFeedTargetAudience =
+    rawAud === 'members' || rawAud === 'managers' || rawAud === 'non_members'
+      ? rawAud
+      : 'all';
+
+  const progressRaw = typeof rm.progressPct === 'number' ? rm.progressPct : 0;
+  const progressPct = Math.max(0, Math.min(100, Math.round(progressRaw)));
+  const transparencyRaw =
+    typeof packed.transparencyPct === 'number' && Number.isFinite(packed.transparencyPct)
+      ? Math.max(0, Math.min(100, Math.round(packed.transparencyPct)))
+      : null;
+  const mealRateRaw =
+    typeof packed.avgMealRate === 'number' && Number.isFinite(packed.avgMealRate)
+      ? packed.avgMealRate
+      : null;
+  const trendRaw = packed.mealRateTrend;
+  const mealRateTrend: 'up' | 'down' | 'stable' | 'none' =
+    trendRaw === 'up' || trendRaw === 'down' || trendRaw === 'stable' ? trendRaw : 'none';
+  const overallVerdict: 'good' | 'average' | 'needs_work' =
+    progressPct >= 75 ? 'good' : progressPct >= 50 ? 'average' : 'needs_work';
+
+  const scheduleCandidate = (rm.scheduleAt ?? packed.scheduleAt) as string | undefined;
+  const scheduleAt =
+    typeof scheduleCandidate === 'string' && isValidYMD(scheduleCandidate)
+      ? scheduleCandidate
+      : null;
+
+  const opts = Array.isArray(rm.options)
+    ? rm.options.filter((x): x is string => typeof x === 'string' && Boolean(x.trim())).slice(0, 4)
+    : [];
+
+  return {
+    kind,
+    pinned: rm.pinned === true || packed.pinned === true,
+    scheduleAt,
+    aud,
+    messId:
+      (typeof rm.messId === 'string' && rm.messId) ||
+      (typeof packed.messId === 'string' && packed.messId) ||
+      post.authorMessId ||
+      null,
+    messName: typeof rm.messName === 'string' ? rm.messName : '',
+    messNumber: typeof rm.messNumber === 'string' ? rm.messNumber : '',
+    area: typeof rm.area === 'string' ? rm.area : post.area || '',
+    progressPct,
+    perfLabel: typeof rm.perfLabel === 'string' ? rm.perfLabel : '',
+    goodPoints: typeof rm.goodPoints === 'string' ? rm.goodPoints : '',
+    badPoints: typeof rm.badPoints === 'string' ? rm.badPoints : '',
+    linkUrl: typeof rm.linkUrl === 'string' ? rm.linkUrl : '',
+    btnLabel: typeof rm.btnLabel === 'string' ? rm.btnLabel : '',
+    badge: typeof rm.badge === 'string' ? rm.badge : '',
+    options: opts,
+    avgMealRate: mealRateRaw,
+    mealRateTrend,
+    transparencyPct: transparencyRaw,
+    overallVerdict,
+  };
+}
+
+export function isAdminFeedPostVisibleToViewer(
+  post: FeedPost,
+  viewer: {
+    isPlatformAdmin: boolean;
+    isActiveManager: boolean;
+    isActiveMember: boolean;
+  },
+  todayYMD: string = getTodayDhakaYMD()
+): boolean {
+  if (viewer.isPlatformAdmin) return true;
+  const meta = parseAdminPostMeta(post);
+  if (meta.scheduleAt && meta.scheduleAt > todayYMD) return false;
+  if (meta.aud === 'all') return true;
+  if (meta.aud === 'managers') return viewer.isActiveManager;
+  if (meta.aud === 'members') return viewer.isActiveMember || viewer.isActiveManager;
+  if (meta.aud === 'non_members') return !viewer.isActiveMember && !viewer.isActiveManager;
+  return true;
 }

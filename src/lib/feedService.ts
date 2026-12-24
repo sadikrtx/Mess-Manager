@@ -4,6 +4,7 @@ import {
   deleteDoc,
   doc,
   getDocs,
+  increment,
   limit,
   onSnapshot,
   orderBy,
@@ -18,18 +19,74 @@ import {
 import { db } from './firebase';
 import {
   FEED_CONSTRAINTS,
+  FEED_REACTIONS,
   makeFeedInterestId,
   makeFeedItemKey,
   type FeedAuthorRole,
   type FeedComment,
+  type FeedMessReportMeta,
   type FeedPost,
+  type FeedPostAudience,
   type FeedPostStatus,
   type FeedPostType,
+  type FeedReactionType,
   type FeedTargetType,
   type SeatAlertPref,
 } from './feedEngine';
 import type { ToLetPreferredType } from './toLetEngine';
 import { flagContentByKeywordsIfMatched } from './moderationService';
+
+const VALID_REACTIONS = new Set<string>(FEED_REACTIONS.map((r) => r.id));
+
+function isSafePhotoUrl(val: unknown): val is string {
+  if (typeof val !== 'string') return false;
+  const trimmed = val.trim();
+  if (!trimmed || trimmed.length > 140000) return false;
+  return trimmed.startsWith('https://') || trimmed.startsWith('data:image/');
+}
+
+function isSafeAvatarUrl(val: unknown): val is string {
+  if (typeof val !== 'string') return false;
+  const trimmed = val.trim();
+  if (!trimmed || trimmed.length > 500) return false;
+  return trimmed.startsWith('https://');
+}
+
+function normalizeReaction(val: unknown): FeedReactionType {
+  if (typeof val === 'string' && VALID_REACTIONS.has(val)) {
+    return val as FeedReactionType;
+  }
+  return 'like';
+}
+
+function normalizeReportMeta(val: unknown): FeedMessReportMeta | null {
+  if (!val || typeof val !== 'object') return null;
+  const raw = val as Record<string, unknown>;
+  const messName = typeof raw.messName === 'string' ? raw.messName.trim() : '';
+  if (!messName) return null;
+  const progressRaw = typeof raw.progressPct === 'number' ? raw.progressPct : 0;
+  const progressPct = Math.max(0, Math.min(100, Math.round(progressRaw)));
+  return {
+    messName: messName.slice(0, 100),
+    messNumber:
+      typeof raw.messNumber === 'string' && raw.messNumber.trim()
+        ? raw.messNumber.trim().slice(0, 40)
+        : undefined,
+    area:
+      typeof raw.area === 'string' && raw.area.trim()
+        ? raw.area.trim().slice(0, 80)
+        : undefined,
+    progressPct,
+    perfLabel:
+      typeof raw.perfLabel === 'string'
+        ? raw.perfLabel.trim().slice(0, 60)
+        : 'ভালো',
+    goodPoints:
+      typeof raw.goodPoints === 'string' ? raw.goodPoints.trim().slice(0, 400) : '',
+    badPoints:
+      typeof raw.badPoints === 'string' ? raw.badPoints.trim().slice(0, 400) : '',
+  };
+}
 
 function tsToMs(val: unknown): number {
   if (val instanceof Timestamp) return val.toMillis();
@@ -38,7 +95,14 @@ function tsToMs(val: unknown): number {
 }
 
 function normalizeFeedPost(id: string, data: Record<string, unknown>): FeedPost {
-  const type: FeedPostType = data.type === 'tips' ? 'tips' : 'looking';
+  const typeRaw = data.type;
+  const type: FeedPostType =
+    typeRaw === 'tips' ||
+    typeRaw === 'general' ||
+    typeRaw === 'mess_report' ||
+    typeRaw === 'looking'
+      ? typeRaw
+      : 'looking';
   const roleRaw = data.authorRole;
   const authorRole: FeedAuthorRole =
     roleRaw === 'manager' || roleRaw === 'admin' || roleRaw === 'member'
@@ -52,29 +116,44 @@ function normalizeFeedPost(id: string, data: Record<string, unknown>): FeedPost 
   const prefRaw = data.preferredMemberType;
   const preferredMemberType: ToLetPreferredType =
     prefRaw === 'student' || prefRaw === 'working' ? prefRaw : 'all';
+  const audience: FeedPostAudience =
+    data.audience === 'mess_only' ? 'mess_only' : 'public';
+  const photos = Array.isArray(data.photos)
+    ? data.photos.filter(isSafePhotoUrl).slice(0, 4)
+    : [];
+  const allowMessBadge = type === 'tips' || type === 'mess_report';
 
   return {
     id,
     type,
     authorUid: typeof data.authorUid === 'string' ? data.authorUid : '',
     authorName: typeof data.authorName === 'string' ? data.authorName : 'ব্যবহারকারী',
+    authorPhotoURL: isSafeAvatarUrl(data.authorPhotoURL) ? data.authorPhotoURL : null,
     authorRole,
-    // Strictly never expose mess badge on member looking posts even if malformed
+    // Strictly never expose mess badge on member looking/general posts even if malformed
     authorMessId:
-      type === 'tips' && typeof data.authorMessId === 'string'
+      allowMessBadge && typeof data.authorMessId === 'string'
         ? data.authorMessId
         : null,
     authorMessName:
-      type === 'tips' && typeof data.authorMessName === 'string'
+      allowMessBadge && typeof data.authorMessName === 'string'
         ? data.authorMessName
         : null,
     area: typeof data.area === 'string' ? data.area : '',
     title: typeof data.title === 'string' ? data.title : '',
     body: typeof data.body === 'string' ? data.body : '',
+    photos,
+    audience,
     budgetMin: typeof data.budgetMin === 'number' ? data.budgetMin : null,
     budgetMax: typeof data.budgetMax === 'number' ? data.budgetMax : null,
     moveInDate: typeof data.moveInDate === 'string' ? data.moveInDate : null,
     preferredMemberType,
+    shareCount:
+      typeof data.shareCount === 'number' && Number.isFinite(data.shareCount)
+        ? Math.max(0, Math.round(data.shareCount))
+        : 0,
+    reportMeta:
+      type === 'mess_report' ? normalizeReportMeta(data.reportMeta) : null,
     status,
     moderatedReason:
       typeof data.moderatedReason === 'string' ? data.moderatedReason : null,
@@ -146,47 +225,78 @@ export function subscribeFeedPosts(
 }
 
 /**
- * Creates a 'looking' (any signed-in user) or 'tips' (manager/admin) feed post.
+ * Creates a 'general' (any signed-in user), 'looking' (any signed-in user),
+ * 'tips' (manager/admin), or 'mess_report' (super admin / platform manager) post.
  * PRIVACY: Never calls notificationService or notifies any mess manager when
- * an active member publishes a 'looking' post.
+ * an active member publishes a 'looking' or 'general' post.
  */
 export async function createFeedPost(params: {
   type: FeedPostType;
   authorUid: string;
   authorName: string;
+  authorPhotoURL?: string | null;
   authorRole: FeedAuthorRole;
   authorMessId?: string | null;
   authorMessName?: string | null;
   area: string;
   title: string;
   body: string;
+  photos?: string[];
+  audience?: FeedPostAudience;
   budgetMin?: number | null;
   budgetMax?: number | null;
   moveInDate?: string | null;
-  preferredMemberType: ToLetPreferredType;
+  preferredMemberType?: ToLetPreferredType;
+  reportMeta?: FeedMessReportMeta | null;
 }): Promise<string> {
-  const isTips = params.type === 'tips';
+  const isTipsOrReport = params.type === 'tips' || params.type === 'mess_report';
+  const isLooking = params.type === 'looking';
+  const cleanPhotos = (params.photos ?? []).filter(isSafePhotoUrl).slice(0, 4);
+  const cleanAvatar = isSafeAvatarUrl(params.authorPhotoURL)
+    ? params.authorPhotoURL
+    : null;
+  const cleanArea =
+    params.area.trim().slice(0, FEED_CONSTRAINTS.AREA_MAX) || 'বাংলাদেশ';
+  const cleanTitle =
+    params.title.trim().slice(0, FEED_CONSTRAINTS.TITLE_MAX) ||
+    params.body.trim().slice(0, 60) ||
+    'পোস্ট';
+  const cleanBody =
+    params.body.trim().slice(0, FEED_CONSTRAINTS.BODY_MAX) || cleanTitle;
+
   const payload = {
     type: params.type,
     authorUid: params.authorUid,
     authorName: params.authorName.trim().slice(0, 100) || 'ব্যবহারকারী',
-    authorRole: isTips ? params.authorRole : params.authorRole === 'admin' ? 'admin' : 'user',
-    // Strictly null out mess identity on looking posts to guarantee privacy
-    authorMessId: isTips ? params.authorMessId ?? null : null,
-    authorMessName: isTips ? (params.authorMessName ?? '').trim().slice(0, 100) || null : null,
-    area: params.area.trim().slice(0, FEED_CONSTRAINTS.AREA_MAX),
-    title: params.title.trim().slice(0, FEED_CONSTRAINTS.TITLE_MAX),
-    body: params.body.trim().slice(0, FEED_CONSTRAINTS.BODY_MAX),
+    authorPhotoURL: cleanAvatar,
+    authorRole: isTipsOrReport
+      ? params.authorRole
+      : params.authorRole === 'admin'
+      ? 'admin'
+      : 'user',
+    // Strictly null out mess identity on looking/general posts to guarantee privacy
+    authorMessId: isTipsOrReport ? params.authorMessId ?? null : null,
+    authorMessName: isTipsOrReport
+      ? (params.authorMessName ?? '').trim().slice(0, 100) || null
+      : null,
+    area: cleanArea,
+    title: cleanTitle,
+    body: cleanBody,
+    photos: cleanPhotos,
+    audience: params.audience === 'mess_only' ? 'mess_only' : 'public',
     budgetMin:
-      !isTips && typeof params.budgetMin === 'number' && params.budgetMin >= 0
+      isLooking && typeof params.budgetMin === 'number' && params.budgetMin >= 0
         ? Math.round(params.budgetMin)
         : null,
     budgetMax:
-      !isTips && typeof params.budgetMax === 'number' && params.budgetMax >= 0
+      isLooking && typeof params.budgetMax === 'number' && params.budgetMax >= 0
         ? Math.round(params.budgetMax)
         : null,
-    moveInDate: !isTips && params.moveInDate ? params.moveInDate.trim() : null,
-    preferredMemberType: params.preferredMemberType,
+    moveInDate: isLooking && params.moveInDate ? params.moveInDate.trim() : null,
+    preferredMemberType: params.preferredMemberType ?? 'all',
+    shareCount: 0,
+    reportMeta:
+      params.type === 'mess_report' ? normalizeReportMeta(params.reportMeta) : null,
     status: 'active',
     moderatedReason: null,
     moderatedByEmail: null,
@@ -197,7 +307,10 @@ export async function createFeedPost(params: {
   const ref = await addDoc(collection(db, 'feedPosts'), payload);
   void flagContentByKeywordsIfMatched({
     text: `${payload.title} ${payload.body} ${payload.area}`,
-    targetType: params.type,
+    targetType:
+      params.type === 'general' || params.type === 'mess_report'
+        ? 'tips'
+        : params.type,
     targetId: ref.id,
     postId: ref.id,
     messId: payload.authorMessId || 'feed',
@@ -214,27 +327,44 @@ export async function updateFeedPost(params: {
   area: string;
   title: string;
   body: string;
+  photos?: string[];
+  audience?: FeedPostAudience;
   budgetMin?: number | null;
   budgetMax?: number | null;
   moveInDate?: string | null;
   preferredMemberType: ToLetPreferredType;
+  reportMeta?: FeedMessReportMeta | null;
   type: FeedPostType;
 }): Promise<void> {
-  const isTips = params.type === 'tips';
+  const isLooking = params.type === 'looking';
+  const cleanPhotos = (params.photos ?? []).filter(isSafePhotoUrl).slice(0, 4);
+  const cleanArea =
+    params.area.trim().slice(0, FEED_CONSTRAINTS.AREA_MAX) || 'বাংলাদেশ';
+  const cleanTitle =
+    params.title.trim().slice(0, FEED_CONSTRAINTS.TITLE_MAX) ||
+    params.body.trim().slice(0, 60) ||
+    'পোস্ট';
+  const cleanBody =
+    params.body.trim().slice(0, FEED_CONSTRAINTS.BODY_MAX) || cleanTitle;
+
   await updateDoc(doc(db, 'feedPosts', params.postId), {
-    area: params.area.trim().slice(0, FEED_CONSTRAINTS.AREA_MAX),
-    title: params.title.trim().slice(0, FEED_CONSTRAINTS.TITLE_MAX),
-    body: params.body.trim().slice(0, FEED_CONSTRAINTS.BODY_MAX),
+    area: cleanArea,
+    title: cleanTitle,
+    body: cleanBody,
+    photos: cleanPhotos,
+    audience: params.audience === 'mess_only' ? 'mess_only' : 'public',
     budgetMin:
-      !isTips && typeof params.budgetMin === 'number' && params.budgetMin >= 0
+      isLooking && typeof params.budgetMin === 'number' && params.budgetMin >= 0
         ? Math.round(params.budgetMin)
         : null,
     budgetMax:
-      !isTips && typeof params.budgetMax === 'number' && params.budgetMax >= 0
+      isLooking && typeof params.budgetMax === 'number' && params.budgetMax >= 0
         ? Math.round(params.budgetMax)
         : null,
-    moveInDate: !isTips && params.moveInDate ? params.moveInDate.trim() : null,
+    moveInDate: isLooking && params.moveInDate ? params.moveInDate.trim() : null,
     preferredMemberType: params.preferredMemberType,
+    reportMeta:
+      params.type === 'mess_report' ? normalizeReportMeta(params.reportMeta) : null,
     updatedAt: serverTimestamp(),
   });
 }
@@ -251,6 +381,16 @@ export async function setFeedPostStatus(
 
 export async function deleteFeedPost(postId: string): Promise<void> {
   await deleteDoc(doc(db, 'feedPosts', postId));
+}
+
+export async function incrementFeedPostShareCount(postId: string): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'feedPosts', postId), {
+      shareCount: increment(1),
+    });
+  } catch (err) {
+    console.warn('incrementFeedPostShareCount failed:', err);
+  }
 }
 
 // --- Threaded Comments ---
@@ -362,10 +502,17 @@ export async function fetchCommentCountsByKey(): Promise<Record<string, number>>
   }
 }
 
-// --- Interests (আগ্রহী) ---
+// --- Reactions / Interests ---
+
+export interface FeedInterestsSnapshot {
+  countsByKey: Record<string, number>;
+  myKeys: Set<string>;
+  myReactionByKey: Record<string, FeedReactionType>;
+  reactionCountsByKey: Record<string, Partial<Record<FeedReactionType, number>>>;
+}
 
 export function subscribeFeedInterests(
-  onData: (data: { countsByKey: Record<string, number>; myKeys: Set<string> }) => void,
+  onData: (data: FeedInterestsSnapshot) => void,
   uid?: string | null
 ): Unsubscribe {
   const q = query(collection(db, 'feedInterests'), limit(500));
@@ -374,23 +521,61 @@ export function subscribeFeedInterests(
     (snap) => {
       const countsByKey: Record<string, number> = {};
       const myKeys = new Set<string>();
+      const myReactionByKey: Record<string, FeedReactionType> = {};
+      const reactionCountsByKey: Record<
+        string,
+        Partial<Record<FeedReactionType, number>>
+      > = {};
       for (const d of snap.docs) {
         const data = d.data() as Record<string, unknown>;
         const tType: FeedTargetType = data.targetType === 'tolet' ? 'tolet' : 'post';
         const tId = typeof data.targetId === 'string' ? data.targetId : '';
         if (!tId) continue;
         const key = makeFeedItemKey(tType, tId);
+        const rx = normalizeReaction(data.reaction);
         countsByKey[key] = (countsByKey[key] ?? 0) + 1;
+        if (!reactionCountsByKey[key]) reactionCountsByKey[key] = {};
+        reactionCountsByKey[key][rx] = (reactionCountsByKey[key][rx] ?? 0) + 1;
         if (uid && data.userId === uid) {
           myKeys.add(key);
+          myReactionByKey[key] = rx;
         }
       }
-      onData({ countsByKey, myKeys });
+      onData({ countsByKey, myKeys, myReactionByKey, reactionCountsByKey });
     },
     () => {
-      onData({ countsByKey: {}, myKeys: new Set() });
+      onData({
+        countsByKey: {},
+        myKeys: new Set(),
+        myReactionByKey: {},
+        reactionCountsByKey: {},
+      });
     }
   );
+}
+
+export async function setFeedReaction(params: {
+  uid: string;
+  targetType: FeedTargetType;
+  targetId: string;
+  reaction: FeedReactionType;
+  prevReaction?: FeedReactionType | null;
+}): Promise<void> {
+  const id = makeFeedInterestId(params.uid, params.targetType, params.targetId);
+  const ref = doc(db, 'feedInterests', id);
+  if (params.prevReaction === params.reaction) {
+    await deleteDoc(ref);
+  } else if (params.prevReaction) {
+    await updateDoc(ref, { reaction: params.reaction });
+  } else {
+    await setDoc(ref, {
+      userId: params.uid,
+      targetType: params.targetType,
+      targetId: params.targetId,
+      reaction: params.reaction,
+      createdAt: serverTimestamp(),
+    });
+  }
 }
 
 export async function toggleFeedInterest(params: {
@@ -399,18 +584,13 @@ export async function toggleFeedInterest(params: {
   targetId: string;
   currentlyInterested: boolean;
 }): Promise<void> {
-  const id = makeFeedInterestId(params.uid, params.targetType, params.targetId);
-  const ref = doc(db, 'feedInterests', id);
-  if (params.currentlyInterested) {
-    await deleteDoc(ref);
-  } else {
-    await setDoc(ref, {
-      userId: params.uid,
-      targetType: params.targetType,
-      targetId: params.targetId,
-      createdAt: serverTimestamp(),
-    });
-  }
+  await setFeedReaction({
+    uid: params.uid,
+    targetType: params.targetType,
+    targetId: params.targetId,
+    reaction: 'like',
+    prevReaction: params.currentlyInterested ? 'like' : null,
+  });
 }
 
 // --- Saved / Bookmarked Posts ---
@@ -504,7 +684,7 @@ export async function deleteSeatAlert(uid: string, alertId: string): Promise<voi
 // --- Feed Report (reuses toLetReports collection) ---
 
 export async function submitFeedReport(params: {
-  targetType: 'post' | 'looking' | 'tips' | 'comment';
+  targetType: 'post' | 'looking' | 'tips' | 'general' | 'mess_report' | 'comment';
   targetId: string;
   postId: string;
   messId?: string | null;
@@ -529,4 +709,57 @@ export async function submitFeedReport(params: {
     reviewedAt: null,
     createdAt: serverTimestamp(),
   });
+}
+
+// --- Local per-user Follow Mess & Block User preferences ---
+
+function readUidList(storageKey: string): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === 'string' && x.length > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeUidList(storageKey: string, items: string[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(Array.from(new Set(items))));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function getFollowedMessIds(uid: string | null | undefined): Set<string> {
+  if (!uid) return new Set();
+  return new Set(readUidList(`mf_followed_messes_${uid}`));
+}
+
+export function toggleFollowMess(uid: string, messId: string): Set<string> {
+  const key = `mf_followed_messes_${uid}`;
+  const set = new Set(readUidList(key));
+  if (set.has(messId)) set.delete(messId);
+  else set.add(messId);
+  writeUidList(key, Array.from(set));
+  return set;
+}
+
+export function getBlockedUserIds(uid: string | null | undefined): Set<string> {
+  if (!uid) return new Set();
+  return new Set(readUidList(`mf_blocked_users_${uid}`));
+}
+
+export function toggleBlockUser(uid: string, targetUid: string): Set<string> {
+  const key = `mf_blocked_users_${uid}`;
+  const set = new Set(readUidList(key));
+  if (set.has(targetUid)) set.delete(targetUid);
+  else set.add(targetUid);
+  writeUidList(key, Array.from(set));
+  return set;
 }

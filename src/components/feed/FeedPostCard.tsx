@@ -1,1027 +1,898 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BadgeCheck,
-  Bath,
-  BedDouble,
+  Ban,
   Bookmark,
+  BookmarkCheck,
   Building2,
-  Calendar,
-  ChefHat,
-  Clock,
-  Droplets,
-  Edit3,
-  Flame,
+  CalendarDays,
+  Check,
+  CheckCircle2,
   Flag,
-  Heart,
+  Globe,
   MapPin,
-  Megaphone,
   MessageCircle,
-  RefreshCw,
-  Send,
+  MessageSquare,
+  MoreHorizontal,
+  Pencil,
+  Pin,
+  Plus,
   Share2,
   ShieldCheck,
-  Sparkles,
+  ThumbsUp,
   Trash2,
-  UserSearch,
-  Utensils,
-  Wifi,
+  Users,
+  XCircle,
 } from 'lucide-react';
 import { usePreferences } from '../../contexts/PreferencesContext';
-import { formatDisplayDate } from '../../lib/dateUtils';
 import {
-  getFeedFacilityShortLabel,
-  getFeedToLetStatusBadgeClass,
-  getFeedToLetStatusLabel,
+  FEED_REACTIONS,
+  formatFeedRelativeTime,
+  parseAdminPostMeta,
   type FeedAuthorRole,
   type FeedComment,
   type FeedPost,
+  type FeedReactionType,
   type UnifiedFeedItem,
 } from '../../lib/feedEngine';
-import {
-  formatPreferredLabel,
-  formatToLetTypeLabel,
-  getToLetDaysRemaining,
-  type ToLetFacility,
-  type ToLetPost,
-  type ToLetStatus,
-} from '../../lib/toLetEngine';
+import type { ToLetPost } from '../../lib/toLetEngine';
+import { AdminFeedCardBody } from './AdminFeedCardBody';
 import { FeedCommentsSection } from './FeedCommentsSection';
 
 interface FeedPostCardProps {
   item: UnifiedFeedItem;
-  currentUid?: string | null;
-  commentUser?: {
-    uid: string;
-    name: string;
-    role: FeedAuthorRole;
-    messName: string | null;
-  } | null;
-  saved: boolean;
-  interested: boolean;
-  interestCount: number;
+  currentUid: string | null;
+  currentName: string;
+  currentRole: FeedAuthorRole;
+  currentMessName?: string | null;
+  isActiveManager?: boolean;
+  isFeedBanned?: boolean;
+  reactionCount: number;
+  reactionCounts?: Partial<Record<FeedReactionType, number>>;
+  myReaction?: FeedReactionType | null;
   commentCount: number;
-  alreadyEnquired?: boolean;
-  compact?: boolean;
-  onOpenDetail: (item: UnifiedFeedItem) => void;
+  shareCount: number;
+  isSaved: boolean;
+  isFollowedMess?: boolean;
+  commentsOpen: boolean;
+  onToggleComments: (itemKey: string) => void;
+  onReact: (item: UnifiedFeedItem, reaction: FeedReactionType) => void;
   onToggleSave: (item: UnifiedFeedItem) => void;
-  onToggleInterest: (item: UnifiedFeedItem) => void;
   onShare: (item: UnifiedFeedItem) => void;
-  onReport: (item: UnifiedFeedItem) => void;
-  onCommentCountChange?: (itemKey: string, count: number) => void;
-  onReportComment?: (item: UnifiedFeedItem, comment: FeedComment) => void;
+  onToggleFollowMess?: (messId: string) => void;
+  onBlockUser?: (targetUid: string, targetName: string) => void;
+  onOpenProfile: (
+    uid: string,
+    name: string,
+    subtitle?: string | null,
+    photoURL?: string | null
+  ) => void;
+  onOpenMessProfile: (post: ToLetPost) => void;
+  onOpenMessById?: (messId: string, messName?: string, area?: string) => void;
+  onOpenDetail?: (post: ToLetPost) => void;
   onEnquire?: (post: ToLetPost) => void;
-  onEnquireLooking?: (post: FeedPost) => void;
-  onEditToLet?: (post: ToLetPost) => void;
-  onChangeToLetStatus?: (post: ToLetPost, status: 'published' | 'paused' | 'closed') => void;
-  onRenewToLet?: (post: ToLetPost) => void;
-  onDeleteToLet?: (post: ToLetPost) => void;
+  onOfferSeat?: (post: FeedPost) => void;
+  onReportItem: (item: UnifiedFeedItem) => void;
+  onReportComment?: (item: UnifiedFeedItem, comment: FeedComment) => void;
   onEditFeedPost?: (post: FeedPost) => void;
   onToggleFeedPostStatus?: (post: FeedPost) => void;
   onDeleteFeedPost?: (post: FeedPost) => void;
-  onOpenProfile?: (target: { userId: string; userName: string; subtitle?: string | null }) => void;
+  onEditToLetPost?: (post: ToLetPost) => void;
+  onToggleToLetStatus?: (post: ToLetPost) => void;
+  onDeleteToLetPost?: (post: ToLetPost) => void;
+  onRequireSignIn?: () => void;
 }
 
-function FacilityIcon({ facility }: { facility: ToLetFacility }) {
-  switch (facility) {
-    case 'wifi':
-      return <Wifi className="w-3.5 h-3.5" />;
-    case 'attached_bath':
-      return <Bath className="w-3.5 h-3.5" />;
-    case 'gas':
-      return <Flame className="w-3.5 h-3.5" />;
-    case 'meal_included':
-      return <ChefHat className="w-3.5 h-3.5" />;
-    case 'no_meal':
-      return <Utensils className="w-3.5 h-3.5" />;
-    case 'water_24h':
-      return <Droplets className="w-3.5 h-3.5" />;
-    default:
-      return <Sparkles className="w-3.5 h-3.5" />;
-  }
-}
-
-function formatTaka(val: number): string {
-  return `৳${Math.max(0, Math.round(val)).toLocaleString('en-US')}`;
-}
-
-function formatRelTime(ms: number, lang: 'bn' | 'en'): string {
-  if (!ms) return lang === 'en' ? 'Recent' : 'সাম্প্রতিক';
-  const diffMin = Math.max(0, Math.floor((Date.now() - ms) / 60000));
-  if (diffMin < 1) return lang === 'en' ? 'Just now' : 'এইমাত্র';
-  if (diffMin < 60) return lang === 'en' ? `${diffMin}m ago` : `${diffMin} মি. আগে`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return lang === 'en' ? `${diffHr}h ago` : `${diffHr} ঘ. আগে`;
-  const diffDay = Math.floor(diffHr / 24);
-  if (diffDay < 30) return lang === 'en' ? `${diffDay}d ago` : `${diffDay} দিন আগে`;
-  const diffMo = Math.floor(diffDay / 30);
-  return lang === 'en' ? `${diffMo}mo ago` : `${diffMo} মাস আগে`;
-}
-
-function PhotoGrid({
-  photos,
-  alt,
-  onOpen,
-}: {
-  photos: string[];
-  alt: string;
-  onOpen: () => void;
-}) {
-  if (photos.length === 0) return null;
-
-  return (
-    <div className="px-4 pb-3">
-      {photos.length === 1 && (
-        <button
-          type="button"
-          onClick={onOpen}
-          className="block w-full aspect-[16/10] rounded-2xl bg-[#EAF4EE] dark:bg-[#0B3D2A] overflow-hidden cursor-pointer border border-[#E3E9E4]/70 dark:border-[#2A3830]"
-        >
-          <img
-            src={photos[0]}
-            alt={alt}
-            loading="lazy"
-            decoding="async"
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover hover:scale-[1.015] transition-transform duration-200"
-          />
-        </button>
-      )}
-
-      {photos.length === 2 && (
-        <div className="grid grid-cols-2 gap-1 rounded-2xl overflow-hidden border border-[#E3E9E4]/70 dark:border-[#2A3830]">
-          {photos.slice(0, 2).map((src, idx) => (
-            <button
-              key={idx}
-              type="button"
-              onClick={onOpen}
-              className="aspect-[4/3] overflow-hidden bg-[#EAF4EE] dark:bg-[#0B3D2A] cursor-pointer"
-            >
-              <img
-                src={src}
-                alt={`${alt} ${idx + 1}`}
-                loading="lazy"
-                decoding="async"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-200"
-              />
-            </button>
-          ))}
-        </div>
-      )}
-
-      {photos.length === 3 && (
-        <div className="grid grid-cols-3 grid-rows-2 gap-1 h-64 sm:h-72 rounded-2xl overflow-hidden border border-[#E3E9E4]/70 dark:border-[#2A3830]">
-          <button
-            type="button"
-            onClick={onOpen}
-            className="col-span-2 row-span-2 overflow-hidden bg-[#EAF4EE] dark:bg-[#0B3D2A] cursor-pointer"
-          >
-            <img
-              src={photos[0]}
-              alt={`${alt} 1`}
-              loading="lazy"
-              decoding="async"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-200"
-            />
-          </button>
-          {photos.slice(1, 3).map((src, idx) => (
-            <button
-              key={idx}
-              type="button"
-              onClick={onOpen}
-              className="overflow-hidden bg-[#EAF4EE] dark:bg-[#0B3D2A] cursor-pointer"
-            >
-              <img
-                src={src}
-                alt={`${alt} ${idx + 2}`}
-                loading="lazy"
-                decoding="async"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-200"
-              />
-            </button>
-          ))}
-        </div>
-      )}
-
-      {photos.length >= 4 && (
-        <div className="grid grid-cols-2 gap-1 rounded-2xl overflow-hidden border border-[#E3E9E4]/70 dark:border-[#2A3830]">
-          {photos.slice(0, 4).map((src, idx) => {
-            const extra = idx === 3 && photos.length > 4 ? photos.length - 4 : 0;
-            return (
-              <button
-                key={idx}
-                type="button"
-                onClick={onOpen}
-                className="relative aspect-[4/3] overflow-hidden bg-[#EAF4EE] dark:bg-[#0B3D2A] cursor-pointer"
-              >
-                <img
-                  src={src}
-                  alt={`${alt} ${idx + 1}`}
-                  loading="lazy"
-                  decoding="async"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-200"
-                />
-                {extra > 0 && (
-                  <span className="absolute inset-0 bg-black/55 text-white text-xl font-bold flex items-center justify-center tabular-nums">
-                    +{extra}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
-interface ActionRowProps {
-  interested: boolean;
-  interestCount: number;
-  commentsOpen: boolean;
-  commentCount: number;
-  saved: boolean;
-  onToggleInterest: () => void;
-  onToggleComments: () => void;
-  onShare: () => void;
-  onToggleSave: () => void;
-  primaryCta?: {
-    label: string;
-    active?: boolean;
-    onClick: () => void;
-  } | null;
-}
-
-const CardActionRow: React.FC<ActionRowProps> = ({
-  interested,
-  interestCount,
-  commentsOpen,
-  commentCount,
-  saved,
-  onToggleInterest,
-  onToggleComments,
-  onShare,
-  onToggleSave,
-  primaryCta,
-}) => {
-  const { bi } = usePreferences();
-
-  return (
-    <div className="px-3 sm:px-4 pb-3 space-y-2">
-      {/* 4-column one-line action row: Like / Comment / Share / Save with real counts */}
-      <div className="border-t border-[#E3E9E4] dark:border-[#2A3830] pt-1.5 grid grid-cols-4 gap-1">
-        <button
-          type="button"
-          onClick={onToggleInterest}
-          className={`min-h-[44px] px-1.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap transition-colors cursor-pointer tabular-nums ${
-            interested
-              ? 'bg-[#FFF7ED] dark:bg-orange-500/15 text-[#C2410C] dark:text-[#FDBA74]'
-              : 'text-[#5B6B62] dark:text-[#A7B8AE] hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23]'
-          }`}
-        >
-          <Heart className={`w-4 h-4 shrink-0 ${interested ? 'fill-current text-[#F97316]' : ''}`} />
-          <span className="truncate">{bi('লাইক', 'Like')}</span>
-          {interestCount > 0 && <span className="text-[11px] opacity-80">{interestCount}</span>}
-        </button>
-
-        <button
-          type="button"
-          onClick={onToggleComments}
-          className={`min-h-[44px] px-1.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap transition-colors cursor-pointer tabular-nums ${
-            commentsOpen
-              ? 'bg-[#EAF4EE] dark:bg-[#0B3D2A] text-[#0B5D3B] dark:text-[#6EE7B7]'
-              : 'text-[#5B6B62] dark:text-[#A7B8AE] hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23]'
-          }`}
-        >
-          <MessageCircle className="w-4 h-4 shrink-0" />
-          <span className="hidden sm:inline truncate">{bi('মন্তব্য', 'Comment')}</span>
-          {commentCount > 0 && <span className="text-[11px] opacity-80">{commentCount}</span>}
-        </button>
-
-        <button
-          type="button"
-          onClick={onShare}
-          className="min-h-[44px] px-1.5 rounded-xl text-xs font-bold text-[#5B6B62] dark:text-[#A7B8AE] hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23] inline-flex items-center justify-center gap-1 whitespace-nowrap transition-colors cursor-pointer"
-        >
-          <Share2 className="w-4 h-4 shrink-0" />
-          <span className="hidden sm:inline truncate">{bi('শেয়ার', 'Share')}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onToggleSave}
-          className={`min-h-[44px] px-1.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
-            saved
-              ? 'bg-[#FFF7ED] dark:bg-orange-500/15 text-[#C2410C] dark:text-[#FDBA74]'
-              : 'text-[#5B6B62] dark:text-[#A7B8AE] hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23]'
-          }`}
-        >
-          <Bookmark className={`w-4 h-4 shrink-0 ${saved ? 'fill-current text-[#F97316]' : ''}`} />
-          <span className="hidden sm:inline truncate">{saved ? bi('সেভড', 'Saved') : bi('সেভ', 'Save')}</span>
-        </button>
-      </div>
-
-      {/* Prominent primary Enquiry / Contact CTA row */}
-      {primaryCta && (
-        <button
-          type="button"
-          onClick={primaryCta.onClick}
-          className={`w-full min-h-[44px] px-4 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors cursor-pointer ${
-            primaryCta.active
-              ? 'bg-[#EAF4EE] dark:bg-[#0B3D2A] text-[#0B5D3B] dark:text-[#6EE7B7] border border-[#0B5D3B]/25'
-              : 'bg-[#0B5D3B] hover:bg-[#063D27] text-white shadow-sm'
-          }`}
-        >
-          <Send className="w-4 h-4 shrink-0" />
-          <span>{primaryCta.label}</span>
-        </button>
-      )}
-    </div>
-  );
-};
+const REACTION_MAP = new Map(FEED_REACTIONS.map((r) => [r.id, r]));
 
 export const FeedPostCard: React.FC<FeedPostCardProps> = ({
   item,
   currentUid,
-  commentUser = null,
-  saved,
-  interested,
-  interestCount,
+  currentName,
+  currentRole,
+  currentMessName = null,
+  isActiveManager = false,
+  isFeedBanned = false,
+  reactionCount,
+  reactionCounts,
+  myReaction = null,
   commentCount,
-  alreadyEnquired = false,
-  compact = false,
-  onOpenDetail,
+  shareCount,
+  isSaved,
+  isFollowedMess = false,
+  commentsOpen,
+  onToggleComments,
+  onReact,
   onToggleSave,
-  onToggleInterest,
   onShare,
-  onReport,
-  onCommentCountChange,
-  onReportComment,
+  onToggleFollowMess,
+  onBlockUser,
+  onOpenProfile,
+  onOpenMessProfile,
+  onOpenMessById,
+  onOpenDetail,
   onEnquire,
-  onEnquireLooking,
-  onEditToLet,
-  onChangeToLetStatus,
-  onRenewToLet,
-  onDeleteToLet,
+  onOfferSeat,
+  onReportItem,
+  onReportComment,
   onEditFeedPost,
   onToggleFeedPostStatus,
   onDeleteFeedPost,
-  onOpenProfile,
+  onEditToLetPost,
+  onToggleToLetStatus,
+  onDeleteToLetPost,
+  onRequireSignIn,
 }) => {
   const { lang, bi } = usePreferences();
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [commentsOpen, setCommentsOpen] = useState(false);
+  const bn = lang !== 'en';
 
-  const relTime = formatRelTime(item.createdAtMs, lang);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [localCommentCount, setLocalCommentCount] = useState<number | null>(null);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
-  if (item.kind === 'tolet') {
-    const post = item.tolet;
-    const isOwner = Boolean(currentUid && post.ownerUid === currentUid);
-    const daysLeft = getToLetDaysRemaining(post);
-    const isExpired = post.status === 'published' && daysLeft === 0;
-    const statusLabel = getFeedToLetStatusLabel(post.status as ToLetStatus, lang);
-    const statusClass = getFeedToLetStatusBadgeClass(post.status as ToLetStatus);
-    const initial = (post.messName || 'M').trim().slice(0, 1).toUpperCase();
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const pickerTimerRef = useRef<number | null>(null);
+  const longPressRef = useRef<number | null>(null);
 
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, [menuOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (pickerTimerRef.current) window.clearTimeout(pickerTimerRef.current);
+      if (longPressRef.current) window.clearTimeout(longPressRef.current);
+    };
+  }, []);
+
+  const isToLet = item.kind === 'tolet';
+  const tolet = isToLet ? item.tolet : null;
+  const post = !isToLet ? item.post : null;
+
+  const ownerUid = tolet ? tolet.ownerUid : post!.authorUid;
+  const isOwner = Boolean(currentUid && currentUid === ownerUid);
+  const displayName = tolet ? tolet.messName : post!.authorName;
+  const avatarUrl = !isToLet ? post!.authorPhotoURL : null;
+  const initial = (displayName || 'M').trim().slice(0, 1).toUpperCase();
+  const isVerified = tolet
+    ? tolet.verified
+    : post!.authorRole === 'admin' || post!.authorRole === 'manager';
+  const timeLabel = formatFeedRelativeTime(item.createdAtMs, lang);
+  const audience = post?.audience ?? 'public';
+
+  const bodyText = tolet ? tolet.description : post!.body;
+  const photos = tolet ? tolet.photos : post!.photos ?? [];
+  const shouldClamp = bodyText.length > 210 && !expanded;
+
+  const displayComments = localCommentCount ?? commentCount;
+  const activeReactionObj = myReaction ? REACTION_MAP.get(myReaction) : null;
+
+  // Pick top 2-3 reaction emojis with count > 0
+  const topEmojis = FEED_REACTIONS.filter((r) => (reactionCounts?.[r.id] ?? 0) > 0)
+    .sort((a, b) => (reactionCounts?.[b.id] ?? 0) - (reactionCounts?.[a.id] ?? 0))
+    .slice(0, 3);
+
+  const handleHeaderTap = () => {
+    if (tolet) {
+      onOpenMessProfile(tolet);
+    } else if (post) {
+      onOpenProfile(
+        post.authorUid,
+        post.authorName,
+        post.type === 'tips' ? post.authorMessName : post.area,
+        post.authorPhotoURL ?? null
+      );
+    }
+  };
+
+  const handleLikeHoverStart = () => {
+    if (pickerTimerRef.current) window.clearTimeout(pickerTimerRef.current);
+    pickerTimerRef.current = window.setTimeout(() => setPickerOpen(true), 280);
+  };
+
+  const handleLikeHoverEnd = () => {
+    if (pickerTimerRef.current) window.clearTimeout(pickerTimerRef.current);
+    pickerTimerRef.current = window.setTimeout(() => setPickerOpen(false), 180);
+  };
+
+  const handleTouchStartLike = () => {
+    if (longPressRef.current) window.clearTimeout(longPressRef.current);
+    longPressRef.current = window.setTimeout(() => setPickerOpen(true), 420);
+  };
+
+  const handleTouchEndLike = () => {
+    if (longPressRef.current) window.clearTimeout(longPressRef.current);
+  };
+
+  const renderPhotoGrid = () => {
+    if (!photos || photos.length === 0) return null;
+    if (photos.length === 1) {
+      return (
+        <button
+          type="button"
+          onClick={() => setLightboxUrl(photos[0])}
+          className="block w-full overflow-hidden rounded-xl bg-[#F2F4F2] dark:bg-[#101814] cursor-pointer"
+        >
+          <img
+            src={photos[0]}
+            alt={displayName}
+            loading="lazy"
+            className="w-full max-h-[420px] object-cover hover:scale-[1.01] transition-transform"
+          />
+        </button>
+      );
+    }
+    if (photos.length === 2) {
+      return (
+        <div className="grid grid-cols-2 gap-1 rounded-xl overflow-hidden">
+          {photos.map((url, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => setLightboxUrl(url)}
+              className="block h-56 overflow-hidden bg-[#F2F4F2] dark:bg-[#101814] cursor-pointer"
+            >
+              <img src={url} alt="" loading="lazy" className="w-full h-full object-cover" />
+            </button>
+          ))}
+        </div>
+      );
+    }
+    if (photos.length === 3) {
+      return (
+        <div className="grid grid-cols-2 gap-1 rounded-xl overflow-hidden h-64">
+          <button
+            type="button"
+            onClick={() => setLightboxUrl(photos[0])}
+            className="block h-full overflow-hidden bg-[#F2F4F2] dark:bg-[#101814] cursor-pointer"
+          >
+            <img src={photos[0]} alt="" loading="lazy" className="w-full h-full object-cover" />
+          </button>
+          <div className="grid grid-rows-2 gap-1 h-full">
+            {photos.slice(1, 3).map((url, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => setLightboxUrl(url)}
+                className="block h-full overflow-hidden bg-[#F2F4F2] dark:bg-[#101814] cursor-pointer"
+              >
+                <img src={url} alt="" loading="lazy" className="w-full h-full object-cover" />
+              </button>
+            ))}
+          </div>
+        </div>
+      );
+    }
     return (
-      <article className="rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft overflow-hidden transition-shadow hover:shadow-md">
-        {/* 1. Author Header: avatar + name + verified + performance badge + time */}
-        <header className="px-4 pt-4 pb-2.5 flex items-start justify-between gap-2.5">
-          <div className="flex items-start gap-3 min-w-0">
+      <div className="grid grid-cols-2 gap-1 rounded-xl overflow-hidden">
+        {photos.slice(0, 4).map((url, idx) => (
+          <button
+            key={idx}
+            type="button"
+            onClick={() => setLightboxUrl(url)}
+            className="relative block h-44 overflow-hidden bg-[#F2F4F2] dark:bg-[#101814] cursor-pointer"
+          >
+            <img src={url} alt="" loading="lazy" className="w-full h-full object-cover" />
+            {idx === 3 && photos.length > 4 && (
+              <div className="absolute inset-0 bg-black/55 text-white text-lg font-extrabold flex items-center justify-center tabular-nums">
+                +{photos.length - 4}
+              </div>
+            )}
+          </button>
+        ))}
+      </div>
+    );
+  };
+
+  const adminMeta = post ? parseAdminPostMeta(post) : null;
+  const isSpecialAdminCard = Boolean(
+    adminMeta?.kind &&
+      ['product_ad', 'offer', 'featured_mess', 'mess_report', 'poll', 'announcement', 'notice'].includes(
+        adminMeta.kind
+      )
+  );
+  const isAdCard = adminMeta?.kind === 'product_ad' || adminMeta?.kind === 'offer';
+
+  return (
+    <>
+      <article className="rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft overflow-visible">
+        {/* Pinned Admin Banner */}
+        {adminMeta?.pinned && (
+          <div className="px-4 py-1.5 bg-[#EAF4EE] dark:bg-[#142D22] border-b border-[#0B5D3B]/15 rounded-t-2xl flex items-center gap-1.5 text-[11px] font-extrabold text-[#0B5D3B] dark:text-[#6EE7B7]">
+            <Pin className="w-3 h-3 shrink-0" />
+            <span>{bi('পিন করা পোস্ট', 'Pinned by MessFamily')}</span>
+          </div>
+        )}
+        {/* Header */}
+        <header className="px-4 pt-3.5 pb-2.5 flex items-start justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
-              onClick={() =>
-                onOpenProfile?.({
-                  userId: post.ownerUid,
-                  userName: post.messName,
-                  subtitle: post.area || null,
-                })
-              }
-              aria-label={post.messName}
-              className="w-11 h-11 rounded-full bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white font-bold text-[15px] flex items-center justify-center shrink-0 cursor-pointer"
+              onClick={handleHeaderTap}
+              className="w-10 h-10 rounded-full overflow-hidden bg-[#0B5D3B] text-white font-extrabold text-sm flex items-center justify-center shrink-0 cursor-pointer hover:opacity-95 transition-opacity"
+              aria-label={displayName}
             >
-              {initial}
+              {avatarUrl ? (
+                <img
+                  src={avatarUrl}
+                  alt={displayName}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                initial
+              )}
             </button>
 
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+              <div className="flex items-center gap-1.5 flex-wrap leading-tight">
                 <button
                   type="button"
-                  onClick={() => onOpenDetail(item)}
-                  className="text-[15px] font-bold text-[#14201A] dark:text-[#EDF3EF] hover:underline truncate max-w-[210px] sm:max-w-[300px] cursor-pointer"
+                  onClick={handleHeaderTap}
+                  className="text-[14.5px] font-bold text-[#14201A] dark:text-[#EDF3EF] hover:underline truncate max-w-[200px] sm:max-w-[260px] cursor-pointer text-left"
                 >
-                  {post.messName}
+                  {displayName}
                 </button>
-                {post.verified && (
-                  <span
-                    title={bi('যাচাইকৃত মেস', 'Verified mess')}
-                    className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#0B5D3B] dark:text-[#6EE7B7] whitespace-nowrap shrink-0"
-                  >
-                    <BadgeCheck className="w-4 h-4 shrink-0" />
-                    <span className="sr-only sm:not-sr-only">{bi('যাচাইকৃত', 'Verified')}</span>
+                {isVerified && (
+                  <BadgeCheck className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0" />
+                )}
+                {tolet && (
+                  <span className="text-[11px] font-semibold text-[#C2410C] dark:text-[#FDBA74]">
+                    · {bi('সিট খালি', 'Seat vacant')}
                   </span>
                 )}
-                {post.ownerUid && onOpenProfile && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onOpenProfile({
-                        userId: post.ownerUid,
-                        userName: post.messName,
-                        subtitle: post.area || null,
-                      })
-                    }
-                    className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#C2410C] dark:text-[#FDBA74] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                    <span>{bi('রিপোর্ট কার্ড', 'Performance')}</span>
-                  </button>
+                {post?.type === 'looking' && (
+                  <span className="text-[11px] font-semibold text-[#0B5D3B] dark:text-[#6EE7B7]">
+                    · {bi('সিট চাই', 'Looking')}
+                  </span>
                 )}
+                {post?.type === 'mess_report' && (
+                  <span className="text-[11px] font-semibold text-[#0369A1] dark:text-[#7DD3FC]">
+                    · {bi('মেস রিপোর্ট', 'Report')}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={handleHeaderTap}
+                  className="text-[11px] font-medium text-[#5B6B62] dark:text-[#9CB0A5] hover:text-[#0B5D3B] dark:hover:text-[#6EE7B7] hover:underline cursor-pointer"
+                >
+                  {tolet ? bi('মেস প্রোফাইল', 'Mess info') : bi('পারফরম্যান্স', 'Performance')}
+                </button>
               </div>
 
-              <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[#5B6B62] dark:text-[#A7B8AE]">
-                <span className="tabular-nums">{relTime}</span>
+              <div className="flex items-center gap-1.5 text-xs text-[#5B6B62] dark:text-[#9CB0A5] mt-0.5 tabular-nums">
+                {timeLabel && <span>{timeLabel}</span>}
                 <span aria-hidden="true">·</span>
-                <span className="font-semibold text-[#14201A] dark:text-[#EDF3EF]">
-                  {post.area}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span className="text-[#0B5D3B] dark:text-[#6EE7B7] font-semibold">
-                  {formatToLetTypeLabel(post.type, lang)}
-                </span>
+                {audience === 'mess_only' ? (
+                  <Users className="w-3 h-3 shrink-0" />
+                ) : (
+                  <Globe className="w-3 h-3 shrink-0" />
+                )}
+                {tolet?.area && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="truncate max-w-[140px]">{tolet.area}</span>
+                  </>
+                )}
+                {!tolet && post?.area && post.area !== 'বাংলাদেশ' && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="truncate max-w-[140px]">{post.area}</span>
+                  </>
+                )}
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
-            <span
-              className={`hidden sm:inline-flex rounded-lg border px-2 py-0.5 text-[11px] font-bold whitespace-nowrap ${statusClass}`}
+          {/* ··· Overflow Menu */}
+          <div className="relative shrink-0" ref={menuRef}>
+            <button
+              type="button"
+              onClick={() => setMenuOpen((prev) => !prev)}
+              aria-label={bi('আরও অপশন', 'More options')}
+              className="-mr-1.5 w-9 h-9 rounded-full hover:bg-[#F2F4F2] dark:hover:bg-[#223029] text-[#5B6B62] dark:text-[#A7B8AE] flex items-center justify-center cursor-pointer transition-colors"
             >
-              {statusLabel}
-            </span>
-            {!isOwner && (
-              <button
-                type="button"
-                onClick={() => onReport(item)}
-                aria-label={bi('রিপোর্ট করুন', 'Report post')}
-                className="-mr-2 -my-1 min-w-[44px] min-h-[44px] rounded-full text-[#5B6B62] dark:text-[#A7B8AE] hover:bg-[#FEF2F2] dark:hover:bg-red-950/30 hover:text-[#DC2626] flex items-center justify-center cursor-pointer transition-colors"
-              >
-                <Flag className="w-4 h-4" />
-              </button>
+              <MoreHorizontal className="w-5 h-5" />
+            </button>
+
+            {menuOpen && (
+              <div className="absolute right-0 top-10 z-30 w-52 rounded-xl bg-white dark:bg-[#1E2A23] border border-[#E3E9E4] dark:border-[#2E3F35] shadow-xl py-1.5 text-[13px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    if (!currentUid) {
+                      onRequireSignIn?.();
+                      return;
+                    }
+                    onToggleSave(item);
+                  }}
+                  className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-left text-[#14201A] dark:text-[#EDF3EF] hover:bg-[#F2F4F2] dark:hover:bg-[#27362E] cursor-pointer"
+                >
+                  {isSaved ? (
+                    <BookmarkCheck className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+                  ) : (
+                    <Bookmark className="w-4 h-4 text-[#5B6B62] dark:text-[#A7B8AE]" />
+                  )}
+                  <span className="font-semibold">
+                    {isSaved ? bi('সেভ সরান', 'Unsave post') : bi('পোস্ট সেভ করুন', 'Save post')}
+                  </span>
+                </button>
+
+                {tolet && onToggleFollowMess && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      if (!currentUid) {
+                        onRequireSignIn?.();
+                        return;
+                      }
+                      onToggleFollowMess(tolet.messId);
+                    }}
+                    className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-left text-[#14201A] dark:text-[#EDF3EF] hover:bg-[#F2F4F2] dark:hover:bg-[#27362E] cursor-pointer"
+                  >
+                    {isFollowedMess ? (
+                      <Check className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+                    ) : (
+                      <Plus className="w-4 h-4 text-[#5B6B62] dark:text-[#A7B8AE]" />
+                    )}
+                    <span className="font-semibold">
+                      {isFollowedMess
+                        ? bi('আনফলো মেস', 'Unfollow mess')
+                        : bi('মেস ফলো করুন', 'Follow mess')}
+                    </span>
+                  </button>
+                )}
+
+                {isOwner && tolet && (
+                  <>
+                    <div className="my-1 border-t border-[#E3E9E4] dark:border-[#2E3F35]" />
+                    {onEditToLetPost && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onEditToLetPost(tolet);
+                        }}
+                        className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-left text-[#14201A] dark:text-[#EDF3EF] hover:bg-[#F2F4F2] dark:hover:bg-[#27362E] cursor-pointer"
+                      >
+                        <Pencil className="w-4 h-4 text-[#5B6B62]" />
+                        <span className="font-semibold">{bi('এডিট করুন', 'Edit post')}</span>
+                      </button>
+                    )}
+                    {onToggleToLetStatus && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onToggleToLetStatus(tolet);
+                        }}
+                        className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-left text-[#14201A] dark:text-[#EDF3EF] hover:bg-[#F2F4F2] dark:hover:bg-[#27362E] cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-4 h-4 text-[#0B5D3B]" />
+                        <span className="font-semibold">
+                          {tolet.status === 'published'
+                            ? bi('পজ / বন্ধ করুন', 'Pause / close')
+                            : bi('আবার চালু করুন', 'Publish again')}
+                        </span>
+                      </button>
+                    )}
+                    {onDeleteToLetPost && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onDeleteToLetPost(tolet);
+                        }}
+                        className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-left text-[#DC2626] dark:text-[#FCA5A5] hover:bg-[#FEF2F2] dark:hover:bg-[#311618] cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                        <span className="font-semibold">{bi('মুছে ফেলুন', 'Delete post')}</span>
+                      </button>
+                    )}
+                  </>
+                )}
+
+                {isOwner && post && (
+                  <>
+                    <div className="my-1 border-t border-[#E3E9E4] dark:border-[#2E3F35]" />
+                    {onEditFeedPost && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onEditFeedPost(post);
+                        }}
+                        className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-left text-[#14201A] dark:text-[#EDF3EF] hover:bg-[#F2F4F2] dark:hover:bg-[#27362E] cursor-pointer"
+                      >
+                        <Pencil className="w-4 h-4 text-[#5B6B62]" />
+                        <span className="font-semibold">{bi('এডিট করুন', 'Edit post')}</span>
+                      </button>
+                    )}
+                    {onToggleFeedPostStatus && post.type === 'looking' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onToggleFeedPostStatus(post);
+                        }}
+                        className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-left text-[#14201A] dark:text-[#EDF3EF] hover:bg-[#F2F4F2] dark:hover:bg-[#27362E] cursor-pointer"
+                      >
+                        {post.status === 'active' ? (
+                          <XCircle className="w-4 h-4 text-[#5B6B62]" />
+                        ) : (
+                          <CheckCircle2 className="w-4 h-4 text-[#0B5D3B]" />
+                        )}
+                        <span className="font-semibold">
+                          {post.status === 'active'
+                            ? bi('সিট পেয়েছি / বন্ধ করুন', 'Mark fulfilled')
+                            : bi('আবার চালু করুন', 'Reopen')}
+                        </span>
+                      </button>
+                    )}
+                    {onDeleteFeedPost && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onDeleteFeedPost(post);
+                        }}
+                        className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-left text-[#DC2626] dark:text-[#FCA5A5] hover:bg-[#FEF2F2] dark:hover:bg-[#311618] cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                        <span className="font-semibold">{bi('মুছে ফেলুন', 'Delete post')}</span>
+                      </button>
+                    )}
+                  </>
+                )}
+
+                {!isOwner && (
+                  <>
+                    <div className="my-1 border-t border-[#E3E9E4] dark:border-[#2E3F35]" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        if (!currentUid) {
+                          onRequireSignIn?.();
+                          return;
+                        }
+                        onReportItem(item);
+                      }}
+                      className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-left text-[#DC2626] dark:text-[#FCA5A5] hover:bg-[#FEF2F2] dark:hover:bg-[#311618] cursor-pointer"
+                    >
+                      <Flag className="w-4 h-4" />
+                      <span className="font-semibold">{bi('রিপোর্ট করুন', 'Report post')}</span>
+                    </button>
+                    {onBlockUser && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          if (!currentUid) {
+                            onRequireSignIn?.();
+                            return;
+                          }
+                          onBlockUser(ownerUid, displayName);
+                        }}
+                        className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-left text-[#5B6B62] dark:text-[#A7B8AE] hover:bg-[#F2F4F2] dark:hover:bg-[#27362E] cursor-pointer"
+                      >
+                        <Ban className="w-4 h-4" />
+                        <span className="font-semibold">{bi('ব্লক করুন', 'Block user')}</span>
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
             )}
           </div>
         </header>
 
-        {/* 2. Description + Rent/Area Chips */}
+        {/* Body */}
         <div className="px-4 pb-3 space-y-2.5">
-          {post.description && (
-            <p
-              onClick={() => onOpenDetail(item)}
-              className={`text-[15px] text-[#14201A] dark:text-[#EDF3EF] leading-[1.6] whitespace-pre-line cursor-pointer ${
-                compact ? 'line-clamp-2' : 'line-clamp-4'
-              }`}
-            >
-              {post.description}
-            </p>
+          {/* Concise title for looking / tips / announcement (product_ad/offer/mess_report render inside card) */}
+          {post && post.type !== 'general' && post.type !== 'mess_report' && !isAdCard && post.title && (
+            <h3 className="text-[15px] font-bold text-[#14201A] dark:text-[#EDF3EF] leading-snug">
+              {post.title}
+            </h3>
           )}
 
-          {/* Scannable rent / area / seat chips */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-baseline gap-0.5 rounded-xl bg-[#EAF4EE] dark:bg-[#0B3D2A] text-[#0B5D3B] dark:text-[#6EE7B7] px-3 py-1.5 text-sm font-bold tabular-nums whitespace-nowrap">
-              {formatTaka(post.monthlyRent)}
-              <span className="text-[11px] font-medium opacity-80">/{bi('মাস', 'mo')}</span>
-            </span>
-            <span className="inline-flex items-center gap-1 rounded-xl bg-[#FFF7ED] dark:bg-orange-500/15 text-[#C2410C] dark:text-[#FDBA74] px-2.5 py-1.5 text-xs font-bold tabular-nums whitespace-nowrap">
-              <BedDouble className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                {bi(
-                  `${post.seatsRemaining}/${post.seatsTotal} সিট খালি`,
-                  `${post.seatsRemaining}/${post.seatsTotal} open`
-                )}
-              </span>
-            </span>
-            <span className="inline-flex items-center gap-1 rounded-xl bg-[#F7F8F5] dark:bg-[#1E2A23] px-2.5 py-1.5 text-xs font-semibold text-[#14201A] dark:text-[#EDF3EF] whitespace-nowrap">
-              <MapPin className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-              <span>{post.area}</span>
-            </span>
-          </div>
-
-          {/* Unboxed quiet details metadata */}
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#5B6B62] dark:text-[#A7B8AE]">
-            <span className="inline-flex items-center gap-1 tabular-nums">
-              <Calendar className="w-3.5 h-3.5 text-[#0B5D3B] dark:text-[#6EE7B7]" />
-              {formatDisplayDate(post.availableFrom, lang)}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>{formatPreferredLabel(post.preferredMemberType, lang)}</span>
-            {post.advance > 0 && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="tabular-nums">
-                  {bi('অগ্রিম', 'Adv')} {formatTaka(post.advance)}
-                </span>
-              </>
-            )}
-          </div>
-
-          {!compact && post.facilities.length > 0 && (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#5B6B62] dark:text-[#A7B8AE]">
-              {post.facilities.slice(0, 6).map((fac) => (
-                <span key={fac} className="inline-flex items-center gap-1 whitespace-nowrap">
-                  <span className="text-[#0B5D3B] dark:text-[#6EE7B7]">
-                    <FacilityIcon facility={fac} />
-                  </span>
-                  <span>{getFeedFacilityShortLabel(fac, lang)}</span>
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* 3. Rounded Photo Grid OR Compact Typographic Seat Strip */}
-        {post.photos.length > 0 ? (
-          <PhotoGrid
-            photos={post.photos}
-            alt={`${post.messName} - ${post.area}`}
-            onOpen={() => onOpenDetail(item)}
-          />
-        ) : (
-          !compact && (
-            <div className="px-4 pb-3">
-              <button
-                type="button"
-                onClick={() => onOpenDetail(item)}
-                className="w-full py-5 px-4 rounded-2xl bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white flex flex-col items-center justify-center gap-1 cursor-pointer hover:opacity-95 transition-opacity"
-              >
-                <BedDouble className="w-6 h-6 text-[#FDBA74]" />
-                <span className="text-sm font-bold">
-                  {formatToLetTypeLabel(post.type, lang)} · {post.area}
-                </span>
-                <span className="text-xs text-white/80 tabular-nums">
-                  {formatTaka(post.monthlyRent)}/{bi('মাস', 'mo')} · {bi('বিস্তারিত দেখুন', 'Tap for details')}
-                </span>
-              </button>
-            </div>
-          )
-        )}
-
-        {/* 4. Owner Controls */}
-        {isOwner && (
-          <div className="mx-4 mb-3 rounded-2xl bg-[#F7F8F5] dark:bg-[#1E2A23] border border-[#E3E9E4] dark:border-[#2A3830] p-3 space-y-2.5">
-            <div className="flex items-center justify-between gap-2 text-xs text-[#5B6B62] dark:text-[#A7B8AE]">
-              <span className="font-semibold">{bi('আপনার মেসের পোস্ট', 'Your mess listing')}</span>
-              {daysLeft !== null && (
-                <span className="inline-flex items-center gap-1 tabular-nums">
-                  <Clock className="w-3.5 h-3.5" />
-                  {isExpired
-                    ? bi('মেয়াদ শেষ', 'Expired')
-                    : bi(`আর ${daysLeft} দিন`, `${daysLeft}d left`)}
-                </span>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {onChangeToLetStatus && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => onChangeToLetStatus(post, 'published')}
-                    className={`min-h-[38px] px-3 rounded-xl text-xs font-bold border whitespace-nowrap cursor-pointer ${
-                      post.status === 'published'
-                        ? 'bg-[#0B5D3B] text-white border-[#0B5D3B]'
-                        : 'bg-white dark:bg-[#17211C] text-[#14201A] dark:text-[#EDF3EF] border-[#E3E9E4] dark:border-[#2A3830]'
-                    }`}
-                  >
-                    {bi('খালি', 'Available')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onChangeToLetStatus(post, 'paused')}
-                    className={`min-h-[38px] px-3 rounded-xl text-xs font-bold border whitespace-nowrap cursor-pointer ${
-                      post.status === 'paused'
-                        ? 'bg-[#F97316] text-white border-[#F97316]'
-                        : 'bg-white dark:bg-[#17211C] text-[#14201A] dark:text-[#EDF3EF] border-[#E3E9E4] dark:border-[#2A3830]'
-                    }`}
-                  >
-                    {bi('বুক হয়েছে', 'Booked')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onChangeToLetStatus(post, 'closed')}
-                    className={`min-h-[38px] px-3 rounded-xl text-xs font-bold border whitespace-nowrap cursor-pointer ${
-                      post.status === 'closed'
-                        ? 'bg-[#14201A] text-white border-[#14201A]'
-                        : 'bg-white dark:bg-[#17211C] text-[#14201A] dark:text-[#EDF3EF] border-[#E3E9E4] dark:border-[#2A3830]'
-                    }`}
-                  >
-                    {bi('ভরে গেছে', 'Filled')}
-                  </button>
-                </>
-              )}
-              {onRenewToLet &&
-                (isExpired || (daysLeft !== null && daysLeft <= 5) || post.status === 'paused') && (
-                  <button
-                    type="button"
-                    onClick={() => onRenewToLet(post)}
-                    className="min-h-[38px] px-3 rounded-xl bg-[#EAF4EE] dark:bg-[#0B3D2A] text-[#0B5D3B] dark:text-[#6EE7B7] text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>{bi('নবায়ন', 'Renew')}</span>
-                  </button>
-                )}
-              {onEditToLet && (
+          {/* Post copy (product_ad/offer render copy inside clickable card so entire card links directly) */}
+          {!isAdCard && bodyText && (
+            <div className="text-[14.5px] leading-relaxed text-[#14201A] dark:text-[#E7EFEA] whitespace-pre-wrap break-words">
+              <p className={shouldClamp ? 'line-clamp-4' : ''}>{bodyText}</p>
+              {bodyText.length > 210 && (
                 <button
                   type="button"
-                  onClick={() => onEditToLet(post)}
-                  className="min-h-[38px] px-3 rounded-xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] text-xs font-bold text-[#14201A] dark:text-[#EDF3EF] inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                  onClick={() => setExpanded((prev) => !prev)}
+                  className="text-xs font-bold text-[#5B6B62] dark:text-[#9CB0A5] hover:underline mt-0.5 cursor-pointer"
                 >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  <span>{bi('এডিট', 'Edit')}</span>
-                </button>
-              )}
-              {onDeleteToLet && !confirmDelete && (
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(true)}
-                  aria-label={bi('মুছুন', 'Delete')}
-                  className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] text-xs font-bold text-[#DC2626] dark:text-[#F87171] inline-flex items-center justify-center cursor-pointer"
-                >
-                  <Trash2 className="w-4 h-4" />
+                  {expanded
+                    ? bi('সংক্ষিপ্ত দেখুন', 'See less')
+                    : bi('আরও দেখুন', 'See more')}
                 </button>
               )}
             </div>
-            {confirmDelete && onDeleteToLet && (
-              <div className="flex items-center justify-between gap-2 pt-1 text-xs">
-                <span className="font-semibold text-[#DC2626] dark:text-[#F87171]">
-                  {bi('পোস্টটি মুছে ফেলবেন?', 'Delete this post?')}
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setConfirmDelete(false);
-                      onDeleteToLet(post);
-                    }}
-                    className="min-h-[36px] px-3 rounded-lg bg-[#DC2626] text-white font-bold whitespace-nowrap cursor-pointer"
-                  >
-                    {bi('হ্যাঁ, মুছুন', 'Delete')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDelete(false)}
-                    className="min-h-[36px] px-3 rounded-lg border border-[#E3E9E4] dark:border-[#2A3830] bg-white dark:bg-[#17211C] text-[#14201A] dark:text-[#EDF3EF] font-semibold whitespace-nowrap cursor-pointer"
-                  >
-                    {bi('না', 'Cancel')}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
+          )}
 
-        {/* 5. One-line Counts Summary */}
-        {(interestCount > 0 || commentCount > 0) && (
-          <div className="px-4 pb-2 flex items-center justify-between text-xs text-[#5B6B62] dark:text-[#A7B8AE] tabular-nums">
-            <span className="inline-flex items-center gap-1.5">
-              {interestCount > 0 && (
-                <>
-                  <Heart className="w-3.5 h-3.5 fill-[#F97316] text-[#F97316]" />
-                  <span>{bi(`${interestCount} জন আগ্রহী`, `${interestCount} interested`)}</span>
-                </>
-              )}
-            </span>
-            {commentCount > 0 && (
-              <button
-                type="button"
-                onClick={() => setCommentsOpen((prev) => !prev)}
-                className="hover:underline cursor-pointer"
-              >
-                {bi(`${commentCount}টি মন্তব্য`, `${commentCount} comments`)}
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* 6. Action Bar (Like / Comment / Share / Save + Primary Enquiry) */}
-        <CardActionRow
-          interested={interested}
-          interestCount={interestCount}
-          commentsOpen={commentsOpen}
-          commentCount={commentCount}
-          saved={saved}
-          onToggleInterest={() => onToggleInterest(item)}
-          onToggleComments={() => setCommentsOpen((prev) => !prev)}
-          onShare={() => onShare(item)}
-          onToggleSave={() => onToggleSave(item)}
-          primaryCta={
-            !isOwner && onEnquire && post.status === 'published'
-              ? {
-                  label: alreadyEnquired
-                    ? bi('এনকোয়ারি পাঠানো হয়েছে', 'Enquiry sent')
-                    : bi('এনকোয়ারি পাঠান', 'Send enquiry'),
-                  active: alreadyEnquired,
-                  onClick: () => onEnquire(post),
-                }
-              : null
-          }
-        />
-
-        {/* 7. Inline Comment Thread */}
-        {commentsOpen && (
-          <div className="px-4 py-3.5 border-t border-[#E3E9E4] dark:border-[#2A3830] bg-[#FAFBF9] dark:bg-[#131C18]">
-            <FeedCommentsSection
-              targetType="tolet"
-              targetId={post.id}
-              postOwnerUid={post.ownerUid}
-              currentUser={commentUser}
-              onCountChange={(cnt) => onCommentCountChange?.(item.key, cnt)}
-              onReportComment={(comment) => onReportComment?.(item, comment)}
+          {/* Structured Super Admin Cards (product_ad, offer, mess_report, featured_mess, poll, announcement, notice) */}
+          {post && isSpecialAdminCard && (
+            <AdminFeedCardBody
+              post={post}
+              currentUid={currentUid}
+              onOpenMessById={onOpenMessById}
             />
-          </div>
-        )}
-      </article>
-    );
-  }
+          )}
 
-  // FeedPost: 'looking' or 'tips'
-  const post = item.post;
-  const isLooking = post.type === 'looking';
-  const isOwner = Boolean(currentUid && post.authorUid === currentUid);
-  const initial = (post.authorName || 'U').trim().slice(0, 1).toUpperCase();
-
-  return (
-    <article className="rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft overflow-hidden transition-shadow hover:shadow-md">
-      {/* 1. Author Header */}
-      <header className="px-4 pt-4 pb-2.5 flex items-start justify-between gap-2.5">
-        <div className="flex items-start gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={() =>
-              post.authorUid &&
-              onOpenProfile?.({
-                userId: post.authorUid,
-                userName: post.authorName,
-                subtitle: post.area || null,
-              })
-            }
-            aria-label={post.authorName}
-            className={`w-11 h-11 rounded-full font-bold text-[15px] flex items-center justify-center shrink-0 cursor-pointer ${
-              isLooking
-                ? 'bg-[#FFF7ED] dark:bg-orange-500/15 text-[#C2410C] dark:text-[#FDBA74]'
-                : 'bg-[#EAF4EE] dark:bg-[#0B3D2A] text-[#0B5D3B] dark:text-[#6EE7B7]'
-            }`}
-          >
-            {initial}
-          </button>
-
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-              {onOpenProfile && post.authorUid ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenProfile({
-                      userId: post.authorUid,
-                      userName: post.authorName,
-                      subtitle: post.area || null,
-                    })
-                  }
-                  className="text-[15px] font-bold text-[#14201A] dark:text-[#EDF3EF] hover:underline truncate max-w-[200px] sm:max-w-[280px] cursor-pointer"
-                >
-                  {post.authorName}
-                </button>
-              ) : (
-                <span className="text-[15px] font-bold text-[#14201A] dark:text-[#EDF3EF]">
-                  {post.authorName}
-                </span>
-              )}
-              {post.authorRole === 'manager' && (
-                <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#0B5D3B] dark:text-[#6EE7B7] whitespace-nowrap">
-                  <BadgeCheck className="w-3.5 h-3.5" />
-                  <span>{bi('ম্যানেজার', 'Manager')}</span>
-                </span>
-              )}
-            </div>
-
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[#5B6B62] dark:text-[#A7B8AE]">
-              <span className="tabular-nums">{relTime}</span>
-              <span aria-hidden="true">·</span>
-              <span
-                className={`inline-flex items-center gap-1 font-semibold ${
-                  isLooking
-                    ? 'text-[#C2410C] dark:text-[#FDBA74]'
-                    : 'text-[#0B5D3B] dark:text-[#6EE7B7]'
-                }`}
-              >
-                {isLooking ? <UserSearch className="w-3 h-3" /> : <Megaphone className="w-3 h-3" />}
-                {isLooking ? bi('সিট খুঁজছি', 'Looking') : bi('টিপস', 'Tips')}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="font-semibold text-[#14201A] dark:text-[#EDF3EF]">{post.area}</span>
-              {!isLooking && post.authorMessName && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-1 text-[#0B5D3B] dark:text-[#6EE7B7]">
-                    <Building2 className="w-3 h-3" />
-                    {post.authorMessName}
+          {/* Compact single-line meta summary for seat-vacant or seat-needed */}
+          {tolet && (
+            <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5 text-xs text-[#405248] dark:text-[#B9C8BF] tabular-nums">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-extrabold text-[15px] text-[#0B5D3B] dark:text-[#6EE7B7]">
+                  ৳{Math.round(tolet.monthlyRent).toLocaleString(lang === 'en' ? 'en-US' : 'bn-BD')}
+                  <span className="text-[11px] font-normal text-[#5B6B62] dark:text-[#9CB0A5]">
+                    {bi('/মাস', '/mo')}
                   </span>
-                </>
-              )}
-              {post.status === 'closed' && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-bold text-[#DC2626] dark:text-[#F87171]">
-                    {bi('বন্ধ', 'Closed')}
-                  </span>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {!isOwner && (
-          <button
-            type="button"
-            onClick={() => onReport(item)}
-            aria-label={bi('রিপোর্ট করুন', 'Report post')}
-            className="-mr-2 -my-1 min-w-[44px] min-h-[44px] rounded-full text-[#5B6B62] dark:text-[#A7B8AE] hover:bg-[#FEF2F2] dark:hover:bg-red-950/30 hover:text-[#DC2626] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-          >
-            <Flag className="w-4 h-4" />
-          </button>
-        )}
-      </header>
-
-      {/* 2. Body */}
-      <div className="px-4 pb-3 space-y-2.5">
-        <button
-          type="button"
-          onClick={() => onOpenDetail(item)}
-          className="w-full text-left cursor-pointer space-y-1.5"
-        >
-          <h3 className="text-base font-bold text-[#14201A] dark:text-[#EDF3EF] leading-snug">
-            {post.title}
-          </h3>
-          <p className="text-[15px] text-[#33443B] dark:text-[#CFDAD3] leading-[1.6] whitespace-pre-line">
-            {post.body}
-          </p>
-        </button>
-
-        {isLooking && (
-          <div className="flex flex-wrap items-center gap-2 pt-0.5">
-            {(post.budgetMin !== null || post.budgetMax !== null) && (
-              <span className="rounded-xl bg-[#EAF4EE] dark:bg-[#0B3D2A] px-3 py-1.5 text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7] tabular-nums whitespace-nowrap">
-                {bi('বাজেট:', 'Budget:')}{' '}
-                {post.budgetMin !== null && post.budgetMax !== null
-                  ? `${formatTaka(post.budgetMin)} – ${formatTaka(post.budgetMax)}`
-                  : post.budgetMax !== null
-                    ? `${bi('সর্বোচ্চ', 'Up to')} ${formatTaka(post.budgetMax)}`
-                    : `${formatTaka(post.budgetMin ?? 0)}+`}
-              </span>
-            )}
-            <span className="inline-flex items-center gap-1 rounded-xl bg-[#F7F8F5] dark:bg-[#1E2A23] px-2.5 py-1.5 text-xs font-semibold text-[#14201A] dark:text-[#EDF3EF] whitespace-nowrap">
-              <MapPin className="w-3.5 h-3.5 text-[#F97316]" />
-              {post.area}
-            </span>
-            {post.moveInDate && (
-              <span className="inline-flex items-center gap-1 rounded-xl bg-[#F7F8F5] dark:bg-[#1E2A23] px-2.5 py-1.5 text-xs font-semibold text-[#5B6B62] dark:text-[#A7B8AE] tabular-nums whitespace-nowrap">
-                <Calendar className="w-3.5 h-3.5 text-[#0B5D3B] dark:text-[#6EE7B7]" />
-                <span>{formatDisplayDate(post.moveInDate, lang)}</span>
-              </span>
-            )}
-            <span className="text-xs text-[#5B6B62] dark:text-[#A7B8AE]">
-              {formatPreferredLabel(post.preferredMemberType, lang)}
-            </span>
-          </div>
-        )}
-      </div>
-
-      {/* Owner controls */}
-      {isOwner && (
-        <div className="mx-4 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#F7F8F5] dark:bg-[#1E2A23] border border-[#E3E9E4] dark:border-[#2A3830] px-3 py-2.5 text-xs">
-          <span className="font-semibold text-[#5B6B62] dark:text-[#A7B8AE]">
-            {bi('আপনার পোস্ট', 'Your post')}
-          </span>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {onEditFeedPost && (
-              <button
-                type="button"
-                onClick={() => onEditFeedPost(post)}
-                className="min-h-[38px] px-3 rounded-xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] font-bold text-[#14201A] dark:text-[#EDF3EF] inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
-              >
-                <Edit3 className="w-3.5 h-3.5" />
-                <span>{bi('এডিট', 'Edit')}</span>
-              </button>
-            )}
-            {onToggleFeedPostStatus && (
-              <button
-                type="button"
-                onClick={() => onToggleFeedPostStatus(post)}
-                className="min-h-[38px] px-3 rounded-xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] font-bold text-[#0B5D3B] dark:text-[#6EE7B7] whitespace-nowrap cursor-pointer"
-              >
-                {post.status === 'active'
-                  ? bi('বন্ধ করুন', 'Close')
-                  : bi('আবার চালু', 'Reopen')}
-              </button>
-            )}
-            {onDeleteFeedPost && !confirmDelete && (
-              <button
-                type="button"
-                onClick={() => setConfirmDelete(true)}
-                aria-label={bi('মুছুন', 'Delete')}
-                className="min-h-[38px] min-w-[38px] px-2 rounded-xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] text-[#DC2626] dark:text-[#F87171] font-bold inline-flex items-center justify-center cursor-pointer"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-          {confirmDelete && onDeleteFeedPost && (
-            <div className="w-full flex items-center justify-between gap-2 pt-1">
-              <span className="text-[#DC2626] dark:text-[#F87171] font-semibold">
-                {bi('নিশ্চিতভাবে মুছে ফেলবেন?', 'Confirm delete?')}
-              </span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConfirmDelete(false);
-                    onDeleteFeedPost(post);
-                  }}
-                  className="min-h-[36px] px-3 rounded-lg bg-[#DC2626] text-white font-bold whitespace-nowrap cursor-pointer"
-                >
-                  {bi('মুছুন', 'Delete')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(false)}
-                  className="min-h-[36px] px-3 rounded-lg border border-[#E3E9E4] dark:border-[#2A3830] bg-white dark:bg-[#17211C] text-[#14201A] dark:text-[#EDF3EF] font-semibold whitespace-nowrap cursor-pointer"
-                >
-                  {bi('না', 'Cancel')}
-                </button>
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1 font-semibold">
+                  <Building2 className="w-3.5 h-3.5" />
+                  {tolet.seatsRemaining}{' '}
+                  {bi('খালি', 'open')}
+                </span>
+                {tolet.availableFrom && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="inline-flex items-center gap-1">
+                      <CalendarDays className="w-3.5 h-3.5" />
+                      {tolet.availableFrom}
+                    </span>
+                  </>
+                )}
               </div>
+
+              {!isOwner && onEnquire ? (
+                <button
+                  type="button"
+                  onClick={() => onEnquire(tolet)}
+                  className="text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  <span>{bi('যোগাযোগ', 'Enquire')}</span>
+                </button>
+              ) : onOpenDetail ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenDetail(tolet)}
+                  className="text-xs font-bold text-[#5B6B62] dark:text-[#9CB0A5] hover:underline cursor-pointer"
+                >
+                  {bi('বিস্তারিত', 'Details')}
+                </button>
+              ) : null}
             </div>
           )}
-        </div>
-      )}
 
-      {/* Engagement Counts */}
-      {(interestCount > 0 || commentCount > 0) && (
-        <div className="px-4 pb-2 flex items-center justify-between text-xs text-[#5B6B62] dark:text-[#A7B8AE] tabular-nums">
-          <span className="inline-flex items-center gap-1.5">
-            {interestCount > 0 && (
-              <>
-                <Heart className="w-3.5 h-3.5 fill-[#F97316] text-[#F97316]" />
-                <span>{bi(`${interestCount} জন আগ্রহী`, `${interestCount} interested`)}</span>
-              </>
+          {post && post.type === 'looking' && (
+            <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5 text-xs text-[#405248] dark:text-[#B9C8BF] tabular-nums">
+              <div className="flex items-center gap-2 flex-wrap">
+                {(post.budgetMin != null || post.budgetMax != null) && (
+                  <span className="font-bold text-[#0B5D3B] dark:text-[#6EE7B7]">
+                    ৳{post.budgetMin ?? 0}–{post.budgetMax ?? '∞'}
+                  </span>
+                )}
+                {post.area && (
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin className="w-3.5 h-3.5" />
+                    {post.area}
+                  </span>
+                )}
+                {post.moveInDate && (
+                  <span className="inline-flex items-center gap-1">
+                    <CalendarDays className="w-3.5 h-3.5" />
+                    {post.moveInDate}
+                  </span>
+                )}
+                {post.status === 'closed' && (
+                  <span className="font-bold text-[#5B6B62]">
+                    · {bi('সিট পেয়েছেন', 'Fulfilled')}
+                  </span>
+                )}
+              </div>
+
+              {isActiveManager && !isOwner && post.status === 'active' && onOfferSeat && (
+                <button
+                  type="button"
+                  onClick={() => onOfferSeat(post)}
+                  className="text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>{bi('সিট অফার করুন', 'Offer seat')}</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Photo grid (skip for product_ad/offer where image is embedded in clickable card) */}
+          {!isAdCard && photos.length > 0 && <div className="pt-0.5">{renderPhotoGrid()}</div>}
+        </div>
+
+        {/* Single-line Counts Row */}
+        {(reactionCount > 0 || displayComments > 0 || shareCount > 0) && (
+          <div className="px-4 pb-2 flex items-center justify-between gap-2 text-xs text-[#5B6B62] dark:text-[#9CB0A5] tabular-nums">
+            <div className="flex items-center gap-1.5 min-w-0">
+              {reactionCount > 0 && (
+                <>
+                  <span className="inline-flex items-center -space-x-1">
+                    {(topEmojis.length > 0 ? topEmojis : [FEED_REACTIONS[0]]).map((rx) => (
+                      <span
+                        key={rx.id}
+                        className="w-[18px] h-[18px] rounded-full bg-[#F2F4F2] dark:bg-[#223029] ring-1 ring-white dark:ring-[#17211C] flex items-center justify-center text-[11px] leading-none"
+                      >
+                        {rx.emoji}
+                      </span>
+                    ))}
+                  </span>
+                  <span className="font-medium">{reactionCount}</span>
+                </>
+              )}
+            </div>
+
+            <div className="flex items-center gap-3 shrink-0">
+              {displayComments > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onToggleComments(item.key)}
+                  className="hover:underline cursor-pointer"
+                >
+                  {displayComments} {bn ? 'মন্তব্য' : displayComments === 1 ? 'comment' : 'comments'}
+                </button>
+              )}
+              {shareCount > 0 && (
+                <span>
+                  {shareCount} {bn ? 'শেয়ার' : shareCount === 1 ? 'share' : 'shares'}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Strictly 3-Button Facebook Action Bar: Like / Comment / Share */}
+        <div className="mx-3 py-1 border-t border-[#E3E9E4] dark:border-[#2A3830] grid grid-cols-3 gap-1">
+          <div
+            className="relative"
+            onMouseEnter={handleLikeHoverStart}
+            onMouseLeave={handleLikeHoverEnd}
+          >
+            {pickerOpen && (
+              <div
+                onMouseEnter={() => {
+                  if (pickerTimerRef.current) window.clearTimeout(pickerTimerRef.current);
+                }}
+                onMouseLeave={handleLikeHoverEnd}
+                className="absolute bottom-full left-0 mb-1.5 z-30 flex items-center gap-1 rounded-full bg-white dark:bg-[#1E2A23] border border-[#E3E9E4] dark:border-[#2E3F35] shadow-xl px-2 py-1"
+              >
+                {FEED_REACTIONS.map((rx) => (
+                  <button
+                    key={rx.id}
+                    type="button"
+                    aria-label={bn ? rx.bn : rx.en}
+                    title={bn ? rx.bn : rx.en}
+                    onClick={() => {
+                      setPickerOpen(false);
+                      if (!currentUid) {
+                        onRequireSignIn?.();
+                        return;
+                      }
+                      onReact(item, rx.id);
+                    }}
+                    className="w-9 h-9 rounded-full hover:bg-[#F2F4F2] dark:hover:bg-[#2A3A31] hover:scale-125 transition-transform text-xl flex items-center justify-center cursor-pointer"
+                  >
+                    {rx.emoji}
+                  </button>
+                ))}
+              </div>
             )}
-          </span>
-          {commentCount > 0 && (
+
             <button
               type="button"
-              onClick={() => setCommentsOpen((prev) => !prev)}
-              className="hover:underline cursor-pointer"
+              onTouchStart={handleTouchStartLike}
+              onTouchEnd={handleTouchEndLike}
+              onClick={() => {
+                if (!currentUid) {
+                  onRequireSignIn?.();
+                  return;
+                }
+                onReact(item, myReaction ?? 'like');
+              }}
+              style={activeReactionObj ? { color: activeReactionObj.color } : undefined}
+              className={`w-full min-h-[42px] rounded-xl text-[13px] font-bold inline-flex items-center justify-center gap-1.5 hover:bg-[#F2F4F2] dark:hover:bg-[#223029] transition-colors cursor-pointer ${
+                activeReactionObj
+                  ? ''
+                  : 'text-[#5B6B62] dark:text-[#A7B8AE]'
+              }`}
             >
-              {bi(`${commentCount}টি মন্তব্য`, `${commentCount} comments`)}
+              {activeReactionObj ? (
+                <span className="text-base leading-none">{activeReactionObj.emoji}</span>
+              ) : (
+                <ThumbsUp className="w-[18px] h-[18px]" />
+              )}
+              <span>
+                {activeReactionObj
+                  ? bn
+                    ? activeReactionObj.bn
+                    : activeReactionObj.en
+                  : bi('লাইক', 'Like')}
+              </span>
             </button>
-          )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onToggleComments(item.key)}
+            className={`w-full min-h-[42px] rounded-xl text-[13px] font-bold inline-flex items-center justify-center gap-1.5 hover:bg-[#F2F4F2] dark:hover:bg-[#223029] transition-colors cursor-pointer ${
+              commentsOpen
+                ? 'text-[#0B5D3B] dark:text-[#6EE7B7]'
+                : 'text-[#5B6B62] dark:text-[#A7B8AE]'
+            }`}
+          >
+            <MessageCircle className="w-[18px] h-[18px]" />
+            <span>{bi('মন্তব্য', 'Comment')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onShare(item)}
+            className="w-full min-h-[42px] rounded-xl text-[13px] font-bold text-[#5B6B62] dark:text-[#A7B8AE] inline-flex items-center justify-center gap-1.5 hover:bg-[#F2F4F2] dark:hover:bg-[#223029] transition-colors cursor-pointer"
+          >
+            <Share2 className="w-[18px] h-[18px]" />
+            <span>{bi('শেয়ার', 'Share')}</span>
+          </button>
         </div>
-      )}
 
-      {/* Action Bar */}
-      <CardActionRow
-        interested={interested}
-        interestCount={interestCount}
-        commentsOpen={commentsOpen}
-        commentCount={commentCount}
-        saved={saved}
-        onToggleInterest={() => onToggleInterest(item)}
-        onToggleComments={() => setCommentsOpen((prev) => !prev)}
-        onShare={() => onShare(item)}
-        onToggleSave={() => onToggleSave(item)}
-        primaryCta={
-          isLooking && !isOwner && onEnquireLooking && post.status === 'active'
-            ? {
-                label: bi('সিটের প্রস্তাব পাঠান', 'Offer a seat'),
-                onClick: () => onEnquireLooking(post),
-              }
-            : null
-        }
-      />
-
-      {/* Inline Comment Thread */}
-      {commentsOpen && (
-        <div className="px-4 py-3.5 border-t border-[#E3E9E4] dark:border-[#2A3830] bg-[#FAFBF9] dark:bg-[#131C18]">
+        {/* Inline Comments Thread with Pinned Composer */}
+        {commentsOpen && (
           <FeedCommentsSection
-            targetType="post"
-            targetId={post.id}
-            postOwnerUid={post.authorUid}
-            currentUser={commentUser}
-            onCountChange={(cnt) => onCommentCountChange?.(item.key, cnt)}
+            targetType={item.kind}
+            targetId={item.kind === 'tolet' ? item.tolet.id : item.post.id}
+            postOwnerUid={ownerUid}
+            currentUid={currentUid}
+            currentName={currentName}
+            currentRole={currentRole}
+            currentMessName={currentMessName}
+            isFeedBanned={isFeedBanned}
+            onRequireSignIn={onRequireSignIn}
+            onOpenProfile={onOpenProfile}
             onReportComment={(comment) => onReportComment?.(item, comment)}
+            onCountChange={setLocalCommentCount}
+          />
+        )}
+      </article>
+
+      {/* Lightweight Fullscreen Photo Lightbox */}
+      {lightboxUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setLightboxUrl(null)}
+          className="fixed inset-0 z-50 bg-black/85 p-4 flex items-center justify-center cursor-zoom-out"
+        >
+          <img
+            src={lightboxUrl}
+            alt={displayName}
+            className="max-w-full max-h-[90vh] rounded-2xl object-contain"
           />
         </div>
       )}
-    </article>
+    </>
   );
 };

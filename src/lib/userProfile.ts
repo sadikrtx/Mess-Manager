@@ -280,6 +280,27 @@ export async function updateUserLastMessId(
 }
 
 /**
+ * Updates only the display name on users/{uid}, matching Firestore rules.
+ */
+export async function updateUserDisplayName(
+  uid: string,
+  name: string
+): Promise<string> {
+  const clean = name.trim().slice(0, PROFILE_CONSTRAINTS.NAME_MAX);
+  if (clean.length < PROFILE_CONSTRAINTS.NAME_MIN) {
+    throw new Error('Name cannot be empty');
+  }
+  const path = `users/${uid}`;
+  try {
+    await updateDoc(doc(db, 'users', uid), { name: clean });
+    return clean;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+    return clean;
+  }
+}
+
+/**
  * Updates per-user settings on users/{uid} ONLY — never touches any mess document.
  */
 export async function updateUserSettingsDoc(

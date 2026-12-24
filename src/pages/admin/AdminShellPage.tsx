@@ -510,7 +510,11 @@ export const AdminShellPage: React.FC = () => {
       )}
 
       {activeTab === 'promos' && (
-        <AdminPromosTab actorEmail={gate.email} adminRole={gate.role} />
+        <AdminPromosTab
+          actorEmail={gate.email}
+          adminRole={gate.role}
+          onOpenModeration={() => handleSelectTab('to-let')}
+        />
       )}
 
       {activeTab === 'messes' && (
