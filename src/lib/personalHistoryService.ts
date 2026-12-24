@@ -281,23 +281,29 @@ export async function fetchPersonalCrossMessHistory(params: {
   const { uid, messes, periods, lang = 'bn' } = params;
   const todayYMD = getTodayDhakaYMD();
 
-  // If legacy account has messes but periods haven't finished backfilling yet, construct read-only display periods
-  const effectivePeriods: MembershipPeriodRecord[] =
-    periods.length > 0
-      ? [...periods]
-      : messes.map((m) => ({
-          id: `legacy_${m.id}_${m.myJoinDate || 'start'}`,
-          userId: uid,
-          messId: m.id,
-          messName: m.name,
-          area: m.area,
-          role: m.myRole === 'manager' ? 'manager' : m.myIsHelper ? 'co-manager' : 'member',
-          joinDate: m.myJoinDate || todayYMD,
-          leaveDate: m.myStatus === 'left' ? m.myLeaveDate || todayYMD : null,
-          status: m.myStatus,
-          createdAtMs: 0,
-          updatedAtMs: 0,
-        }));
+  // Merge any mess missing from membershipPeriods so active/newly-approved messes
+  // and current-month live meals/deposits are never dropped when older periods exist.
+  const effectivePeriods: MembershipPeriodRecord[] = [...periods];
+  for (const m of messes) {
+    const hasMatchingPeriod = effectivePeriods.some(
+      (p) => p.messId === m.id && (m.myStatus !== 'active' || p.status === 'active')
+    );
+    if (!hasMatchingPeriod) {
+      effectivePeriods.push({
+        id: `legacy_${m.id}_${m.myJoinDate || 'start'}`,
+        userId: uid,
+        messId: m.id,
+        messName: m.name,
+        area: m.area,
+        role: m.myRole === 'manager' ? 'manager' : m.myIsHelper ? 'co-manager' : 'member',
+        joinDate: m.myJoinDate || todayYMD,
+        leaveDate: m.myStatus === 'left' ? m.myLeaveDate || todayYMD : null,
+        status: m.myStatus,
+        createdAtMs: 0,
+        updatedAtMs: 0,
+      });
+    }
+  }
 
   const distinctMessIds = Array.from(new Set(effectivePeriods.map((p) => p.messId)));
   const closedMessIds = new Set<string>(
@@ -344,10 +350,18 @@ export async function fetchPersonalCrossMessHistory(params: {
         // Ignore
       }
 
+      const currentMonthStart = `${todayYMD.slice(0, 7)}-01`;
+
       // Per-period monthly aggregation (never merges separate rejoin periods!)
       for (const period of messPeriods) {
         const endDate = period.leaveDate ?? todayYMD;
-        const joinMonth = monthKeyOf(period.joinDate);
+        // For active periods, always cover at least the start of the current month
+        // so real current-month meals/deposits added earlier in the month are counted.
+        const queryStartDate =
+          period.status === 'active' && period.joinDate > currentMonthStart
+            ? currentMonthStart
+            : period.joinDate;
+        const joinMonth = monthKeyOf(queryStartDate);
         const endMonth = monthKeyOf(endDate);
 
         const bucketByMonth = new Map<
@@ -382,13 +396,13 @@ export async function fetchPersonalCrossMessHistory(params: {
           return b;
         };
 
-        // 1. Own meals inside [joinDate, endDate]
+        // 1. Own meals inside [queryStartDate, endDate]
         try {
           const mealsSnap = await getDocs(
             query(
               collection(db, 'messes', messId, 'meals'),
               where('memberId', '==', uid),
-              where('date', '>=', period.joinDate),
+              where('date', '>=', queryStartDate),
               where('date', '<=', endDate),
               limit(600)
             )
@@ -408,13 +422,13 @@ export async function fetchPersonalCrossMessHistory(params: {
           // Ignore
         }
 
-        // 2. Own deposits inside [joinDate, endDate]
+        // 2. Own deposits inside [queryStartDate, endDate]
         try {
           const depSnap = await getDocs(
             query(
               collection(db, 'messes', messId, 'deposits'),
               where('memberId', '==', uid),
-              where('date', '>=', period.joinDate),
+              where('date', '>=', queryStartDate),
               where('date', '<=', endDate),
               limit(400)
             )
@@ -429,13 +443,13 @@ export async function fetchPersonalCrossMessHistory(params: {
           // Ignore
         }
 
-        // 3. Own bazar inside [joinDate, endDate]
+        // 3. Own bazar inside [queryStartDate, endDate]
         try {
           const bazSnap = await getDocs(
             query(
               collection(db, 'messes', messId, 'bazar'),
               where('memberId', '==', uid),
-              where('date', '>=', period.joinDate),
+              where('date', '>=', queryStartDate),
               where('date', '<=', endDate),
               limit(400)
             )

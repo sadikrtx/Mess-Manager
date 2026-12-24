@@ -496,6 +496,8 @@ export async function approveJoinRequest(params: {
     }
   }
 
+  // Phase 1: atomic core approval batch (4 writes only, minimal cross-doc rule reads;
+  // never blocked by stale users/{targetUid}.activeMessId or batch access-call caps).
   const batch = writeBatch(db);
   batch.update(doc(db, 'messes', mess.id, 'joinRequests', targetUid), {
     status: 'approved',
@@ -509,10 +511,6 @@ export async function approveJoinRequest(params: {
   batch.update(doc(db, 'messes', mess.id), {
     memberCount: increment(1),
   });
-  if (mess.inviteCode && inviteMatches) {
-    // Updated best-effort after atomic approval commit below so stale invite docs
-    // and batch cross-doc rule budgets never deny valid member approvals.
-  }
   batch.set(doc(db, 'users', targetUid, 'memberships', mess.id), {
     messId: mess.id,
     role: 'member',
@@ -521,24 +519,11 @@ export async function approveJoinRequest(params: {
     joinDate: todayYMD,
     leaveDate: null,
   });
-  queueNewPeriodInBatch(batch, {
-    userId: targetUid,
-    messId: mess.id,
-    messName: mess.name,
-    area: mess.area,
-    role: 'member',
-    joinDate: todayYMD,
-    status: 'active',
-  });
-  batch.update(doc(db, 'users', targetUid), {
-    activeMessId: mess.id,
-    lastMessId: mess.id,
-  });
 
   try {
     await batch.commit();
   } catch (error) {
-    console.error('approveJoinRequest batch failed:', {
+    console.error('approveJoinRequest core batch failed:', {
       messId: mess.id,
       targetUid,
       actorUid,
@@ -553,6 +538,33 @@ export async function approveJoinRequest(params: {
       `messes/${mess.id}/joinRequests/${targetUid}`
     );
   }
+
+  // Phase 2: best-effort post-commit sync so stale user/period/invite docs never roll back
+  // an already-approved member (messLoader discovers active mess from users/{uid}/memberships first).
+  void (async () => {
+    try {
+      const periodBatch = writeBatch(db);
+      queueNewPeriodInBatch(periodBatch, {
+        userId: targetUid,
+        messId: mess.id,
+        messName: mess.name,
+        area: mess.area,
+        role: 'member',
+        joinDate: todayYMD,
+        status: 'active',
+      });
+      await periodBatch.commit();
+    } catch (err) {
+      console.warn('approveJoinRequest post-commit period sync skipped:', err);
+    }
+  })();
+
+  void updateDoc(doc(db, 'users', targetUid), {
+    activeMessId: mess.id,
+    lastMessId: mess.id,
+  }).catch((err) => {
+    console.warn('approveJoinRequest post-commit user pointer sync skipped:', err);
+  });
 
   // Best-effort: keep public invite card memberCount in sync after commit
   if (mess.inviteCode && inviteMatches) {

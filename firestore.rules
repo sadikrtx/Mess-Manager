@@ -753,9 +753,12 @@ service cloud.firestore {
         ))
         || (onlyChg(['activeMessId', 'lastMessId']) && (
           (iN('activeMessId') && owAct && (am == null || memberLeftAfter(am, userId)))
-          || (am == null && aim != null && memberExistsAfter(aim, userId)
-            && memberAfter(aim, userId).get('status', 'active') == 'active'
-            && (owAct || (inc().lastMessId == aim && mgrOrHelper(aim) && messActive(aim) && joinReqApprovedAfter(aim, userId))))
+          || (aim != null && (
+            (am == null && owAct && memberExistsAfter(aim, userId) && memberAfter(aim, userId).get('status', 'active') == 'active')
+            || (inc().lastMessId == aim && mgrOrHelper(aim) && messActive(aim)
+              && memberExistsAfter(aim, userId) && memberAfter(aim, userId).get('status', 'active') == 'active'
+              && get(messSubP(aim, 'joinRequests', userId)).data.status == 'approved')
+          ))
         ))
         || (iN('activeMessId') && am != null && memberLeftAfter(am, userId) && mgrActive(am) && onlyChg(['activeMessId']))
         || (userId != uid() && exc().email.lower() != superAdminEmail()
@@ -973,7 +976,7 @@ service cloud.firestore {
             ? ((!messExists(mid) || messActive(mid))
               && nowTs('joinedAt')
               && memberExistsAfter(mid, userId)
-              && (!inA() || (memberAfter(mid, userId).get('status', 'active') == 'active' && nal(userId, mid)))
+              && (!inA() || (memberAfter(mid, userId).get('status', 'active') == 'active' && (uid() != userId || nal(userId, mid))))
               && ((uid() == userId && isUserActive(userId)) || (mgrOrHelper(mid) && joinReqApprovedAfter(mid, userId))))
             : ((onlyChg(['role']) && (platformMgrOrSuper() || handoverSwapUser(mid, userId)))
               || (ocS(['leaveDate'])
@@ -997,7 +1000,7 @@ service cloud.firestore {
         && tcu()
         && (iE('status', 'active') ? iN('leaveDate') : iNN('leaveDate')))
           && (isNew()
-            ? (validId(pid) && tsCU() && (!inA() || (lockedToMid(userId, inM()) && memberAfter(inM(), userId).get('status', 'active') == 'active')) && ((uid() == userId && isUserActive(userId)) || (mgrOrHelper(inM()) && (joinReqApprovedAfter(inM(), userId) || (roleMgr(inM()) && messActive(inM()))))))
+            ? (validId(pid) && tsCU() && (!inA() || ((uid() != userId || lockedToMid(userId, inM())) && memberAfter(inM(), userId).get('status', 'active') == 'active')) && ((uid() == userId && isUserActive(userId)) || (mgrOrHelper(inM()) && messActive(inM()) && (roleMgr(inM()) || get(messSubP(inM(), 'joinRequests', userId)).data.status == 'approved'))))
             : (exA() && nUp() && ((uid() == userId && isUserActive(userId)) || mgrActive(exM())) && ((inL() && ocUS(['leaveDate'])) || onlyChgU(['role']))));
       }
       match /loginLogs/{logId} {
@@ -1170,7 +1173,7 @@ service cloud.firestore {
           && (
             ((isNew() || (e.get('status', 'active') == 'left' && e.get('role', 'member') != 'manager'))
               && messActive(mid) && mgrOrHelper(mid) && d.uid == memId && d.role == 'member' && iF('isOffline')
-              && inA() && nal(memId, mid) && joinReqApprovedAfter(mid, memId)
+              && inA() && joinReqApprovedAfter(mid, memId)
               && nowTs('joinedAt') && tsCU())
             || (isNew()
               ? (!(d.role == 'manager' && 'status' in d && inL())
@@ -1686,7 +1689,7 @@ service cloud.firestore {
         let eh = exc().history;
         return validMonthKey(monthKey) && mgrActive(mid)
           && iSz(12)
-          && vMk(d) && d.monthKey == monthKey && inS() in ['open', 'closed']
+          && vMk(d) && d.monthKey == monthKey
           && irIn('version', 1, 100) && ot2(d, 'closedAt', 'reopenedAt')
           && ni2(d, 'closedBy', 'reopenedBy') && (optNull(d, 'closedByName') || name100(d, 'closedByName'))
           && (onIn('snapshot') || validMonthSnap(d.snapshot))
@@ -1781,7 +1784,6 @@ service cloud.firestore {
         && srIn('summary', 1, 400)
         && srIn('payloadJson', 2, 2000)
         && srIn('flaggedLabel', 1, 120)
-        && inS() in ['pending', 'accepted_next_month', 'voided']
         && o3('resolutionReason')
         && oiIn('resolvedBy')
         && o1('resolvedByName')
@@ -2162,7 +2164,7 @@ service cloud.firestore {
           allow create, update: if canAccess(mid)
             && (koMC(inc(), ['meetingId', 'authorUid', 'authorName', 'text', 'status', 'declineNote', 'decidedBy', 'decidedByName', 'decidedAt'])
         && dmInc(mid) && inc().meetingId == meetingId && idIn('authorUid') && name100(inc(), 'authorName')
-        && srIn('text', 1, 200) && inS() in ['pending', 'approved', 'declined']
+        && srIn('text', 1, 200)
         && o16('declineNote') && onDec(inc()) && tcr())
             && (isNew() ? (
               !offlineMember(mid, uid())
@@ -2434,7 +2436,7 @@ service cloud.firestore {
           && validExitBase(inc(), mid) && idIn('confirmedBy') && name100(inc(), 'confirmedByName')
           && ni2(inc(), 'memberUid', 'toLetDraftId') && ni2(inc(), 'memberConfirmedBy', 'undoneBy') && oiIn('exitRequestId')
           && o3('undoneReason') && o1('undoneByName')
-          && inS() in ['confirmed', 'undone'] && tfIn('confirmedAt')
+          && tfIn('confirmedAt')
           && iB('memberConfirmed') && ot2(inc(), 'memberConfirmedAt', 'undoneAt')
           && (isNew() ? (
             inF() && mConf() && tsCU() && isDateMonthOpen(mid, inc().leaveDate)
@@ -2470,7 +2472,6 @@ service cloud.firestore {
           && validExitBase(inc(), mid) && id2(inc(), 'memberUid', 'requestedBy') && ni2(inc(), 'settlementId', 'decidedBy')
           && o1('decidedByName') && o3('managerNote') && nr0(inc(), 'dueAmount') && inc().paymentStatus in ['settled', 'due']
           && onNumR(inc(), 'estimatedSeatRent', 0, 1000000)
-          && inS() in ['pending', 'returned', 'confirmed', 'auto_confirmed', 'cancelled']
           && irIn('autoConfirmDays', 1, 14) && ts2(inc(), 'autoConfirmAt', 'requestedAt') && otIn('decidedAt')
           && (isNew()
             ? (mMI() && inc().memberUid == uid() && inc().requestedBy == uid() && inP() && tsCU() && nowTs('requestedAt') && on5('managerNote', 'settlementId', 'decidedBy', 'decidedByName', 'decidedAt') && ac23h())
@@ -2531,7 +2532,7 @@ service cloud.firestore {
             (!isNew() && mgrHlpNoU(mid) && exP() && (inApp() || inRej()) && mDec() && o1('decidedByName') && o2('rejectReason') && ocDecN(['rejectReason']))
             || (koMCU(inc(), ['userId', 'userName', 'note', 'status', 'inviteCode', 'userPhotoURL', 'sourcePostId', 'sourceSeatLabel', 'decidedBy', 'decidedByName', 'rejectReason', 'decidedAt'])
               && dmInc(mid) && inc().userId == reqUid && name100(inc(), 'userName') && smIn('note', 240)
-              && inS() in parc() && tcu()
+              && tcu()
               && osIn('inviteCode', 20)
               && osIn('userPhotoURL', 2048) && oiIn('sourcePostId') && o8('sourceSeatLabel')
               && onDec(inc()) && o2('rejectReason')
