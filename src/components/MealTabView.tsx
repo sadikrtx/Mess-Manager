@@ -13,6 +13,7 @@ import {
   Lock,
   MessageSquareText,
   Minus,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -54,13 +55,16 @@ import {
   mealEntryKey,
   type MealEntry,
   type MealGuests,
+  type MealMode,
   type MealType,
 } from '../lib/mealEngine';
 import {
+  commitMealRangePlan,
   fetchMealCommentsForDate,
   fetchMealsForDate,
   saveMealComment,
   saveMealEntry,
+  updateMessMealSettings,
   type MealComment,
 } from '../lib/mealService';
 import type { MealRequest, MealRequestType, MealSurvey } from '../lib/mealRequestEngine';
@@ -161,7 +165,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
   membersLoading,
 }) => {
   const { user, profile } = useAuth();
-  const { monthsByKey, planLeave } = useMess();
+  const { monthsByKey, planLeave, patchLocalMess } = useMess();
   const {
     isOnline,
     outboxItems,
@@ -203,7 +207,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
 
   const setActiveView = (nextView: 'board' | 'requests' | 'survey') => {
     const next = new URLSearchParams(searchParams);
-    next.set('mess', mess.id);
+    next.delete('mess');
     if (nextView === 'board') {
       next.delete('view');
     } else {
@@ -258,8 +262,43 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
   const [commentDraft, setCommentDraft] = useState<string | null>(null);
   const [commentSaving, setCommentSaving] = useState(false);
 
+  // Prompt 86: Manual/Auto mode switch + Manual bulk selection & edit-with-reason
+  const [modeSaving, setModeSaving] = useState(false);
+  const [selectedMemberIds, setSelectedMemberIds] = useState<Set<string>>(() => new Set());
+  const [bulkMeals, setBulkMeals] = useState<Record<MealType, boolean>>(() => ({
+    breakfast: settings.breakfastEnabled,
+    lunch: true,
+    dinner: true,
+  }));
+  const [bulkReason, setBulkReason] = useState('');
+  const [bulkSaving, setBulkSaving] = useState(false);
+  const [manualEditMemberId, setManualEditMemberId] = useState<string | null>(null);
+  const [manualEditDraft, setManualEditDraft] = useState<{
+    breakfast: boolean;
+    lunch: boolean;
+    dinner: boolean;
+    guests: MealGuests;
+    reason: string;
+  } | null>(null);
+  const [manualEditSaving, setManualEditSaving] = useState(false);
+
   const savedTimerRef = useRef<number | null>(null);
   const saveCounterRef = useRef<number>(0);
+
+  // Reset bulk selection when switching date or meal mode
+  useEffect(() => {
+    setSelectedMemberIds(new Set());
+    setBulkReason('');
+    setManualEditMemberId(null);
+    setManualEditDraft(null);
+  }, [selectedDate, settings.mealMode]);
+
+  useEffect(() => {
+    setBulkMeals((prev) => ({
+      ...prev,
+      breakfast: settings.breakfastEnabled ? prev.breakfast : false,
+    }));
+  }, [settings.breakfastEnabled]);
 
   // Tick Asia/Dhaka clock every 30s so cutoff locks activate automatically without refresh
   useEffect(() => {
@@ -711,8 +750,12 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
             setSaveBadge('idle');
           }, 1800);
         }
-        // Record audit log when manager or helper edits another member's meal
-        if (canManageMeals && targetMember.uid !== user.uid && auditMeta) {
+        // Record audit log when manager/helper edits another member's meal, or any edit in Manual mode
+        if (
+          canManageMeals &&
+          auditMeta &&
+          (targetMember.uid !== user.uid || settings.mealMode === 'manual')
+        ) {
           void appendAuditLog(mess.id, {
             actorUid: user.uid,
             actorName: profile?.name || user.displayName || 'ম্যানেজার',
@@ -992,18 +1035,437 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
     myMember && myMember.status === 'active' && !myMember.isOffline
   );
 
+  const isManualMode = settings.mealMode === 'manual';
+  const showManualBulkControls =
+    isManualMode && canManageMeals && !isMonthClosed && eligibleMembers.length > 0;
+
+  const formatMealsStateLabel = (state: {
+    breakfast: boolean;
+    lunch: boolean;
+    dinner: boolean;
+    guests?: MealGuests;
+  }): string => {
+    const parts: string[] = [];
+    if (settings.breakfastEnabled && state.breakfast) parts.push(bi('সকাল', 'B'));
+    if (state.lunch) parts.push(bi('দুপুর', 'L'));
+    if (state.dinner) parts.push(bi('রাত', 'D'));
+    const gTotal = state.guests
+      ? (settings.breakfastEnabled ? state.guests.breakfast : 0) +
+        state.guests.lunch +
+        state.guests.dinner
+      : 0;
+    const base = parts.length > 0 ? parts.join(', ') : bi('সব বন্ধ', 'All off');
+    return gTotal > 0 ? `${base} (+${gTotal})` : base;
+  };
+
+  const handleSwitchMealMode = async (nextMode: MealMode) => {
+    if (!isActiveManager || modeSaving || settings.mealMode === nextMode) return;
+    if (!isOnline) {
+      showToast(t('common.offlineDisabled'));
+      return;
+    }
+    const prevSettings = settings;
+    const nextSettings = { ...settings, mealMode: nextMode };
+    setModeSaving(true);
+    patchLocalMess(mess.id, { mealSettings: nextSettings });
+    try {
+      const saved = await updateMessMealSettings(mess.id, nextSettings);
+      patchLocalMess(mess.id, { mealSettings: saved });
+      void appendAuditLog(mess.id, {
+        actorUid: user?.uid ?? '',
+        actorName: actorDisplayName,
+        actorRole: 'manager',
+        type: 'settings',
+        monthKey: null,
+        memberId: null,
+        text: 'মিল মোড বদলেছেন',
+        before: prevSettings.mealMode === 'manual' ? 'ম্যানুয়াল' : 'অটো ডিফল্ট',
+        after: saved.mealMode === 'manual' ? 'ম্যানুয়াল' : 'অটো ডিফল্ট',
+      });
+      showToast(
+        saved.mealMode === 'manual'
+          ? bi('ম্যানুয়াল মোড চালু হয়েছে', 'Manual mode active')
+          : bi('অটো ডিফল্ট মোড চালু হয়েছে', 'Auto Default mode active')
+      );
+    } catch {
+      patchLocalMess(mess.id, { mealSettings: prevSettings });
+      showToast(bi('মোড বদলানো যায়নি। আবার চেষ্টা করুন।', 'Could not switch mode.'));
+    } finally {
+      setModeSaving(false);
+    }
+  };
+
+  const myUnlockedEnabledMeals = useMemo(() => {
+    if (!myMember || !myResolved || myResolved.eligibility !== 'eligible') return [];
+    return enabledMeals.filter((m) => canMemberEditMeal(myMember, m));
+  }, [myMember, myResolved, enabledMeals, selectedDate, settings, clock, isMonthClosed, canManageMeals]);
+
+  const myAnyUnlockedOn = useMemo(() => {
+    if (!myResolved) return false;
+    return myUnlockedEnabledMeals.some((m) => myResolved[m]);
+  }, [myResolved, myUnlockedEnabledMeals]);
+
+  const handleToggleMyAutoDay = () => {
+    if (!myMember || !myResolved || isMonthClosed) return;
+    if (myUnlockedEnabledMeals.length === 0) {
+      showToast(bi('এই দিনের সব মিলের সময় শেষ।', 'Cutoff passed for all meals today.'));
+      return;
+    }
+    const nextOn = !myAnyUnlockedOn;
+    const beforeLabel = formatMealsStateLabel(myResolved);
+    const nextPreview = {
+      breakfast: myUnlockedEnabledMeals.includes('breakfast') ? nextOn : myResolved.breakfast,
+      lunch: myUnlockedEnabledMeals.includes('lunch') ? nextOn : myResolved.lunch,
+      dinner: myUnlockedEnabledMeals.includes('dinner') ? nextOn : myResolved.dinner,
+      guests: myResolved.guests,
+    };
+    const afterLabel = formatMealsStateLabel(nextPreview);
+
+    applyOptimisticMutation(
+      myMember,
+      (cur) => ({
+        ...cur,
+        breakfast: myUnlockedEnabledMeals.includes('breakfast')
+          ? nextOn && settings.breakfastEnabled
+          : cur.breakfast,
+        lunch: myUnlockedEnabledMeals.includes('lunch') ? nextOn : cur.lunch,
+        dinner: myUnlockedEnabledMeals.includes('dinner') ? nextOn : cur.dinner,
+      }),
+      {
+        text: `${myMember.name}-এর ${formatDisplayDate(selectedDate, 'bn')} অটো মিল ${nextOn ? 'চালু' : 'বন্ধ'} করেছেন`,
+        before: beforeLabel,
+        after: afterLabel,
+      }
+    );
+  };
+
+  const selectedEligibleMembers = useMemo(
+    () => eligibleMembers.filter((m) => selectedMemberIds.has(m.id)),
+    [eligibleMembers, selectedMemberIds]
+  );
+
+  const allEligibleSelected =
+    eligibleMembers.length > 0 && selectedEligibleMembers.length === eligibleMembers.length;
+
+  const toggleSelectMember = (memberId: string) => {
+    setSelectedMemberIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(memberId)) next.delete(memberId);
+      else next.add(memberId);
+      return next;
+    });
+  };
+
+  const toggleSelectAllEligible = () => {
+    if (allEligibleSelected) {
+      setSelectedMemberIds(new Set());
+    } else {
+      setSelectedMemberIds(new Set(eligibleMembers.map((m) => m.id)));
+    }
+  };
+
+  const toggleBulkMealChip = (meal: MealType) => {
+    setBulkMeals((prev) => ({ ...prev, [meal]: !prev[meal] }));
+  };
+
+  const handleBulkManualSave = async () => {
+    if (!user || !canManageMeals || isMonthClosed || bulkSaving) return;
+    if (selectedEligibleMembers.length === 0) return;
+
+    const weightsUsed = { ...settings.weights };
+    const cleanReason = bulkReason.trim().slice(0, 160);
+    const prevSnapshot = new Map<string, MealEntry | undefined>();
+    const entriesToWrite: MealEntry[] = [];
+    const auditQueue: Array<{
+      member: MessMember;
+      before: string;
+      after: string;
+    }> = [];
+
+    for (const member of selectedEligibleMembers) {
+      const key = mealEntryKey(selectedDate, member.id);
+      const resolved = daySummary.byMemberId.get(member.id);
+      if (!resolved || resolved.eligibility !== 'eligible') continue;
+
+      prevSnapshot.set(key, entriesByKey.get(key));
+      const guests: MealGuests = {
+        breakfast: settings.breakfastEnabled ? resolved.guests.breakfast : 0,
+        lunch: resolved.guests.lunch,
+        dinner: resolved.guests.dinner,
+      };
+      const breakfast = settings.breakfastEnabled ? bulkMeals.breakfast : false;
+      const lunch = bulkMeals.lunch;
+      const dinner = bulkMeals.dinner;
+      const entry: MealEntry = {
+        id: key,
+        date: selectedDate,
+        memberId: member.id,
+        breakfast,
+        lunch,
+        dinner,
+        guests,
+        weightsUsed,
+        totalWeight: computeEntryTotalWeight({
+          breakfast,
+          lunch,
+          dinner,
+          guests,
+          weightsUsed,
+        }),
+        updatedBy: user.uid,
+      };
+      entriesToWrite.push(entry);
+
+      const beforeStr = formatMealsStateLabel(resolved);
+      const afterStr = formatMealsStateLabel(entry);
+      if (resolved.isDefault || beforeStr !== afterStr) {
+        auditQueue.push({ member, before: beforeStr, after: afterStr });
+      }
+    }
+
+    if (entriesToWrite.length === 0) return;
+
+    setBulkSaving(true);
+    setEntriesByKey((prev) => {
+      const next = new Map(prev);
+      for (const entry of entriesToWrite) next.set(entry.id, entry);
+      return next;
+    });
+
+    if (!isOnline) {
+      const nowMs = Date.now();
+      for (const entry of entriesToWrite) {
+        const memName =
+          selectedEligibleMembers.find((m) => m.id === entry.memberId)?.name ?? '';
+        enqueueOfflineWrite({
+          id: `${mess.id}_${entry.id}`,
+          kind: 'meal_upsert',
+          messId: mess.id,
+          monthStartDay: mess.monthStartDay,
+          date: selectedDate,
+          memberId: entry.memberId,
+          memberName: memName,
+          breakfast: entry.breakfast,
+          lunch: entry.lunch,
+          dinner: entry.dinner,
+          guests: entry.guests,
+          mealSettings: settings,
+          actorUid: user.uid,
+          createdAtMs: nowMs,
+        });
+      }
+      setSelectedMemberIds(new Set());
+      setBulkReason('');
+      setBulkSaving(false);
+      showToast(
+        bi(
+          `${entriesToWrite.length} জনের মিল অফলাইনে সেভ হয়েছে ✓`,
+          `Saved ${entriesToWrite.length} members offline ✓`
+        )
+      );
+      return;
+    }
+
+    try {
+      await commitMealRangePlan(mess.id, entriesToWrite);
+      if (auditQueue.length > 0) {
+        const reasonSuffix = cleanReason ? ` — কারণ: ${cleanReason}` : '';
+        const dateBn = formatDisplayDate(selectedDate, 'bn');
+        void Promise.allSettled(
+          auditQueue.map(({ member, before, after }) =>
+            appendAuditLog(mess.id, {
+              actorUid: user.uid,
+              actorName: actorDisplayName,
+              actorRole: mealAuditRole,
+              type: 'meal',
+              monthKey: currentMonthRange.monthKey,
+              memberId: member.id,
+              text: `${mealHelperPrefix}${member.name}-এর ${dateBn} বাল্ক মিল আপডেট${reasonSuffix}`,
+              before,
+              after,
+            })
+          )
+        );
+      }
+      setSelectedMemberIds(new Set());
+      setBulkReason('');
+      showToast(
+        bi(
+          `${entriesToWrite.length} জনের মিল সংরক্ষিত ✓`,
+          `Saved ${entriesToWrite.length} members ✓`
+        )
+      );
+    } catch {
+      setEntriesByKey((prev) => {
+        const next = new Map(prev);
+        for (const [k, oldEntry] of prevSnapshot.entries()) {
+          if (oldEntry) next.set(k, oldEntry);
+          else next.delete(k);
+        }
+        return next;
+      });
+      showToast(bi('বাল্ক মিল সংরক্ষণ করা যায়নি।', 'Could not save bulk meals.'));
+    } finally {
+      setBulkSaving(false);
+    }
+  };
+
+  const openManualEditModal = (member: MessMember) => {
+    if (isMonthClosed) {
+      showToast(getLockedMonthToast(lang));
+      return;
+    }
+    const resolved = daySummary.byMemberId.get(member.id);
+    if (!resolved || resolved.eligibility !== 'eligible') return;
+    setManualEditMemberId(member.id);
+    setManualEditDraft({
+      breakfast: settings.breakfastEnabled ? resolved.breakfast : false,
+      lunch: resolved.lunch,
+      dinner: resolved.dinner,
+      guests: {
+        breakfast: settings.breakfastEnabled ? resolved.guests.breakfast : 0,
+        lunch: resolved.guests.lunch,
+        dinner: resolved.guests.dinner,
+      },
+      reason: '',
+    });
+  };
+
+  const handleSaveManualEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !manualEditMemberId || !manualEditDraft || manualEditSaving) return;
+    const member = members.find((m) => m.id === manualEditMemberId);
+    if (!member) return;
+    const resolved = daySummary.byMemberId.get(member.id);
+    if (!resolved || resolved.eligibility !== 'eligible') return;
+    if (isMonthClosed) {
+      showToast(getLockedMonthToast(lang));
+      return;
+    }
+
+    const cleanReason = manualEditDraft.reason.trim().slice(0, 160);
+    const beforeLabel = formatMealsStateLabel(resolved);
+    const afterLabel = formatMealsStateLabel(manualEditDraft);
+    const key = mealEntryKey(selectedDate, member.id);
+    const prevEntry = entriesByKey.get(key);
+    const weightsUsed = { ...settings.weights };
+    const safeBreakfast = settings.breakfastEnabled ? manualEditDraft.breakfast : false;
+    const safeGuests: MealGuests = {
+      breakfast: settings.breakfastEnabled ? manualEditDraft.guests.breakfast : 0,
+      lunch: manualEditDraft.guests.lunch,
+      dinner: manualEditDraft.guests.dinner,
+    };
+    const nextEntry: MealEntry = {
+      id: key,
+      date: selectedDate,
+      memberId: member.id,
+      breakfast: safeBreakfast,
+      lunch: manualEditDraft.lunch,
+      dinner: manualEditDraft.dinner,
+      guests: safeGuests,
+      weightsUsed,
+      totalWeight: computeEntryTotalWeight({
+        breakfast: safeBreakfast,
+        lunch: manualEditDraft.lunch,
+        dinner: manualEditDraft.dinner,
+        guests: safeGuests,
+        weightsUsed,
+      }),
+      updatedBy: user.uid,
+    };
+
+    setManualEditSaving(true);
+    setEntriesByKey((prev) => {
+      const next = new Map(prev);
+      next.set(key, nextEntry);
+      return next;
+    });
+
+    if (!isOnline) {
+      enqueueOfflineWrite({
+        id: `${mess.id}_${key}`,
+        kind: 'meal_upsert',
+        messId: mess.id,
+        monthStartDay: mess.monthStartDay,
+        date: selectedDate,
+        memberId: member.id,
+        memberName: member.name,
+        breakfast: nextEntry.breakfast,
+        lunch: nextEntry.lunch,
+        dinner: nextEntry.dinner,
+        guests: nextEntry.guests,
+        mealSettings: settings,
+        actorUid: user.uid,
+        createdAtMs: Date.now(),
+      });
+      setManualEditSaving(false);
+      setManualEditMemberId(null);
+      setManualEditDraft(null);
+      showToast(bi('অফলাইনে সেভ হয়েছে ✓', 'Saved offline ✓'));
+      return;
+    }
+
+    try {
+      const saved = await saveMealEntry({
+        messId: mess.id,
+        date: selectedDate,
+        memberId: member.id,
+        breakfast: nextEntry.breakfast,
+        lunch: nextEntry.lunch,
+        dinner: nextEntry.dinner,
+        guests: nextEntry.guests,
+        settings,
+        actorUid: user.uid,
+      });
+      setEntriesByKey((prev) => {
+        const next = new Map(prev);
+        next.set(key, saved);
+        return next;
+      });
+      const reasonSuffix = cleanReason ? ` — কারণ: ${cleanReason}` : '';
+      void appendAuditLog(mess.id, {
+        actorUid: user.uid,
+        actorName: actorDisplayName,
+        actorRole: mealAuditRole,
+        type: 'meal',
+        monthKey: currentMonthRange.monthKey,
+        memberId: member.id,
+        text: `${mealHelperPrefix}${member.name}-এর ${formatDisplayDate(selectedDate, 'bn')} মিল সম্পাদনা${reasonSuffix}`,
+        before: beforeLabel,
+        after: afterLabel,
+      });
+      setManualEditMemberId(null);
+      setManualEditDraft(null);
+      showToast(bi('মিল সংরক্ষিত ✓', 'Meal saved ✓'));
+    } catch {
+      setEntriesByKey((prev) => {
+        const next = new Map(prev);
+        if (prevEntry) next.set(key, prevEntry);
+        else next.delete(key);
+        return next;
+      });
+      showToast(bi('মিল সংরক্ষণ করা যায়নি।', 'Could not save meal.'));
+    } finally {
+      setManualEditSaving(false);
+    }
+  };
+
+  const manualEditMember = manualEditMemberId
+    ? members.find((m) => m.id === manualEditMemberId) ?? null
+    : null;
+
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* Top Segmented Tabs + Standing Plan / Leave Toolbar */}
-      <div className="flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-4">
+      {/* Top Segmented Tabs + Mode Switch [Manual | Auto Default] + Plan/Leave */}
+      <div className="flex flex-col lg:flex-row lg:flex-wrap xl:flex-nowrap lg:items-center gap-2.5 lg:gap-3">
         <nav
           aria-label={bi('মিল বিভাগ', 'Meal sections')}
-          className="lg:flex-1 lg:max-w-md rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-1.5 grid grid-cols-3 gap-1"
+          className="lg:w-[320px] lg:shrink-0 rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-1.5 grid grid-cols-3 gap-1"
         >
           <button
             type="button"
             onClick={() => setActiveView('board')}
-            className={`min-h-[44px] px-1.5 sm:px-2.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
+            className={`min-h-[42px] px-1.5 sm:px-2.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
               activeView === 'board'
                 ? 'bg-[#0B5D3B] text-white'
                 : 'text-[#5B6B62] hover:bg-[#F7F8F5] hover:text-[#14201A]'
@@ -1016,7 +1478,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
           <button
             type="button"
             onClick={() => setActiveView('requests')}
-            className={`min-h-[44px] px-1.5 sm:px-2.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
+            className={`min-h-[42px] px-1.5 sm:px-2.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
               activeView === 'requests'
                 ? 'bg-[#0B5D3B] text-white'
                 : 'text-[#5B6B62] hover:bg-[#F7F8F5] hover:text-[#14201A]'
@@ -1040,7 +1502,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
           <button
             type="button"
             onClick={() => setActiveView('survey')}
-            className={`min-h-[44px] px-1.5 sm:px-2.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
+            className={`min-h-[42px] px-1.5 sm:px-2.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
               activeView === 'survey'
                 ? 'bg-[#0B5D3B] text-white'
                 : 'text-[#5B6B62] hover:bg-[#F7F8F5] hover:text-[#14201A]'
@@ -1057,13 +1519,49 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
           </button>
         </nav>
 
+        {/* [Manual | Auto Default] Segmented Control */}
+        <div
+          role="group"
+          aria-label={bi('মিল মোড', 'Meal mode')}
+          className="lg:w-[260px] lg:shrink-0 rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-1.5 grid grid-cols-2 gap-1"
+        >
+          {(['manual', 'auto'] as const).map((mode) => {
+            const active = settings.mealMode === mode;
+            const label =
+              mode === 'manual'
+                ? bi('ম্যানুয়াল', 'Manual')
+                : bi('অটো ডিফল্ট', 'Auto Default');
+            return (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={active}
+                disabled={!isActiveManager || modeSaving || !isOnline}
+                onClick={() => void handleSwitchMealMode(mode)}
+                className={`min-h-[42px] px-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition-colors ${
+                  active
+                    ? 'bg-[#0B5D3B] text-white'
+                    : 'text-[#5B6B62] hover:bg-[#F7F8F5] hover:text-[#14201A]'
+                } ${
+                  isActiveManager && isOnline
+                    ? 'cursor-pointer'
+                    : 'cursor-default disabled:opacity-90'
+                }`}
+              >
+                {modeSaving && active && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+                <span className="truncate">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+
         {/* Prompt 23: standing plan + leave entries */}
         {myMember && myMember.status === 'active' && (
           <div className="grid grid-cols-2 lg:flex gap-2 lg:ml-auto lg:shrink-0">
             <button
               type="button"
               onClick={() => setPlanSheetMemberId(myMember.id)}
-              className="min-h-[44px] lg:min-h-[46px] px-3.5 rounded-2xl bg-white border border-[#E3E9E4] shadow-soft font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap text-[#0B5D3B] hover:border-[#0B5D3B]/40 hover:bg-[#EAF4EE]/40 cursor-pointer"
+              className="min-h-[42px] lg:min-h-[44px] px-3 rounded-2xl bg-white border border-[#E3E9E4] shadow-soft font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 whitespace-nowrap text-[#0B5D3B] hover:border-[#0B5D3B]/40 hover:bg-[#EAF4EE]/40 cursor-pointer"
             >
               <CalendarRange className="w-4 h-4 shrink-0" />
               <span className="truncate">{bi('নিয়মিত প্ল্যান', 'Standing plan')}</span>
@@ -1077,7 +1575,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
             <button
               type="button"
               onClick={() => setLeaveSheetMemberId(myMember.id)}
-              className="min-h-[44px] lg:min-h-[46px] px-3.5 rounded-2xl bg-white border border-[#E3E9E4] shadow-soft font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap text-[#C2410C] hover:border-[#F97316]/50 hover:bg-[#FFF7ED]/60 cursor-pointer"
+              className="min-h-[42px] lg:min-h-[44px] px-3 rounded-2xl bg-white border border-[#E3E9E4] shadow-soft font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 whitespace-nowrap text-[#C2410C] hover:border-[#F97316]/50 hover:bg-[#FFF7ED]/60 cursor-pointer"
             >
               <Calendar className="w-4 h-4 shrink-0" />
               <span className="truncate">{bi('ছুটি জানান', 'Request leave')}</span>
@@ -1456,33 +1954,31 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
       {myMember && myResolved && (
         <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
           <div className="px-5 py-4 border-b border-[#E3E9E4] flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <UtensilsCrossed className="w-4 h-4 text-[#0B5D3B]" />
-              <h2 className="text-base sm:text-lg font-bold text-[#14201A]">
+            <div className="flex items-center gap-2 min-w-0">
+              <UtensilsCrossed className="w-4 h-4 text-[#0B5D3B] shrink-0" />
+              <h2 className="text-base sm:text-lg font-bold text-[#14201A] whitespace-nowrap">
                 {bi('আমার মিল', 'My meals')}
               </h2>
-              {myResolved.eligibility === 'eligible' && myResolved.isDefault && (
-                <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] px-2.5 py-0.5 text-[11px] font-semibold">
-                  {settings.mealMode === 'manual'
-                    ? bi('ম্যানুয়াল মোড — বন্ধ', 'Manual — OFF')
-                    : bi('স্বাভাবিকভাবে চালু', 'Default ON')}
-                </span>
-              )}
-              {settings.mealMode === 'manual' && !myResolved.isDefault && (
-                <span className="rounded-full bg-[#FFF7ED] text-[#C2410C] border border-[#F97316]/25 px-2.5 py-0.5 text-[11px] font-semibold">
-                  {bi('ম্যানুয়াল', 'Manual')}
-                </span>
+              {myResolved.eligibility === 'eligible' && (
+                <>
+                  <span className="text-[#CBD5CF]" aria-hidden="true">·</span>
+                  <span className="text-xs font-semibold text-[#5B6B62] whitespace-nowrap">
+                    {isManualMode
+                      ? bi('ম্যানুয়াল', 'Manual')
+                      : bi('অটো ডিফল্ট', 'Auto')}
+                  </span>
+                </>
               )}
             </div>
 
             {myResolved.eligibility === 'eligible' && (
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 {isToday && !isMonthClosed && mess.myStatus === 'active' && !mess.deactivated && (
                   <button
                     type="button"
                     disabled={sickLeaveBusy}
                     onClick={handleSickLeaveToday}
-                    className="min-h-[34px] px-3 rounded-xl bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#F97316]/40 text-[#C2410C] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    className="min-h-[34px] px-2.5 rounded-xl bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#F97316]/40 text-[#C2410C] text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-60"
                   >
                     {sickLeaveBusy ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1492,13 +1988,59 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                     <span>{bi('আজ অসুস্থ', 'Sick today')}</span>
                   </button>
                 )}
-                <span className="text-sm font-bold text-[#0B5D3B] tabular-nums">
-                  {isToday ? bi('আজ আমার মোট মিল', 'My meals today') : bi('আমার মোট মিল', 'My meals')}:{' '}
+                <span className="text-sm font-bold text-[#0B5D3B] tabular-nums whitespace-nowrap">
+                  {isToday ? bi('আজ মোট', 'Today total') : bi('মোট', 'Total')}:{' '}
                   {formatMealNumber(myResolved.totalWeight)}
                 </span>
               </div>
             )}
           </div>
+
+          {/* Prompt 86: Member own Auto toggle (OFF before cutoff) */}
+          {!isManualMode &&
+            myResolved.eligibility === 'eligible' &&
+            mess.myStatus === 'active' &&
+            !mess.deactivated && (
+              <div className="px-5 py-2.5 border-b border-[#E3E9E4] bg-[#F7F8F5]/70 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-xs sm:text-sm font-bold text-[#14201A] whitespace-nowrap">
+                    {bi('অটো মিল', 'Auto meal')}
+                  </span>
+                  <span className="text-[#CBD5CF]" aria-hidden="true">·</span>
+                  <span className="text-[11px] sm:text-xs font-medium text-[#5B6B62] truncate">
+                    {myUnlockedEnabledMeals.length > 0
+                      ? bi('কাটঅফের আগে বন্ধ করা যাবে', 'OFF before cutoff')
+                      : bi('সময় শেষ', 'Cutoff passed')}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={myAnyUnlockedOn}
+                  aria-label={bi('আজকের অটো মিল চালু বা বন্ধ', 'Toggle today auto meals')}
+                  disabled={isMonthClosed || myUnlockedEnabledMeals.length === 0}
+                  onClick={handleToggleMyAutoDay}
+                  className={`min-h-[36px] min-w-[78px] px-3 rounded-xl text-xs font-bold inline-flex items-center justify-between gap-1.5 whitespace-nowrap transition-colors shrink-0 ${
+                    myAnyUnlockedOn
+                      ? 'bg-[#0B5D3B] text-white'
+                      : 'bg-white border border-[#D8E2DC] text-[#5B6B62]'
+                  } ${
+                    !isMonthClosed && myUnlockedEnabledMeals.length > 0
+                      ? 'cursor-pointer hover:opacity-95'
+                      : 'opacity-55 cursor-not-allowed'
+                  }`}
+                >
+                  <span>{myAnyUnlockedOn ? bi('চালু', 'ON') : bi('বন্ধ', 'OFF')}</span>
+                  {myUnlockedEnabledMeals.length === 0 || isMonthClosed ? (
+                    <Lock className="w-3 h-3 shrink-0" />
+                  ) : myAnyUnlockedOn ? (
+                    <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={3} />
+                  ) : (
+                    <X className="w-3 h-3 shrink-0" strokeWidth={3} />
+                  )}
+                </button>
+              </div>
+            )}
 
           {myResolved.eligibility !== 'eligible' ? (
             <div className="px-5 py-5 text-sm sm:text-base font-medium text-[#5B6B62]">
@@ -1898,12 +2440,16 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
       {/* 5. Everyone's Board ("সবার মিল") */}
       <section className="rounded-2xl bg-white border border-[#E3E9E4] shadow-soft overflow-hidden">
         <div className="px-5 py-4 border-b border-[#E3E9E4] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <h2 className="text-base sm:text-lg font-bold text-[#14201A]">
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 className="text-base sm:text-lg font-bold text-[#14201A] whitespace-nowrap">
               {bi('সবার মিল', "Everyone's meals")}
             </h2>
-            <span className="text-xs font-semibold text-[#5B6B62] tabular-nums">
+            <span className="text-xs font-semibold text-[#5B6B62] tabular-nums whitespace-nowrap">
               ({bi(`${eligibleMembers.length} জন`, `${eligibleMembers.length}`)})
+            </span>
+            <span className="text-[#CBD5CF]" aria-hidden="true">·</span>
+            <span className="text-xs font-semibold text-[#0B5D3B] whitespace-nowrap">
+              {isManualMode ? bi('ম্যানুয়াল', 'Manual') : bi('অটো ডিফল্ট', 'Auto')}
             </span>
           </div>
 
@@ -1920,6 +2466,88 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
             </div>
           )}
         </div>
+
+        {/* Prompt 86: Manual Mode Bulk Selection + Chips + Reason + Save */}
+        {showManualBulkControls && (
+          <div className="px-4 sm:px-5 py-3 border-b border-[#E3E9E4] bg-[#F7F8F5]/80 flex flex-col gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-[#14201A] cursor-pointer whitespace-nowrap select-none mr-1">
+                <input
+                  type="checkbox"
+                  checked={allEligibleSelected}
+                  onChange={toggleSelectAllEligible}
+                  className="w-4 h-4 accent-[#0B5D3B] rounded cursor-pointer"
+                />
+                <span>
+                  {selectedEligibleMembers.length > 0
+                    ? bi(
+                        `${selectedEligibleMembers.length} জন নির্বাচিত`,
+                        `${selectedEligibleMembers.length} selected`
+                      )
+                    : bi('সবাই নির্বাচন', 'Select all')}
+                </span>
+              </label>
+
+              <div className="flex items-center gap-1.5 ml-auto sm:ml-0">
+                {enabledMeals.map((meal) => {
+                  const active = bulkMeals[meal];
+                  return (
+                    <button
+                      key={meal}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => toggleBulkMealChip(meal)}
+                      className={`min-h-[34px] px-2.5 rounded-xl text-xs font-bold whitespace-nowrap inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#0B5D3B] text-white'
+                          : 'bg-white border border-[#CBD5CF] text-[#5B6B62] hover:bg-[#EAF4EE]'
+                      }`}
+                    >
+                      {active && <Check className="w-3 h-3 shrink-0" strokeWidth={3} />}
+                      <span>{mealLabelFull(meal)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {selectedEligibleMembers.length > 0 && (
+                <button
+                  type="button"
+                  aria-label={bi('নির্বাচন বাতিল', 'Clear selection')}
+                  onClick={() => {
+                    setSelectedMemberIds(new Set());
+                    setBulkReason('');
+                  }}
+                  className="w-8 h-8 rounded-lg border border-[#E3E9E4] bg-white text-[#5B6B62] hover:text-[#14201A] flex items-center justify-center shrink-0 cursor-pointer ml-auto"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            {selectedEligibleMembers.length > 0 && (
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  maxLength={160}
+                  value={bulkReason}
+                  onChange={(e) => setBulkReason(e.target.value)}
+                  placeholder={bi('কারণ (ঐচ্ছিক, অডিটে থাকবে)', 'Reason (optional, logged)')}
+                  className="flex-1 min-w-0 min-h-[38px] px-3 rounded-xl bg-white border border-[#E3E9E4] text-xs sm:text-sm text-[#14201A] placeholder:text-[#8A9890] focus:outline-none focus:border-[#0B5D3B]"
+                />
+                <button
+                  type="button"
+                  disabled={bulkSaving}
+                  onClick={() => void handleBulkManualSave()}
+                  className="min-h-[38px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] disabled:opacity-60 text-white text-xs sm:text-sm font-bold whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                >
+                  {bulkSaving && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+                  <span>{bi('সংরক্ষণ', 'Save')}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {membersLoading && members.length === 0 ? (
           <div className="p-5 space-y-3 animate-pulse">
@@ -1947,15 +2575,31 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                 return (
                   <div
                     key={member.id}
-                    className="px-4 py-3 flex items-center justify-between gap-2.5"
+                    className={`px-4 py-3 flex items-center justify-between gap-2 ${
+                      selectedMemberIds.has(member.id) ? 'bg-[#EAF4EE]/60' : ''
+                    }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      {showManualBulkControls && (
+                        <input
+                          type="checkbox"
+                          checked={selectedMemberIds.has(member.id)}
+                          onChange={() => toggleSelectMember(member.id)}
+                          aria-label={bi(`${member.name} নির্বাচন`, `Select ${member.name}`)}
+                          className="w-4 h-4 accent-[#0B5D3B] shrink-0 cursor-pointer"
+                        />
+                      )}
                       <BoardAvatar member={member} />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 min-w-0">
                           <span className="text-sm font-bold text-[#14201A] truncate">
                             {member.name}
                           </span>
+                          {!isManualMode && resolved.isDefault && !resolved.onLeave && (
+                            <span className="text-[10px] font-semibold text-[#5B6B62] whitespace-nowrap shrink-0">
+                              {bi('অটো', 'Auto')}
+                            </span>
+                          )}
                           {editedByManager && (
                             <span
                               title={bi('ম্যানেজার বদলেছেন', 'Edited by manager')}
@@ -1964,24 +2608,24 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                             />
                           )}
                         </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                           {member.isOffline && (
-                            <span className="rounded-full bg-[#F7F8F5] border border-[#E3E9E4] text-[#5B6B62] px-2 py-0.5 text-[10px] font-semibold">
+                            <span className="text-[10px] font-semibold text-[#5B6B62]">
                               {t('common.offline')}
                             </span>
                           )}
                           {resolved.onLeave && (
-                            <span className="rounded-full bg-[#FFF7ED] text-[#C2410C] border border-[#F97316]/25 px-2 py-0.5 text-[10px] font-bold">
+                            <span className="text-[10px] font-bold text-[#C2410C]">
                               {bi('ছুটিতে', 'On leave')}
                             </span>
                           )}
                           {resolved.overriddenFromPlan && (
-                            <span className="rounded-full bg-[#F7F8F5] border border-[#E3E9E4] text-[#5B6B62] px-2 py-0.5 text-[10px] font-semibold">
+                            <span className="text-[10px] font-semibold text-[#5B6B62]">
                               {bi('প্ল্যান থেকে বদলানো', 'Changed from plan')}
                             </span>
                           )}
                           {totalMemberGuests > 0 && (
-                            <span className="rounded-full bg-[#FFF7ED] text-[#C2410C] border border-[#F97316]/25 px-2 py-0.5 text-[10px] font-bold tabular-nums">
+                            <span className="text-[10px] font-bold text-[#C2410C] tabular-nums">
                               {bi('অতিথি', 'Guest')} +{totalMemberGuests}
                             </span>
                           )}
@@ -2038,8 +2682,8 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Compact Meal Pills (স / দু / রা) */}
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    {/* Compact Meal Chips (স / দু / রা) + Manual Edit-Reason Trigger */}
+                    <div className="flex items-center gap-1 shrink-0">
                       {enabledMeals.map((meal) => {
                         const isOn = resolved[meal];
                         const editable = canMemberEditMeal(member, meal);
@@ -2051,7 +2695,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                             disabled={!editable && !isMonthClosed}
                             aria-label={`${member.name} ${mealLabelFull(meal)} ${isOn ? bi('চালু', 'ON') : bi('বন্ধ', 'OFF')}`}
                             onClick={() => handleToggleMeal(member, meal)}
-                            className={`w-10 h-10 rounded-xl text-xs font-bold flex items-center justify-center transition-colors ${
+                            className={`w-9 h-9 rounded-xl text-xs font-bold flex items-center justify-center transition-colors ${
                               isOn
                                 ? 'bg-[#0B5D3B] text-white'
                                 : 'bg-white border border-[#CBD5CF] text-[#5B6B62]'
@@ -2067,6 +2711,17 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                           </button>
                         );
                       })}
+                      {showManualBulkControls && (
+                        <button
+                          type="button"
+                          onClick={() => openManualEditModal(member)}
+                          aria-label={bi('কারণসহ সম্পাদনা', 'Edit with reason')}
+                          title={bi('কারণসহ সম্পাদনা', 'Edit with reason')}
+                          className="w-8 h-9 rounded-lg text-[#5B6B62] hover:bg-[#EAF4EE] hover:text-[#0B5D3B] flex items-center justify-center cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -2101,12 +2756,27 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
             {/* Desktop Grid Board (Member × Meal Columns — static header prevents row overlap) */}
             <div className="hidden md:block">
               <div
-                className={`relative z-10 bg-[#F7F8F5] dark:bg-[#131F19] border-b border-[#E3E9E4] dark:border-[#24372D] px-5 py-3 grid items-center gap-3 text-xs font-bold text-[#5B6B62] dark:text-[#9CB0A5] ${
-                  settings.breakfastEnabled
-                    ? 'grid-cols-[minmax(0,1.6fr)_repeat(3,84px)_92px_68px]'
-                    : 'grid-cols-[minmax(0,1.6fr)_repeat(2,96px)_96px_68px]'
+                className={`relative z-10 bg-[#F7F8F5] dark:bg-[#131F19] border-b border-[#E3E9E4] dark:border-[#24372D] grid items-center text-xs font-bold text-[#5B6B62] dark:text-[#9CB0A5] ${
+                  showManualBulkControls
+                    ? settings.breakfastEnabled
+                      ? 'px-4 py-3 gap-2 grid-cols-[20px_minmax(0,1fr)_repeat(3,64px)_58px_42px_28px]'
+                      : 'px-4 py-3 gap-2 grid-cols-[20px_minmax(0,1fr)_repeat(2,74px)_64px_46px_28px]'
+                    : settings.breakfastEnabled
+                      ? 'px-5 py-3 gap-2.5 grid-cols-[minmax(0,1.6fr)_repeat(3,74px)_72px_52px]'
+                      : 'px-5 py-3 gap-3 grid-cols-[minmax(0,1.6fr)_repeat(2,88px)_84px_60px]'
                 }`}
               >
+                {showManualBulkControls && (
+                  <div className="flex items-center justify-center">
+                    <input
+                      type="checkbox"
+                      checked={allEligibleSelected}
+                      onChange={toggleSelectAllEligible}
+                      aria-label={bi('সবাই নির্বাচন', 'Select all')}
+                      className="w-4 h-4 accent-[#0B5D3B] cursor-pointer"
+                    />
+                  </div>
+                )}
                 <div>{t('common.member')}</div>
                 {enabledMeals.map((meal) => (
                   <div key={meal} className="text-center">
@@ -2115,6 +2785,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                 ))}
                 <div className="text-center">{bi('অতিথি', 'Guest')}</div>
                 <div className="text-right">{bi('মোট', 'Total')}</div>
+                {showManualBulkControls && <div aria-hidden="true" />}
               </div>
 
               <div className="relative z-0 divide-y divide-[#E3E9E4] dark:divide-[#24372D]">
@@ -2130,16 +2801,35 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                     Boolean(resolved.updatedBy) &&
                     resolved.updatedBy !== member.uid &&
                     member.role !== 'manager';
+                  const memberNote = commentsByMemberId.get(member.id)?.note;
 
                   return (
                     <div
                       key={member.id}
-                      className={`relative z-0 px-5 py-3 grid items-center gap-3 hover:bg-[#F7F8F5]/60 dark:hover:bg-[#1A2A22]/60 transition-colors ${
-                        settings.breakfastEnabled
-                          ? 'grid-cols-[minmax(0,1.6fr)_repeat(3,84px)_92px_68px]'
-                          : 'grid-cols-[minmax(0,1.6fr)_repeat(2,96px)_96px_68px]'
+                      className={`relative z-0 grid items-center hover:bg-[#F7F8F5]/60 dark:hover:bg-[#1A2A22]/60 transition-colors ${
+                        selectedMemberIds.has(member.id) ? 'bg-[#EAF4EE]/60' : ''
+                      } ${
+                        showManualBulkControls
+                          ? settings.breakfastEnabled
+                            ? 'px-4 py-3 gap-2 grid-cols-[20px_minmax(0,1fr)_repeat(3,64px)_58px_42px_28px]'
+                            : 'px-4 py-3 gap-2 grid-cols-[20px_minmax(0,1fr)_repeat(2,74px)_64px_46px_28px]'
+                          : settings.breakfastEnabled
+                            ? 'px-5 py-3 gap-2.5 grid-cols-[minmax(0,1.6fr)_repeat(3,74px)_72px_52px]'
+                            : 'px-5 py-3 gap-3 grid-cols-[minmax(0,1.6fr)_repeat(2,88px)_84px_60px]'
                       }`}
                     >
+                      {showManualBulkControls && (
+                        <div className="flex items-center justify-center">
+                          <input
+                            type="checkbox"
+                            checked={selectedMemberIds.has(member.id)}
+                            onChange={() => toggleSelectMember(member.id)}
+                            aria-label={bi(`${member.name} নির্বাচন`, `Select ${member.name}`)}
+                            className="w-4 h-4 accent-[#0B5D3B] cursor-pointer"
+                          />
+                        </div>
+                      )}
+
                       <div className="flex items-center gap-3 min-w-0">
                         <BoardAvatar member={member} />
                         <div className="min-w-0">
@@ -2148,39 +2838,49 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                               {member.name}
                             </span>
                             {member.role === 'manager' && (
-                              <span className="rounded-full bg-[#FFF7ED] text-[#F97316] border border-[#F97316]/25 px-2 py-0.5 text-[10px] font-semibold shrink-0">
-                                {t('common.manager')}
+                              <span className="text-[11px] font-semibold text-[#C2410C] shrink-0 whitespace-nowrap">
+                                · {t('common.manager')}
                               </span>
                             )}
                             {member.isHelper && member.role !== 'manager' && (
-                              <span className="rounded-full bg-[#EAF4EE] text-[#0B5D3B] border border-[#0B5D3B]/25 px-2 py-0.5 text-[10px] font-semibold shrink-0">
-                                {t('role.helper')}
+                              <span className="text-[11px] font-semibold text-[#0B5D3B] shrink-0 whitespace-nowrap">
+                                · {t('role.helper')}
                               </span>
                             )}
                             {member.isOffline && (
-                              <span className="rounded-full bg-[#F7F8F5] border border-[#E3E9E4] text-[#5B6B62] px-2 py-0.5 text-[10px] font-semibold shrink-0">
-                                {t('common.offline')}
+                              <span className="text-[11px] font-semibold text-[#5B6B62] shrink-0 whitespace-nowrap">
+                                · {t('common.offline')}
+                              </span>
+                            )}
+                            {!isManualMode && resolved.isDefault && !resolved.onLeave && (
+                              <span className="text-[11px] font-medium text-[#5B6B62] shrink-0 whitespace-nowrap">
+                                · {bi('অটো', 'Auto')}
                               </span>
                             )}
                           </div>
-                          {editedByManager && (
-                            <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#C2410C]">
-                              <span className="w-1.5 h-1.5 rounded-full bg-[#F97316]" />
-                              <span>{bi('ম্যানেজার বদলেছেন', 'Edited by manager')}</span>
-                            </div>
-                          )}
-                          {(resolved.onLeave || resolved.overriddenFromPlan) && (
-                            <div className="mt-0.5 flex flex-wrap gap-1">
+                          {(editedByManager || resolved.onLeave || resolved.overriddenFromPlan) && (
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+                              {editedByManager && (
+                                <span className="font-medium text-[#C2410C]">
+                                  {bi('ম্যানেজার বদলেছেন', 'Edited by manager')}
+                                </span>
+                              )}
                               {resolved.onLeave && (
-                                <span className="rounded-full bg-[#FFF7ED] text-[#C2410C] border border-[#F97316]/25 px-2 py-0.5 text-[10px] font-bold">
+                                <span className="font-bold text-[#C2410C]">
                                   {bi('ছুটিতে', 'On leave')}
                                 </span>
                               )}
                               {resolved.overriddenFromPlan && (
-                                <span className="rounded-full bg-[#F7F8F5] border border-[#E3E9E4] text-[#5B6B62] px-2 py-0.5 text-[10px] font-semibold">
+                                <span className="font-medium text-[#5B6B62]">
                                   {bi('প্ল্যান থেকে বদলানো', 'Changed from plan')}
                                 </span>
                               )}
+                            </div>
+                          )}
+                          {memberNote && (
+                            <div className="mt-1 inline-flex items-start gap-1 max-w-full rounded-lg bg-[#EAF4EE]/75 border border-[#0B5D3B]/15 px-2 py-0.5 text-[11px] text-[#063D27]">
+                              <MessageSquareText className="w-3 h-3 text-[#0B5D3B] shrink-0 mt-0.5" />
+                              <span className="break-words">{memberNote}</span>
                             </div>
                           )}
                         </div>
@@ -2197,7 +2897,9 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                               disabled={!editable && !isMonthClosed}
                               aria-label={`${member.name} ${mealLabelFull(meal)} ${isOn ? bi('চালু', 'ON') : bi('বন্ধ', 'OFF')}`}
                               onClick={() => handleToggleMeal(member, meal)}
-                              className={`min-w-[68px] h-9 px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors ${
+                              className={`${
+                                showManualBulkControls ? 'min-w-[58px] h-9 px-2' : 'min-w-[66px] h-9 px-2.5'
+                              } rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${
                                 isOn
                                   ? 'bg-[#0B5D3B] text-white'
                                   : 'bg-white border border-[#CBD5CF] text-[#5B6B62]'
@@ -2246,7 +2948,7 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                             </span>
                           </button>
                         ) : totalMemberGuests > 0 ? (
-                          <span className="rounded-full bg-[#FFF7ED] text-[#C2410C] border border-[#F97316]/25 px-2.5 py-0.5 text-xs font-bold tabular-nums">
+                          <span className="text-xs font-bold text-[#C2410C] tabular-nums">
                             +{totalMemberGuests}
                           </span>
                         ) : (
@@ -2257,6 +2959,20 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
                       <div className="text-right text-sm font-bold text-[#14201A] tabular-nums">
                         {formatMealNumber(resolved.totalWeight)}
                       </div>
+
+                      {showManualBulkControls && (
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => openManualEditModal(member)}
+                            aria-label={bi('কারণসহ সম্পাদনা', 'Edit with reason')}
+                            title={bi('কারণসহ সম্পাদনা', 'Edit with reason')}
+                            className="w-8 h-8 rounded-lg text-[#5B6B62] hover:bg-[#EAF4EE] hover:text-[#0B5D3B] flex items-center justify-center cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -2430,6 +3146,121 @@ export const MealTabView: React.FC<MealTabViewProps> = ({
               {bi('সম্পন্ন', 'Done')}
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Prompt 86: Manual Single-Member Edit with Reason & Audit Modal */}
+      {canManageMeals && manualEditMember && manualEditDraft && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={bi('কারণসহ মিল সম্পাদনা', 'Edit meal with reason')}
+          className="fixed inset-0 z-50 bg-black/45 px-4 flex items-center justify-center"
+          onClick={() => {
+            if (!manualEditSaving) {
+              setManualEditMemberId(null);
+              setManualEditDraft(null);
+            }
+          }}
+        >
+          <form
+            onSubmit={handleSaveManualEdit}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl bg-white border border-[#E3E9E4] shadow-soft p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E3E9E4]">
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-[#14201A] truncate">
+                  {manualEditMember.name}
+                </h3>
+                <p className="text-xs font-medium text-[#5B6B62] tabular-nums">
+                  {formatDateHeaderLocalized(selectedDate, lang)}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label={t('common.close')}
+                disabled={manualEditSaving}
+                onClick={() => {
+                  setManualEditMemberId(null);
+                  setManualEditDraft(null);
+                }}
+                className="w-9 h-9 rounded-xl text-[#5B6B62] hover:bg-[#F7F8F5] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className={`grid gap-2 ${settings.breakfastEnabled ? 'grid-cols-3' : 'grid-cols-2'}`}>
+              {enabledMeals.map((meal) => {
+                const isOn = manualEditDraft[meal];
+                return (
+                  <button
+                    key={meal}
+                    type="button"
+                    aria-pressed={isOn}
+                    onClick={() =>
+                      setManualEditDraft((prev) =>
+                        prev ? { ...prev, [meal]: !prev[meal] } : prev
+                      )
+                    }
+                    className={`min-h-[44px] px-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                      isOn
+                        ? 'bg-[#0B5D3B] text-white'
+                        : 'bg-[#F7F8F5] border border-[#CBD5CF] text-[#5B6B62]'
+                    }`}
+                  >
+                    {isOn && <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={3} />}
+                    <span>{mealLabelFull(meal)}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="manual-edit-reason"
+                className="block text-xs font-bold text-[#14201A]"
+              >
+                {bi('সম্পাদনার কারণ (অডিটে থাকবে)', 'Edit reason (logged)')}
+              </label>
+              <input
+                id="manual-edit-reason"
+                type="text"
+                maxLength={160}
+                value={manualEditDraft.reason}
+                onChange={(e) =>
+                  setManualEditDraft((prev) =>
+                    prev ? { ...prev, reason: e.target.value } : prev
+                  )
+                }
+                placeholder={bi('যেমন: ফোনে জানিয়েছে / গেস্ট পরিবর্তন', 'e.g. phone request / guest change')}
+                className="w-full min-h-[42px] px-3 rounded-xl bg-white border border-[#E3E9E4] text-sm text-[#14201A] placeholder:text-[#8A9890] focus:outline-none focus:border-[#0B5D3B]"
+              />
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={manualEditSaving}
+                onClick={() => {
+                  setManualEditMemberId(null);
+                  setManualEditDraft(null);
+                }}
+                className="flex-1 min-h-[44px] rounded-xl border border-[#E3E9E4] bg-white hover:bg-[#F7F8F5] text-[#14201A] font-semibold text-sm cursor-pointer"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="submit"
+                disabled={manualEditSaving}
+                className="flex-1 min-h-[44px] rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] disabled:opacity-60 text-white font-bold text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {manualEditSaving && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>{bi('সংরক্ষণ', 'Save')}</span>
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

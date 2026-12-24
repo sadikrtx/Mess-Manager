@@ -454,11 +454,12 @@ export async function approveJoinRequest(params: {
   actorName: string;
 }): Promise<void> {
   const { mess, request, actorUid, actorName } = params;
+  const targetUid = request.id.trim() || request.userId.trim();
   const todayYMD = getTodayDhakaYMD();
   const cleanPhotoURL = sanitizePhotoURL(request.userPhotoURL);
 
   const memberPayload: Record<string, unknown> = {
-    uid: request.userId,
+    uid: targetUid,
     name: request.userName.trim().slice(0, 100) || 'সদস্য',
     mobile: '',
     role: 'member',
@@ -481,14 +482,19 @@ export async function approveJoinRequest(params: {
   if (mess.inviteCode) {
     try {
       const invSnap = await getDoc(doc(db, 'invites', mess.inviteCode));
-      inviteMatches = invSnap.exists() && invSnap.data()?.messId === mess.id;
+      const invData = invSnap.data();
+      inviteMatches =
+        invSnap.exists() &&
+        invData?.messId === mess.id &&
+        typeof invData?.active === 'boolean' &&
+        typeof invData?.memberCount === 'number';
     } catch {
       inviteMatches = false;
     }
   }
 
   const batch = writeBatch(db);
-  batch.update(doc(db, 'messes', mess.id, 'joinRequests', request.id), {
+  batch.update(doc(db, 'messes', mess.id, 'joinRequests', targetUid), {
     status: 'approved',
     decidedBy: actorUid,
     decidedByName: actorName.trim().slice(0, 100) || 'ম্যানেজার',
@@ -496,7 +502,7 @@ export async function approveJoinRequest(params: {
     decidedAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
-  batch.set(doc(db, 'messes', mess.id, 'members', request.userId), memberPayload);
+  batch.set(doc(db, 'messes', mess.id, 'members', targetUid), memberPayload);
   batch.update(doc(db, 'messes', mess.id), {
     memberCount: increment(1),
   });
@@ -505,7 +511,7 @@ export async function approveJoinRequest(params: {
       memberCount: increment(1),
     });
   }
-  batch.set(doc(db, 'users', request.userId, 'memberships', mess.id), {
+  batch.set(doc(db, 'users', targetUid, 'memberships', mess.id), {
     messId: mess.id,
     role: 'member',
     joinedAt: serverTimestamp(),
@@ -514,7 +520,7 @@ export async function approveJoinRequest(params: {
     leaveDate: null,
   });
   queueNewPeriodInBatch(batch, {
-    userId: request.userId,
+    userId: targetUid,
     messId: mess.id,
     messName: mess.name,
     area: mess.area,
@@ -522,7 +528,7 @@ export async function approveJoinRequest(params: {
     joinDate: todayYMD,
     status: 'active',
   });
-  batch.update(doc(db, 'users', request.userId), {
+  batch.update(doc(db, 'users', targetUid), {
     activeMessId: mess.id,
     lastMessId: mess.id,
   });
@@ -533,7 +539,7 @@ export async function approveJoinRequest(params: {
     handleFirestoreError(
       error,
       OperationType.WRITE,
-      `messes/${mess.id}/joinRequests/${request.id}`
+      `messes/${mess.id}/joinRequests/${targetUid}`
     );
   }
 

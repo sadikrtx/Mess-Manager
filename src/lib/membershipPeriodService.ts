@@ -124,16 +124,34 @@ export async function fetchUserActiveMessLock(
       : null;
 
   if (lockedId) {
-    let activeMessName: string | null = null;
     try {
-      const mSnap = await getDoc(doc(db, 'messes', lockedId));
-      if (mSnap.exists()) {
-        activeMessName = String(mSnap.data().name ?? '').trim() || null;
+      let memSnap;
+      try {
+        memSnap = await getDocFromServer(doc(db, 'messes', lockedId, 'members', uid));
+      } catch {
+        memSnap = await getDoc(doc(db, 'messes', lockedId, 'members', uid));
       }
+
+      if (memSnap.exists() && memSnap.data().status !== 'left') {
+        let mSnap;
+        try {
+          mSnap = await getDocFromServer(doc(db, 'messes', lockedId));
+        } catch {
+          mSnap = await getDoc(doc(db, 'messes', lockedId));
+        }
+        if (mSnap.exists()) {
+          const mData = mSnap.data();
+          if (mData.closed !== true && mData.deactivated !== true) {
+            const activeMessName = String(mData.name ?? '').trim() || null;
+            return { activeMessId: lockedId, activeMessName };
+          }
+        }
+      }
+      // Confirmed stale activeMessId lock (mess closed/deactivated/missing or member left/removed)
     } catch {
-      activeMessName = null;
+      // Offline or transient read failure: keep conservative lock
+      return { activeMessId: lockedId, activeMessName: null };
     }
-    return { activeMessId: lockedId, activeMessName };
   }
 
   // Fallback check for legacy accounts whose activeMessId hasn't been migrated yet
@@ -161,19 +179,16 @@ export async function fetchUserActiveMessLock(
   addCandidate(userData.lastMessId);
 
   for (const mid of candidateIds) {
+    if (mid === lockedId) continue;
     try {
       const memberSnap = await getDoc(doc(db, 'messes', mid, 'members', uid));
       if (!memberSnap.exists()) continue;
       if (memberSnap.data().status !== 'left') {
-        let name: string | null = null;
-        try {
-          const mSnap = await getDoc(doc(db, 'messes', mid));
-          if (mSnap.exists()) {
-            name = String(mSnap.data().name ?? '').trim() || null;
-          }
-        } catch {
-          name = null;
-        }
+        const mSnap = await getDoc(doc(db, 'messes', mid));
+        if (!mSnap.exists()) continue;
+        const mData = mSnap.data();
+        if (mData.closed === true || mData.deactivated === true) continue;
+        const name = String(mData.name ?? '').trim() || null;
         return { activeMessId: mid, activeMessName: name };
       }
     } catch {
