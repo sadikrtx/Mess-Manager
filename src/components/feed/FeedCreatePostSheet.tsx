@@ -1,8 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   BarChart3,
   Building2,
+  Check,
+  ChevronDown,
   Globe,
   ImagePlus,
   Lightbulb,
@@ -25,10 +27,21 @@ import {
   type FeedPostType,
 } from '../../lib/feedEngine';
 import { createFeedPost, updateFeedPost } from '../../lib/feedService';
-import { compressToLetPhoto, type ToLetPreferredType } from '../../lib/toLetEngine';
+import {
+  TOLET_AREAS,
+  TOLET_FACILITIES,
+  compressToLetPhoto,
+  validateToLetForm,
+  type ToLetFacility,
+  type ToLetPreferredType,
+  type ToLetType,
+} from '../../lib/toLetEngine';
+import { createToLetPost } from '../../lib/toLetService';
+
+export type ComposerTabType = FeedPostType | 'tolet';
 
 export interface FeedCreatePostSheetProps {
-  initialType?: FeedPostType;
+  initialType?: ComposerTabType;
   openPhotoPickerOnMount?: boolean;
   editingPost?: FeedPost | null;
   authorUid: string;
@@ -42,7 +55,6 @@ export interface FeedCreatePostSheetProps {
   defaultArea?: string;
   onClose: () => void;
   onSaved: (message: string) => void;
-  onOpenToLetComposer?: () => void;
 }
 
 const PERFORMANCE_LABELS_BN = ['চমৎকার', 'ভালো', 'মধ্যম', 'সতর্কতা', 'দুর্বল'];
@@ -63,27 +75,32 @@ export const FeedCreatePostSheet: React.FC<FeedCreatePostSheetProps> = ({
   defaultArea = '',
   onClose,
   onSaved,
-  onOpenToLetComposer,
 }) => {
   const { lang, bi } = usePreferences();
   const bn = lang !== 'en';
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const audienceMenuRef = useRef<HTMLDivElement | null>(null);
 
   const canPostTips = isActiveManager || isPlatformAdmin;
   const canPostReport = isPlatformAdmin;
+  const canPostSeatVacant = Boolean(isActiveManager && activeMessId);
 
-  const resolveInitialType = (): FeedPostType => {
+  const resolveInitialType = (): ComposerTabType => {
     if (editingPost) return editingPost.type;
     if (initialType === 'mess_report' && !canPostReport) return 'general';
     if (initialType === 'tips' && !canPostTips) return 'general';
+    if (initialType === 'tolet' && !canPostSeatVacant) return 'general';
     return initialType;
   };
 
-  const [postType, setPostType] = useState<FeedPostType>(resolveInitialType);
+  const [postType, setPostType] = useState<ComposerTabType>(resolveInitialType);
   const [audience, setAudience] = useState<FeedPostAudience>(
     editingPost?.audience ?? 'public'
   );
-  const [area, setArea] = useState(editingPost?.area ?? defaultArea ?? '');
+  const [audienceMenuOpen, setAudienceMenuOpen] = useState(false);
+
+  // Shared / general / looking / tips fields (no wrong prefilled defaults)
+  const [area, setArea] = useState(editingPost?.area ?? '');
   const [title, setTitle] = useState(editingPost?.title ?? '');
   const [body, setBody] = useState(editingPost?.body ?? '');
   const [photos, setPhotos] = useState<string[]>(editingPost?.photos ?? []);
@@ -97,6 +114,19 @@ export const FeedCreatePostSheet: React.FC<FeedCreatePostSheetProps> = ({
   const [preferredType, setPreferredType] = useState<ToLetPreferredType>(
     editingPost?.preferredMemberType ?? 'all'
   );
+
+  // Inline Seat-Vacant (tolet) fields — NO prefilled wrong defaults
+  const [seatType, setSeatType] = useState<ToLetType>('seat');
+  const [seatArea, setSeatArea] = useState(defaultArea || '');
+  const [seatRent, setSeatRent] = useState('');
+  const [seatAdvance, setSeatAdvance] = useState('');
+  const [seatAvailableFrom, setSeatAvailableFrom] = useState('');
+  const [seatTotal, setSeatTotal] = useState('');
+  const [seatRemaining, setSeatRemaining] = useState('');
+  const [seatFacilities, setSeatFacilities] = useState<ToLetFacility[]>([]);
+  const [seatPreferred, setSeatPreferred] = useState<ToLetPreferredType>('all');
+  const [seatExactAddress, setSeatExactAddress] = useState('');
+  const [seatPhone, setSeatPhone] = useState('');
 
   // Admin Mess Report fields
   const [reportMessName, setReportMessName] = useState(
@@ -133,6 +163,23 @@ export const FeedCreatePostSheet: React.FC<FeedCreatePostSheetProps> = ({
     return undefined;
   }, [openPhotoPickerOnMount, editingPost]);
 
+  useEffect(() => {
+    if (!audienceMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (audienceMenuRef.current && !audienceMenuRef.current.contains(e.target as Node)) {
+        setAudienceMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [audienceMenuOpen]);
+
+  const toggleFacility = (id: ToLetFacility) => {
+    setSeatFacilities((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id].slice(0, 8)
+    );
+  };
+
   const handlePhotoFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     e.target.value = '';
@@ -162,9 +209,153 @@ export const FeedCreatePostSheet: React.FC<FeedCreatePostSheetProps> = ({
     }
   };
 
+  // Compute live form validity so Publish stays disabled until truly valid
+  const isPublishReady = useMemo(() => {
+    if (saving || uploadingPhoto) return false;
+
+    if (postType === 'tolet') {
+      if (!canPostSeatVacant) return false;
+      const rentNum = seatRent.trim() ? Number(seatRent) : NaN;
+      const advNum = seatAdvance.trim() ? Number(seatAdvance) : 0;
+      const totalNum = seatTotal.trim() ? Number(seatTotal) : NaN;
+      const remNum = seatRemaining.trim() ? Number(seatRemaining) : NaN;
+      const err = validateToLetForm(
+        {
+          type: seatType,
+          area: seatArea,
+          monthlyRent: rentNum,
+          advance: advNum,
+          availableFrom: seatAvailableFrom,
+          facilities: seatFacilities,
+          preferredMemberType: seatPreferred,
+          description: body,
+          photos,
+          seatsTotal: totalNum,
+          seatsRemaining: remNum,
+          exactAddress: seatExactAddress,
+          phone: seatPhone,
+        },
+        lang
+      );
+      return err === null && remNum >= 1;
+    }
+
+    if (postType === 'general') {
+      return Boolean(body.trim().length > 0 || photos.length > 0);
+    }
+
+    if (postType === 'mess_report') {
+      return Boolean(canPostReport && reportMessName.trim().length >= 2);
+    }
+
+    // looking / tips
+    const parsedMin = budgetMin.trim() ? Number(budgetMin) : null;
+    const parsedMax = budgetMax.trim() ? Number(budgetMax) : null;
+    const vErr = validateFeedPostInput(
+      {
+        type: postType,
+        area: area.trim(),
+        title: title.trim(),
+        body: body.trim(),
+        budgetMin: parsedMin,
+        budgetMax: parsedMax,
+        moveInDate: moveInDate.trim() || null,
+      },
+      lang
+    );
+    return vErr === null;
+  }, [
+    saving,
+    uploadingPhoto,
+    postType,
+    canPostSeatVacant,
+    canPostReport,
+    seatType,
+    seatArea,
+    seatRent,
+    seatAdvance,
+    seatAvailableFrom,
+    seatFacilities,
+    seatPreferred,
+    seatTotal,
+    seatRemaining,
+    seatExactAddress,
+    seatPhone,
+    body,
+    photos,
+    reportMessName,
+    area,
+    title,
+    budgetMin,
+    budgetMax,
+    moveInDate,
+    lang,
+  ]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+
+    // === Seat-Vacant (To-Let) inside same sheet — strictly manager-only ===
+    if (postType === 'tolet') {
+      if (!canPostSeatVacant || !activeMessId || !activeMessName) {
+        setError(
+          bi(
+            'শুধুমাত্র সক্রিয় মেস ম্যানেজার সিট খালি পোস্ট করতে পারবেন।',
+            'Only an active mess manager can publish seat-vacant posts.'
+          )
+        );
+        return;
+      }
+
+      const formPayload = {
+        type: seatType,
+        area: seatArea.trim(),
+        monthlyRent: seatRent.trim() ? Number(seatRent) : NaN,
+        advance: seatAdvance.trim() ? Number(seatAdvance) : 0,
+        availableFrom: seatAvailableFrom.trim(),
+        facilities: seatFacilities,
+        preferredMemberType: seatPreferred,
+        description: body.trim(),
+        photos,
+        seatsTotal: seatTotal.trim() ? Number(seatTotal) : NaN,
+        seatsRemaining: seatRemaining.trim() ? Number(seatRemaining) : NaN,
+        exactAddress: seatExactAddress.trim(),
+        phone: seatPhone.trim(),
+      };
+      const validationErr = validateToLetForm(formPayload, lang);
+      if (validationErr) {
+        setError(validationErr);
+        return;
+      }
+      if (formPayload.seatsRemaining < 1) {
+        setError(bi('কমপক্ষে ১টি খালি সিট থাকতে হবে।', 'At least 1 open seat is required.'));
+        return;
+      }
+
+      setSaving(true);
+      try {
+        await createToLetPost({
+          messId: activeMessId,
+          messName: activeMessName,
+          ownerUid: authorUid,
+          form: formPayload,
+          publishNow: true,
+        });
+        onSaved(bi('সিট খালি পোস্ট প্রকাশ হয়েছে!', 'Seat-vacant post published!'));
+        onClose();
+      } catch (err) {
+        console.error('Inline createToLetPost error:', err);
+        setError(
+          err instanceof Error
+            ? err.message
+            : bi('সিট পোস্ট প্রকাশ করা যায়নি।', 'Could not publish seat post.')
+        );
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
 
     const effectiveArea = area.trim() || (postType === 'general' ? 'বাংলাদেশ' : '');
     let effectiveTitle = title.trim();
@@ -173,7 +364,12 @@ export const FeedCreatePostSheet: React.FC<FeedCreatePostSheetProps> = ({
 
     if (postType === 'mess_report') {
       if (!canPostReport) {
-        setError(bi('শুধুমাত্র অ্যাডমিন মেস রিপোর্ট পোস্ট করতে পারবেন।', 'Only admins can post mess reports.'));
+        setError(
+          bi(
+            'শুধুমাত্র অ্যাডমিন মেস রিপোর্ট পোস্ট করতে পারবেন।',
+            'Only admins can post mess reports.'
+          )
+        );
         return;
       }
       if (!reportMessName.trim()) {
@@ -250,7 +446,7 @@ export const FeedCreatePostSheet: React.FC<FeedCreatePostSheetProps> = ({
           budgetMax: parsedMax,
           moveInDate: moveInDate.trim() || null,
           preferredMemberType: preferredType,
-          reportMeta,
+          reportMeta: reportMeta ?? editingPost.reportMeta ?? null,
         });
         onSaved(bi('পোস্ট আপডেট হয়েছে।', 'Post updated.'));
       } else {
@@ -267,12 +463,7 @@ export const FeedCreatePostSheet: React.FC<FeedCreatePostSheetProps> = ({
                 ? 'admin'
                 : 'manager'
               : authorRole,
-          authorMessId:
-            postType === 'tips'
-              ? activeMessId ?? null
-              : postType === 'mess_report'
-              ? null
-              : null,
+          authorMessId: postType === 'tips' ? activeMessId ?? null : null,
           authorMessName:
             postType === 'tips'
               ? activeMessName ?? null
@@ -298,7 +489,10 @@ export const FeedCreatePostSheet: React.FC<FeedCreatePostSheetProps> = ({
       setError(
         err instanceof Error
           ? err.message
-          : bi('পোস্ট প্রকাশ করা যায়নি। আবার চেষ্টা করুন।', 'Could not publish post. Please try again.')
+          : bi(
+              'পোস্ট প্রকাশ করা যায়নি। আবার চেষ্টা করুন।',
+              'Could not publish post. Please try again.'
+            )
       );
     } finally {
       setSaving(false);
@@ -309,7 +503,7 @@ export const FeedCreatePostSheet: React.FC<FeedCreatePostSheetProps> = ({
   const perfLabels = bn ? PERFORMANCE_LABELS_BN : PERFORMANCE_LABELS_EN;
 
   const typeTabs: Array<{
-    key: FeedPostType | 'tolet';
+    key: ComposerTabType;
     label: string;
     icon: React.ReactNode;
     visible: boolean;
@@ -330,7 +524,7 @@ export const FeedCreatePostSheet: React.FC<FeedCreatePostSheetProps> = ({
       key: 'tolet',
       label: bi('সিট খালি', 'Seat vacant'),
       icon: <Building2 className="w-3.5 h-3.5 shrink-0" />,
-      visible: !editingPost && isActiveManager && Boolean(onOpenToLetComposer),
+      visible: !editingPost && canPostSeatVacant,
     },
     {
       key: 'tips',
@@ -346,17 +540,40 @@ export const FeedCreatePostSheet: React.FC<FeedCreatePostSheetProps> = ({
     },
   ];
 
+  const audienceOptions: Array<{
+    id: FeedPostAudience;
+    title: string;
+    desc: string;
+    icon: React.ReactNode;
+  }> = [
+    {
+      id: 'public',
+      title: bi('সবার জন্য', 'Public'),
+      desc: bi('মেসফ্যামিলির সবাই এই পোস্ট দেখতে পারবে।', 'Everyone on MessFamily can see this post.'),
+      icon: <Globe className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0" />,
+    },
+    {
+      id: 'mess_only',
+      title: bi('শুধু মেস', 'Mess only'),
+      desc: bi('শুধুমাত্র সক্রিয় মেস সদস্যদের জন্য দৃশ্যমান।', 'Visible only to active mess members.'),
+      icon: <Users className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0" />,
+    },
+  ];
+
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={editingPost ? bi('পোস্ট এডিট করুন', 'Edit post') : bi('নতুন পোস্ট তৈরি করুন', 'Create post')}
+      aria-label={
+        editingPost ? bi('পোস্ট এডিট করুন', 'Edit post') : bi('নতুন পোস্ট তৈরি করুন', 'Create post')
+      }
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#14201A]/55 p-0 sm:p-4"
       onClick={onClose}
     >
-      <div
+      <form
+        onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-[540px] max-h-[92vh] rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-2xl flex flex-col overflow-hidden pb-safe sm:pb-0"
+        className="w-full h-[94dvh] sm:h-auto sm:max-h-[90vh] sm:max-w-[560px] rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-2xl flex flex-col overflow-hidden"
       >
         {/* Modal Header */}
         <div className="px-4 py-3 border-b border-[#E3E9E4] dark:border-[#2A3830] flex items-center justify-between gap-3 shrink-0">
@@ -375,9 +592,9 @@ export const FeedCreatePostSheet: React.FC<FeedCreatePostSheetProps> = ({
           </button>
         </div>
 
-        {/* Scrollable Form */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-4 py-3.5 space-y-3.5">
-          {/* Author + Audience Row */}
+        {/* Scrollable Body */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3.5 space-y-3.5">
+          {/* Author + Audience Popover Menu */}
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               {authorPhotoURL ? (
@@ -394,28 +611,78 @@ export const FeedCreatePostSheet: React.FC<FeedCreatePostSheetProps> = ({
               )}
               <div className="min-w-0">
                 <p className="text-sm font-bold text-[#14201A] dark:text-[#EDF3EF] truncate">
-                  {authorName}
+                  {postType === 'tolet' && activeMessName ? activeMessName : authorName}
                 </p>
-                <div className="flex items-center gap-1.5 mt-0.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setAudience((prev) => (prev === 'public' ? 'mess_only' : 'public'))
-                    }
-                    className="inline-flex items-center gap-1 rounded-md bg-[#F2F4F2] dark:bg-[#223029] hover:bg-[#E3E9E4] dark:hover:bg-[#2D3E35] px-2 py-0.5 text-[11px] font-semibold text-[#14201A] dark:text-[#EDF3EF] cursor-pointer"
-                  >
-                    {audience === 'public' ? (
-                      <Globe className="w-3 h-3 text-[#0B5D3B] dark:text-[#6EE7B7]" />
-                    ) : (
-                      <Users className="w-3 h-3 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+
+                {postType !== 'tolet' ? (
+                  <div className="relative mt-0.5" ref={audienceMenuRef}>
+                    <button
+                      type="button"
+                      onClick={() => setAudienceMenuOpen((prev) => !prev)}
+                      aria-haspopup="menu"
+                      aria-expanded={audienceMenuOpen}
+                      className="inline-flex items-center gap-1 rounded-md bg-[#F2F4F2] dark:bg-[#223029] hover:bg-[#E3E9E4] dark:hover:bg-[#2D3E35] px-2 py-0.5 text-[11px] font-semibold text-[#14201A] dark:text-[#EDF3EF] cursor-pointer"
+                    >
+                      {audience === 'public' ? (
+                        <Globe className="w-3 h-3 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+                      ) : (
+                        <Users className="w-3 h-3 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+                      )}
+                      <span>
+                        {audience === 'public'
+                          ? bi('সবার জন্য', 'Public')
+                          : bi('শুধু মেস', 'Mess only')}
+                      </span>
+                      <ChevronDown className="w-3 h-3 opacity-70" />
+                    </button>
+
+                    {audienceMenuOpen && (
+                      <div
+                        role="menu"
+                        className="absolute left-0 top-7 z-40 w-64 rounded-xl bg-white dark:bg-[#1E2A23] border border-[#E3E9E4] dark:border-[#2E3F35] shadow-xl p-1.5 space-y-1"
+                      >
+                        {audienceOptions.map((opt) => {
+                          const selected = audience === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              role="menuitemradio"
+                              aria-checked={selected}
+                              onClick={() => {
+                                setAudience(opt.id);
+                                setAudienceMenuOpen(false);
+                              }}
+                              className={`w-full text-left px-2.5 py-2 rounded-lg flex items-start gap-2.5 cursor-pointer transition-colors ${
+                                selected
+                                  ? 'bg-[#EAF4EE] dark:bg-[#173025]'
+                                  : 'hover:bg-[#F2F4F2] dark:hover:bg-[#27362E]'
+                              }`}
+                            >
+                              <div className="mt-0.5">{opt.icon}</div>
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xs font-bold text-[#14201A] dark:text-[#EDF3EF]">
+                                  {opt.title}
+                                </p>
+                                <p className="text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] leading-snug">
+                                  {opt.desc}
+                                </p>
+                              </div>
+                              {selected && (
+                                <Check className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0 mt-0.5" />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
                     )}
-                    <span>
-                      {audience === 'public'
-                        ? bi('সবার জন্য', 'Public')
-                        : bi('শুধু মেস', 'Mess only')}
-                    </span>
-                  </button>
-                </div>
+                  </div>
+                ) : (
+                  <p className="text-[11px] font-semibold text-[#0B5D3B] dark:text-[#6EE7B7] inline-flex items-center gap-1 mt-0.5">
+                    <Globe className="w-3 h-3" />
+                    <span>{bi('পাবলিক সিট খালি পোস্ট', 'Public seat-vacant listing')}</span>
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -432,11 +699,6 @@ export const FeedCreatePostSheet: React.FC<FeedCreatePostSheetProps> = ({
                       key={tab.key}
                       type="button"
                       onClick={() => {
-                        if (tab.key === 'tolet') {
-                          onClose();
-                          onOpenToLetComposer?.();
-                          return;
-                        }
                         setPostType(tab.key);
                         setError('');
                       }}
@@ -464,6 +726,196 @@ export const FeedCreatePostSheet: React.FC<FeedCreatePostSheetProps> = ({
                   'Your current mess name is never shown and your manager is not notified.'
                 )}
               </span>
+            </div>
+          )}
+
+          {/* === INLINE SEAT-VACANT (TO-LET) FORM — Manager Only, No Wrong Prefilled Defaults === */}
+          {postType === 'tolet' && (
+            <div className="rounded-2xl bg-[#F7F8F5] dark:bg-[#101814] border border-[#E3E9E4] dark:border-[#2A3830] p-3.5 space-y-3">
+              {/* Seat or Room toggle */}
+              <div className="grid grid-cols-2 gap-2">
+                {(['seat', 'room'] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setSeatType(t)}
+                    className={`min-h-[40px] rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                      seatType === t
+                        ? 'bg-[#0B5D3B] text-white border-[#0B5D3B]'
+                        : 'bg-white dark:bg-[#17211C] text-[#405248] dark:text-[#B9C8BF] border-[#E3E9E4] dark:border-[#2A3830]'
+                    }`}
+                  >
+                    {t === 'seat' ? bi('সিট খালি', 'Seat') : bi('রুম খালি', 'Room')}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-bold text-[#405248] dark:text-[#A7B8AE] mb-1">
+                    {bi('এলাকা *', 'Area *')}
+                  </label>
+                  <input
+                    type="text"
+                    list="mf-tolet-areas"
+                    value={seatArea}
+                    onChange={(e) => setSeatArea(e.target.value)}
+                    placeholder={bi('এলাকা লিখুন (যেমন: মিরপুর)', 'Enter area (e.g. Mirpur)')}
+                    maxLength={80}
+                    className="w-full min-h-[42px] px-3 rounded-xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] text-sm text-[#14201A] dark:text-[#EDF3EF] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]"
+                  />
+                  <datalist id="mf-tolet-areas">
+                    {TOLET_AREAS.map((a) => (
+                      <option key={a} value={a} />
+                    ))}
+                  </datalist>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-[#405248] dark:text-[#A7B8AE] mb-1">
+                    {bi('কাদের জন্য', 'Preferred member')}
+                  </label>
+                  <select
+                    value={seatPreferred}
+                    onChange={(e) => setSeatPreferred(e.target.value as ToLetPreferredType)}
+                    className="w-full min-h-[42px] px-3 rounded-xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] text-sm text-[#14201A] dark:text-[#EDF3EF] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]"
+                  >
+                    <option value="all">{bi('যেকোনো (ছাত্র / চাকরিজীবী)', 'Any')}</option>
+                    <option value="student">{bi('ছাত্র', 'Student')}</option>
+                    <option value="working">{bi('চাকরিজীবী', 'Working')}</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div>
+                  <label className="block text-[11px] font-bold text-[#405248] dark:text-[#A7B8AE] mb-1">
+                    {bi('মাসিক ভাড়া ৳ *', 'Rent ৳ *')}
+                  </label>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    value={seatRent}
+                    onChange={(e) => setSeatRent(e.target.value)}
+                    placeholder="3500"
+                    className="w-full min-h-[42px] px-2.5 rounded-xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] text-sm tabular-nums text-[#14201A] dark:text-[#EDF3EF] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#405248] dark:text-[#A7B8AE] mb-1">
+                    {bi('অগ্রিম ৳', 'Advance ৳')}
+                  </label>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    value={seatAdvance}
+                    onChange={(e) => setSeatAdvance(e.target.value)}
+                    placeholder="0"
+                    className="w-full min-h-[42px] px-2.5 rounded-xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] text-sm tabular-nums text-[#14201A] dark:text-[#EDF3EF] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#405248] dark:text-[#A7B8AE] mb-1">
+                    {bi('মোট সিট *', 'Total *')}
+                  </label>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={20}
+                    value={seatTotal}
+                    onChange={(e) => setSeatTotal(e.target.value)}
+                    placeholder="1"
+                    className="w-full min-h-[42px] px-2.5 rounded-xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] text-sm tabular-nums text-[#14201A] dark:text-[#EDF3EF] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#405248] dark:text-[#A7B8AE] mb-1">
+                    {bi('খালি সিট *', 'Open *')}
+                  </label>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={20}
+                    value={seatRemaining}
+                    onChange={(e) => setSeatRemaining(e.target.value)}
+                    placeholder="1"
+                    className="w-full min-h-[42px] px-2.5 rounded-xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] text-sm tabular-nums text-[#14201A] dark:text-[#EDF3EF] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-[#405248] dark:text-[#A7B8AE] mb-1">
+                  {bi('খালি হওয়ার তারিখ *', 'Available from *')}
+                </label>
+                <input
+                  type="date"
+                  value={seatAvailableFrom}
+                  onChange={(e) => setSeatAvailableFrom(e.target.value)}
+                  className="w-full min-h-[42px] px-3 rounded-xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] text-sm text-[#14201A] dark:text-[#EDF3EF] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-[#405248] dark:text-[#A7B8AE] mb-1.5">
+                  {bi('সুবিধাসমূহ', 'Facilities')}
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {TOLET_FACILITIES.map((fac) => {
+                    const active = seatFacilities.includes(fac.id);
+                    return (
+                      <button
+                        key={fac.id}
+                        type="button"
+                        onClick={() => toggleFacility(fac.id)}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#EAF4EE] dark:bg-[#173025] text-[#0B5D3B] dark:text-[#6EE7B7] border-[#0B5D3B]/40'
+                            : 'bg-white dark:bg-[#17211C] text-[#5B6B62] dark:text-[#9CB0A5] border-[#E3E9E4] dark:border-[#2A3830]'
+                        }`}
+                      >
+                        {bn ? fac.bn : fac.en}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Private Fields Notice */}
+              <div className="rounded-xl bg-[#EAF4EE]/75 dark:bg-[#142A20] border border-[#0B5D3B]/20 p-2.5 space-y-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#0B5D3B] dark:text-[#6EE7B7]">
+                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {bi(
+                      'গোপনীয় তথ্য — শুধু অনুমোদিত এনকোয়ারিকে দেখানো হবে',
+                      'Private — only revealed after you accept an enquiry'
+                    )}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={seatExactAddress}
+                    onChange={(e) => setSeatExactAddress(e.target.value)}
+                    placeholder={bi('সঠিক ঠিকানা *', 'Exact address *')}
+                    maxLength={300}
+                    className="w-full min-h-[40px] px-3 rounded-lg bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] text-xs text-[#14201A] dark:text-[#EDF3EF] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]"
+                  />
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    value={seatPhone}
+                    onChange={(e) => setSeatPhone(e.target.value)}
+                    placeholder={bi('যোগাযোগের ফোন *', 'Contact phone *')}
+                    maxLength={30}
+                    className="w-full min-h-[40px] px-3 rounded-lg bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] text-xs text-[#14201A] dark:text-[#EDF3EF] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]"
+                  />
+                </div>
+              </div>
             </div>
           )}
 
@@ -583,14 +1035,17 @@ export const FeedCreatePostSheet: React.FC<FeedCreatePostSheetProps> = ({
           )}
 
           {/* Optional Title for looking/tips/report */}
-          {postType !== 'general' && (
+          {postType !== 'general' && postType !== 'tolet' && (
             <input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder={
                 postType === 'looking'
-                  ? bi('শিরোনাম (যেমন: মিরপুর ১০-এ সিঙ্গেল সিট চাই)', 'Title (e.g. Single seat needed in Mirpur 10)')
+                  ? bi(
+                      'শিরোনাম (যেমন: মিরপুর ১০-এ সিঙ্গেল সিট চাই)',
+                      'Title (e.g. Single seat needed in Mirpur 10)'
+                    )
                   : postType === 'tips'
                   ? bi('টিপস বা নোটিশের শিরোনাম', 'Tip or notice title')
                   : bi('রিপোর্টের শিরোনাম (ঐচ্ছিক)', 'Report title (optional)')
@@ -600,7 +1055,7 @@ export const FeedCreatePostSheet: React.FC<FeedCreatePostSheetProps> = ({
             />
           )}
 
-          {/* Main Body Composer */}
+          {/* Main Body / Description Composer */}
           <textarea
             rows={postType === 'general' ? 4 : 3}
             value={body}
@@ -608,14 +1063,28 @@ export const FeedCreatePostSheet: React.FC<FeedCreatePostSheetProps> = ({
             maxLength={FEED_CONSTRAINTS.BODY_MAX}
             placeholder={
               postType === 'general'
-                ? bi(`${authorName.split(' ')[0]}, আপনার মনে কী আছে?`, `What's on your mind, ${authorName.split(' ')[0]}?`)
+                ? bi(
+                    `${authorName.split(' ')[0]}, আপনার মনে কী আছে?`,
+                    `What's on your mind, ${authorName.split(' ')[0]}?`
+                  )
+                : postType === 'tolet'
+                ? bi(
+                    'রুমের পরিবেশ, খাবারের মান ও নিয়মাবলি সংক্ষেপে লিখুন (ফোন নম্বর দেবেন না)…',
+                    'Briefly describe room, food, and rules (do not include phone numbers)…'
+                  )
                 : postType === 'looking'
-                ? bi('আপনার চাহিদা, সুবিধাজনক সময় ও পরিবেশ লিখুন…', 'Describe your preferences and move-in details…')
+                ? bi(
+                    'আপনার চাহিদা, সুবিধাজনক সময় ও পরিবেশ লিখুন…',
+                    'Describe your preferences and move-in details…'
+                  )
                 : postType === 'tips'
-                ? bi('মেস পরিচালনার অভিজ্ঞতা বা টিপস লিখুন…', 'Share mess management tips or guidance…')
+                ? bi(
+                    'মেস পরিচালনার অভিজ্ঞতা বা টিপস লিখুন…',
+                    'Share mess management tips or guidance…'
+                  )
                 : bi('অতিরিক্ত মন্তব্য (ঐচ্ছিক)…', 'Additional summary note (optional)…')
             }
-            className="w-full p-3 rounded-xl bg-transparent border border-transparent focus:bg-[#F7F8F5]/70 dark:focus:bg-[#101814]/70 focus:border-[#E3E9E4] dark:focus:border-[#2A3830] text-[15px] leading-relaxed text-[#14201A] dark:text-[#EDF3EF] placeholder:text-[#788880] focus:outline-none resize-none"
+            className="w-full p-3 rounded-xl bg-transparent border border-[#E3E9E4]/70 dark:border-[#2A3830] focus:bg-[#F7F8F5]/70 dark:focus:bg-[#101814]/70 text-[15px] leading-relaxed text-[#14201A] dark:text-[#EDF3EF] placeholder:text-[#788880] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B] resize-none"
           />
 
           {/* Photos Preview Grid */}
@@ -645,32 +1114,34 @@ export const FeedCreatePostSheet: React.FC<FeedCreatePostSheetProps> = ({
           )}
 
           {/* Area & Seat-Needed Meta */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <input
-              type="text"
-              value={area}
-              onChange={(e) => setArea(e.target.value)}
-              maxLength={FEED_CONSTRAINTS.AREA_MAX}
-              placeholder={
-                postType === 'general'
-                  ? bi('এলাকা (ঐচ্ছিক, যেমন: ধানমন্ডি)', 'Area (optional, e.g. Dhanmondi)')
-                  : bi('এলাকা * (যেমন: মিরপুর ১০)', 'Area * (e.g. Mirpur 10)')
-              }
-              className="w-full min-h-[42px] px-3 rounded-xl bg-[#F7F8F5] dark:bg-[#101814] border border-[#E3E9E4] dark:border-[#2A3830] text-sm text-[#14201A] dark:text-[#EDF3EF] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]"
-            />
-
-            {postType === 'looking' && (
-              <select
-                value={preferredType}
-                onChange={(e) => setPreferredType(e.target.value as ToLetPreferredType)}
+          {postType !== 'tolet' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <input
+                type="text"
+                value={area}
+                onChange={(e) => setArea(e.target.value)}
+                maxLength={FEED_CONSTRAINTS.AREA_MAX}
+                placeholder={
+                  postType === 'general'
+                    ? bi('এলাকা (ঐচ্ছিক, যেমন: ধানমন্ডি)', 'Area (optional, e.g. Dhanmondi)')
+                    : bi('এলাকা * (যেমন: মিরপুর ১০)', 'Area * (e.g. Mirpur 10)')
+                }
                 className="w-full min-h-[42px] px-3 rounded-xl bg-[#F7F8F5] dark:bg-[#101814] border border-[#E3E9E4] dark:border-[#2A3830] text-sm text-[#14201A] dark:text-[#EDF3EF] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]"
-              >
-                <option value="all">{bi('যেকোনো (ছাত্র / চাকরিজীবী)', 'Any (Student / Working)')}</option>
-                <option value="student">{bi('ছাত্র', 'Student')}</option>
-                <option value="working">{bi('চাকরিজীবী', 'Working')}</option>
-              </select>
-            )}
-          </div>
+              />
+
+              {postType === 'looking' && (
+                <select
+                  value={preferredType}
+                  onChange={(e) => setPreferredType(e.target.value as ToLetPreferredType)}
+                  className="w-full min-h-[42px] px-3 rounded-xl bg-[#F7F8F5] dark:bg-[#101814] border border-[#E3E9E4] dark:border-[#2A3830] text-sm text-[#14201A] dark:text-[#EDF3EF] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]"
+                >
+                  <option value="all">{bi('যেকোনো (ছাত্র / চাকরিজীবী)', 'Any (Student / Working)')}</option>
+                  <option value="student">{bi('ছাত্র', 'Student')}</option>
+                  <option value="working">{bi('চাকরিজীবী', 'Working')}</option>
+                </select>
+              )}
+            </div>
+          )}
 
           {postType === 'looking' && (
             <div className="grid grid-cols-3 gap-2">
@@ -702,7 +1173,7 @@ export const FeedCreatePostSheet: React.FC<FeedCreatePostSheetProps> = ({
             </div>
           )}
 
-          {/* Add to your post toolbar */}
+          {/* Add Photo Toolbar (kept across all tabs including seat vacant) */}
           <div className="rounded-xl border border-[#E3E9E4] dark:border-[#2A3830] px-3 py-2 flex items-center justify-between gap-2">
             <span className="text-xs font-bold text-[#405248] dark:text-[#B9C8BF]">
               {bi('পোস্টে যোগ করুন', 'Add to your post')}
@@ -738,21 +1209,31 @@ export const FeedCreatePostSheet: React.FC<FeedCreatePostSheetProps> = ({
               <span>{error}</span>
             </div>
           )}
+        </div>
 
+        {/* Sticky Footer: Cancel / Publish always visible */}
+        <div className="shrink-0 px-4 py-3 border-t border-[#E3E9E4] dark:border-[#2A3830] bg-white dark:bg-[#17211C] flex items-center gap-2.5 pb-safe sm:pb-3">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex-1 min-h-[44px] rounded-xl bg-[#F2F4F2] dark:bg-[#223029] hover:bg-[#E3E9E4] dark:hover:bg-[#2D3E35] text-[#14201A] dark:text-[#EDF3EF] text-sm font-bold cursor-pointer transition-colors"
+          >
+            {bi('বাতিল', 'Cancel')}
+          </button>
           <button
             type="submit"
-            disabled={saving || uploadingPhoto}
-            className="w-full min-h-[46px] rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] disabled:opacity-60 text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+            disabled={!isPublishReady}
+            className="flex-[1.5] min-h-[44px] rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] disabled:opacity-45 disabled:cursor-not-allowed text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
           >
             {saving && <Loader2 className="w-4 h-4 animate-spin" />}
             <span>
               {editingPost
-                ? bi('আপডেট সংরক্ষণ করুন', 'Save changes')
-                : bi('পোস্ট করুন', 'Post')}
+                ? bi('আপডেট সংরক্ষণ', 'Save changes')
+                : bi('প্রকাশ করুন', 'Publish')}
             </span>
           </button>
-        </form>
-      </div>
+        </div>
+      </form>
     </div>
   );
 };

@@ -7,6 +7,9 @@ import {
 } from './adminService';
 import {
   msToDhakaYMD,
+  type AnalyticsFeedCommentRecord,
+  type AnalyticsFeedInterestRecord,
+  type AnalyticsFeedPostRecord,
   type AnalyticsMemberRecord,
   type AnalyticsMessPerfDoc,
   type AnalyticsToLetPost,
@@ -17,6 +20,10 @@ export interface AdminAnalyticsDataset {
   users: AdminUserSummary[];
   messes: AdminMessSummary[];
   posts: AnalyticsToLetPost[];
+  feedPosts: AnalyticsFeedPostRecord[];
+  feedComments: AnalyticsFeedCommentRecord[];
+  feedInterests: AnalyticsFeedInterestRecord[];
+  feedReadable: boolean;
   members: AnalyticsMemberRecord[];
   memberCountByMess: Map<string, number>;
   statsList: AnalyticsToLetStatsDoc[];
@@ -65,11 +72,75 @@ function tsToMs(val: unknown): number | null {
 export async function fetchAdminAnalyticsDataset(): Promise<AdminAnalyticsDataset> {
   const nowMs = Date.now();
 
-  const [{ users, messes }, allPostsSnap, perfSnap] = await Promise.all([
+  const [
+    { users, messes },
+    allPostsSnap,
+    perfSnap,
+    feedPostsSnap,
+    feedCommentsSnap,
+    feedInterestsSnap,
+  ] = await Promise.all([
     fetchAllAdminUsersAndMesses(),
     getDocs(query(collection(db, 'toLetPosts'), limit(500))).catch(() => null),
     getDocs(query(collection(db, 'messPerformanceReports'), limit(300))).catch(() => null),
+    getDocs(query(collection(db, 'feedPosts'), limit(400))).catch(() => null),
+    getDocs(query(collection(db, 'feedComments'), limit(500))).catch(() => null),
+    getDocs(query(collection(db, 'feedInterests'), limit(500))).catch(() => null),
   ]);
+
+  const feedReadable =
+    feedPostsSnap !== null || feedCommentsSnap !== null || feedInterestsSnap !== null;
+
+  const feedPosts: AnalyticsFeedPostRecord[] = feedPostsSnap
+    ? feedPostsSnap.docs.map((d) => {
+        const r = d.data() as Record<string, unknown>;
+        const createdAtMs = tsToMs(r.createdAt);
+        const rawType = String(r.type ?? 'post');
+        const type: AnalyticsFeedPostRecord['type'] =
+          r.authorRole === 'admin'
+            ? 'admin'
+            : rawType === 'looking'
+              ? 'looking'
+              : rawType === 'tips'
+                ? 'tips'
+                : 'post';
+        return {
+          id: d.id,
+          type,
+          area: typeof r.area === 'string' ? r.area : '',
+          status: typeof r.status === 'string' ? r.status : 'active',
+          shareCount: safeNum(r.shareCount),
+          createdAtMs,
+          createdYMD: msToDhakaYMD(createdAtMs),
+        };
+      })
+    : [];
+
+  const feedComments: AnalyticsFeedCommentRecord[] = feedCommentsSnap
+    ? feedCommentsSnap.docs.map((d) => {
+        const r = d.data() as Record<string, unknown>;
+        const createdAtMs = tsToMs(r.createdAt);
+        return {
+          id: d.id,
+          deleted: r.deleted === true,
+          hidden: r.hidden === true,
+          createdAtMs,
+          createdYMD: msToDhakaYMD(createdAtMs),
+        };
+      })
+    : [];
+
+  const feedInterests: AnalyticsFeedInterestRecord[] = feedInterestsSnap
+    ? feedInterestsSnap.docs.map((d) => {
+        const r = d.data() as Record<string, unknown>;
+        const createdAtMs = tsToMs(r.createdAt);
+        return {
+          id: d.id,
+          createdAtMs,
+          createdYMD: msToDhakaYMD(createdAtMs),
+        };
+      })
+    : [];
 
   const postsReadable = allPostsSnap !== null;
   const posts: AnalyticsToLetPost[] = allPostsSnap
@@ -93,11 +164,23 @@ export async function fetchAdminAnalyticsDataset(): Promise<AdminAnalyticsDatase
       })
     : [];
 
+  const messNameMap = new Map<string, string>();
+  for (const m of messes) messNameMap.set(m.id, m.name);
+
   const perfDocs: AnalyticsMessPerfDoc[] = perfSnap
     ? perfSnap.docs.map((d) => {
         const r = d.data() as Record<string, unknown>;
+        const trendRaw = r.mealRateTrend;
+        const mealRateTrend: 'up' | 'down' | 'stable' | 'none' =
+          trendRaw === 'up' || trendRaw === 'down' || trendRaw === 'stable'
+            ? trendRaw
+            : 'none';
         return {
           messId: d.id,
+          messName:
+            typeof r.messName === 'string' && r.messName.trim()
+              ? r.messName
+              : messNameMap.get(d.id) ?? '',
           area: typeof r.area === 'string' ? r.area : '',
           foodRatingAvg:
             typeof r.foodRatingAvg === 'number' && Number.isFinite(r.foodRatingAvg)
@@ -111,6 +194,11 @@ export async function fetchAdminAnalyticsDataset(): Promise<AdminAnalyticsDatase
           closedMonthsCount: safeNum(r.closedMonthsCount),
           totalMonthsTracked: safeNum(r.totalMonthsTracked),
           activeMembersCount: safeNum(r.activeMembersCount),
+          avgMealRate:
+            typeof r.avgMealRate === 'number' && Number.isFinite(r.avgMealRate)
+              ? r.avgMealRate
+              : null,
+          mealRateTrend,
         };
       })
     : [];
@@ -236,6 +324,10 @@ export async function fetchAdminAnalyticsDataset(): Promise<AdminAnalyticsDatase
     users,
     messes,
     posts,
+    feedPosts,
+    feedComments,
+    feedInterests,
+    feedReadable,
     members,
     memberCountByMess,
     statsList,

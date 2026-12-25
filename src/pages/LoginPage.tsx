@@ -18,6 +18,7 @@ import { LegalSheet, type LegalDocKind } from '../components/LegalSheet';
 import { OfflineScreen } from '../components/OfflineScreen';
 import { useAuth } from '../contexts/AuthContext';
 import { usePreferences } from '../contexts/PreferencesContext';
+import { useSystemConfig } from '../contexts/SystemConfigContext';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { mapAuthError } from '../lib/authErrors';
 import { bi, type AppLanguage } from '../lib/i18n';
@@ -64,6 +65,8 @@ export const LoginPage: React.FC = () => {
     checkEmailProviders,
   } = useAuth();
   const { lang, setLanguage, resolvedTheme, setTheme, t } = usePreferences();
+  const { isFeatureEnabled } = useSystemConfig();
+  const registrationOpen = isFeatureEnabled('registration');
   const isOnline = useOnlineStatus();
   const navigate = useNavigate();
   const location = useLocation();
@@ -93,7 +96,13 @@ export const LoginPage: React.FC = () => {
 
   const fromState = (location.state as { from?: { pathname?: string; search?: string } } | null)
     ?.from;
-  const nextParam = searchParams.get('next') || searchParams.get('redirect');
+  const rawNextParam = searchParams.get('next') || searchParams.get('redirect');
+  const nextParam =
+    rawNextParam === '/feed'
+      ? '/app/feed'
+      : rawNextParam?.startsWith('/feed?')
+        ? `/app${rawNextParam}`
+        : rawNextParam;
 
   const isSafeReturnPath = (candidate?: string | null): candidate is string =>
     Boolean(
@@ -123,6 +132,16 @@ export const LoginPage: React.FC = () => {
       : isSafeReturnPath(savedNext)
         ? savedNext
         : '/app';
+
+  useEffect(() => {
+    if (isSafeReturnPath(nextParam)) {
+      try {
+        sessionStorage.setItem('mm_post_login_redirect', nextParam);
+      } catch {
+        // Ignore
+      }
+    }
+  }, [nextParam]);
 
   useEffect(() => {
     if (authReady && user && savedNext) {
@@ -252,6 +271,16 @@ export const LoginPage: React.FC = () => {
     const trimmedName = name.trim();
 
     if (mode === 'signup') {
+      if (!registrationOpen) {
+        setErrorMessage(
+          bi(
+            lang,
+            'নতুন নিবন্ধন সাময়িকভাবে বন্ধ আছে। বিদ্যমান অ্যাকাউন্ট দিয়ে লগইন করুন।',
+            'New account registration is temporarily paused. Please sign in with an existing account.'
+          )
+        );
+        return;
+      }
       if (trimmedName.length < PROFILE_CONSTRAINTS.NAME_MIN) {
         setErrorMessage(bi(lang, 'আপনার নাম লিখুন।', 'Enter your name.'));
         return;
@@ -496,10 +525,23 @@ export const LoginPage: React.FC = () => {
               </button>
             </div>
 
+            {mode === 'signup' && !registrationOpen && (
+              <div
+                role="status"
+                className="mb-4 rounded-xl bg-[#FFFBEB] border border-[#F59E0B]/40 p-3.5 text-xs sm:text-sm font-semibold text-[#92400E]"
+              >
+                {bi(
+                  lang,
+                  'নতুন নিবন্ধন সাময়িকভাবে বন্ধ আছে। আপনার আগে থেকে অ্যাকাউন্ট থাকলে লগইন ট্যাব থেকে প্রবেশ করুন।',
+                  'New registrations are temporarily paused. Please use Log in if you already have an account.'
+                )}
+              </div>
+            )}
+
             {/* 1. Google Sign-In Button (Always first, both modes) */}
             <button
               type="button"
-              disabled={isBusy}
+              disabled={isBusy || (mode === 'signup' && !registrationOpen)}
               onClick={() => void handleGoogleSignIn(false)}
               className="w-full min-h-[48px] px-4 rounded-xl bg-white hover:bg-[#F7F8F5] border border-[#E3E9E4] text-[#14201A] font-semibold text-[15px] inline-flex items-center justify-center gap-3 transition-colors disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
             >

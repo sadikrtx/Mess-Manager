@@ -66,11 +66,12 @@ import {
   type ExtendedSystemHealth,
 } from '../../lib/systemHealthService';
 
-type SystemSubTab = 'health' | 'errors' | 'controls' | 'backup' | 'audit';
+export type SystemSubTab = 'health' | 'errors' | 'controls' | 'backup' | 'audit';
 
 interface AdminSystemTabProps {
   actorEmail: string;
   adminRole: PlatformAdminRole;
+  initialSubTab?: SystemSubTab;
 }
 
 function formatBytes(bytes: number | null): string | null {
@@ -114,6 +115,7 @@ function downloadTextFile(content: string, filename: string, mime: string): void
 export const AdminSystemTab: React.FC<AdminSystemTabProps> = ({
   actorEmail,
   adminRole,
+  initialSubTab,
 }) => {
   const { lang } = usePreferences();
   const bn = lang !== 'en';
@@ -122,7 +124,11 @@ export const AdminSystemTab: React.FC<AdminSystemTabProps> = ({
   const canEdit = isSuper;
   const [importConfirmOpen, setImportConfirmOpen] = useState(false);
 
-  const [subTab, setSubTab] = useState<SystemSubTab>('health');
+  const [subTab, setSubTab] = useState<SystemSubTab>(initialSubTab || 'health');
+
+  useEffect(() => {
+    if (initialSubTab) setSubTab(initialSubTab);
+  }, [initialSubTab]);
 
   // Health state
   const [info, setInfo] = useState<ExtendedSystemHealth | null>(null);
@@ -167,8 +173,24 @@ export const AdminSystemTab: React.FC<AdminSystemTabProps> = ({
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
   const [auditSearch, setAuditSearch] = useState('');
+  const [auditActorFilter, setAuditActorFilter] = useState('all');
   const [auditActionFilter, setAuditActionFilter] = useState('all');
   const [auditTargetFilter, setAuditTargetFilter] = useState('all');
+  const [auditFromDate, setAuditFromDate] = useState('');
+  const [auditToDate, setAuditToDate] = useState('');
+
+  // Live session uptime & slow query counter (> 600ms real reads)
+  const mountedAtRef = useRef<number>(Date.now());
+  const [uptimeSec, setUptimeSec] = useState(0);
+  const [slowQueryCount, setSlowQueryCount] = useState(0);
+  const [maxSlowMs, setMaxSlowMs] = useState(0);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setUptimeSec(Math.max(0, Math.floor((Date.now() - mountedAtRef.current) / 1000)));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const envLabel = IS_TEST_ENV
     ? bn
@@ -184,6 +206,10 @@ export const AdminSystemTab: React.FC<AdminSystemTabProps> = ({
     try {
       const res = await fetchExtendedSystemHealth(envLabel);
       setInfo(res);
+      if (res.initialPingMs !== null && res.initialPingMs > 600) {
+        setSlowQueryCount((c) => c + 1);
+        setMaxSlowMs((m) => Math.max(m, res.initialPingMs || 0));
+      }
     } catch {
       setHealthError(
         bn ? 'সিস্টেম তথ্য লোড করা যায়নি।' : 'Could not load system diagnostics.'
@@ -261,6 +287,11 @@ export const AdminSystemTab: React.FC<AdminSystemTabProps> = ({
       const res = await runFirestoreLatencyTest();
       setLatency(res);
       if (res.ok) {
+        const slowSamples = res.samplesMs.filter((ms) => ms > 600);
+        if (slowSamples.length > 0) {
+          setSlowQueryCount((c) => c + slowSamples.length);
+          setMaxSlowMs((m) => Math.max(m, ...slowSamples));
+        }
         showToast(
           bn ? `গড় রিড ল্যাটেন্সি: ${res.avgMs} ms` : `Avg read latency: ${res.avgMs} ms`,
           'success'
@@ -497,6 +528,10 @@ export const AdminSystemTab: React.FC<AdminSystemTabProps> = ({
     });
   }, [errorLogs, errorFilter, errorSearch]);
 
+  const auditActors = useMemo(
+    () => Array.from(new Set(auditLogs.map((l) => l.actorEmail).filter(Boolean))).sort(),
+    [auditLogs]
+  );
   const auditActions = useMemo(
     () => Array.from(new Set(auditLogs.map((l) => l.action))).sort(),
     [auditLogs]
@@ -508,9 +543,14 @@ export const AdminSystemTab: React.FC<AdminSystemTabProps> = ({
 
   const filteredAudit = useMemo(() => {
     const q = auditSearch.trim().toLowerCase();
+    const fromMs = auditFromDate ? new Date(`${auditFromDate}T00:00:00+06:00`).getTime() : null;
+    const toMs = auditToDate ? new Date(`${auditToDate}T23:59:59+06:00`).getTime() : null;
     return auditLogs.filter((l) => {
+      if (auditActorFilter !== 'all' && l.actorEmail !== auditActorFilter) return false;
       if (auditActionFilter !== 'all' && l.action !== auditActionFilter) return false;
       if (auditTargetFilter !== 'all' && l.targetType !== auditTargetFilter) return false;
+      if (fromMs !== null && (!l.atMs || l.atMs < fromMs)) return false;
+      if (toMs !== null && (!l.atMs || l.atMs > toMs)) return false;
       if (!q) return true;
       return (
         l.actorEmail.toLowerCase().includes(q) ||
@@ -520,7 +560,7 @@ export const AdminSystemTab: React.FC<AdminSystemTabProps> = ({
         (l.details ?? '').toLowerCase().includes(q)
       );
     });
-  }, [auditLogs, auditSearch, auditActionFilter, auditTargetFilter]);
+  }, [auditLogs, auditSearch, auditActorFilter, auditActionFilter, auditTargetFilter, auditFromDate, auditToDate]);
 
   const handleExportAuditCsv = () => {
     if (filteredAudit.length === 0) return;
@@ -537,6 +577,37 @@ export const AdminSystemTab: React.FC<AdminSystemTabProps> = ({
       'success'
     );
   };
+
+  const handleExportAuditJson = () => {
+    if (filteredAudit.length === 0) return;
+    downloadTextFile(
+      JSON.stringify(
+        {
+          exportedAt: new Date().toISOString(),
+          count: filteredAudit.length,
+          entries: filteredAudit,
+        },
+        null,
+        2
+      ),
+      `mess-manager-audit-${getTodayDhakaYMD()}.json`,
+      'application/json;charset=utf-8'
+    );
+    showToast(
+      bn
+        ? `${filteredAudit.length}টি অডিট এন্ট্রি JSON ডাউনলোড হয়েছে।`
+        : `Exported ${filteredAudit.length} audit entries to JSON.`,
+      'success'
+    );
+  };
+
+  const formattedUptime = useMemo(() => {
+    const hrs = Math.floor(uptimeSec / 3600);
+    const mins = Math.floor((uptimeSec % 3600) / 60);
+    const secs = uptimeSec % 60;
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+  }, [uptimeSec]);
 
   const naLabel = bn ? 'তথ্য নেই' : 'Not available';
   const tabs: Array<{ id: SystemSubTab; bn: string; en: string; Icon: React.ComponentType<{ className?: string }> }> = [
@@ -838,6 +909,70 @@ export const AdminSystemTab: React.FC<AdminSystemTabProps> = ({
                   </div>
                   <div className="text-xs text-[#5B6B62] dark:text-[#9BB0A4]">
                     {bn ? '১২ ঘণ্টা আইডল টাইমআউট' : '12h idle timeout active'}
+                  </div>
+                </div>
+              </div>
+
+              {/* Rules Version, Slow Query Tracker & Live Session Uptime */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#DCE4DE] dark:border-[#24382F] p-4 space-y-1">
+                  <div className="flex items-center justify-between text-xs font-semibold text-[#5B6B62] dark:text-[#9BB0A4]">
+                    <span>{bn ? 'Firestore Rules ভার্সন' : 'Firestore Rules Version'}</span>
+                    <ShieldCheck className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+                  </div>
+                  <div className="text-lg font-extrabold text-[#14201A] dark:text-[#EAF2ED] font-mono">
+                    rules_version = &apos;2&apos;
+                  </div>
+                  <div className="text-xs text-[#5B6B62] dark:text-[#9BB0A4]">
+                    {bn ? 'কঠোর RBAC ও ফিল্ড সীমা সক্রিয়' : 'Strict RBAC & field-size caps enforced'}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#DCE4DE] dark:border-[#24382F] p-4 space-y-1">
+                  <div className="flex items-center justify-between text-xs font-semibold text-[#5B6B62] dark:text-[#9BB0A4]">
+                    <span>{bn ? 'স্লো কোয়েরি (>600ms)' : 'Slow Queries (>600ms)'}</span>
+                    <AlertTriangle
+                      className={`w-4 h-4 ${
+                        slowQueryCount > 0 ? 'text-[#F97316]' : 'text-[#0B5D3B] dark:text-[#6EE7B7]'
+                      }`}
+                    />
+                  </div>
+                  <div
+                    className={`text-2xl font-extrabold tabular-nums ${
+                      slowQueryCount > 0
+                        ? 'text-[#C2410C] dark:text-[#FDBA74]'
+                        : 'text-[#0B5D3B] dark:text-[#6EE7B7]'
+                    }`}
+                  >
+                    {slowQueryCount}
+                  </div>
+                  <div className="text-xs text-[#5B6B62] dark:text-[#9BB0A4] tabular-nums">
+                    {slowQueryCount > 0
+                      ? bn
+                        ? `সর্বোচ্চ: ${maxSlowMs} ms (ল্যাটেন্সি টেস্ট চালান)`
+                        : `Peak: ${maxSlowMs} ms (re-run latency test)`
+                      : bn
+                        ? 'এই সেশনে সব রিড দ্রুত'
+                        : 'All measured reads fast this session'}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#DCE4DE] dark:border-[#24382F] p-4 space-y-1">
+                  <div className="flex items-center justify-between text-xs font-semibold text-[#5B6B62] dark:text-[#9BB0A4]">
+                    <span>{bn ? 'সেশন আপটাইম' : 'Session Uptime'}</span>
+                    <Activity className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+                  </div>
+                  <div className="text-2xl font-extrabold tabular-nums text-[#14201A] dark:text-[#EAF2ED]">
+                    {formattedUptime}
+                  </div>
+                  <div className="text-xs text-[#5B6B62] dark:text-[#9BB0A4]">
+                    {info.firestoreConnected
+                      ? bn
+                        ? 'লাইভ সংযোগ স্থিতিশীল'
+                        : 'Live connection healthy'
+                      : bn
+                        ? 'সংযোগ যাচাই প্রয়োজন'
+                        : 'Check network connection'}
                   </div>
                 </div>
               </div>
@@ -1367,52 +1502,128 @@ export const AdminSystemTab: React.FC<AdminSystemTabProps> = ({
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-                <div className="relative md:col-span-5">
-                  <Search className="w-4 h-4 text-[#5B6B62] absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={auditSearch}
-                    onChange={(e) => setAuditSearch(e.target.value)}
-                    placeholder={
-                      bn ? 'ইমেইল, অ্যাকশন, কারণ বা আইডি খুঁজুন...' : 'Search email, action, reason, or ID...'
-                    }
-                    className="w-full min-h-[44px] pl-9 pr-3 rounded-xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] text-sm text-[#14201A] dark:text-[#EAF2ED]"
-                  />
+              <div className="rounded-2xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] p-4 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
+                  <div className="relative lg:col-span-4">
+                    <Search className="w-4 h-4 text-[#5B6B62] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={auditSearch}
+                      onChange={(e) => setAuditSearch(e.target.value)}
+                      placeholder={
+                        bn ? 'ইমেইল, অ্যাকশন, কারণ বা আইডি খুঁজুন...' : 'Search email, action, reason, or ID...'
+                      }
+                      className="w-full min-h-[42px] pl-9 pr-3 rounded-xl border border-[#DCE4DE] dark:border-[#24382F] bg-[#F7F8F5] dark:bg-[#0D1612] text-xs sm:text-sm text-[#14201A] dark:text-[#EAF2ED]"
+                    />
+                  </div>
+                  <select
+                    value={auditActorFilter}
+                    onChange={(e) => setAuditActorFilter(e.target.value)}
+                    aria-label={bn ? 'অ্যাডমিন ফিল্টার' : 'Filter by actor'}
+                    className="lg:col-span-3 min-h-[42px] px-3 rounded-xl border border-[#DCE4DE] dark:border-[#24382F] bg-[#F7F8F5] dark:bg-[#0D1612] text-xs sm:text-sm text-[#14201A] dark:text-[#EAF2ED]"
+                  >
+                    <option value="all">{bn ? 'সব অ্যাডমিন (Actor)' : 'All actors'}</option>
+                    {auditActors.map((a) => (
+                      <option key={a} value={a}>
+                        {a}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={auditActionFilter}
+                    onChange={(e) => setAuditActionFilter(e.target.value)}
+                    aria-label={bn ? 'অ্যাকশন ফিল্টার' : 'Filter by action'}
+                    className="lg:col-span-3 min-h-[42px] px-3 rounded-xl border border-[#DCE4DE] dark:border-[#24382F] bg-[#F7F8F5] dark:bg-[#0D1612] text-xs sm:text-sm text-[#14201A] dark:text-[#EAF2ED]"
+                  >
+                    <option value="all">{bn ? 'সব অ্যাকশন' : 'All actions'}</option>
+                    {auditActions.map((a) => (
+                      <option key={a} value={a}>
+                        {a}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={auditTargetFilter}
+                    onChange={(e) => setAuditTargetFilter(e.target.value)}
+                    aria-label={bn ? 'টার্গেট ফিল্টার' : 'Filter by target'}
+                    className="lg:col-span-2 min-h-[42px] px-3 rounded-xl border border-[#DCE4DE] dark:border-[#24382F] bg-[#F7F8F5] dark:bg-[#0D1612] text-xs sm:text-sm text-[#14201A] dark:text-[#EAF2ED]"
+                  >
+                    <option value="all">{bn ? 'সব ধরন' : 'All targets'}</option>
+                    {auditTargets.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
                 </div>
-                <select
-                  value={auditActionFilter}
-                  onChange={(e) => setAuditActionFilter(e.target.value)}
-                  className="md:col-span-3 min-h-[44px] px-3 rounded-xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] text-sm text-[#14201A] dark:text-[#EAF2ED]"
-                >
-                  <option value="all">{bn ? 'সব অ্যাকশন' : 'All actions'}</option>
-                  {auditActions.map((a) => (
-                    <option key={a} value={a}>
-                      {a}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={auditTargetFilter}
-                  onChange={(e) => setAuditTargetFilter(e.target.value)}
-                  className="md:col-span-2 min-h-[44px] px-3 rounded-xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] text-sm text-[#14201A] dark:text-[#EAF2ED]"
-                >
-                  <option value="all">{bn ? 'সব ধরন' : 'All targets'}</option>
-                  {auditTargets.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  disabled={filteredAudit.length === 0}
-                  onClick={handleExportAuditCsv}
-                  className="md:col-span-2 min-h-[44px] px-3 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
-                >
-                  <FileSpreadsheet className="w-4 h-4" />
-                  <span>{bn ? 'CSV এক্সপোর্ট' : 'Export CSV'}</span>
-                </button>
+
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#5B6B62] dark:text-[#9BB0A4]">
+                      <span>{bn ? 'থেকে:' : 'From:'}</span>
+                      <input
+                        type="date"
+                        value={auditFromDate}
+                        onChange={(e) => setAuditFromDate(e.target.value)}
+                        className="min-h-[38px] px-2.5 rounded-lg border border-[#DCE4DE] dark:border-[#24382F] bg-[#F7F8F5] dark:bg-[#0D1612] text-xs text-[#14201A] dark:text-[#EAF2ED]"
+                      />
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#5B6B62] dark:text-[#9BB0A4]">
+                      <span>{bn ? 'পর্যন্ত:' : 'To:'}</span>
+                      <input
+                        type="date"
+                        value={auditToDate}
+                        onChange={(e) => setAuditToDate(e.target.value)}
+                        className="min-h-[38px] px-2.5 rounded-lg border border-[#DCE4DE] dark:border-[#24382F] bg-[#F7F8F5] dark:bg-[#0D1612] text-xs text-[#14201A] dark:text-[#EAF2ED]"
+                      />
+                    </label>
+                    {(auditActorFilter !== 'all' ||
+                      auditActionFilter !== 'all' ||
+                      auditTargetFilter !== 'all' ||
+                      auditFromDate ||
+                      auditToDate ||
+                      auditSearch.trim()) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAuditSearch('');
+                          setAuditActorFilter('all');
+                          setAuditActionFilter('all');
+                          setAuditTargetFilter('all');
+                          setAuditFromDate('');
+                          setAuditToDate('');
+                        }}
+                        className="min-h-[38px] px-3 rounded-lg text-xs font-bold text-[#F97316] hover:bg-[#FFF7ED] cursor-pointer"
+                      >
+                        {bn ? 'ফিল্টার রিসেট' : 'Reset'}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-semibold text-[#5B6B62] tabular-nums">
+                      {filteredAudit.length}/{auditLogs.length}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={filteredAudit.length === 0}
+                      onClick={handleExportAuditCsv}
+                      className="min-h-[38px] px-3 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      <span>CSV</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={filteredAudit.length === 0}
+                      onClick={handleExportAuditJson}
+                      className="min-h-[38px] px-3 rounded-xl border border-[#DCE4DE] dark:border-[#24382F] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24] text-[#14201A] dark:text-[#EAF2ED] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                    >
+                      <FileJson className="w-3.5 h-3.5" />
+                      <span>JSON</span>
+                    </button>
+                  </div>
+                </div>
               </div>
 
               {auditError && (

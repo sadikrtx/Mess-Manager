@@ -79,10 +79,14 @@ export const ToLetSearchPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
-  const [filter, setFilter] = useState<ToLetSearchFilter>(() => ({
-    ...DEFAULT_TOLET_FILTER,
-    queryText: searchParams.get('q') ?? '',
-  }));
+  const [filter, setFilter] = useState<ToLetSearchFilter>(() => {
+    const rawMaxRent = Number(searchParams.get('maxRent'));
+    return {
+      ...DEFAULT_TOLET_FILTER,
+      queryText: searchParams.get('q') ?? '',
+      maxRent: Number.isFinite(rawMaxRent) && rawMaxRent > 0 ? rawMaxRent : null,
+    };
+  });
   const [showFilters, setShowFilters] = useState(false);
   const [showAlertSheet, setShowAlertSheet] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);

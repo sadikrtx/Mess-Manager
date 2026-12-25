@@ -14,6 +14,7 @@ import {
 import { isToLetPostExpired } from './toLetEngine';
 import type { AdminMessSummary, AdminUserSummary } from './adminService';
 import type { AppLanguage } from './i18n';
+import { normalizeCanonicalArea } from './areaDiscoveryEngine';
 import { Timestamp } from 'firebase/firestore';
 
 export type AnalyticsRangePreset = '7d' | '30d' | '90d' | 'all' | 'custom';
@@ -80,6 +81,7 @@ export interface AnalyticsMemberRecord {
 
 export interface AnalyticsMessPerfDoc {
   messId: string;
+  messName?: string;
   area: string;
   foodRatingAvg: number | null;
   foodRatingCount: number;
@@ -87,6 +89,65 @@ export interface AnalyticsMessPerfDoc {
   closedMonthsCount: number;
   totalMonthsTracked: number;
   activeMembersCount: number;
+  avgMealRate?: number | null;
+  mealRateTrend?: 'up' | 'down' | 'stable' | 'none';
+}
+
+export interface AnalyticsFeedPostRecord {
+  id: string;
+  type: 'looking' | 'tips' | 'post' | 'admin';
+  area: string;
+  status: string;
+  shareCount: number;
+  createdAtMs: number | null;
+  createdYMD: string | null;
+}
+
+export interface AnalyticsFeedCommentRecord {
+  id: string;
+  deleted: boolean;
+  hidden: boolean;
+  createdAtMs: number | null;
+  createdYMD: string | null;
+}
+
+export interface AnalyticsFeedInterestRecord {
+  id: string;
+  createdAtMs: number | null;
+  createdYMD: string | null;
+}
+
+export interface FeedEngagementSummary {
+  postsTotal: number;
+  lookingPosts: number;
+  tipsPosts: number;
+  otherPosts: number;
+  commentsCount: number;
+  interestsCount: number;
+  sharesCount: number;
+  prevPostsTotal: number;
+  prevCommentsCount: number;
+  prevSharesCount: number;
+  feedReadable: boolean;
+}
+
+export interface DemandSupplyAreaRow {
+  area: string;
+  demandCount: number;
+  supplySeats: number;
+  supplyPosts: number;
+  enquiries: number;
+  gap: number;
+}
+
+export interface AnalyticsInsightCard {
+  id: string;
+  tone: 'positive' | 'warning' | 'neutral';
+  titleBn: string;
+  titleEn: string;
+  detailBn: string;
+  detailEn: string;
+  tabTarget?: 'areas' | 'messes' | 'users' | 'feed-studio' | 'to-let';
 }
 
 export interface MetricDelta {
@@ -581,9 +642,11 @@ export function computeAreaAnalytics(params: {
   range: ResolvedAnalyticsRange;
   nowMs?: number;
   unassignedLabel?: string;
+  lang?: AppLanguage;
 }): AreaAnalyticsRow[] {
   const nowMs = params.nowMs ?? Date.now();
   const unassigned = params.unassignedLabel ?? 'অন্যান্য';
+  const lang: AppLanguage = params.lang ?? 'bn';
   const useAllTime = params.range.preset === 'all';
 
   const messAreaMap = new Map<string, string>();
@@ -603,7 +666,7 @@ export function computeAreaAnalytics(params: {
   >();
 
   const ensureRow = (rawArea: string) => {
-    const key = rawArea.trim() || unassigned;
+    const key = normalizeCanonicalArea(rawArea, lang, unassigned);
     let entry = rowMap.get(key);
     if (!entry) {
       entry = {
@@ -1006,6 +1069,295 @@ export function buildChurnRiskCsv(rows: ReadonlyArray<ChurnRiskMessRow>): string
       r.noActivity14d ? 'Yes' : 'No',
       r.managerInactive14d ? 'Yes' : 'No',
     ])
+  );
+}
+
+export function computeFeedEngagement(params: {
+  feedPosts: ReadonlyArray<AnalyticsFeedPostRecord>;
+  feedComments: ReadonlyArray<AnalyticsFeedCommentRecord>;
+  feedInterests: ReadonlyArray<AnalyticsFeedInterestRecord>;
+  feedReadable: boolean;
+  range: ResolvedAnalyticsRange;
+}): FeedEngagementSummary {
+  const useAll = params.range.preset === 'all';
+  let postsTotal = 0;
+  let lookingPosts = 0;
+  let tipsPosts = 0;
+  let otherPosts = 0;
+  let sharesCount = 0;
+  let prevPostsTotal = 0;
+  let prevSharesCount = 0;
+
+  for (const p of params.feedPosts) {
+    if (p.status === 'removed' || p.status === 'deleted') continue;
+    if (useAll || inYmdRange(p.createdYMD, params.range.startYMD, params.range.endYMD)) {
+      postsTotal += 1;
+      sharesCount += Math.max(0, p.shareCount);
+      if (p.type === 'looking') lookingPosts += 1;
+      else if (p.type === 'tips') tipsPosts += 1;
+      else otherPosts += 1;
+    } else if (inYmdRange(p.createdYMD, params.range.prevStartYMD, params.range.prevEndYMD)) {
+      prevPostsTotal += 1;
+      prevSharesCount += Math.max(0, p.shareCount);
+    }
+  }
+
+  let commentsCount = 0;
+  let prevCommentsCount = 0;
+  for (const c of params.feedComments) {
+    if (c.deleted || c.hidden) continue;
+    if (useAll || inYmdRange(c.createdYMD, params.range.startYMD, params.range.endYMD)) {
+      commentsCount += 1;
+    } else if (inYmdRange(c.createdYMD, params.range.prevStartYMD, params.range.prevEndYMD)) {
+      prevCommentsCount += 1;
+    }
+  }
+
+  let interestsCount = 0;
+  for (const it of params.feedInterests) {
+    if (useAll || inYmdRange(it.createdYMD, params.range.startYMD, params.range.endYMD)) {
+      interestsCount += 1;
+    }
+  }
+
+  return {
+    postsTotal,
+    lookingPosts,
+    tipsPosts,
+    otherPosts,
+    commentsCount,
+    interestsCount,
+    sharesCount,
+    prevPostsTotal,
+    prevCommentsCount,
+    prevSharesCount,
+    feedReadable: params.feedReadable,
+  };
+}
+
+export function computeSeatDemandVsSupply(params: {
+  areas: ReadonlyArray<AreaAnalyticsRow>;
+  feedPosts: ReadonlyArray<AnalyticsFeedPostRecord>;
+  range: ResolvedAnalyticsRange;
+  lang?: AppLanguage;
+  unassignedLabel?: string;
+}): DemandSupplyAreaRow[] {
+  const useAll = params.range.preset === 'all';
+  const lang: AppLanguage = params.lang ?? 'bn';
+  const unassigned = params.unassignedLabel ?? (lang === 'en' ? 'Unspecified' : 'অন্যান্য');
+  const map = new Map<string, DemandSupplyAreaRow>();
+
+  const ensure = (rawArea: string) => {
+    const area = normalizeCanonicalArea(rawArea, lang, unassigned);
+    let row = map.get(area);
+    if (!row) {
+      row = {
+        area,
+        demandCount: 0,
+        supplySeats: 0,
+        supplyPosts: 0,
+        enquiries: 0,
+        gap: 0,
+      };
+      map.set(area, row);
+    }
+    return row;
+  };
+
+  for (const a of params.areas) {
+    const row = ensure(a.area);
+    row.supplySeats += a.vacantSeats;
+    row.supplyPosts += a.publishedPosts;
+    row.enquiries += a.enquiries;
+  }
+
+  for (const p of params.feedPosts) {
+    if (p.type !== 'looking') continue;
+    if (p.status === 'removed' || p.status === 'deleted') continue;
+    if (useAll || inYmdRange(p.createdYMD, params.range.startYMD, params.range.endYMD)) {
+      const row = ensure(p.area);
+      row.demandCount += 1;
+    }
+  }
+
+  return Array.from(map.values())
+    .map((r) => ({ ...r, gap: r.demandCount + r.enquiries - r.supplySeats }))
+    .filter((r) => r.demandCount > 0 || r.supplySeats > 0 || r.enquiries > 0)
+    .sort((a, b) => b.demandCount + b.enquiries + b.supplySeats - (a.demandCount + a.enquiries + a.supplySeats))
+    .slice(0, 8);
+}
+
+export function computeAnalyticsInsights(params: {
+  areas: ReadonlyArray<AreaAnalyticsRow>;
+  demandSupply: ReadonlyArray<DemandSupplyAreaRow>;
+  churnAll: ReadonlyArray<ChurnRiskMessRow>;
+  retention: RetentionSummary;
+  userDelta: MetricDelta;
+  perfDocs: ReadonlyArray<AnalyticsMessPerfDoc>;
+  rangeLabel: string;
+}): AnalyticsInsightCard[] {
+  const insights: AnalyticsInsightCard[] = [];
+
+  const topArea =
+    [...params.areas]
+      .filter((a) => a.area !== 'অন্যান্য' && a.area !== 'Unspecified')
+      .sort((a, b) => b.messCount - a.messCount || b.totalMembers - a.totalMembers)[0] ??
+    params.areas[0];
+  if (topArea && topArea.messCount > 0) {
+    insights.push({
+      id: 'top-area',
+      tone: 'positive',
+      titleBn: `${topArea.area} সবচেয়ে এগিয়ে`,
+      titleEn: `${topArea.area} leads activity`,
+      detailBn: `${topArea.messCount} টি মেস, ${topArea.totalMembers} সদস্য ও ${topArea.vacantSeats} টি খালি সিট নিয়ে শীর্ষে আছে।`,
+      detailEn: `Leading with ${topArea.messCount} messes, ${topArea.totalMembers} members, and ${topArea.vacantSeats} vacant seats.`,
+      tabTarget: 'areas',
+    });
+  }
+
+  const gapArea = [...params.demandSupply]
+    .filter((r) => r.gap > 0)
+    .sort((a, b) => b.gap - a.gap)[0];
+  if (gapArea) {
+    insights.push({
+      id: 'demand-gap',
+      tone: 'warning',
+      titleBn: `${gapArea.area}-এ সিটের চাহিদা বেশি`,
+      titleEn: `High seat demand in ${gapArea.area}`,
+      detailBn: `চাহিদা ${gapArea.demandCount + gapArea.enquiries} (পোস্ট+আগ্রহ) বনাম খালি সিট ${gapArea.supplySeats}। নতুন মেস যুক্ত করার সুযোগ আছে।`,
+      detailEn: `Demand (${gapArea.demandCount + gapArea.enquiries}) exceeds live seats (${gapArea.supplySeats}). Opportunity for onboarding.`,
+      tabTarget: 'areas',
+    });
+  }
+
+  const riskCount = params.churnAll.length;
+  if (riskCount > 0) {
+    const worst = params.churnAll[0];
+    insights.push({
+      id: 'churn-risk',
+      tone: 'warning',
+      titleBn: `${riskCount} টি মেস ঝুঁকিতে আছে`,
+      titleEn: `${riskCount} messes need follow-up`,
+      detailBn: `সবচেয়ে বেশি নিষ্ক্রিয়: “${worst.name}” (${worst.messIdleDays ?? 0} দিন কোনো কার্যক্রম নেই)।`,
+      detailEn: `Longest idle: “${worst.name}” (${worst.messIdleDays ?? 0} days idle).`,
+      tabTarget: 'messes',
+    });
+  } else {
+    insights.push({
+      id: 'churn-ok',
+      tone: 'positive',
+      titleBn: 'কোনো মেস উচ্চ ঝুঁকিতে নেই',
+      titleEn: 'No high-risk messes detected',
+      detailBn: 'সকল সক্রিয় মেসে সাম্প্রতিক কার্যক্রম স্বাভাবিক আছে।',
+      detailEn: 'Active messes are showing healthy recent activity.',
+      tabTarget: 'messes',
+    });
+  }
+
+  if (params.retention.eligible7d > 0 && params.retention.rate7d !== null) {
+    insights.push({
+      id: 'retention',
+      tone: params.retention.rate7d >= 50 ? 'positive' : 'neutral',
+      titleBn: `৭ দিনের রিটেনশন ${params.retention.rate7d}%`,
+      titleEn: `7-day retention at ${params.retention.rate7d}%`,
+      detailBn: `স্যাম্পল n=${params.retention.eligible7d} জনের মধ্যে ${params.retention.retained7d} জন ফিরে এসেছেন।`,
+      detailEn: `${params.retention.retained7d} of n=${params.retention.eligible7d} eligible users returned after 7 days.`,
+      tabTarget: 'users',
+    });
+  } else {
+    const mealRateDocs = params.perfDocs.filter(
+      (d) =>
+        typeof d.avgMealRate === 'number' &&
+        Number.isFinite(d.avgMealRate) &&
+        (d.avgMealRate ?? 0) > 0
+    );
+    if (mealRateDocs.length > 0) {
+      const avg =
+        mealRateDocs.reduce((s, d) => s + (d.avgMealRate ?? 0), 0) /
+        mealRateDocs.length;
+      insights.push({
+        id: 'meal-rate',
+        tone: 'neutral',
+        titleBn: `গড় মিল রেট ৳${avg.toFixed(1)}`,
+        titleEn: `Avg meal rate ৳${avg.toFixed(1)}`,
+        detailBn: `${mealRateDocs.length} টি মেসের পারফরম্যান্স রিপোর্ট থেকে হিসাবকৃত।`,
+        detailEn: `Computed from ${mealRateDocs.length} reporting messes.`,
+      });
+    } else {
+      insights.push({
+        id: 'growth-trend',
+        tone: params.userDelta.direction === 'down' ? 'warning' : 'neutral',
+        titleBn: `${params.rangeLabel}-এ নতুন ইউজার ${params.userDelta.current}`,
+        titleEn: `${params.userDelta.current} new users in ${params.rangeLabel}`,
+        detailBn:
+          params.userDelta.pct !== null
+            ? `পূর্বের তুলনায় ${params.userDelta.diff >= 0 ? '+' : ''}${params.userDelta.pct}% পরিবর্তন।`
+            : `পূর্ববর্তী সময়সীমায় ছিল ${params.userDelta.previous} জন।`,
+        detailEn:
+          params.userDelta.pct !== null
+            ? `${params.userDelta.diff >= 0 ? '+' : ''}${params.userDelta.pct}% vs previous window.`
+            : `Previous window had ${params.userDelta.previous} users.`,
+        tabTarget: 'users',
+      });
+    }
+  }
+
+  return insights.slice(0, 4);
+}
+
+export function buildDemandSupplyCsv(rows: ReadonlyArray<DemandSupplyAreaRow>): string {
+  return toCsvDocument(
+    ['Area', 'Seat-Needed Posts', 'Enquiries', 'Total Demand', 'Vacant Seats Supply', 'Supply Posts', 'Gap (Demand-Supply)'],
+    rows.map((r) => [
+      r.area,
+      r.demandCount,
+      r.enquiries,
+      r.demandCount + r.enquiries,
+      r.supplySeats,
+      r.supplyPosts,
+      r.gap,
+    ])
+  );
+}
+
+export function buildFullSummaryCsv(params: {
+  rangeLabel: string;
+  totalUsers: number;
+  totalMesses: number;
+  totalMembers: number;
+  activeAppMembers: number;
+  offlineMembers: number;
+  leftMembers: number;
+  newUsers: number;
+  newMesses: number;
+  vacantSeats: number;
+  enquiries: number;
+  joins: number;
+  retention7dPct: number | null;
+  retention7dSample: number;
+  feedPosts: number;
+  feedComments: number;
+  feedShares: number;
+}): string {
+  return toCsvDocument(
+    ['Metric', 'Value', 'Window / Note'],
+    [
+      ['Total Users', params.totalUsers, 'All time (matches Dashboard & Users)'],
+      ['Total Messes', params.totalMesses, 'All time (matches Dashboard & Messes)'],
+      ['Total Member Records', params.totalMembers, 'Active app + offline + left'],
+      ['Active App Members', params.activeAppMembers, 'status=active, !isOffline'],
+      ['Offline Members', params.offlineMembers, 'status=active, isOffline'],
+      ['Left / Archived Members', params.leftMembers, 'status=left'],
+      ['New Users', params.newUsers, params.rangeLabel],
+      ['New Messes', params.newMesses, params.rangeLabel],
+      ['Vacant Seats Live', params.vacantSeats, 'Published & non-expired'],
+      ['Seat Enquiries', params.enquiries, params.rangeLabel],
+      ['App Member Joins', params.joins, params.rangeLabel],
+      ['7d Retention %', params.retention7dPct ?? '', `n=${params.retention7dSample}`],
+      ['Feed Posts', params.feedPosts, params.rangeLabel],
+      ['Feed Comments', params.feedComments, params.rangeLabel],
+      ['Feed Shares', params.feedShares, params.rangeLabel],
+    ]
   );
 }
 

@@ -7,6 +7,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Headphones,
   Laptop,
   Loader2,
   Lock,
@@ -22,6 +23,8 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
+import { collection, getDocs, query, where } from 'firebase/firestore';
+import { adminDb } from '../../lib/firebase';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useToast } from '../../contexts/ToastContext';
 import {
@@ -56,15 +59,20 @@ interface AdminUser360DrawerProps {
   canAct: boolean;
   onClose: () => void;
   onOpenModeration: () => void;
+  onOpenSupport?: () => void;
   onOpenViewAs: (messId: string, targetUid: string, targetName: string) => void;
   onRequestToggleStatus: () => void;
   onRequestToggleFeedBan: () => void;
 }
 
-function formatDate(ms: number | null | undefined, fallback = '—'): string {
+function formatDate(
+  ms: number | null | undefined,
+  fallback = '—',
+  lang: string = 'bn'
+): string {
   if (!ms) return fallback;
   try {
-    return new Intl.DateTimeFormat('en-GB', {
+    return new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : 'bn-BD', {
       timeZone: 'Asia/Dhaka',
       day: '2-digit',
       month: 'short',
@@ -75,10 +83,10 @@ function formatDate(ms: number | null | undefined, fallback = '—'): string {
   }
 }
 
-function formatDateTime(ms: number | null | undefined): string {
+function formatDateTime(ms: number | null | undefined, lang: string = 'bn'): string {
   if (!ms) return '—';
   try {
-    return new Intl.DateTimeFormat('en-GB', {
+    return new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : 'bn-BD', {
       timeZone: 'Asia/Dhaka',
       day: '2-digit',
       month: 'short',
@@ -98,6 +106,7 @@ export const AdminUser360Drawer: React.FC<AdminUser360DrawerProps> = ({
   canAct,
   onClose,
   onOpenModeration,
+  onOpenSupport,
   onOpenViewAs,
   onRequestToggleStatus,
   onRequestToggleFeedBan,
@@ -135,6 +144,16 @@ export const AdminUser360Drawer: React.FC<AdminUser360DrawerProps> = ({
     referredUserIds: string[];
   } | null>(null);
 
+  const [userTickets, setUserTickets] = useState<
+    Array<{
+      id: string;
+      subject: string;
+      status: string;
+      priority: string;
+      updatedAtMs: number | null;
+    }>
+  >([]);
+
   useEffect(() => {
     setEmailRevealed(false);
     setPhoneRevealed(false);
@@ -142,6 +161,7 @@ export const AdminUser360Drawer: React.FC<AdminUser360DrawerProps> = ({
     setLoading(true);
     setLoadError(null);
     setReferralInfo(null);
+    setUserTickets([]);
     let cancelled = false;
     void fetchUser360Data(user, messesById)
       .then((res) => {
@@ -163,6 +183,28 @@ export const AdminUser360Drawer: React.FC<AdminUser360DrawerProps> = ({
     void fetchUserReferralDetailAdmin(user.uid).then((info) => {
       if (!cancelled) setReferralInfo(info);
     });
+    void getDocs(
+      query(collection(adminDb, 'supportTickets'), where('userUid', '==', user.uid))
+    )
+      .then((snap) => {
+        if (cancelled) return;
+        const list = snap.docs.map((d) => {
+          const raw = d.data() as Record<string, unknown>;
+          const ts = raw.updatedAt as { toMillis?: () => number } | null | undefined;
+          return {
+            id: d.id,
+            subject: String(raw.subject ?? ''),
+            status: String(raw.status ?? 'open'),
+            priority: String(raw.priority ?? 'normal'),
+            updatedAtMs: typeof ts?.toMillis === 'function' ? ts.toMillis() : null,
+          };
+        });
+        list.sort((a, b) => (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0));
+        setUserTickets(list);
+      })
+      .catch(() => {
+        if (!cancelled) setUserTickets([]);
+      });
     return () => {
       cancelled = true;
     };
@@ -373,9 +415,9 @@ export const AdminUser360Drawer: React.FC<AdminUser360DrawerProps> = ({
               </div>
               <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0] tabular-nums truncate">
                 {bn ? 'ইউজার ৩৬০ · যোগদান:' : 'User 360 · Joined:'}{' '}
-                {formatDate(user.createdAtMs)} ·{' '}
+                {formatDate(user.createdAtMs, '—', lang)} ·{' '}
                 {bn ? 'শেষ সক্রিয়:' : 'Last active:'}{' '}
-                {formatDate(user.lastActiveAtMs)}
+                {formatDateTime(user.lastActiveAtMs, lang)}
               </p>
             </div>
           </div>
@@ -637,7 +679,7 @@ export const AdminUser360Drawer: React.FC<AdminUser360DrawerProps> = ({
                         {bn ? 'শেষ আপডেট' : 'Updated'}
                       </div>
                       <div className="font-bold text-[#14201A] dark:text-[#ECF3EE] mt-0.5">
-                        {formatDate(perf.regeneratedAtMs)}
+                        {formatDate(perf.regeneratedAtMs, '—', lang)}
                       </div>
                     </div>
                   </div>
@@ -772,7 +814,7 @@ export const AdminUser360Drawer: React.FC<AdminUser360DrawerProps> = ({
                           </span>
                         </div>
                         <span className="text-[#5B6B62] dark:text-[#98ABA0] shrink-0">
-                          {p.status} · {formatDate(p.createdAtMs)}
+                          {p.status} · {formatDate(p.createdAtMs, '—', lang)}
                         </span>
                       </div>
                     ))}
@@ -790,7 +832,7 @@ export const AdminUser360Drawer: React.FC<AdminUser360DrawerProps> = ({
                           </span>
                         </div>
                         <span className="text-[#5B6B62] dark:text-[#98ABA0] shrink-0">
-                          {p.status} · {formatDate(p.createdAtMs)}
+                          {p.status} · {formatDate(p.createdAtMs, '—', lang)}
                         </span>
                       </div>
                     ))}
@@ -806,7 +848,7 @@ export const AdminUser360Drawer: React.FC<AdminUser360DrawerProps> = ({
                           {r.reason || r.targetType}
                         </div>
                         <span className="text-[#991B1B] dark:text-[#FCA5A5] shrink-0">
-                          {r.status} · {formatDate(r.createdAtMs)}
+                          {r.status} · {formatDate(r.createdAtMs, '—', lang)}
                         </span>
                       </div>
                     ))}
@@ -884,7 +926,7 @@ export const AdminUser360Drawer: React.FC<AdminUser360DrawerProps> = ({
                             {log.device} · {log.browser}
                           </div>
                           <div className="text-[#5B6B62] dark:text-[#98ABA0] tabular-nums">
-                            {formatDateTime(log.atMs)}
+                            {formatDateTime(log.atMs, lang)}
                             {log.platform ? ` · ${log.platform}` : ''}
                           </div>
                         </div>
@@ -923,7 +965,7 @@ export const AdminUser360Drawer: React.FC<AdminUser360DrawerProps> = ({
                           </div>
                           <div className="text-[#5B6B62] dark:text-[#98ABA0] truncate tabular-nums">
                             {dev.updatedAt > 0
-                              ? formatDateTime(dev.updatedAt)
+                              ? formatDateTime(dev.updatedAt, lang)
                               : '—'}
                           </div>
                         </div>
@@ -931,6 +973,58 @@ export const AdminUser360Drawer: React.FC<AdminUser360DrawerProps> = ({
                     </div>
                   )}
                 </div>
+              </div>
+
+              {/* Support Tickets for this User */}
+              <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <h3 className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE] flex items-center gap-1.5">
+                    <Headphones className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+                    <span>
+                      {bn
+                        ? `সাপোর্ট টিকেট (${userTickets.length})`
+                        : `Support Tickets (${userTickets.length})`}
+                    </span>
+                  </h3>
+                  {onOpenSupport && (
+                    <button
+                      type="button"
+                      onClick={onOpenSupport}
+                      className="min-h-[34px] px-3 rounded-lg border border-[#E3E9E4] dark:border-[#24372E] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24] text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7] inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>{bn ? 'সাপোর্ট ইনবক্স' : 'Support Inbox'}</span>
+                    </button>
+                  )}
+                </div>
+                {userTickets.length === 0 ? (
+                  <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0]">
+                    {bn
+                      ? 'এই ইউজারের কোনো সাপোর্ট টিকেট নেই।'
+                      : 'No support tickets linked to this user.'}
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {userTickets.slice(0, 6).map((t) => (
+                      <div
+                        key={t.id}
+                        className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] px-3 py-2 text-xs flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0 truncate">
+                          <div className="font-bold text-[#14201A] dark:text-[#ECF3EE] truncate">
+                            {t.subject}
+                          </div>
+                          <div className="text-[#5B6B62] dark:text-[#98ABA0] tabular-nums">
+                            {t.priority} · {formatDate(t.updatedAtMs, '—', lang)}
+                          </div>
+                        </div>
+                        <span className="rounded-md bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] px-2 py-0.5 text-[10px] font-bold text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0">
+                          {t.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </>
           )}
@@ -966,6 +1060,17 @@ export const AdminUser360Drawer: React.FC<AdminUser360DrawerProps> = ({
               </button>
             )}
           </div>
+
+          {isProtected && (
+            <span className="text-[11px] font-semibold text-[#5B6B62] dark:text-[#98ABA0] inline-flex items-center gap-1">
+              <Lock className="w-3.5 h-3.5 shrink-0 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+              <span>
+                {bn
+                  ? 'সুরক্ষিত অ্যাকাউন্ট — ব্লক/ব্যান ও রোল বদল বন্ধ'
+                  : 'Protected account — block/ban & role shift locked'}
+              </span>
+            </span>
+          )}
 
           {canAct && !isProtected && (
             <div className="relative" ref={menuRef}>

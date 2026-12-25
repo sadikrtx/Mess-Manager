@@ -174,12 +174,12 @@ export function computeCompositeTrustScore(params: {
 
 export function buildMessProfileShareUrl(messId: string): string {
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  return `${origin}/feed?mess=${encodeURIComponent(messId)}`;
+  return `${origin}/app/feed?mess=${encodeURIComponent(messId)}`;
 }
 
 export function buildMemberProfileShareUrl(uid: string): string {
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  return `${origin}/feed?member=${encodeURIComponent(uid)}`;
+  return `${origin}/app/feed?member=${encodeURIComponent(uid)}`;
 }
 
 export async function copyTextSafely(text: string): Promise<boolean> {

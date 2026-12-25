@@ -608,6 +608,30 @@ export const AdminToLetTab: React.FC<AdminToLetTabProps> = ({
           adminEmail: actorEmail,
           adminUid: actorUid,
         });
+        if (reasonModal.reportId) {
+          await adminResolveReportWithDetails({
+            reportId: reasonModal.reportId,
+            status: 'reviewed',
+            action: 'warn_user',
+            note: cleanReason,
+            adminEmail: actorEmail,
+          });
+          setReports((prev) =>
+            prev.map((r) =>
+              r.id === reasonModal.reportId
+                ? {
+                    ...r,
+                    status: 'reviewed',
+                    resolutionAction: 'warn_user',
+                    resolutionNote: cleanReason,
+                    resolvedAtMs: Date.now(),
+                    reviewedByEmail: actorEmail,
+                    reviewedAtMs: Date.now(),
+                  }
+                : r
+            )
+          );
+        }
         showToast(bn ? 'সতর্কবার্তা পাঠানো হয়েছে।' : 'Warning sent.');
       } else if (
         reasonModal.kind === 'ban_user' ||
@@ -949,6 +973,7 @@ export const AdminToLetTab: React.FC<AdminToLetTabProps> = ({
       | 'feed_hide'
       | 'feed_remove'
       | 'comment_hide'
+      | 'warn_user'
       | 'ban_user'
       | 'disable_user'
       | 'disable_mess',
@@ -993,6 +1018,16 @@ export const AdminToLetTab: React.FC<AdminToLetTabProps> = ({
         return;
       }
       setReasonModal({ kind: 'comment_hide', comment, reportId: rep.id });
+      return;
+    }
+    if (kind === 'warn_user') {
+      const user = usersById[rep.targetId];
+      setReasonModal({
+        kind: 'warn_user',
+        uid: rep.targetId,
+        name: user?.name || rep.messName || 'User',
+        reportId: rep.id,
+      });
       return;
     }
     if (kind === 'ban_user') {

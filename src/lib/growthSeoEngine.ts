@@ -34,7 +34,7 @@ export const DEFAULT_SEO_SETTINGS: SeoSettings = {
   ogTitle: 'মেস ফ্যামিলি (MessFamily) — মেসের সিট খুঁজুন ও সহজ হিসাব রাখুন',
   ogDescription:
     'বাজার, মিল, রুম ভাড়া আর মাস শেষের হিসাব — সব এক জায়গায়, বাংলায়।',
-  ogImage: '',
+  ogImage: 'https://messfamily.web.app/og-image.jpg',
   keywords:
     'MessFamily, মেস ফ্যামিলি, খালি সিট, মেসের হিসাব, Gazipur mess, Dhaka mess, bachelor seat, to-let',
   areas: {},
@@ -122,7 +122,15 @@ export function escapeXml(raw: string): string {
     .replace(/'/g, '&apos;');
 }
 
-export function generateRobotsTxt(origin: string): string {
+export function generateRobotsTxt(origin: string, isTestEnv = false): string {
+  if (isTestEnv) {
+    return [
+      '# [TEST] Search indexing is disabled on TEST preview builds.',
+      'User-agent: *',
+      'Disallow: /',
+      '',
+    ].join('\n');
+  }
   const safeOrigin = origin.replace(/\/+$/, '');
   return [
     'User-agent: *',
@@ -155,7 +163,9 @@ export function buildPublicSitemapEntries(params: {
   seo: SeoSettings;
   posts: ReadonlyArray<ToLetPost>;
   nowMs?: number;
+  isTestEnv?: boolean;
 }): SitemapEntry[] {
+  if (params.isTestEnv) return [];
   const safeOrigin = params.origin.replace(/\/+$/, '');
   const nowMs = params.nowMs ?? Date.now();
   const todayIso = new Date(nowMs).toISOString().slice(0, 10);

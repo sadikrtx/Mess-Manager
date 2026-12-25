@@ -11,19 +11,20 @@ import { AdminAnalyticsTab } from '../../components/admin/AdminAnalyticsTab';
 import { AdminAppUpdateTab } from '../../components/admin/AdminAppUpdateTab';
 import { AdminBroadcastsTab } from '../../components/admin/AdminBroadcastsTab';
 import { AdminDashboardTab } from '../../components/admin/AdminDashboardTab';
-import {
-  AdminLayout,
-  type AdminTabId,
-} from '../../components/admin/AdminLayout';
+import { AdminLayout, type AdminAlertSummary, type AdminTabId } from '../../components/admin/AdminLayout';
 import { AdminMessesTab } from '../../components/admin/AdminMessesTab';
+import { AdminSettingsPanel } from '../../components/admin/AdminSettingsPanel';
 import { AdminStaffTab } from '../../components/admin/AdminStaffTab';
+import { AdminSupportTab } from '../../components/admin/AdminSupportTab';
 import { AdminSystemTab } from '../../components/admin/AdminSystemTab';
 import { AdminGrowthSeoTab } from '../../components/admin/AdminGrowthSeoTab';
 import { AdminPromosTab } from '../../components/admin/AdminPromosTab';
 import { AdminToLetTab } from '../../components/admin/AdminToLetTab';
 import { AdminUsersTab } from '../../components/admin/AdminUsersTab';
+import { AdminVerificationTab } from '../../components/admin/AdminVerificationTab';
 import { AdminAccessDenied } from '../../components/admin/AdminAccessDenied';
 import { AdminTwoFactorSetupPanel } from '../../components/admin/AdminTwoFactorGate';
+import { fetchOpenModerationCountAdmin } from '../../lib/adminFeedStudioService';
 import { useAdminAuth } from '../../contexts/AdminAuthContext';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { bi } from '../../lib/i18n';
@@ -65,15 +66,24 @@ import {
 const VALID_ADMIN_TABS: readonly AdminTabId[] = [
   'dashboard',
   'analytics',
-  'growth',
-  'promos',
   'messes',
   'users',
+  'verification',
+  'support',
+  'feed-studio',
   'to-let',
   'broadcasts',
-  'app-update',
-  'staff',
+  'promos',
+  'growth',
+  'referrals',
+  'areas',
   'system',
+  'audit',
+  'backup',
+  'feature-flags',
+  'staff',
+  'app-update',
+  'settings',
 ];
 
 function resolveAdminTab(rawTab?: string): AdminTabId {
@@ -126,7 +136,28 @@ export const AdminShellPage: React.FC = () => {
     updatedAtMs: null,
   });
   const [twoFAState, setTwoFAState] = useState<AdminTwoFactorState | null>(null);
+  const [headerAlerts, setHeaderAlerts] = useState<AdminAlertSummary>({
+    openReports: 0,
+    atRiskMesses: 0,
+    inactiveMesses: 0,
+    pendingVerification: 0,
+  });
   const loggedDeniedRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (gate.status !== 'granted') return;
+    let cancelled = false;
+    void fetchOpenModerationCountAdmin()
+      .then((count) => {
+        if (!cancelled) {
+          setHeaderAlerts((prev) => ({ ...prev, openReports: count }));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [gate.status]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -407,15 +438,24 @@ export const AdminShellPage: React.FC = () => {
   const TAB_DENIAL_LABELS: Record<AdminTabId, string> = {
     dashboard: bi(lang, 'ড্যাশবোর্ড', 'Dashboard'),
     analytics: bi(lang, 'অ্যানালিটিক্স', 'Analytics'),
-    growth: bi(lang, 'গ্রোথ ও SEO', 'Growth & SEO'),
-    promos: bi(lang, 'ক্রস-প্রোমো', 'Cross-Promo'),
     messes: bi(lang, 'মেসসমূহ', 'Messes'),
     users: bi(lang, 'ইউজার', 'Users'),
+    verification: bi(lang, 'ভেরিফিকেশন', 'Verification'),
+    support: bi(lang, 'সাপোর্ট', 'Support'),
+    'feed-studio': bi(lang, 'ফিড স্টুডিও', 'Feed Studio'),
     'to-let': bi(lang, 'মডারেশন', 'Moderation'),
-    broadcasts: bi(lang, 'ঘোষণা', 'Broadcasts'),
-    'app-update': bi(lang, 'অ্যাপ আপডেট', 'App Update'),
+    broadcasts: bi(lang, 'ঘোষণা', 'Broadcast'),
+    promos: bi(lang, 'ক্রস-প্রোমো', 'Cross-Promo'),
+    growth: bi(lang, 'গ্রোথ ও SEO', 'Growth & SEO'),
+    referrals: bi(lang, 'রেফারেল', 'Referrals'),
+    areas: bi(lang, 'এলাকা', 'Areas'),
+    system: bi(lang, 'সিস্টেম হেলথ', 'Health'),
+    audit: bi(lang, 'অডিট লগ', 'Audit'),
+    backup: bi(lang, 'ব্যাকআপ', 'Backup'),
+    'feature-flags': bi(lang, 'ফিচার ফ্ল্যাগ', 'Feature Flags'),
     staff: bi(lang, 'স্টাফ ও নিরাপত্তা', 'Staff & Security'),
-    system: bi(lang, 'সিস্টেম সেটিংস', 'System Settings'),
+    'app-update': bi(lang, 'অ্যাপ আপডেট', 'App Update'),
+    settings: bi(lang, 'সেটিংস', 'Settings'),
   };
 
   return (
@@ -425,7 +465,16 @@ export const AdminShellPage: React.FC = () => {
       adminRole={gate.role}
       activeTab={activeTab}
       permissionMatrix={permissionMatrix}
+      alerts={headerAlerts}
       onSelectTab={handleSelectTab}
+      onOpenMess={(messId) => {
+        setDeepMessId(messId);
+        handleSelectTab('messes');
+      }}
+      onOpenUser={(uid) => {
+        setDeepUserId(uid);
+        handleSelectTab('users');
+      }}
       onLogout={() => void handleAdminLogout()}
       onIdleTimeout={handleIdleTimeout}
     >
@@ -447,6 +496,8 @@ export const AdminShellPage: React.FC = () => {
             setDeepUserId(uid);
             handleSelectTab('users');
           }}
+          onNavigateTab={handleSelectTab}
+          onAlertsLoaded={(next) => setHeaderAlerts(next)}
         />
       )}
 
@@ -489,10 +540,19 @@ export const AdminShellPage: React.FC = () => {
         />
       )}
 
-      {activeTab === 'growth' && (
+      {(activeTab === 'growth' ||
+        activeTab === 'referrals' ||
+        activeTab === 'areas') && (
         <AdminGrowthSeoTab
           actorEmail={gate.email}
           adminRole={gate.role}
+          initialSubTab={
+            activeTab === 'referrals'
+              ? 'referrals'
+              : activeTab === 'areas'
+                ? 'areas'
+                : 'seo'
+          }
           onOpenUser={(uid) => {
             setDeepUserId(uid);
             handleSelectTab('users');
@@ -509,11 +569,34 @@ export const AdminShellPage: React.FC = () => {
         />
       )}
 
-      {activeTab === 'promos' && (
+      {activeTab === 'verification' && (
+        <AdminVerificationTab
+          actorEmail={gate.email}
+          adminRole={gate.role}
+          onOpenMess={(messId) => {
+            setDeepMessId(messId);
+            handleSelectTab('messes');
+          }}
+        />
+      )}
+
+      {(activeTab === 'promos' || activeTab === 'feed-studio') && (
         <AdminPromosTab
           actorEmail={gate.email}
           adminRole={gate.role}
+          initialStudioTab={activeTab === 'feed-studio' ? 'studio' : 'ads'}
           onOpenModeration={() => handleSelectTab('to-let')}
+        />
+      )}
+
+      {activeTab === 'support' && (
+        <AdminSupportTab
+          actorEmail={gate.email}
+          adminRole={gate.role}
+          onOpenUser={(uid) => {
+            setDeepUserId(uid);
+            handleSelectTab('users');
+          }}
         />
       )}
 
@@ -544,6 +627,7 @@ export const AdminShellPage: React.FC = () => {
           initialSelectedUid={deepUserId}
           onClearInitialSelection={() => setDeepUserId(null)}
           onOpenModeration={() => handleSelectTab('to-let')}
+          onOpenSupport={() => handleSelectTab('support')}
         />
       )}
 
@@ -574,8 +658,33 @@ export const AdminShellPage: React.FC = () => {
         <AdminStaffTab actorUid={user!.uid} actorEmail={gate.email} />
       )}
 
-      {activeTab === 'system' && (
-        <AdminSystemTab actorEmail={gate.email} adminRole={gate.role} />
+      {(activeTab === 'system' ||
+        activeTab === 'audit' ||
+        activeTab === 'backup' ||
+        activeTab === 'feature-flags') && (
+        <AdminSystemTab
+          actorEmail={gate.email}
+          adminRole={gate.role}
+          initialSubTab={
+            activeTab === 'audit'
+              ? 'audit'
+              : activeTab === 'backup'
+                ? 'backup'
+                : activeTab === 'feature-flags'
+                  ? 'controls'
+                  : 'health'
+          }
+        />
+      )}
+
+      {activeTab === 'settings' && (
+        <AdminSettingsPanel
+          actorEmail={gate.email}
+          adminRole={gate.role}
+          onNavigateTab={handleSelectTab}
+          canManageStaff={canManageStaff(gate.role)}
+          canEditAppUpdate={canPerformManagerAdminAction(gate.role)}
+        />
       )}
       </>
       )}

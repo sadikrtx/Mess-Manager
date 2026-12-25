@@ -324,8 +324,8 @@ export const PublicProfilePerformanceModal: React.FC<
       >
         {/* Scrollable whole profile container for true Facebook-style feel */}
         <div className="overflow-y-auto flex-1">
-          {/* === COVER BANNER === */}
-          <div className={`relative h-32 sm:h-40 bg-gradient-to-br ${coverGradient} overflow-hidden`}>
+          {/* === COVER BANNER (Compact cover, zero empty header band) === */}
+          <div className={`relative h-20 sm:h-24 bg-gradient-to-br ${coverGradient} overflow-hidden`}>
             <div
               className="absolute inset-0 opacity-[0.1]"
               style={{
@@ -334,8 +334,8 @@ export const PublicProfilePerformanceModal: React.FC<
                 backgroundSize: '18px 18px',
               }}
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/45 to-transparent" />
-            <div className="absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-lg bg-black/35 backdrop-blur-sm border border-white/20 px-2.5 py-1 text-[11px] font-bold text-white">
+            <div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent" />
+            <div className="absolute top-2.5 left-3 inline-flex items-center gap-1.5 rounded-lg bg-black/35 backdrop-blur-sm border border-white/20 px-2.5 py-1 text-[11px] font-bold text-white">
               <Award className="w-3.5 h-3.5 text-[#FDBA74]" />
               <span>{bi('সদস্য প্রোফাইল', 'Member Profile')}</span>
             </div>
@@ -343,7 +343,7 @@ export const PublicProfilePerformanceModal: React.FC<
               type="button"
               onClick={onClose}
               aria-label={bi('বন্ধ করুন', 'Close')}
-              className="absolute top-3 right-3 w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-sm border border-white/20 flex items-center justify-center cursor-pointer transition-colors"
+              className="absolute top-2 right-2.5 w-11 h-11 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-sm border border-white/20 flex items-center justify-center cursor-pointer transition-colors"
             >
               <X className="w-4 h-4 text-white" />
             </button>
@@ -351,29 +351,30 @@ export const PublicProfilePerformanceModal: React.FC<
 
           {/* === AVATAR + IDENTITY HEADER === */}
           <div className="px-4 sm:px-5 pb-3 relative">
-            <div className="flex items-end justify-between gap-2 -mt-10 sm:-mt-12 mb-3">
+            <div className="flex items-end justify-between gap-2 -mt-9 sm:-mt-10 mb-2.5">
               {userPhotoURL ? (
                 <img
                   src={userPhotoURL}
                   alt={displayName}
-                  className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover border-4 border-white dark:border-[#131F19] shadow-lg shrink-0 bg-[#EAF4EE]"
+                  className="w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-full object-cover border-4 border-white dark:border-[#131F19] shadow-lg shrink-0 bg-[#EAF4EE]"
                 />
               ) : (
-                <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-gradient-to-br from-[#0B5D3B] to-[#063D27] border-4 border-white dark:border-[#131F19] shadow-lg flex items-center justify-center text-white text-3xl font-extrabold shrink-0">
+                <div className="w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-[#0B5D3B] to-[#063D27] border-4 border-white dark:border-[#131F19] shadow-lg flex items-center justify-center text-white text-2xl sm:text-3xl font-extrabold shrink-0">
                   {initial}
                 </div>
               )}
 
-              <div className="flex items-center gap-1.5 pb-1 flex-wrap justify-end">
+              <div className="flex items-center gap-1.5 pt-2 flex-wrap justify-end">
                 <button
                   type="button"
                   onClick={handleShareProfile}
-                  className="min-h-[36px] px-3 rounded-xl bg-[#F2F4F2] dark:bg-[#1F2E26] hover:bg-[#E3E9E4] dark:hover:bg-[#2A3D33] text-[#14201A] dark:text-[#EDF3EF] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  aria-label={copiedShare ? bi('কপি হয়েছে', 'Copied') : bi('শেয়ার', 'Share')}
+                  className="min-h-[44px] min-w-[44px] px-3 rounded-xl bg-[#F2F4F2] dark:bg-[#1F2E26] hover:bg-[#E3E9E4] dark:hover:bg-[#2A3D33] text-[#14201A] dark:text-[#EDF3EF] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
                   {copiedShare ? (
-                    <Check className="w-3.5 h-3.5 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+                    <Check className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
                   ) : (
-                    <Share2 className="w-3.5 h-3.5" />
+                    <Share2 className="w-4 h-4" />
                   )}
                   <span className="hidden sm:inline">
                     {copiedShare ? bi('কপি হয়েছে', 'Copied') : bi('শেয়ার', 'Share')}
@@ -388,14 +389,15 @@ export const PublicProfilePerformanceModal: React.FC<
                         setPrivacyOpen((v) => !v);
                         setEditOpen(false);
                       }}
-                      className={`min-h-[36px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      className={`min-h-[44px] min-w-[44px] px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                         privacyOpen
                           ? 'bg-[#0B5D3B] text-white'
                           : 'bg-[#F2F4F2] dark:bg-[#1F2E26] hover:bg-[#E3E9E4] text-[#14201A] dark:text-[#EDF3EF]'
                       }`}
                       title={bi('প্রাইভেসি সেটিংস', 'Privacy controls')}
+                      aria-label={bi('প্রাইভেসি সেটিংস', 'Privacy controls')}
                     >
-                      <Lock className="w-3.5 h-3.5" />
+                      <Lock className="w-4 h-4" />
                       <span className="hidden sm:inline">{bi('প্রাইভেসি', 'Privacy')}</span>
                     </button>
                     <button
@@ -404,13 +406,13 @@ export const PublicProfilePerformanceModal: React.FC<
                         setEditOpen((v) => !v);
                         setPrivacyOpen(false);
                       }}
-                      className={`min-h-[36px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      className={`min-h-[44px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                         editOpen
                           ? 'bg-[#0B5D3B] text-white'
                           : 'bg-[#EAF4EE] dark:bg-[#173025] text-[#0B5D3B] dark:text-[#6EE7B7] border border-[#0B5D3B]/20'
                       }`}
                     >
-                      <Edit3 className="w-3.5 h-3.5" />
+                      <Edit3 className="w-4 h-4" />
                       <span>{bi('এডিট', 'Edit')}</span>
                     </button>
                   </>
@@ -419,9 +421,10 @@ export const PublicProfilePerformanceModal: React.FC<
                     <button
                       type="button"
                       onClick={() => setReportOpen(true)}
-                      className="min-h-[36px] px-3 rounded-xl border border-[#DC2626]/30 text-[#DC2626] dark:text-[#FCA5A5] hover:bg-[#FEF2F2] dark:hover:bg-[#311618] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      aria-label={bi('রিপোর্ট', 'Report')}
+                      className="min-h-[44px] min-w-[44px] px-3 rounded-xl border border-[#DC2626]/30 text-[#DC2626] dark:text-[#FCA5A5] hover:bg-[#FEF2F2] dark:hover:bg-[#311618] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <Flag className="w-3.5 h-3.5" />
+                      <Flag className="w-4 h-4" />
                       <span className="hidden sm:inline">{bi('রিপোর্ট', 'Report')}</span>
                     </button>
                   )

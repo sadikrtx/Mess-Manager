@@ -2644,7 +2644,12 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
         {renderTodayMealCard}
         {renderTodayMenuCard}
         {renderMyHisabCard}
-        {!isDesktop && <CrossPromoCard placement="home" />}
+        {!isDesktop && (
+          <CrossPromoCard
+            placement="home"
+            viewerRole={isActiveManager ? 'manager' : 'member'}
+          />
+        )}
         {renderFundAndBazarRow}
         {renderFinanceAlerts}
         {renderDutyCard}
@@ -2898,7 +2903,12 @@ export const MessHomeView: React.FC<MessHomeViewProps> = ({
           <div className="col-span-8 space-y-5 min-w-0">
             {renderTodayMealCard}
             {renderTodayMenuCard}
-            {isDesktop && <CrossPromoCard placement="home" />}
+            {isDesktop && (
+              <CrossPromoCard
+                placement="home"
+                viewerRole={isActiveManager ? 'manager' : 'member'}
+              />
+            )}
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
               {renderMessChatCard}
               {renderActivePollCard}

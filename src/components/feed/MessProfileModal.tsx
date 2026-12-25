@@ -108,20 +108,33 @@ export const MessProfileModal: React.FC<MessProfileModalProps> = ({
     );
   }, [post, messToLetPosts, resolvedMessId]);
 
-  const relatedFeedPosts = useMemo(
-    () =>
-      messFeedPosts
-        .filter(
-          (fp) =>
-            (fp.authorMessId && fp.authorMessId === resolvedMessId) ||
-            (fp.reportMeta?.messName &&
-              (report?.messName || messNameProp || post?.messName) &&
-              fp.reportMeta.messName.toLowerCase() ===
-                (report?.messName || messNameProp || post?.messName || '').toLowerCase())
-        )
-        .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0)),
-    [messFeedPosts, resolvedMessId, report?.messName, messNameProp, post?.messName]
-  );
+  const messManagerUids = useMemo(() => {
+    const uids = new Set<string>();
+    if (post?.ownerUid) uids.add(post.ownerUid);
+    for (const sp of seatPosts) {
+      if (sp.ownerUid) uids.add(sp.ownerUid);
+    }
+    return uids;
+  }, [post?.ownerUid, seatPosts]);
+
+  const relatedFeedPosts = useMemo(() => {
+    const targetName = (report?.messName || messNameProp || post?.messName || '')
+      .trim()
+      .toLowerCase();
+    return messFeedPosts
+      .filter(
+        (fp) =>
+          (fp.authorMessId && fp.authorMessId === resolvedMessId) ||
+          (fp.authorUid &&
+            messManagerUids.has(fp.authorUid) &&
+            (fp.type === 'general' || fp.type === 'tips')) ||
+          (fp.reportMeta?.messId && fp.reportMeta.messId === resolvedMessId) ||
+          (fp.reportMeta?.messName &&
+            targetName &&
+            fp.reportMeta.messName.trim().toLowerCase() === targetName)
+      )
+      .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+  }, [messFeedPosts, resolvedMessId, messManagerUids, report?.messName, messNameProp, post?.messName]);
 
   // Aggregate unique photos from mess seat & feed posts
   const allPhotos = useMemo(() => {
@@ -170,8 +183,23 @@ export const MessProfileModal: React.FC<MessProfileModalProps> = ({
   );
 
   const totalPostsCount = seatPosts.length + relatedFeedPosts.length;
+  const computedClarityPct: number | null =
+    report?.hisabClarityPct != null
+      ? Math.round(report.hisabClarityPct)
+      : report && report.totalMonthsTracked > 0
+      ? Math.round((report.closedMonthsCount / report.totalMonthsTracked) * 100)
+      : hasRealReport
+      ? 0
+      : null;
   const formatTaka = (n: number) =>
     `৳${Math.round(n).toLocaleString(lang === 'en' ? 'en-US' : 'bn-BD')}`;
+  const formatMealRate = (n: number | null | undefined) => {
+    if (n == null || !Number.isFinite(n) || n === 0) return '৳0.00';
+    return `৳${n.toLocaleString(lang === 'en' ? 'en-US' : 'bn-BD', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
+  };
 
   const handleShareProfile = async () => {
     const url = buildMessProfileShareUrl(resolvedMessId);
@@ -218,16 +246,16 @@ export const MessProfileModal: React.FC<MessProfileModalProps> = ({
       >
         {/* Scrollable whole profile container for true Facebook-style feel */}
         <div className="overflow-y-auto flex-1">
-          {/* === COVER BANNER === */}
-          <div className="relative h-32 sm:h-40 bg-gradient-to-br from-[#0B5D3B] via-[#094D31] to-[#042B1B] overflow-hidden">
+          {/* === COVER BANNER (Compact cover, zero empty header band) === */}
+          <div className="relative h-20 sm:h-24 bg-gradient-to-br from-[#0B5D3B] via-[#094D31] to-[#042B1B] overflow-hidden">
             {coverPhoto && (
               <img
                 src={coverPhoto}
                 alt=""
-                className="w-full h-full object-cover opacity-35"
+                className="w-full h-full object-cover opacity-40"
               />
             )}
-            <div className="absolute inset-0 bg-gradient-to-t from-[#042B1B]/85 via-[#063D27]/35 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#042B1B]/80 via-[#063D27]/30 to-transparent" />
             <div
               className="absolute inset-0 opacity-[0.09]"
               style={{
@@ -236,7 +264,7 @@ export const MessProfileModal: React.FC<MessProfileModalProps> = ({
                 backgroundSize: '18px 18px',
               }}
             />
-            <div className="absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-lg bg-black/35 backdrop-blur-sm border border-white/20 px-2.5 py-1 text-[11px] font-bold text-white">
+            <div className="absolute top-2.5 left-3 inline-flex items-center gap-1.5 rounded-lg bg-black/35 backdrop-blur-sm border border-white/20 px-2.5 py-1 text-[11px] font-bold text-white">
               <Building2 className="w-3.5 h-3.5 text-[#FDBA74]" />
               <span>{bi('মেস প্রোফাইল', 'Mess Profile')}</span>
             </div>
@@ -244,7 +272,7 @@ export const MessProfileModal: React.FC<MessProfileModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label={bi('বন্ধ করুন', 'Close')}
-              className="absolute top-3 right-3 w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-sm border border-white/20 flex items-center justify-center cursor-pointer transition-colors"
+              className="absolute top-2 right-2.5 w-11 h-11 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-sm border border-white/20 flex items-center justify-center cursor-pointer transition-colors"
             >
               <X className="w-4 h-4 text-white" />
             </button>
@@ -252,21 +280,22 @@ export const MessProfileModal: React.FC<MessProfileModalProps> = ({
 
           {/* === AVATAR + IDENTITY HEADER === */}
           <div className="px-4 sm:px-5 pb-3 relative">
-            <div className="flex items-end justify-between gap-3 -mt-10 sm:-mt-12 mb-3">
-              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-gradient-to-br from-[#0B5D3B] to-[#063D27] border-4 border-white dark:border-[#131F19] shadow-lg flex items-center justify-center text-white text-3xl font-extrabold shrink-0">
+            <div className="flex items-end justify-between gap-2.5 -mt-9 sm:-mt-10 mb-2.5">
+              <div className="w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-br from-[#0B5D3B] to-[#063D27] border-4 border-white dark:border-[#131F19] shadow-lg flex items-center justify-center text-white text-2xl sm:text-3xl font-extrabold shrink-0">
                 {initial}
               </div>
 
-              <div className="flex items-center gap-2 pb-1">
+              <div className="flex items-center gap-2 pt-2">
                 <button
                   type="button"
                   onClick={handleShareProfile}
-                  className="min-h-[38px] px-3 rounded-xl bg-[#F2F4F2] dark:bg-[#1F2E26] hover:bg-[#E3E9E4] dark:hover:bg-[#2A3D33] text-[#14201A] dark:text-[#EDF3EF] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  aria-label={copiedShare ? bi('কপি হয়েছে', 'Copied') : bi('শেয়ার', 'Share')}
+                  className="min-h-[44px] min-w-[44px] px-3 rounded-xl bg-[#F2F4F2] dark:bg-[#1F2E26] hover:bg-[#E3E9E4] dark:hover:bg-[#2A3D33] text-[#14201A] dark:text-[#EDF3EF] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
                   {copiedShare ? (
-                    <Check className="w-3.5 h-3.5 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+                    <Check className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
                   ) : (
-                    <Share2 className="w-3.5 h-3.5" />
+                    <Share2 className="w-4 h-4" />
                   )}
                   <span className="hidden sm:inline">
                     {copiedShare ? bi('কপি হয়েছে', 'Copied') : bi('শেয়ার', 'Share')}
@@ -275,13 +304,13 @@ export const MessProfileModal: React.FC<MessProfileModalProps> = ({
                 <button
                   type="button"
                   onClick={() => onToggleFollow(resolvedMessId)}
-                  className={`min-h-[38px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  className={`min-h-[44px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                     isFollowed
                       ? 'bg-[#EAF4EE] dark:bg-[#173025] text-[#0B5D3B] dark:text-[#6EE7B7] border border-[#0B5D3B]/25'
                       : 'bg-[#F97316] hover:bg-[#EA580C] text-white'
                   }`}
                 >
-                  {isFollowed ? <Check className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                  {isFollowed ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
                   <span>{isFollowed ? bi('ফলো করছেন', 'Following') : bi('ফলো করুন', 'Follow')}</span>
                 </button>
               </div>
@@ -328,7 +357,7 @@ export const MessProfileModal: React.FC<MessProfileModalProps> = ({
             <div className="grid grid-cols-4 gap-2 mt-3.5 tabular-nums">
               <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0E1813] border border-[#E3E9E4] dark:border-[#24372D] px-2 py-2.5 text-center">
                 <div className="text-sm sm:text-base font-extrabold text-[#14201A] dark:text-[#F0F5F2]">
-                  {report ? report.activeMembersCount : '—'}
+                  {loadingReport ? '…' : report ? report.activeMembersCount : 0}
                 </div>
                 <div className="text-[10px] font-semibold text-[#5B6B62] dark:text-[#9CB0A5] truncate">
                   {bi('সদস্য', 'Members')}
@@ -337,7 +366,7 @@ export const MessProfileModal: React.FC<MessProfileModalProps> = ({
 
               <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0E1813] border border-[#E3E9E4] dark:border-[#24372D] px-2 py-2.5 text-center">
                 <div className="text-sm sm:text-base font-extrabold text-[#14201A] dark:text-[#F0F5F2]">
-                  {extra?.avgMealRate != null ? formatTaka(extra.avgMealRate) : '—'}
+                  {loadingReport ? '…' : formatMealRate(extra?.avgMealRate)}
                 </div>
                 <div className="text-[10px] font-semibold text-[#5B6B62] dark:text-[#9CB0A5] truncate">
                   {bi('মিল রেট', 'Meal rate')}
@@ -346,7 +375,11 @@ export const MessProfileModal: React.FC<MessProfileModalProps> = ({
 
               <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0E1813] border border-[#E3E9E4] dark:border-[#24372D] px-2 py-2.5 text-center">
                 <div className="text-sm sm:text-base font-extrabold text-[#0B5D3B] dark:text-[#6EE7B7]">
-                  {report?.hisabClarityPct != null ? `${report.hisabClarityPct}%` : '—'}
+                  {loadingReport
+                    ? '…'
+                    : computedClarityPct != null
+                    ? `${computedClarityPct}%`
+                    : '0%'}
                 </div>
                 <div className="text-[10px] font-semibold text-[#5B6B62] dark:text-[#9CB0A5] truncate">
                   {bi('স্বচ্ছতা', 'Clarity')}
@@ -453,7 +486,7 @@ export const MessProfileModal: React.FC<MessProfileModalProps> = ({
                           <span>{bi('গড় মিল রেট', 'Avg meal rate')}</span>
                         </div>
                         <div className="text-lg font-extrabold text-[#14201A] dark:text-[#F0F5F2]">
-                          {extra?.avgMealRate != null ? formatTaka(extra.avgMealRate) : '—'}
+                          {formatMealRate(extra?.avgMealRate)}
                         </div>
                         <div className="text-[10px] text-[#5B6B62] dark:text-[#9CB0A5]">
                           {extra?.mealRateTrend === 'down'

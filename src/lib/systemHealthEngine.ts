@@ -1,9 +1,20 @@
 import type { PlatformAuditItem } from './adminService';
+import { maskEmailForDisplay } from './adminConfig';
 
-export type FeatureFlagKey = 'feed' | 'seat' | 'chat' | 'poll';
+export type FeatureFlagKey =
+  | 'feed'
+  | 'promo'
+  | 'broadcast'
+  | 'registration'
+  | 'seat'
+  | 'chat'
+  | 'poll';
 
 export interface FeatureFlagsMap {
   feed: boolean;
+  promo: boolean;
+  broadcast: boolean;
+  registration: boolean;
   seat: boolean;
   chat: boolean;
   poll: boolean;
@@ -71,6 +82,9 @@ export interface BackupImportPreview {
 
 export const DEFAULT_FEATURE_FLAGS: FeatureFlagsMap = {
   feed: true,
+  promo: true,
+  broadcast: true,
+  registration: true,
   seat: true,
   chat: true,
   poll: true,
@@ -99,6 +113,27 @@ export const FEATURE_FLAG_META: Array<{
     descEn: 'Room-seeking posts, tips & comments (/app/feed)',
   },
   {
+    key: 'promo',
+    bn: 'ক্রস-প্রোমো ব্যানার',
+    en: 'Cross-Promo Banners',
+    descBn: 'হোম ও ফিডে নিজস্ব ফ্রি প্রোডাক্ট প্রোমো কার্ড দেখানো',
+    descEn: 'Shows own free product promo cards across home & feed',
+  },
+  {
+    key: 'broadcast',
+    bn: 'ব্রডকাস্ট / ঘোষণা',
+    en: 'Broadcasts & Notices',
+    descBn: 'প্ল্যাটফর্ম নোটিশ ও অ্যাডমিন ঘোষণা ডেলিভারি',
+    descEn: 'Platform notices and admin broadcast delivery',
+  },
+  {
+    key: 'registration',
+    bn: 'নতুন নিবন্ধন (Registration)',
+    en: 'New User Registration',
+    descBn: 'নতুন ইউজার সাইনআপ চালু বা সাময়িকভাবে বন্ধ রাখা',
+    descEn: 'Allow or temporarily pause new account signups',
+  },
+  {
     key: 'seat',
     bn: 'সিট / টু-লেট',
     en: 'Seat / To-Let',
@@ -124,6 +159,7 @@ export const FEATURE_FLAG_META: Array<{
 const SECRET_KEY_RE =
   /(secret|password|token|fcm|apikey|api_key|codehash|verificationproof|credential|cookie|session|authkey|privatekey)/i;
 const PII_KEY_RE = /^(phone|mobile|exactAddress|emailVerified|revealedPhone|revealedAddress)$/i;
+const EMAIL_MASK_KEY_RE = /(email)$/i;
 
 export const STRIPPED_BACKUP_FIELDS = [
   'fcmTokens',
@@ -134,6 +170,7 @@ export const STRIPPED_BACKUP_FIELDS = [
   'verificationProofHash',
   'phone / mobile',
   'exactAddress',
+  'email (masked)',
 ];
 
 export function normalizeSystemConfig(raw: Record<string, unknown> | null | undefined): SystemConfigDoc {
@@ -162,6 +199,9 @@ export function normalizeSystemConfig(raw: Record<string, unknown> | null | unde
       typeof raw.maintenanceMessage === 'string' ? raw.maintenanceMessage.slice(0, 300) : '',
     flags: {
       feed: rawFlags.feed !== false,
+      promo: rawFlags.promo !== false,
+      broadcast: rawFlags.broadcast !== false,
+      registration: rawFlags.registration !== false,
       seat: rawFlags.seat !== false,
       chat: rawFlags.chat !== false,
       poll: rawFlags.poll !== false,
@@ -190,6 +230,10 @@ export function sanitizeValueForExport(value: unknown, depth = 0): unknown {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
     if (SECRET_KEY_RE.test(k) || PII_KEY_RE.test(k)) continue;
+    if (EMAIL_MASK_KEY_RE.test(k) && typeof v === 'string' && v.includes('@')) {
+      out[k] = maskEmailForDisplay(v);
+      continue;
+    }
     out[k] = sanitizeValueForExport(v, depth + 1);
   }
   return out;

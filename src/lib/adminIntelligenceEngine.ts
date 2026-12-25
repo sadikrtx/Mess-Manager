@@ -1,6 +1,7 @@
 import type { AppLanguage } from './i18n';
 import { isWithinLastNDays } from './adminEngine';
 import { isToLetPostExpired, type ToLetPost } from './toLetEngine';
+import { normalizeCanonicalArea } from './areaDiscoveryEngine';
 
 export type MessLifecycleBucket =
   | 'active'       // ≤ 7d
@@ -244,7 +245,7 @@ export function aggregateVacantSeatsByArea(
     if (!Number.isFinite(p.seatsRemaining) || p.seatsRemaining < 1) continue;
     if (isToLetPostExpired(p, nowMs)) continue;
 
-    const area = p.area.trim() || 'অন্যান্য';
+    const area = normalizeCanonicalArea(p.area, 'bn', 'অন্যান্য');
     const seats = Math.floor(p.seatsRemaining);
     totalPosts += 1;
     totalVacantSeats += seats;

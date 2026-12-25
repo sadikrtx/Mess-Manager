@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Ban,
   CheckCircle2,
   EyeOff,
@@ -47,6 +48,33 @@ function formatDt(ms: number | null | undefined): string {
   } catch {
     return '—';
   }
+}
+
+const SPAM_URL_RE = /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|xyz|info|ly)\b|t\.me\/)/i;
+const SPAM_PHONE_RE = /\b01[3-9]\d{8}\b/;
+const SPAM_TERMS = [
+  'spam',
+  'scam',
+  'fraud',
+  'fake',
+  'promo',
+  'ভুয়া',
+  'প্রতারণা',
+  'বিকাশ',
+  'নগদ',
+  'রকেট',
+  'টাকা পাঠা',
+  'অ্যাডভান্স',
+  'স্প্যাম',
+  'স্ক্যাম',
+];
+
+function isLikelySpamReport(rep: ToLetReport): boolean {
+  if (rep.autoFlagged) return true;
+  if (rep.matchedKeywords && rep.matchedKeywords.length > 0) return true;
+  const hay = `${rep.reason || ''} ${rep.messName || ''}`.toLowerCase();
+  if (SPAM_URL_RE.test(hay) || SPAM_PHONE_RE.test(hay)) return true;
+  return SPAM_TERMS.some((term) => hay.includes(term));
 }
 
 export const ModerationKpiStrip: React.FC<{
@@ -152,6 +180,7 @@ interface ModerationReportQueueProProps {
       | 'feed_hide'
       | 'feed_remove'
       | 'comment_hide'
+      | 'warn_user'
       | 'ban_user'
       | 'disable_user'
       | 'disable_mess',
@@ -226,6 +255,7 @@ export const ModerationReportQueuePro: React.FC<
   const [search, setSearch] = useState('');
   const [onlyAutoFlagged, setOnlyAutoFlagged] = useState(false);
   const [onlyRepeat, setOnlyRepeat] = useState(false);
+  const [onlySpam, setOnlySpam] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [historyTarget, setHistoryTarget] = useState<{
     key: 'target' | 'mess';
@@ -274,6 +304,7 @@ export const ModerationReportQueuePro: React.FC<
         if (areaFilter !== 'all' && rep.postArea !== areaFilter) return false;
         if (onlyAutoFlagged && !rep.autoFlagged) return false;
         if (onlyRepeat && !isRepeat) return false;
+        if (onlySpam && !isLikelySpamReport(rep)) return false;
         if (dateFilter !== 'all' && rep.createdAtMs > 0) {
           const ymd = timestampToDhakaYMD(new Date(rep.createdAtMs));
           if (dateFilter === 'today' && ymd !== todayYMD) return false;
@@ -311,6 +342,7 @@ export const ModerationReportQueuePro: React.FC<
     search,
     onlyAutoFlagged,
     onlyRepeat,
+    onlySpam,
   ]);
 
   const openVisibleIds = enriched
@@ -481,6 +513,14 @@ export const ModerationReportQueuePro: React.FC<
           <>
             <button
               type="button"
+              onClick={() => onQuickAction('warn_user', rep)}
+              className="min-h-[36px] px-2.5 rounded-lg border border-[#F97316]/50 text-[#C2410C] dark:text-[#FDBA74] text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+              <span>{bn ? 'সতর্ক' : 'Warn'}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => onQuickAction('ban_user', rep)}
               className="min-h-[36px] px-2.5 rounded-lg border border-[#D97706]/40 text-[#B45309] dark:text-[#FCD34D] text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
             >
@@ -619,21 +659,32 @@ export const ModerationReportQueuePro: React.FC<
             <button
               type="button"
               onClick={() => setOnlyAutoFlagged((v) => !v)}
-              className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-medium whitespace-nowrap cursor-pointer ${
+              className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
                 onlyAutoFlagged
                   ? 'bg-[#0B5D3B] text-white border-[#0B5D3B]'
-                  : 'border-[#E3E9E4] dark:border-[#24372E] text-[#5B6B62] dark:text-[#98ABA0]'
+                  : 'border-[#E3E9E4] dark:border-[#24372E] text-[#5B6B62] dark:text-[#98ABA0] hover:bg-[#F7F8F5] dark:hover:bg-[#1B2C24]'
               }`}
             >
               {bn ? 'অটো-ফ্ল্যাগ' : 'Auto-flagged'}
             </button>
             <button
               type="button"
+              onClick={() => setOnlySpam((v) => !v)}
+              className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                onlySpam
+                  ? 'bg-[#F97316] text-white border-[#F97316]'
+                  : 'border-[#E3E9E4] dark:border-[#24372E] text-[#5B6B62] dark:text-[#98ABA0] hover:bg-[#F7F8F5] dark:hover:bg-[#1B2C24]'
+              }`}
+            >
+              {bn ? 'স্প্যাম সন্দেহ' : 'Spam filter'}
+            </button>
+            <button
+              type="button"
               onClick={() => setOnlyRepeat((v) => !v)}
-              className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-medium whitespace-nowrap cursor-pointer ${
+              className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
                 onlyRepeat
                   ? 'bg-[#DC2626] text-white border-[#DC2626]'
-                  : 'border-[#E3E9E4] dark:border-[#24372E] text-[#5B6B62] dark:text-[#98ABA0]'
+                  : 'border-[#E3E9E4] dark:border-[#24372E] text-[#5B6B62] dark:text-[#98ABA0] hover:bg-[#F7F8F5] dark:hover:bg-[#1B2C24]'
               }`}
             >
               {bn ? 'বারবার অভিযুক্ত' : 'Repeat only'}
@@ -692,13 +743,49 @@ export const ModerationReportQueuePro: React.FC<
           ))}
         </div>
       ) : enriched.length === 0 ? (
-        <div className="rounded-xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-10 text-center space-y-1.5">
-          <Flag className="w-7 h-7 text-[#5B6B62] dark:text-[#98ABA0] mx-auto" />
-          <p className="text-sm font-semibold text-[#14201A] dark:text-[#ECF3EE]">
-            {bn
-              ? 'এই ফিল্টারে কোনো রিপোর্ট পাওয়া যায়নি।'
-              : 'No reports match these filters.'}
-          </p>
+        <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] px-6 py-12 text-center space-y-3">
+          <div className="w-14 h-14 rounded-2xl bg-[#EAF4EE] dark:bg-[#162C22] flex items-center justify-center mx-auto">
+            <Flag className="w-6 h-6 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+          </div>
+          <div className="space-y-1 max-w-sm mx-auto">
+            <p className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE]">
+              {bn
+                ? 'এই ফিল্টারে কোনো রিপোর্ট পাওয়া যায়নি'
+                : 'No reports match these filters'}
+            </p>
+            <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0] leading-relaxed">
+              {bn
+                ? 'মডারেশন কিউ পরিষ্কার আছে। অন্য অবস্থা বা কীওয়ার্ড দেখতে ফিল্টার রিসেট করুন।'
+                : 'Your queue is clean for this view. Reset filters to inspect resolved or other reports.'}
+            </p>
+          </div>
+          {(statusFilter !== 'open' ||
+            typeFilter !== 'all' ||
+            priorityFilter !== 'all' ||
+            areaFilter !== 'all' ||
+            dateFilter !== 'all' ||
+            search.trim() !== '' ||
+            onlyAutoFlagged ||
+            onlyRepeat ||
+            onlySpam) && (
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter('open');
+                setTypeFilter('all');
+                setPriorityFilter('all');
+                setAreaFilter('all');
+                setDateFilter('all');
+                setSearch('');
+                setOnlyAutoFlagged(false);
+                setOnlyRepeat(false);
+                setOnlySpam(false);
+              }}
+              className="min-h-[38px] px-4 rounded-xl border border-[#0B5D3B]/30 bg-[#EAF4EE] dark:bg-[#162C22] text-[#0B5D3B] dark:text-[#6EE7B7] text-xs font-semibold hover:bg-[#0B5D3B] hover:text-white transition-colors cursor-pointer"
+            >
+              {bn ? 'ফিল্টার রিসেট করুন' : 'Reset filters'}
+            </button>
+          )}
         </div>
       ) : (
         <>
@@ -1082,11 +1169,29 @@ export const ModerationAppealsInbox: React.FC<ModerationAppealsInboxProps> = ({
           ))}
         </div>
       ) : visible.length === 0 ? (
-        <div className="rounded-xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-10 text-center space-y-1.5">
-          <Scale className="w-7 h-7 text-[#5B6B62] dark:text-[#98ABA0] mx-auto" />
-          <p className="text-sm font-semibold text-[#14201A] dark:text-[#ECF3EE]">
-            {bn ? 'কোনো আপিল নেই।' : 'No appeals in this view.'}
-          </p>
+        <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] px-6 py-12 text-center space-y-3">
+          <div className="w-14 h-14 rounded-2xl bg-[#EAF4EE] dark:bg-[#162C22] flex items-center justify-center mx-auto">
+            <Scale className="w-6 h-6 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+          </div>
+          <div className="space-y-1 max-w-sm mx-auto">
+            <p className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE]">
+              {bn ? 'কোনো আপিল পাওয়া যায়নি' : 'No appeals in this view'}
+            </p>
+            <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0] leading-relaxed">
+              {bn
+                ? 'বর্তমানে এই ফিল্টারে কোনো ব্যবহারকারী বা মেস আপিল নেই।'
+                : 'There are currently no user or mess appeals matching this filter.'}
+            </p>
+          </div>
+          {filter !== 'all' && (
+            <button
+              type="button"
+              onClick={() => setFilter('all')}
+              className="min-h-[38px] px-4 rounded-xl border border-[#0B5D3B]/30 bg-[#EAF4EE] dark:bg-[#162C22] text-[#0B5D3B] dark:text-[#6EE7B7] text-xs font-semibold hover:bg-[#0B5D3B] hover:text-white transition-colors cursor-pointer"
+            >
+              {bn ? 'সব আপিল দেখুন' : 'Show all appeals'}
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-2.5">

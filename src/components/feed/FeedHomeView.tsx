@@ -7,11 +7,14 @@ import {
   Building2,
   CheckCircle2,
   ImagePlus,
+  LogIn,
   MapPin,
   MessageSquare,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   Sparkles,
+  UserPlus,
   UserSearch,
   X,
 } from 'lucide-react';
@@ -40,13 +43,15 @@ import {
   type UnifiedFeedItem,
 } from '../../lib/feedEngine';
 import {
+  createFeedPost,
   deleteFeedPost,
-  fetchCommentCountsByKey,
   getBlockedUserIds,
   getFollowedMessIds,
   incrementFeedPostShareCount,
+  recordToLetShareInterest,
   setFeedPostStatus,
   setFeedReaction,
+  subscribeCommentCountsByKey,
   subscribeFeedInterests,
   subscribeFeedPosts,
   subscribeMySavedPosts,
@@ -77,6 +82,11 @@ import {
   type FeedReportTarget,
 } from './FeedComposerModals';
 import { FeedCreatePostSheet } from './FeedCreatePostSheet';
+import {
+  FeedGuestSignInSheet,
+  type GuestSignInAction,
+  type GuestSignInContext,
+} from './FeedGuestSignInSheet';
 import { FeedPostCard } from './FeedPostCard';
 import { FeedShareSheet } from './FeedShareSheet';
 import { MessProfileModal } from './MessProfileModal';
@@ -110,12 +120,13 @@ const FeedCardSkeleton: React.FC = () => (
 );
 
 export const FeedHomeView: React.FC = () => {
-  const { user, profile } = useAuth();
+  const { user, authReady, profile } = useAuth();
   const { selectedMess } = useMess();
   const { lang, bi } = usePreferences();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const isGuest = authReady && !user;
 
   const isActiveMember = Boolean(
     selectedMess && selectedMess.myStatus === 'active' && !selectedMess.deactivated
@@ -175,6 +186,8 @@ export const FeedHomeView: React.FC = () => {
   const [feedPosts, setFeedPosts] = useState<FeedPost[]>([]);
   const [toLetLoading, setToLetLoading] = useState(true);
   const [feedLoading, setFeedLoading] = useState(true);
+  const [interestsLoaded, setInterestsLoaded] = useState(false);
+  const [commentCountsLoaded, setCommentCountsLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [reactionCountsTotal, setReactionCountsTotal] = useState<Record<string, number>>({});
@@ -182,6 +195,9 @@ export const FeedHomeView: React.FC = () => {
     Record<string, Partial<Record<FeedReactionType, number>>>
   >({});
   const [myReactionByKey, setMyReactionByKey] = useState<Record<string, FeedReactionType>>({});
+  const [commentLikeCountsById, setCommentLikeCountsById] = useState<Record<string, number>>({});
+  const [myLikedCommentIds, setMyLikedCommentIds] = useState<Set<string>>(new Set());
+  const [toletShareCountsById, setToletShareCountsById] = useState<Record<string, number>>({});
   const [savedKeys, setSavedKeys] = useState<Set<string>>(new Set());
   const [commentCountsByKey, setCommentCountsByKey] = useState<Record<string, number>>({});
   const [shareBumpByKey, setShareBumpByKey] = useState<Record<string, number>>({});
@@ -203,6 +219,13 @@ export const FeedHomeView: React.FC = () => {
 
   // --- Filters & UI state ---
   const [filter, setFilter] = useState<FeedFilterState>(() => {
+    const urlTab = searchParams.get('tab');
+    const urlQ = searchParams.get('q') || '';
+    const urlArea = searchParams.get('area');
+    const initialChip: FeedFilterChip =
+      urlTab === 'seat' || urlTab === 'looking' || urlTab === 'post' || urlTab === 'tips' || urlTab === 'report'
+        ? urlTab
+        : 'all';
     const saved = (() => {
       try {
         return localStorage.getItem(AREA_PREF_KEY) || '';
@@ -212,18 +235,24 @@ export const FeedHomeView: React.FC = () => {
     })();
     return {
       ...DEFAULT_FEED_FILTER,
-      area: saved || 'all',
+      chip: initialChip,
+      search: urlQ,
+      area: urlArea || saved || 'all',
     };
   });
   const [savedOnly, setSavedOnly] = useState(false);
+  const [guideFocused, setGuideFocused] = useState(false);
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
+  const [highlightedItemKey, setHighlightedItemKey] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(PAGE_BATCH);
   const [openCommentKey, setOpenCommentKey] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
 
   // --- Modals ---
+  const [guestSignInCtx, setGuestSignInCtx] = useState<GuestSignInContext | null>(null);
   const [createSheetState, setCreateSheetState] = useState<{
     open: boolean;
-    initialType: FeedPostType;
+    initialType: FeedPostType | 'tolet';
     openPhotoPicker: boolean;
     editingPost: FeedPost | null;
   }>({ open: false, initialType: 'general', openPhotoPicker: false, editingPost: null });
@@ -244,6 +273,7 @@ export const FeedHomeView: React.FC = () => {
   const [seatMatchModalOpen, setSeatMatchModalOpen] = useState(false);
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const howItWorksRef = useRef<HTMLDivElement | null>(null);
 
   // Subscribe to published to-lets
   useEffect(() => {
@@ -276,8 +306,9 @@ export const FeedHomeView: React.FC = () => {
     return () => unsub();
   }, [isActiveManager, selectedMess?.id]);
 
-  // Subscribe to general / looking / tips / mess_report posts
+  // Subscribe to general / looking / tips / mess_report posts (wait for authReady so guest vs user query matches rules cleanly)
   useEffect(() => {
+    if (!authReady) return;
     setFeedLoading(true);
     const unsub = subscribeFeedPosts(
       (list) => {
@@ -286,35 +317,55 @@ export const FeedHomeView: React.FC = () => {
       },
       () => {
         setFeedLoading(false);
-      }
+      },
+      !currentUid
     );
     return () => unsub();
-  }, [refreshTick]);
+  }, [authReady, currentUid, refreshTick]);
 
-  // Reactions / Interests
+  // Reactions / Interests / Comment Likes / Persisted To-Let Share Counts
   useEffect(() => {
+    const fallbackTimer = window.setTimeout(() => setInterestsLoaded(true), 2200);
     const unsub = subscribeFeedInterests((snap) => {
       setReactionCountsTotal(snap.countsByKey);
       setReactionCountsByKey(snap.reactionCountsByKey);
       setMyReactionByKey(snap.myReactionByKey);
+      setCommentLikeCountsById(snap.commentLikeCountsById);
+      setMyLikedCommentIds(snap.myLikedCommentIds);
+      setToletShareCountsById(snap.toletShareCountsById);
+      setInterestsLoaded(true);
+      window.clearTimeout(fallbackTimer);
     }, currentUid);
-    return () => unsub();
+    return () => {
+      window.clearTimeout(fallbackTimer);
+      unsub();
+    };
   }, [currentUid]);
 
   // Saved posts
   useEffect(() => {
     if (!currentUid) {
       setSavedKeys(new Set());
+      setSavedOnly(false);
       return;
     }
     const unsub = subscribeMySavedPosts(currentUid, setSavedKeys);
     return () => unsub();
   }, [currentUid]);
 
-  // Comment counts snapshot
+  // Live comment counts (comments + replies)
   useEffect(() => {
-    fetchCommentCountsByKey().then(setCommentCountsByKey).catch(() => {});
-  }, [refreshTick, feedPosts.length, publicToLets.length]);
+    const fallbackTimer = window.setTimeout(() => setCommentCountsLoaded(true), 2200);
+    const unsub = subscribeCommentCountsByKey((counts) => {
+      setCommentCountsByKey(counts);
+      setCommentCountsLoaded(true);
+      window.clearTimeout(fallbackTimer);
+    });
+    return () => {
+      window.clearTimeout(fallbackTimer);
+      unsub();
+    };
+  }, [refreshTick]);
 
   // User enquiries
   useEffect(() => {
@@ -336,17 +387,74 @@ export const FeedHomeView: React.FC = () => {
     return () => unsub();
   }, [currentUid]);
 
-  // Handle ?post=, ?mess=, and ?member= deep links
+  // Sync URL navigation params (?tab=, ?q=, ?area=, ?guide=1) with filter state
   useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    const qParam = searchParams.get('q');
+    const areaParam = searchParams.get('area');
+    const guideParam = searchParams.get('guide') === '1';
+
+    if (guideParam) {
+      setGuideFocused(true);
+      window.setTimeout(() => {
+        howItWorksRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 80);
+    } else {
+      setGuideFocused(false);
+    }
+
+    if (
+      tabParam === 'all' ||
+      tabParam === 'post' ||
+      tabParam === 'seat' ||
+      tabParam === 'looking' ||
+      tabParam === 'tips' ||
+      tabParam === 'report'
+    ) {
+      setSavedOnly(false);
+      setFilter((prev) => (prev.chip === tabParam ? prev : { ...prev, chip: tabParam }));
+    } else if (!tabParam && searchParams.size === 0) {
+      setFilter((prev) => (prev.chip === 'all' && !prev.search ? prev : { ...prev, chip: 'all', search: '' }));
+    }
+
+    if (qParam !== null) {
+      setFilter((prev) => (prev.search === qParam ? prev : { ...prev, search: qParam }));
+    }
+    if (areaParam) {
+      setFilter((prev) => (prev.area === areaParam ? prev : { ...prev, area: areaParam }));
+    }
+  }, [searchParams]);
+
+  // Handle ?post=, ?tolet=, ?item=, ?mess=, ?member=, and post-login ?action= deep links
+  useEffect(() => {
+    if (!authReady) return;
     const postParam = searchParams.get('post');
+    const toletParam = searchParams.get('tolet');
+    const itemParam = searchParams.get('item');
     const messParam = searchParams.get('mess');
     const memberParam = searchParams.get('member');
-    if (postParam || messParam || memberParam) {
+    const actionParam = searchParams.get('action') as GuestSignInAction | null;
+
+    const needsDataForAction =
+      Boolean(actionParam && (toletParam || postParam || itemParam)) &&
+      (toLetLoading || feedLoading);
+    if (needsDataForAction) return;
+
+    if (postParam || toletParam || itemParam || messParam || memberParam || actionParam) {
       const next = new URLSearchParams(searchParams);
-      if (postParam) {
-        setOpenCommentKey(makeFeedItemKey('post', postParam));
+      let resolvedKey: string | null = null;
+
+      if (toletParam) {
+        resolvedKey = makeFeedItemKey('tolet', toletParam);
+        next.delete('tolet');
+      } else if (postParam) {
+        resolvedKey = makeFeedItemKey('post', postParam);
         next.delete('post');
+      } else if (itemParam) {
+        resolvedKey = itemParam;
+        next.delete('item');
       }
+
       if (messParam) {
         setMessProfileIdDirect(messParam);
         next.delete('mess');
@@ -358,9 +466,51 @@ export const FeedHomeView: React.FC = () => {
         });
         next.delete('member');
       }
+
+      if (resolvedKey) {
+        setHighlightedItemKey(resolvedKey);
+        window.setTimeout(() => {
+          const el = document.getElementById(`feed-card-${resolvedKey}`);
+          el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 120);
+      }
+
+      if (actionParam) {
+        next.delete('action');
+        if (currentUid) {
+          if (actionParam === 'comment' && resolvedKey) {
+            setOpenCommentKey(resolvedKey);
+          } else if (actionParam === 'post') {
+            setCreateSheetState({
+              open: true,
+              initialType: 'general',
+              openPhotoPicker: false,
+              editingPost: null,
+            });
+          } else if (actionParam === 'alert') {
+            setSeatMatchModalOpen(true);
+          } else if (actionParam === 'enquire' && toletParam) {
+            const matchedToLet = publicToLets.find((t) => t.id === toletParam) || ownMessToLets.find((t) => t.id === toletParam);
+            if (matchedToLet) setEnquiryPost(matchedToLet);
+          }
+        }
+      } else if (resolvedKey && !toletParam) {
+        setOpenCommentKey(resolvedKey);
+      }
+
       setSearchParams(next, { replace: true });
     }
-  }, [searchParams, setSearchParams, currentUid, currentName]);
+  }, [
+    authReady,
+    searchParams,
+    setSearchParams,
+    currentUid,
+    currentName,
+    toLetLoading,
+    feedLoading,
+    publicToLets,
+    ownMessToLets,
+  ]);
 
   // Reset pagination on filter change
   useEffect(() => {
@@ -444,13 +594,29 @@ export const FeedHomeView: React.FC = () => {
     return () => observer.disconnect();
   }, [hasMore, visibleItems.length]);
 
-  const requireSignIn = useCallback(() => {
-    navigate('/login?redirect=/feed');
-  }, [navigate]);
+  const openGuestSignIn = useCallback(
+    (action: GuestSignInAction = 'post', targetItem?: UnifiedFeedItem) => {
+      if (targetItem) {
+        setGuestSignInCtx({
+          action,
+          itemKey: targetItem.key,
+          postId: targetItem.kind === 'post' ? targetItem.post.id : undefined,
+          toletId: targetItem.kind === 'tolet' ? targetItem.tolet.id : undefined,
+          title:
+            targetItem.kind === 'tolet'
+              ? `${targetItem.tolet.messName} — ${targetItem.tolet.area}`
+              : targetItem.post.title || targetItem.post.body.slice(0, 80),
+        });
+      } else {
+        setGuestSignInCtx({ action });
+      }
+    },
+    []
+  );
 
   const handleReact = async (item: UnifiedFeedItem, reaction: FeedReactionType) => {
     if (!currentUid) {
-      requireSignIn();
+      openGuestSignIn('like', item);
       return;
     }
     const prevReaction = myReactionByKey[item.key] ?? null;
@@ -483,7 +649,7 @@ export const FeedHomeView: React.FC = () => {
 
   const handleToggleSave = async (item: UnifiedFeedItem) => {
     if (!currentUid) {
-      requireSignIn();
+      openGuestSignIn('save', item);
       return;
     }
     const currentlySaved = savedKeys.has(item.key);
@@ -513,13 +679,22 @@ export const FeedHomeView: React.FC = () => {
   };
 
   const handleShared = async (item: UnifiedFeedItem) => {
-    setShareBumpByKey((prev) => ({
-      ...prev,
-      [item.key]: (prev[item.key] ?? 0) + 1,
-    }));
+    if (!currentUid) {
+      setShareBumpByKey((prev) => ({
+        ...prev,
+        [item.key]: (prev[item.key] ?? 0) + 1,
+      }));
+      return;
+    }
     if (item.kind === 'post') {
       await incrementFeedPostShareCount(item.post.id);
-    } else if (currentUid) {
+    } else {
+      await recordToLetShareInterest({ uid: currentUid, toletId: item.tolet.id }).catch(() => {
+        setShareBumpByKey((prev) => ({
+          ...prev,
+          [item.key]: (prev[item.key] ?? 0) + 1,
+        }));
+      });
       void trackPostEvent({
         messId: item.tolet.messId,
         postId: item.tolet.id,
@@ -529,9 +704,64 @@ export const FeedHomeView: React.FC = () => {
     }
   };
 
+  const handleShareToFeed = async (item: UnifiedFeedItem, caption: string) => {
+    if (!currentUid) {
+      openGuestSignIn('share_to_feed', item);
+      return;
+    }
+    const origPhoto =
+      item.kind === 'tolet'
+        ? item.tolet.photos?.find((p) => p.startsWith('https://'))
+        : item.post.photos?.find((p) => p.startsWith('https://'));
+
+    const origAuthor = item.kind === 'tolet' ? item.tolet.messName : item.post.authorName;
+    const origTitle =
+      item.kind === 'tolet'
+        ? `${item.tolet.messName} — ${item.tolet.area} (৳${item.tolet.monthlyRent})`
+        : item.post.title || item.post.authorName;
+    const origBody =
+      item.kind === 'tolet'
+        ? item.tolet.description || `${item.tolet.seatsRemaining} টি সিট খালি`
+        : item.post.body;
+    const origArea = item.kind === 'tolet' ? item.tolet.area : item.post.area || 'বাংলাদেশ';
+
+    const reportMeta = {
+      kind: 'shared_post' as const,
+      origType: item.kind,
+      origId: item.kind === 'tolet' ? item.tolet.id : item.post.id,
+      origAuthor: origAuthor.slice(0, 80),
+      origTitle: origTitle.slice(0, 100),
+      origBody: origBody.slice(0, 260),
+      origArea: origArea.slice(0, 60),
+      ...(origPhoto ? { origPhoto } : {}),
+    };
+
+    const bodyText =
+      caption.trim() ||
+      bi(`${origAuthor}-এর একটি পোস্ট শেয়ার করেছেন`, `Shared a post from ${origAuthor}`);
+
+    await createFeedPost({
+      type: 'general',
+      authorUid: currentUid,
+      authorName: currentName,
+      authorPhotoURL: currentPhotoURL,
+      authorRole: currentRole,
+      area: origArea || 'বাংলাদেশ',
+      title: origTitle.slice(0, 100),
+      body: bodyText.slice(0, 1000),
+      photos: [],
+      audience: 'public',
+      preferredMemberType: 'all',
+      reportMeta,
+    });
+
+    await handleShared(item);
+    showToast(bi('ফিডে শেয়ার করা হয়েছে!', 'Shared to your feed!'));
+  };
+
   const handleToggleFollowMess = (messId: string) => {
     if (!currentUid) {
-      requireSignIn();
+      setGuestSignInCtx({ action: 'follow', messId });
       return;
     }
     const next = toggleFollowMess(currentUid, messId);
@@ -545,7 +775,7 @@ export const FeedHomeView: React.FC = () => {
 
   const handleBlockUser = (targetUid: string, targetName: string) => {
     if (!currentUid) {
-      requireSignIn();
+      openGuestSignIn('report');
       return;
     }
     const next = toggleBlockUser(currentUid, targetUid);
@@ -557,7 +787,7 @@ export const FeedHomeView: React.FC = () => {
 
   const handleOfferSeat = async (post: FeedPost) => {
     if (!currentUid || !isActiveManager || !selectedMess) {
-      requireSignIn();
+      setGuestSignInCtx({ action: 'enquire', postId: post.id, title: post.title });
       return;
     }
     try {
@@ -667,13 +897,22 @@ export const FeedHomeView: React.FC = () => {
     }
   };
 
-  const openComposer = (initialType: FeedPostType = 'general', openPhotoPicker = false) => {
+  const openComposer = (initialType: FeedPostType | 'tolet' = 'general', openPhotoPicker = false) => {
     if (!currentUid) {
-      requireSignIn();
+      openGuestSignIn('post');
       return;
     }
     if (isFeedBanned) {
       showToast(bi('আপনার পোস্ট করার অনুমতি সাময়িকভাবে বন্ধ আছে।', 'Your posting access is temporarily paused.'));
+      return;
+    }
+    if (initialType === 'tolet' && (!isActiveManager || !selectedMess)) {
+      showToast(
+        bi(
+          'শুধুমাত্র মেস ম্যানেজার সিট খালি পোস্ট করতে পারবেন।',
+          'Only mess managers can create seat-vacant posts.'
+        )
+      );
       return;
     }
     setCreateSheetState({
@@ -685,8 +924,12 @@ export const FeedHomeView: React.FC = () => {
   };
 
   const openToLetComposer = (editPost: ToLetPost | null = null) => {
+    if (!editPost) {
+      openComposer('tolet', false);
+      return;
+    }
     if (!currentUid) {
-      requireSignIn();
+      openGuestSignIn('post');
       return;
     }
     if (!isActiveManager || !selectedMess) {
@@ -711,115 +954,259 @@ export const FeedHomeView: React.FC = () => {
     { key: 'report', label: bi('রিপোর্ট', 'Reports') },
   ];
 
-  const isLoading = toLetLoading && feedLoading;
+  const isLoading =
+    toLetLoading ||
+    (authReady && feedLoading) ||
+    !interestsLoaded ||
+    !commentCountsLoaded;
   const activeEnquiries = myEnquiries.slice(0, 3);
   const avatarInitial = (currentName || 'U').trim().slice(0, 1).toUpperCase();
   const hasActiveArea = Boolean(filter.area && filter.area !== 'all');
+  const guestAuthReturnUrl = useMemo(() => {
+    const p = new URLSearchParams();
+    if (filter.chip !== 'all') p.set('tab', filter.chip);
+    if (hasActiveArea) p.set('area', filter.area);
+    if (filter.search.trim()) p.set('q', filter.search.trim());
+    const qs = p.toString();
+    return qs ? `/app/feed?${qs}` : '/app/feed';
+  }, [filter.chip, filter.area, filter.search, hasActiveArea]);
+
+  const howItWorksSteps = [
+    {
+      num: '১',
+      title: bi('সিট ও এলাকা খুঁজুন', 'Browse seats & areas'),
+      desc: bi('ভাড়া, এলাকা ও খালি সিট দেখে পছন্দ করুন।', 'Compare rent, area, and real openings.'),
+    },
+    {
+      num: '২',
+      title: bi('মেস ও সদস্য যাচাই', 'Verify mess & profile'),
+      desc: bi('আসল হিসাবের স্বচ্ছতা ও পারফরম্যান্স দেখুন।', 'Check transparency scores and real track records.'),
+    },
+    {
+      num: '৩',
+      title: bi('সরাসরি কথা বলুন', 'Message securely'),
+      desc: bi('সাইন ইন করে ম্যানেজারের সাথে নিরাপদে যোগাযোগ।', 'Sign in to message mess managers directly.'),
+    },
+  ];
 
   return (
-    <div className="w-full max-w-[960px] mx-auto lg:grid lg:grid-cols-[minmax(0,590px)_290px] lg:justify-center lg:gap-6 items-start">
-      {/* === CENTER 590px FEED COLUMN === */}
-      <div className="w-full max-w-[590px] mx-auto lg:mx-0 space-y-3.5 pb-24 lg:pb-10">
-        {/* Mobile-only Search Box (Desktop uses global shell header search — zero duplicate!) */}
-        <div className="lg:hidden relative">
-          <Search className="w-4 h-4 text-[#788880] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            value={filter.search}
-            onChange={(e) => setFilter((prev) => ({ ...prev, search: e.target.value }))}
-            placeholder={bi('এলাকা, মেস বা পোস্ট খুঁজুন…', 'Search area, mess, or posts…')}
-            className="w-full min-h-[42px] pl-10 pr-9 rounded-full bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] text-sm text-[#14201A] dark:text-[#EDF3EF] placeholder:text-[#788880] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]"
-          />
-          {filter.search && (
-            <button
-              type="button"
-              onClick={() => setFilter((prev) => ({ ...prev, search: '' }))}
-              aria-label={bi('খোঁজা পরিষ্কার করুন', 'Clear search')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#788880] cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-
-        {/* Facebook-style Composer Card */}
-        <section className="rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft p-3.5 space-y-3">
-          <div className="flex items-center gap-2.5">
-            {currentPhotoURL ? (
-              <img
-                src={currentPhotoURL}
-                alt={currentName}
-                referrerPolicy="no-referrer"
-                className="w-10 h-10 rounded-full object-cover border border-[#E3E9E4] dark:border-[#2A3830] shrink-0"
-              />
-            ) : (
-              <div className="w-10 h-10 rounded-full bg-[#0B5D3B] text-white text-sm font-extrabold flex items-center justify-center shrink-0">
-                {avatarInitial}
-              </div>
+    <div className="w-full max-w-[980px] mx-auto lg:grid lg:grid-cols-[minmax(0,620px)_320px] lg:justify-center lg:gap-6 items-start">
+      {/* === CENTER FEED COLUMN === */}
+      <div className="w-full max-w-[620px] mx-auto lg:mx-0 space-y-3.5 pb-24 lg:pb-10">
+        {/* Mobile-only Search Box + Quick Filter Sheet Trigger */}
+        <div className="lg:hidden flex items-center gap-2">
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-4 h-4 text-[#788880] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={filter.search}
+              onChange={(e) => setFilter((prev) => ({ ...prev, search: e.target.value }))}
+              placeholder={bi('এলাকা, মেস বা পোস্ট খুঁজুন…', 'Search area, mess, or posts…')}
+              className="w-full min-h-[44px] pl-10 pr-9 rounded-full bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] text-sm text-[#14201A] dark:text-[#EDF3EF] placeholder:text-[#788880] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]"
+            />
+            {filter.search && (
+              <button
+                type="button"
+                onClick={() => setFilter((prev) => ({ ...prev, search: '' }))}
+                aria-label={bi('খোঁজা পরিষ্কার করুন', 'Clear search')}
+                className="w-9 h-9 rounded-full flex items-center justify-center absolute right-1 top-1/2 -translate-y-1/2 text-[#788880] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
             )}
-            <button
-              type="button"
-              onClick={() => openComposer('general', false)}
-              className="flex-1 min-h-[42px] px-4 rounded-full bg-[#F2F4F2] dark:bg-[#223029] hover:bg-[#E7ECE8] dark:hover:bg-[#2B3B33] text-left text-sm text-[#5B6B62] dark:text-[#A7B8AE] truncate cursor-pointer transition-colors"
-            >
-              {currentUid
-                ? bi(
-                    `${currentName.split(' ')[0]}, কী লিখতে চান?`,
-                    `What's on your mind, ${currentName.split(' ')[0]}?`
-                  )
-                : bi('পোস্ট করতে সাইন ইন করুন…', 'Sign in to share a post…')}
-            </button>
           </div>
-
-          <div
-            className={`pt-2 border-t border-[#E3E9E4] dark:border-[#2A3830] grid gap-1 ${
-              isActiveManager && isPlatformAdmin
-                ? 'grid-cols-2 sm:grid-cols-4'
-                : isActiveManager || isPlatformAdmin
-                ? 'grid-cols-3'
-                : 'grid-cols-2'
+          <button
+            type="button"
+            onClick={() => setMobileFilterOpen(true)}
+            aria-label={bi('এলাকা ও সাজানো ফিল্টার', 'Area and sort filters')}
+            className={`min-h-[44px] px-3.5 rounded-full border text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+              hasActiveArea || filter.sortBy !== 'nearby'
+                ? 'bg-[#0B5D3B] text-white border-[#0B5D3B]'
+                : 'bg-white dark:bg-[#17211C] border-[#E3E9E4] dark:border-[#2A3830] text-[#14201A] dark:text-[#EDF3EF]'
             }`}
           >
-            <button
-              type="button"
-              onClick={() => openComposer('general', true)}
-              className="min-h-[40px] rounded-xl hover:bg-[#F2F4F2] dark:hover:bg-[#223029] text-xs font-bold text-[#405248] dark:text-[#B9C8BF] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <ImagePlus className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0" />
-              <span>{bi('ছবি', 'Photo')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => openComposer('looking', false)}
-              className="min-h-[40px] rounded-xl hover:bg-[#F2F4F2] dark:hover:bg-[#223029] text-xs font-bold text-[#405248] dark:text-[#B9C8BF] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <UserSearch className="w-4 h-4 text-[#0EA5E9] shrink-0" />
-              <span>{bi('সিট চাই', 'Seat needed')}</span>
-            </button>
-            {isActiveManager && (
-              <button
-                type="button"
-                onClick={() => openToLetComposer(null)}
-                className="min-h-[40px] rounded-xl hover:bg-[#F2F4F2] dark:hover:bg-[#223029] text-xs font-bold text-[#405248] dark:text-[#B9C8BF] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <Building2 className="w-4 h-4 text-[#F97316] shrink-0" />
-                <span>{bi('সিট খালি', 'Seat vacant')}</span>
-              </button>
-            )}
-            {isPlatformAdmin && (
-              <button
-                type="button"
-                onClick={() => openComposer('mess_report', false)}
-                className="min-h-[40px] rounded-xl hover:bg-[#F2F4F2] dark:hover:bg-[#223029] text-xs font-bold text-[#405248] dark:text-[#B9C8BF] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <BarChart3 className="w-4 h-4 text-[#8B5CF6] shrink-0" />
-                <span>{bi('মেস রিপোর্ট', 'Mess report')}</span>
-              </button>
-            )}
-          </div>
-        </section>
+            <SlidersHorizontal className="w-4 h-4 shrink-0" />
+            <span>{hasActiveArea ? filter.area : bi('এলাকা', 'Filter')}</span>
+          </button>
+        </div>
 
-        {/* Interactive Filter Chips */}
+        {/* Composer (Signed-in) OR Guest Hero / CTA Card (Logged-out — zero fake 'U' composer) */}
+        {isGuest ? (
+          <section
+            ref={howItWorksRef}
+            className={`rounded-2xl bg-gradient-to-br from-[#0B5D3B] via-[#094F32] to-[#063D27] text-white p-4 sm:p-5 space-y-4 shadow-soft transition-all ${
+              guideFocused ? 'ring-2 ring-[#F97316] ring-offset-2 ring-offset-[#F7F8F5]' : ''
+            }`}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="space-y-1">
+                <h1 className="text-lg sm:text-xl font-extrabold tracking-tight leading-snug">
+                  {bi('মেসে সিট খুঁজছেন?', 'Looking for a mess seat?')}
+                </h1>
+                <p className="text-xs sm:text-[13px] text-white/85 leading-relaxed">
+                  {bi(
+                    'পোস্ট করতে, লাইক-মন্তব্য দিতে বা ম্যানেজারের সাথে কথা বলতে সাইন ইন করুন।',
+                    'Sign in to post seat requests, react, comment, or message mess managers.'
+                  )}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate(`/login?next=${encodeURIComponent(guestAuthReturnUrl)}`)
+                  }
+                  className="min-h-[44px] px-4 rounded-xl bg-white hover:bg-[#EAF4EE] text-[#0B5D3B] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <LogIn className="w-4 h-4 shrink-0" />
+                  <span>{bi('সাইন ইন', 'Sign in')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate(
+                      `/login?mode=signup&next=${encodeURIComponent(guestAuthReturnUrl)}`
+                    )
+                  }
+                  className="min-h-[44px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-sm"
+                >
+                  <UserPlus className="w-4 h-4 shrink-0" />
+                  <span>{bi('অ্যাকাউন্ট খুলুন', 'Create account')}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Compact 3-Step How It Works Strip */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+              {howItWorksSteps.map((step) => (
+                <div
+                  key={step.num}
+                  className="rounded-xl bg-white/10 backdrop-blur-sm border border-white/15 px-3 py-2.5 flex items-start gap-2.5"
+                >
+                  <span className="w-6 h-6 rounded-full bg-[#F97316] text-white text-xs font-extrabold flex items-center justify-center shrink-0 mt-0.5">
+                    {step.num}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-white leading-snug">
+                      {step.title}
+                    </p>
+                    <p className="text-[11px] text-white/80 leading-snug mt-0.5">
+                      {step.desc}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Quick Popular Areas inside Guest Hero */}
+            <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+              <span className="text-[11px] font-bold text-white/80 mr-1">
+                {bi('জনপ্রিয় এলাকা:', 'Popular areas:')}
+              </span>
+              {FEED_POPULAR_AREAS.slice(0, 6).map((area) => {
+                const active = filter.area === area;
+                return (
+                  <button
+                    key={area}
+                    type="button"
+                    onClick={() =>
+                      setFilter((prev) => ({
+                        ...prev,
+                        area: prev.area === area ? 'all' : area,
+                      }))
+                    }
+                    className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-[#F97316] text-white'
+                        : 'bg-white/15 hover:bg-white/25 text-white'
+                    }`}
+                  >
+                    {area}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        ) : currentUid ? (
+          <section className="rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft p-3.5 space-y-3">
+            <div className="flex items-center gap-2.5">
+              {currentPhotoURL ? (
+                <img
+                  src={currentPhotoURL}
+                  alt={currentName}
+                  referrerPolicy="no-referrer"
+                  className="w-10 h-10 rounded-full object-cover border border-[#E3E9E4] dark:border-[#2A3830] shrink-0"
+                />
+              ) : (
+                <div className="w-10 h-10 rounded-full bg-[#0B5D3B] text-white text-sm font-extrabold flex items-center justify-center shrink-0">
+                  {avatarInitial}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => openComposer('general', false)}
+                className="flex-1 min-h-[44px] px-4 rounded-full bg-[#F2F4F2] dark:bg-[#223029] hover:bg-[#E7ECE8] dark:hover:bg-[#2B3B33] text-left text-sm text-[#5B6B62] dark:text-[#A7B8AE] truncate cursor-pointer transition-colors"
+              >
+                {bi(
+                  `${currentName.split(' ')[0]}, কী লিখতে চান?`,
+                  `What's on your mind, ${currentName.split(' ')[0]}?`
+                )}
+              </button>
+            </div>
+
+            <div
+              className={`pt-2 border-t border-[#E3E9E4] dark:border-[#2A3830] grid gap-1 ${
+                isActiveManager && isPlatformAdmin
+                  ? 'grid-cols-2 sm:grid-cols-4'
+                  : isActiveManager || isPlatformAdmin
+                  ? 'grid-cols-3'
+                  : 'grid-cols-2'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => openComposer('general', true)}
+                className="min-h-[44px] rounded-xl hover:bg-[#F2F4F2] dark:hover:bg-[#223029] text-xs font-bold text-[#405248] dark:text-[#B9C8BF] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <ImagePlus className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0" />
+                <span>{bi('ছবি', 'Photo')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openComposer('looking', false)}
+                className="min-h-[44px] rounded-xl hover:bg-[#F2F4F2] dark:hover:bg-[#223029] text-xs font-bold text-[#405248] dark:text-[#B9C8BF] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <UserSearch className="w-4 h-4 text-[#0EA5E9] shrink-0" />
+                <span>{bi('সিট চাই', 'Seat needed')}</span>
+              </button>
+              {isActiveManager && (
+                <button
+                  type="button"
+                  onClick={() => openToLetComposer(null)}
+                  className="min-h-[44px] rounded-xl hover:bg-[#F2F4F2] dark:hover:bg-[#223029] text-xs font-bold text-[#405248] dark:text-[#B9C8BF] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Building2 className="w-4 h-4 text-[#F97316] shrink-0" />
+                  <span>{bi('সিট খালি', 'Seat vacant')}</span>
+                </button>
+              )}
+              {isPlatformAdmin && (
+                <button
+                  type="button"
+                  onClick={() => openComposer('mess_report', false)}
+                  className="min-h-[44px] rounded-xl hover:bg-[#F2F4F2] dark:hover:bg-[#223029] text-xs font-bold text-[#405248] dark:text-[#B9C8BF] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <BarChart3 className="w-4 h-4 text-[#8B5CF6] shrink-0" />
+                  <span>{bi('মেস রিপোর্ট', 'Mess report')}</span>
+                </button>
+              )}
+            </div>
+          </section>
+        ) : (
+          <div className="rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] p-4 h-28 animate-pulse" />
+        )}
+
+        {/* Interactive Filter Chips (Saved hidden for logged-out guests) */}
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           {chips.map((chip) => {
             const active = !savedOnly && filter.chip === chip.key;
@@ -831,7 +1218,7 @@ export const FeedHomeView: React.FC = () => {
                   setSavedOnly(false);
                   setFilter((prev) => ({ ...prev, chip: chip.key }));
                 }}
-                className={`shrink-0 min-h-[36px] px-3.5 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                className={`shrink-0 min-h-[40px] sm:min-h-[36px] px-3.5 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
                   active
                     ? 'bg-[#0B5D3B] text-white'
                     : 'bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] text-[#405248] dark:text-[#B9C8BF] hover:border-[#0B5D3B]/40'
@@ -841,22 +1228,24 @@ export const FeedHomeView: React.FC = () => {
               </button>
             );
           })}
-          <button
-            type="button"
-            onClick={() => setSavedOnly((prev) => !prev)}
-            className={`shrink-0 min-h-[36px] px-3.5 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
-              savedOnly
-                ? 'bg-[#0B5D3B] text-white'
-                : 'bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] text-[#405248] dark:text-[#B9C8BF] hover:border-[#0B5D3B]/40'
-            }`}
-          >
-            {bi('সেভড', 'Saved')}
-          </button>
+          {currentUid && (
+            <button
+              type="button"
+              onClick={() => setSavedOnly((prev) => !prev)}
+              className={`shrink-0 min-h-[40px] sm:min-h-[36px] px-3.5 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                savedOnly
+                  ? 'bg-[#0B5D3B] text-white'
+                  : 'bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] text-[#405248] dark:text-[#B9C8BF] hover:border-[#0B5D3B]/40'
+              }`}
+            >
+              {bi('সেভড', 'Saved')}
+            </button>
+          )}
           {hasActiveArea && (
             <button
               type="button"
               onClick={() => setFilter((prev) => ({ ...prev, area: 'all' }))}
-              className="shrink-0 min-h-[36px] px-3 rounded-full bg-[#EAF4EE] dark:bg-[#173025] text-[#0B5D3B] dark:text-[#6EE7B7] text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+              className="shrink-0 min-h-[40px] sm:min-h-[36px] px-3 rounded-full bg-[#EAF4EE] dark:bg-[#173025] text-[#0B5D3B] dark:text-[#6EE7B7] text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
             >
               <MapPin className="w-3 h-3" />
               <span>{filter.area}</span>
@@ -902,24 +1291,29 @@ export const FeedHomeView: React.FC = () => {
                 : bi('এই ফিল্টারে কোনো পোস্ট পাওয়া যায়নি', 'No posts match this filter')}
             </h3>
             <p className="text-xs text-[#5B6B62] dark:text-[#9CB0A5]">
-              {bi(
-                'ফিল্টার বদলান অথবা প্রথম পোস্টটি আপনিই শেয়ার করুন।',
-                'Try clearing filters or share the first post.'
-              )}
+              {currentUid
+                ? bi(
+                    'ফিল্টার বদলান অথবা প্রথম পোস্টটি আপনিই শেয়ার করুন।',
+                    'Try clearing filters or share the first post.'
+                  )
+                : bi(
+                    'সব এলাকার সিট ও পোস্ট দেখতে ফিল্টার রিসেট করুন।',
+                    'Reset filters to browse seats and community posts across areas.'
+                  )}
             </p>
             <button
               type="button"
               onClick={() => {
-                if (savedOnly || filter.chip !== 'all' || hasActiveArea || filter.search) {
+                if (savedOnly || filter.chip !== 'all' || hasActiveArea || filter.search || !currentUid) {
                   setSavedOnly(false);
                   setFilter(DEFAULT_FEED_FILTER);
                 } else {
                   openComposer('general', false);
                 }
               }}
-              className="mt-1 min-h-[40px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold cursor-pointer"
+              className="mt-1 min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold cursor-pointer"
             >
-              {savedOnly || filter.chip !== 'all' || hasActiveArea || filter.search
+              {savedOnly || filter.chip !== 'all' || hasActiveArea || filter.search || !currentUid
                 ? bi('সব পোস্ট দেখুন', 'Show all posts')
                 : bi('পোস্ট তৈরি করুন', 'Create a post')}
             </button>
@@ -927,11 +1321,22 @@ export const FeedHomeView: React.FC = () => {
         ) : (
           <div className="space-y-3.5">
             {visibleItems.map((item, idx) => {
-              const baseShares = item.kind === 'post' ? item.post.shareCount ?? 0 : 0;
+              const baseShares =
+                item.kind === 'post'
+                  ? item.post.shareCount ?? 0
+                  : toletShareCountsById[item.tolet.id] ?? 0;
               const shareCount = baseShares + (shareBumpByKey[item.key] ?? 0);
 
               return (
-                <React.Fragment key={item.key}>
+                <div
+                  key={item.key}
+                  id={`feed-card-${item.key}`}
+                  className={
+                    highlightedItemKey === item.key
+                      ? 'rounded-2xl ring-2 ring-[#0B5D3B] ring-offset-2 ring-offset-[#F7F8F5] transition-all'
+                      : undefined
+                  }
+                >
                   <FeedPostCard
                     item={item}
                     currentUid={currentUid}
@@ -949,6 +1354,8 @@ export const FeedHomeView: React.FC = () => {
                     isFollowedMess={
                       item.kind === 'tolet' && followedMessIds.has(item.tolet.messId)
                     }
+                    commentLikeCountsById={commentLikeCountsById}
+                    myLikedCommentIds={myLikedCommentIds}
                     commentsOpen={openCommentKey === item.key}
                     onToggleComments={(k) =>
                       setOpenCommentKey((prev) => (prev === k ? null : k))
@@ -969,7 +1376,7 @@ export const FeedHomeView: React.FC = () => {
                     onOpenDetail={(post) => setMessProfilePost(post)}
                     onEnquire={(post) => {
                       if (!currentUid) {
-                        requireSignIn();
+                        openGuestSignIn('enquire', item);
                         return;
                       }
                       setEnquiryPost(post);
@@ -990,41 +1397,151 @@ export const FeedHomeView: React.FC = () => {
                     onEditToLetPost={(tp) => openToLetComposer(tp)}
                     onToggleToLetStatus={handleToggleToLetStatus}
                     onDeleteToLetPost={handleDeleteToLetPost}
-                    onRequireSignIn={requireSignIn}
+                    onRequireSignIn={(action = 'post', targetItem = item) =>
+                      openGuestSignIn(action, targetItem)
+                    }
                   />
 
                   {/* Native Sponsored Product Ad after 2nd post (entire card clickable) */}
-                  {idx === 1 && <CrossPromoCard placement="feed" />}
-                </React.Fragment>
+                  {idx === 1 && (
+                    <div className="mt-3.5">
+                      <CrossPromoCard
+                        placement="feed"
+                        viewerRole={
+                          !currentUid
+                            ? 'guest'
+                            : isActiveMember && selectedMess?.myRole === 'manager'
+                              ? 'manager'
+                              : 'member'
+                        }
+                      />
+                    </div>
+                  )}
+                </div>
               );
             })}
 
             {/* If fewer than 2 posts, still show promo slot cleanly when enabled */}
-            {visibleItems.length < 2 && <CrossPromoCard placement="feed" />}
+            {visibleItems.length < 2 && (
+              <CrossPromoCard
+                placement="feed"
+                viewerRole={
+                  !currentUid
+                    ? 'guest'
+                    : isActiveMember && selectedMess?.myRole === 'manager'
+                      ? 'manager'
+                      : 'member'
+                }
+              />
+            )}
 
-            {/* Infinite scroll sentinel & end-of-feed state */}
+            {/* Infinite scroll sentinel & helpful end-of-feed suggestions */}
             {hasMore ? (
               <div ref={sentinelRef} className="py-4">
                 <FeedCardSkeleton />
               </div>
             ) : (
-              <div className="py-6 text-center space-y-1">
-                <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7]">
+              <section className="rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] p-5 text-center space-y-3">
+                <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#0B5D3B] dark:text-[#6EE7B7]">
                   <CheckCircle2 className="w-4 h-4" />
                   <span>{bi('আপনি সব নতুন পোস্ট দেখেছেন', "You're all caught up")}</span>
                 </div>
-                <p className="text-[11px] text-[#788880]">
-                  {bi('নতুন আপডেট এলে এখানে দেখা যাবে।', 'Check back later for new updates.')}
+                <p className="text-xs text-[#5B6B62] dark:text-[#9CB0A5]">
+                  {bi(
+                    'জনপ্রিয় এলাকা ঘুরে দেখুন অথবা ফিল্টার পরিবর্তন করুন:',
+                    'Explore popular areas or update your filters:'
+                  )}
                 </p>
-              </div>
+                <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                  {FEED_POPULAR_AREAS.slice(0, 6).map((area) => (
+                    <button
+                      key={area}
+                      type="button"
+                      onClick={() => {
+                        setFilter((prev) => ({ ...prev, area }));
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      className="min-h-[36px] px-3 rounded-xl bg-[#F2F4F2] dark:bg-[#223029] hover:bg-[#EAF4EE] dark:hover:bg-[#173025] text-xs font-bold text-[#405248] dark:text-[#B9C8BF] hover:text-[#0B5D3B] cursor-pointer transition-colors"
+                    >
+                      {area}
+                    </button>
+                  ))}
+                </div>
+                {isGuest && (
+                  <div className="pt-2 border-t border-[#E3E9E4] dark:border-[#2A3830] flex items-center justify-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate(`/login?next=${encodeURIComponent(guestAuthReturnUrl)}`)
+                      }
+                      className="min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <LogIn className="w-4 h-4" />
+                      <span>{bi('সাইন ইন করুন', 'Sign in')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate(
+                          `/login?mode=signup&next=${encodeURIComponent(guestAuthReturnUrl)}`
+                        )
+                      }
+                      className="min-h-[44px] px-4 rounded-xl bg-[#FFF7ED] dark:bg-[#2F1D10] border border-[#F97316]/35 text-[#C2410C] dark:text-[#FDBA74] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <UserPlus className="w-4 h-4" />
+                      <span>{bi('ফ্রি অ্যাকাউন্ট খুলুন', 'Create free account')}</span>
+                    </button>
+                  </div>
+                )}
+              </section>
             )}
           </div>
         )}
       </div>
 
-      {/* === COMPACT STICKY RIGHT RAIL (Desktop only — NO duplicate search!) === */}
+      {/* === COMPACT STICKY RIGHT RAIL (Desktop only — ONE Area control, NO Saved for guest) === */}
       <aside className="hidden lg:block sticky top-[calc(var(--env-bar-height)+76px)] space-y-3.5 pb-10">
-        {/* Compact Area & Alerts Card */}
+        {isGuest && (
+          <section className="rounded-2xl bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white p-4 space-y-3 shadow-soft">
+            <div className="space-y-1">
+              <h3 className="text-sm font-extrabold">
+                {bi('মেসফ্যামিলিতে যোগ দিন', 'Join MessFamily')}
+              </h3>
+              <p className="text-xs text-white/85 leading-relaxed">
+                {bi(
+                  'পছন্দের সিটে যোগাযোগ করতে, পোস্ট সেভ করতে ও সিট অ্যালার্ট পেতে সাইন ইন করুন।',
+                  'Sign in to enquire about seats, save listings, and enable instant alerts.'
+                )}
+              </p>
+            </div>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() =>
+                  navigate(`/login?next=${encodeURIComponent(guestAuthReturnUrl)}`)
+                }
+                className="w-full min-h-[42px] px-3.5 rounded-xl bg-white hover:bg-[#EAF4EE] text-[#0B5D3B] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <LogIn className="w-4 h-4" />
+                <span>{bi('সাইন ইন করুন', 'Sign in')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  navigate(
+                    `/login?mode=signup&next=${encodeURIComponent(guestAuthReturnUrl)}`
+                  )
+                }
+                className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>{bi('অ্যাকাউন্ট খুলুন', 'Create account')}</span>
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* Single Unified Area Control Card */}
         <section className="rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-xs font-extrabold uppercase tracking-wide text-[#5B6B62] dark:text-[#A7B8AE]">
@@ -1045,7 +1562,7 @@ export const FeedHomeView: React.FC = () => {
             value={filter.area === 'all' ? '' : filter.area}
             onChange={(e) => setFilter((prev) => ({ ...prev, area: e.target.value || 'all' }))}
             aria-label={bi('এলাকা বাছুন', 'Select area')}
-            className="w-full min-h-[40px] px-3 rounded-xl bg-[#F7F8F5] dark:bg-[#101814] border border-[#E3E9E4] dark:border-[#2A3830] text-xs font-semibold text-[#14201A] dark:text-[#EDF3EF] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]"
+            className="w-full min-h-[42px] px-3 rounded-xl bg-[#F7F8F5] dark:bg-[#101814] border border-[#E3E9E4] dark:border-[#2A3830] text-xs font-semibold text-[#14201A] dark:text-[#EDF3EF] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]"
           >
             <option value="">{bi('সব এলাকা', 'All areas')}</option>
             {TOLET_AREAS.map((a) => (
@@ -1055,35 +1572,12 @@ export const FeedHomeView: React.FC = () => {
             ))}
           </select>
 
-          <div className="flex flex-wrap gap-1.5">
-            {FEED_POPULAR_AREAS.slice(0, 6).map((area) => {
-              const active = filter.area === area;
-              return (
-                <button
-                  key={area}
-                  type="button"
-                  onClick={() =>
-                    setFilter((prev) => ({
-                      ...prev,
-                      area: prev.area === area ? 'all' : area,
-                    }))
-                  }
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors ${
-                    active
-                      ? 'bg-[#0B5D3B] text-white'
-                      : 'bg-[#F2F4F2] dark:bg-[#223029] text-[#405248] dark:text-[#B9C8BF] hover:bg-[#E3E9E4] dark:hover:bg-[#2D3E35]'
-                  }`}
-                >
-                  {area}
-                </button>
-              );
-            })}
-          </div>
-
           <button
             type="button"
-            onClick={() => (currentUid ? setSeatMatchModalOpen(true) : requireSignIn())}
-            className="w-full min-h-[40px] px-3 rounded-xl bg-[#EAF4EE] dark:bg-[#173025] hover:bg-[#D7ECE0] dark:hover:bg-[#1D3B2E] text-[#0B5D3B] dark:text-[#6EE7B7] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            onClick={() =>
+              currentUid ? setSeatMatchModalOpen(true) : openGuestSignIn('alert')
+            }
+            className="w-full min-h-[42px] px-3 rounded-xl bg-[#EAF4EE] dark:bg-[#173025] hover:bg-[#D7ECE0] dark:hover:bg-[#1D3B2E] text-[#0B5D3B] dark:text-[#6EE7B7] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
           >
             <Bell className="w-3.5 h-3.5 shrink-0" />
             <span>
@@ -1094,70 +1588,206 @@ export const FeedHomeView: React.FC = () => {
           </button>
         </section>
 
-        {/* Compact Active Enquiries Card */}
-        {activeEnquiries.length > 0 && (
+        {isGuest ? (
           <section className="rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft p-4 space-y-2.5">
             <h3 className="text-xs font-extrabold uppercase tracking-wide text-[#5B6B62] dark:text-[#A7B8AE]">
-              {bi('সাম্প্রতিক জিজ্ঞাসা', 'Recent enquiries')}
+              {bi('কীভাবে কাজ করে', 'How MessFamily works')}
             </h3>
-            <div className="space-y-1.5">
-              {activeEnquiries.map((enq) => (
-                <button
-                  key={enq.id}
-                  type="button"
-                  onClick={() => setActiveChatEnquiry(enq)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#F7F8F5] dark:bg-[#101814] hover:bg-[#EAF4EE] dark:hover:bg-[#173025] text-left flex items-center justify-between gap-2 cursor-pointer transition-colors"
-                >
+            <div className="space-y-2.5">
+              {howItWorksSteps.map((step) => (
+                <div key={step.num} className="flex items-start gap-2.5">
+                  <span className="w-5 h-5 rounded-full bg-[#EAF4EE] dark:bg-[#173025] text-[#0B5D3B] dark:text-[#6EE7B7] text-[11px] font-extrabold flex items-center justify-center shrink-0 mt-0.5">
+                    {step.num}
+                  </span>
                   <div className="min-w-0">
-                    <p className="text-xs font-bold text-[#14201A] dark:text-[#EDF3EF] truncate">
-                      {enq.messName}
+                    <p className="text-xs font-bold text-[#14201A] dark:text-[#EDF3EF]">
+                      {step.title}
                     </p>
-                    <p className="text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] truncate">
-                      {enq.postArea}
+                    <p className="text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] leading-snug">
+                      {step.desc}
                     </p>
                   </div>
-                  <MessageSquare className="w-3.5 h-3.5 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0" />
-                </button>
+                </div>
               ))}
             </div>
           </section>
-        )}
+        ) : (
+          <>
+            {/* Compact Active Enquiries Card */}
+            {activeEnquiries.length > 0 && (
+              <section className="rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft p-4 space-y-2.5">
+                <h3 className="text-xs font-extrabold uppercase tracking-wide text-[#5B6B62] dark:text-[#A7B8AE]">
+                  {bi('সাম্প্রতিক জিজ্ঞাসা', 'Recent enquiries')}
+                </h3>
+                <div className="space-y-1.5">
+                  {activeEnquiries.map((enq) => (
+                    <button
+                      key={enq.id}
+                      type="button"
+                      onClick={() => setActiveChatEnquiry(enq)}
+                      className="w-full px-3 py-2 rounded-xl bg-[#F7F8F5] dark:bg-[#101814] hover:bg-[#EAF4EE] dark:hover:bg-[#173025] text-left flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[#14201A] dark:text-[#EDF3EF] truncate">
+                          {enq.messName}
+                        </p>
+                        <p className="text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] truncate">
+                          {enq.postArea}
+                        </p>
+                      </div>
+                      <MessageSquare className="w-3.5 h-3.5 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0" />
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
 
-        {/* Compact Shortcuts Card */}
-        <section className="rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft p-4 space-y-2">
-          {isActiveManager && (
-            <button
-              type="button"
-              onClick={() => openToLetComposer(null)}
-              className="w-full min-h-[40px] px-3 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Building2 className="w-3.5 h-3.5" />
-              <span>{bi('সিট খালি পোস্ট করুন', 'Post vacant seat')}</span>
-            </button>
-          )}
-          {isPlatformAdmin && (
-            <button
-              type="button"
-              onClick={() => openComposer('mess_report', false)}
-              className="w-full min-h-[40px] px-3 rounded-xl bg-[#F2F4F2] dark:bg-[#223029] hover:bg-[#E3E9E4] dark:hover:bg-[#2D3E35] text-[#14201A] dark:text-[#EDF3EF] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <BarChart3 className="w-3.5 h-3.5 text-[#8B5CF6]" />
-              <span>{bi('মেস রিপোর্ট পোস্ট করুন', 'Post mess report')}</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setSavedOnly(true)}
-            className="w-full min-h-[40px] px-3 rounded-xl hover:bg-[#F2F4F2] dark:hover:bg-[#223029] text-[#405248] dark:text-[#B9C8BF] text-xs font-bold inline-flex items-center justify-between cursor-pointer"
-          >
-            <span className="inline-flex items-center gap-2">
-              <Bookmark className="w-3.5 h-3.5" />
-              <span>{bi('সেভ করা পোস্ট', 'Saved posts')}</span>
-            </span>
-            <span className="tabular-nums text-[#788880]">{savedKeys.size}</span>
-          </button>
-        </section>
+            {/* Signed-in Shortcuts Card */}
+            <section className="rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft p-4 space-y-2">
+              {isActiveManager && (
+                <button
+                  type="button"
+                  onClick={() => openToLetComposer(null)}
+                  className="w-full min-h-[40px] px-3 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Building2 className="w-3.5 h-3.5" />
+                  <span>{bi('সিট খালি পোস্ট করুন', 'Post vacant seat')}</span>
+                </button>
+              )}
+              {isPlatformAdmin && (
+                <button
+                  type="button"
+                  onClick={() => openComposer('mess_report', false)}
+                  className="w-full min-h-[40px] px-3 rounded-xl bg-[#F2F4F2] dark:bg-[#223029] hover:bg-[#E3E9E4] dark:hover:bg-[#2D3E35] text-[#14201A] dark:text-[#EDF3EF] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <BarChart3 className="w-3.5 h-3.5 text-[#8B5CF6]" />
+                  <span>{bi('মেস রিপোর্ট পোস্ট করুন', 'Post mess report')}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setSavedOnly(true)}
+                className="w-full min-h-[40px] px-3 rounded-xl hover:bg-[#F2F4F2] dark:hover:bg-[#223029] text-[#405248] dark:text-[#B9C8BF] text-xs font-bold inline-flex items-center justify-between cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Bookmark className="w-3.5 h-3.5" />
+                  <span>{bi('সেভ করা পোস্ট', 'Saved posts')}</span>
+                </span>
+                <span className="tabular-nums text-[#788880]">{savedKeys.size}</span>
+              </button>
+            </section>
+          </>
+        )}
       </aside>
+
+      {/* === MOBILE AREA & SORT FILTER BOTTOM SHEET === */}
+      {mobileFilterOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={bi('এলাকা ও ফিল্টার', 'Area and filters')}
+          onClick={() => setMobileFilterOpen(false)}
+          className="lg:hidden fixed inset-0 z-50 flex items-end justify-center bg-[#14201A]/60 backdrop-blur-[2px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full rounded-t-3xl bg-white dark:bg-[#17211C] border-t border-[#E3E9E4] dark:border-[#2A3830] shadow-2xl p-4 pb-safe space-y-4 max-h-[85vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-base font-extrabold text-[#14201A] dark:text-[#EDF3EF]">
+                {bi('এলাকা ও সাজানো', 'Area & Sort')}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setMobileFilterOpen(false)}
+                aria-label={bi('বন্ধ করুন', 'Close')}
+                className="w-11 h-11 rounded-full bg-[#F2F4F2] dark:bg-[#223029] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-xs font-extrabold uppercase tracking-wide text-[#5B6B62] dark:text-[#A7B8AE]">
+                {bi('এলাকা বাছুন', 'Choose area')}
+              </label>
+              <select
+                value={filter.area === 'all' ? '' : filter.area}
+                onChange={(e) =>
+                  setFilter((prev) => ({ ...prev, area: e.target.value || 'all' }))
+                }
+                className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#F7F8F5] dark:bg-[#101814] border border-[#E3E9E4] dark:border-[#2A3830] text-sm font-semibold text-[#14201A] dark:text-[#EDF3EF]"
+              >
+                <option value="">{bi('সব এলাকা', 'All areas')}</option>
+                {TOLET_AREAS.map((a) => (
+                  <option key={a} value={a}>
+                    {a}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs font-extrabold uppercase tracking-wide text-[#5B6B62] dark:text-[#A7B8AE]">
+                {bi('পোস্ট সাজান', 'Sort by')}
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'nearby', label: bi('প্রাসঙ্গিক', 'Smart') },
+                    { id: 'newest', label: bi('নতুন আগে', 'Newest') },
+                    { id: 'rent_asc', label: bi('কম ভাড়া', 'Lowest rent') },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setFilter((prev) => ({ ...prev, sortBy: opt.id }))}
+                    className={`min-h-[44px] px-2.5 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
+                      filter.sortBy === opt.id
+                        ? 'bg-[#0B5D3B] text-white'
+                        : 'bg-[#F2F4F2] dark:bg-[#223029] text-[#405248] dark:text-[#B9C8BF]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setFilter(DEFAULT_FEED_FILTER);
+                  setMobileFilterOpen(false);
+                }}
+                className="flex-1 min-h-[46px] rounded-xl bg-[#F2F4F2] dark:bg-[#223029] text-sm font-bold text-[#405248] dark:text-[#B9C8BF] cursor-pointer"
+              >
+                {bi('রিসেট', 'Reset')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileFilterOpen(false)}
+                className="flex-1 min-h-[46px] rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-extrabold cursor-pointer"
+              >
+                {bi('দেখুন', 'Apply')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* === IN-FEED GUEST SIGN-IN SHEET (Zero hard jump to /login) === */}
+      <FeedGuestSignInSheet
+        context={guestSignInCtx}
+        filterContext={{
+          tab: filter.chip,
+          area: filter.area,
+          q: filter.search,
+        }}
+        onClose={() => setGuestSignInCtx(null)}
+      />
 
       {/* === MODALS === */}
       {createSheetState.open && currentUid && (
@@ -1183,7 +1813,6 @@ export const FeedHomeView: React.FC = () => {
             })
           }
           onSaved={(msg) => showToast(msg)}
-          onOpenToLetComposer={() => openToLetComposer(null)}
         />
       )}
 
@@ -1211,8 +1840,15 @@ export const FeedHomeView: React.FC = () => {
       {shareItem && (
         <FeedShareSheet
           item={shareItem}
+          canShareToFeed={Boolean(currentUid)}
+          onRequireSignIn={() => {
+            const target = shareItem;
+            setShareItem(null);
+            openGuestSignIn('share_to_feed', target ?? undefined);
+          }}
           onClose={() => setShareItem(null)}
           onShared={handleShared}
+          onShareToFeed={handleShareToFeed}
         />
       )}
 
@@ -1234,7 +1870,12 @@ export const FeedHomeView: React.FC = () => {
           )}
           onEnquire={(post) => {
             if (!currentUid) {
-              requireSignIn();
+              setGuestSignInCtx({
+                action: 'enquire',
+                toletId: post.id,
+                messId: post.messId,
+                title: `${post.messName} — ${post.area}`,
+              });
               return;
             }
             setEnquiryPost(post);

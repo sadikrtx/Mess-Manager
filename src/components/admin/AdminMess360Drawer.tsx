@@ -21,6 +21,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { usePreferences } from '../../contexts/PreferencesContext';
+import { formatMessShortId, normalizeCanonicalArea } from '../../lib/areaDiscoveryEngine';
 import { useToast } from '../../contexts/ToastContext';
 import { maskEmailForDisplay } from '../../lib/adminConfig';
 import {
@@ -50,10 +51,10 @@ interface AdminMess360DrawerProps {
   onUpdated: () => Promise<void>;
 }
 
-function formatDate(ms: number | null | undefined): string {
+function formatDate(ms: number | null | undefined, lang: string = 'bn'): string {
   if (!ms) return '—';
   try {
-    return new Intl.DateTimeFormat('en-GB', {
+    return new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : 'bn-BD', {
       timeZone: 'Asia/Dhaka',
       day: '2-digit',
       month: 'short',
@@ -83,6 +84,9 @@ export const AdminMess360Drawer: React.FC<AdminMess360DrawerProps> = ({
   const [data, setData] = useState<Mess360Data | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<
+    'overview' | 'members' | 'hisab' | 'reports' | 'settings'
+  >('overview');
 
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -114,6 +118,7 @@ export const AdminMess360Drawer: React.FC<AdminMess360DrawerProps> = ({
 
   useEffect(() => {
     setMenuOpen(false);
+    setActiveTab('overview');
     void load();
   }, [mess.id]);
 
@@ -227,10 +232,11 @@ export const AdminMess360Drawer: React.FC<AdminMess360DrawerProps> = ({
               )}
             </div>
             <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0] mt-0.5 tabular-nums truncate">
-              {activeMess.area || (bn ? 'এলাকা নেই' : 'No area')} ·{' '}
-              {bn ? 'তৈরি:' : 'Created:'} {formatDate(activeMess.createdAtMs)} ·{' '}
+              <span className="font-semibold">{formatMessShortId(activeMess.id)}</span> ·{' '}
+              {normalizeCanonicalArea(activeMess.area, lang, bn ? 'এলাকা নেই' : 'No area')} ·{' '}
+              {bn ? 'তৈরি:' : 'Created:'} {formatDate(activeMess.createdAtMs, lang)} ·{' '}
               {bn ? 'শেষ কার্যক্রম:' : 'Last active:'}{' '}
-              {formatDate(activeMess.lastActivityAtMs)}
+              {formatDate(activeMess.lastActivityAtMs, lang)}
             </p>
           </div>
           <button
@@ -241,6 +247,35 @@ export const AdminMess360Drawer: React.FC<AdminMess360DrawerProps> = ({
           >
             <X className="w-5 h-5" />
           </button>
+        </div>
+
+        {/* Mess 360 Tab Bar */}
+        <div className="px-4 sm:px-6 bg-white dark:bg-[#13201A] border-b border-[#E3E9E4] dark:border-[#24372E] flex items-center gap-1 overflow-x-auto no-scrollbar shrink-0">
+          {(
+            [
+              { id: 'overview', bn: 'ওভারভিউ', en: 'Overview' },
+              { id: 'members', bn: 'সদস্য', en: 'Members' },
+              { id: 'hisab', bn: 'হিসাব সারাংশ', en: 'Hisab' },
+              { id: 'reports', bn: 'রিপোর্ট ও সিট', en: 'Reports' },
+              { id: 'settings', bn: 'যাচাইকরণ ও সেটিংস', en: 'Settings' },
+            ] as const
+          ).map((t) => {
+            const active = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id)}
+                className={`min-h-[42px] px-3 text-xs font-bold whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+                  active
+                    ? 'border-[#0B5D3B] text-[#0B5D3B] dark:border-[#6EE7B7] dark:text-[#6EE7B7]'
+                    : 'border-transparent text-[#5B6B62] dark:text-[#98ABA0] hover:text-[#14201A] dark:hover:text-[#ECF3EE]'
+                }`}
+              >
+                {bn ? t.bn : t.en}
+              </button>
+            );
+          })}
         </div>
 
         {/* Scrollable Body */}
@@ -270,7 +305,62 @@ export const AdminMess360Drawer: React.FC<AdminMess360DrawerProps> = ({
                 </div>
               )}
 
+              {/* Overview Summary KPI Strip */}
+              {activeTab === 'overview' && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs tabular-nums">
+                  <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-3.5">
+                    <div className="text-[#5B6B62] dark:text-[#98ABA0]">
+                      {bn ? 'মোট সক্রিয় সদস্য' : 'Active Members'}
+                    </div>
+                    <div className="text-xl font-bold text-[#0B5D3B] dark:text-[#6EE7B7] mt-0.5">
+                      {data.activeTotalCount}
+                    </div>
+                    <div className="text-[11px] text-[#5B6B62] dark:text-[#98ABA0]">
+                      {data.activeOnlineCount} + {data.activeOfflineCount}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-3.5">
+                    <div className="text-[#5B6B62] dark:text-[#98ABA0]">
+                      {bn ? 'খালি সিট' : 'Vacant Seats'}
+                    </div>
+                    <div className="text-xl font-bold text-[#F97316] mt-0.5">
+                      {data.vacantSeats}
+                    </div>
+                    <div className="text-[11px] text-[#5B6B62] dark:text-[#98ABA0]">
+                      {data.seatPosts.length} {bn ? 'পোস্ট' : 'posts'}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-3.5">
+                    <div className="text-[#5B6B62] dark:text-[#98ABA0]">
+                      {bn ? 'মিল রেট' : 'Meal Rate'}
+                    </div>
+                    <div className="text-xl font-bold text-[#14201A] dark:text-[#ECF3EE] mt-0.5">
+                      {data.hisabHealth?.mealRate !== null && data.hisabHealth?.mealRate !== undefined
+                        ? formatMealRate(data.hisabHealth.mealRate)
+                        : '—'}
+                    </div>
+                    <div className="text-[11px] text-[#5B6B62] dark:text-[#98ABA0]">
+                      {data.hisabHealth?.monthLabel || '—'}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-3.5">
+                    <div className="text-[#5B6B62] dark:text-[#98ABA0]">
+                      {bn ? 'অভিযোগ / রিপোর্ট' : 'Complaints / Rpt'}
+                    </div>
+                    <div className="text-xl font-bold text-[#DC2626] mt-0.5">
+                      {data.complaints.length} / {data.reportsCount}
+                    </div>
+                    <div className="text-[11px] text-[#5B6B62] dark:text-[#98ABA0]">
+                      {isVerified
+                        ? bn ? 'যাচাইকৃত' : 'Verified'
+                        : bn ? 'অযাচাইকৃত' : 'Unverified'}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Member Count Split (online + offline = active total) */}
+              {(activeTab === 'overview' || activeTab === 'members') && (
               <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <h3 className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE] flex items-center gap-1.5">
@@ -331,8 +421,10 @@ export const AdminMess360Drawer: React.FC<AdminMess360DrawerProps> = ({
                   </span>
                 </p>
               </div>
+              )}
 
               {/* Verified Badge Eligibility */}
+              {(activeTab === 'overview' || activeTab === 'settings') && (
               <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <h3 className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE] flex items-center gap-1.5">
@@ -440,8 +532,10 @@ export const AdminMess360Drawer: React.FC<AdminMess360DrawerProps> = ({
                   </p>
                 )}
               </div>
+              )}
 
               {/* Read-Only হিসাব Health Aggregates */}
+              {(activeTab === 'overview' || activeTab === 'hisab') && (
               <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <h3 className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE] flex items-center gap-1.5">
@@ -458,6 +552,11 @@ export const AdminMess360Drawer: React.FC<AdminMess360DrawerProps> = ({
                     </span>
                   )}
                 </div>
+                <p className="text-[11px] text-[#5B6B62] dark:text-[#98ABA0]">
+                  {bn
+                    ? 'অ্যাডমিন শুধু রিড-অনলি সমষ্টিগত হিসাব সারাংশ দেখতে পারেন; ব্যক্তিগত চ্যাট বা সদস্যের ফোন নম্বর কখনো দেখা যায় না।'
+                    : 'Admins can view read-only aggregate hisab summaries only; private chats and member phone numbers remain hidden.'}
+                </p>
 
                 {data.hisabError || !data.hisabHealth ? (
                   <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0]">
@@ -527,8 +626,10 @@ export const AdminMess360Drawer: React.FC<AdminMess360DrawerProps> = ({
                   </div>
                 )}
               </div>
+              )}
 
               {/* Seats / Enquiries / Complaints */}
+              {activeTab === 'reports' && (
               <div className="grid grid-cols-3 gap-2.5 text-xs tabular-nums">
                 <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-3.5">
                   <div className="text-[#5B6B62] dark:text-[#98ABA0] flex items-center gap-1">
@@ -561,8 +662,10 @@ export const AdminMess360Drawer: React.FC<AdminMess360DrawerProps> = ({
                   </div>
                 </div>
               </div>
+              )}
 
               {/* Member List with Roles */}
+              {activeTab === 'members' && (
               <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 space-y-2.5">
                 <h3 className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE]">
                   {bn
@@ -628,35 +731,121 @@ export const AdminMess360Drawer: React.FC<AdminMess360DrawerProps> = ({
                   </div>
                 )}
               </div>
+              )}
 
-              {/* Recent Complaints (metadata only) */}
-              {data.complaints.length > 0 && (
-                <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 space-y-2.5">
-                  <h3 className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE]">
-                    {bn
-                      ? `সাম্প্রতিক অভিযোগ (${data.complaints.length})`
-                      : `Recent Complaints (${data.complaints.length})`}
-                  </h3>
-                  <div className="space-y-2">
-                    {data.complaints.slice(0, 6).map((c) => (
-                      <div
-                        key={c.id}
-                        className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] px-3 py-2 text-xs flex items-center justify-between gap-2"
-                      >
-                        <div className="min-w-0 truncate">
-                          <div className="font-bold text-[#14201A] dark:text-[#ECF3EE] truncate">
-                            {c.title}
+              {/* Recent Complaints & Seat Posts (metadata only) */}
+              {activeTab === 'reports' && (
+                <>
+                  {data.seatPosts.length > 0 && (
+                    <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 space-y-2.5">
+                      <h3 className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE]">
+                        {bn
+                          ? `সিট পোস্ট (${data.seatPosts.length})`
+                          : `Seat Posts (${data.seatPosts.length})`}
+                      </h3>
+                      <div className="space-y-2">
+                        {data.seatPosts.slice(0, 8).map((p) => (
+                          <div
+                            key={p.id}
+                            className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] px-3 py-2 text-xs flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0 truncate">
+                              <div className="font-bold text-[#14201A] dark:text-[#ECF3EE] truncate">
+                                {p.title}
+                              </div>
+                              <div className="text-[#5B6B62] dark:text-[#98ABA0] tabular-nums">
+                                {formatDate(p.createdAtMs, lang)}
+                              </div>
+                            </div>
+                            <span className="rounded-md bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] px-2 py-0.5 text-[10px] font-bold text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0">
+                              {p.status}
+                            </span>
                           </div>
-                          <div className="text-[#5B6B62] dark:text-[#98ABA0]">
-                            {c.createdByName} · {formatDate(c.createdAtMs)}
-                          </div>
-                        </div>
-                        <span className="rounded-md bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] px-2 py-0.5 text-[10px] font-bold text-[#5B6B62] shrink-0">
-                          {c.status}
-                        </span>
+                        ))}
                       </div>
-                    ))}
-                  </div>
+                    </div>
+                  )}
+
+                  {data.complaints.length > 0 ? (
+                    <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 space-y-2.5">
+                      <h3 className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE]">
+                        {bn
+                          ? `সাম্প্রতিক অভিযোগ (${data.complaints.length})`
+                          : `Recent Complaints (${data.complaints.length})`}
+                      </h3>
+                      <div className="space-y-2">
+                        {data.complaints.slice(0, 6).map((c) => (
+                          <div
+                            key={c.id}
+                            className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] px-3 py-2 text-xs flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0 truncate">
+                              <div className="font-bold text-[#14201A] dark:text-[#ECF3EE] truncate">
+                                {c.title}
+                              </div>
+                              <div className="text-[#5B6B62] dark:text-[#98ABA0]">
+                                {c.createdByName} · {formatDate(c.createdAtMs, lang)}
+                              </div>
+                            </div>
+                            <span className="rounded-md bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] px-2 py-0.5 text-[10px] font-bold text-[#5B6B62] shrink-0">
+                              {c.status}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-6 text-center text-xs text-[#5B6B62] dark:text-[#98ABA0]">
+                      {bn ? 'কোনো সাম্প্রতিক অভিযোগ নেই।' : 'No recent complaints.'}
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* Settings & Governance Controls Tab */}
+              {activeTab === 'settings' && (
+                <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 space-y-3">
+                  <h3 className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE]">
+                    {bn ? 'নিরাপদ ব্যবস্থাপনা ও অডিট' : 'Safe Controls & Governance'}
+                  </h3>
+                  <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0] leading-relaxed">
+                    {bn
+                      ? 'সুরক্ষিত ডেটা নীতিমালা: মেস স্থায়ীভাবে মুছে ফেলা নিষিদ্ধ। সাসপেন্ড/সক্রিয়করণ এবং ম্যানেজার বদল সবসময় কারণসহ অডিট লগে সংরক্ষিত হয়।'
+                      : 'Data safeguard: permanent mess deletion is disabled. Suspend/reactivate and manager transfer always require a reason and write to the audit log.'}
+                  </p>
+                  {canAct && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => onRequestTransferManager(data)}
+                        className="min-h-[44px] px-3.5 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24] text-xs font-bold text-[#14201A] dark:text-[#ECF3EE] inline-flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <ArrowRightLeft className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+                        <span>{bn ? 'ম্যানেজার বদল' : 'Transfer Manager'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onRequestToggleStatus(data)}
+                        className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer ${
+                          activeMess.deactivated
+                            ? 'border-[#0B5D3B]/30 bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7]'
+                            : 'border-[#DC2626]/30 bg-[#FEF2F2] dark:bg-[#3A1616] text-[#DC2626] dark:text-[#FCA5A5]'
+                        }`}
+                      >
+                        {activeMess.deactivated ? (
+                          <>
+                            <ShieldCheck className="w-4 h-4" />
+                            <span>{bn ? 'মেস চালু করুন' : 'Reactivate Mess'}</span>
+                          </>
+                        ) : (
+                          <>
+                            <ShieldOff className="w-4 h-4" />
+                            <span>{bn ? 'মেস সাসপেন্ড / আর্কাইভ' : 'Suspend / Archive Mess'}</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </>

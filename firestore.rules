@@ -2924,7 +2924,7 @@ service cloud.firestore {
         : (exP() && admRev(['accepted', 'rejected'], ['adminNote', 'updatedAt']) && osIn('adminNote', 400)));
     }
     match /feedPosts/{postId} {
-      allow read: if signedIn();
+      allow read: if resource.data.audience == 'public' || signedIn();
       allow create, update: if activeUser() && (isNew()
         ? (feedBanOk() && inc().size() <= 23 && iIn('type', ['general', 'looking', 'tips', 'mess_report']) && mAU() && name100(inc(), 'authorName') && inc().authorRole in ['user', 'member', 'manager', 'admin'] && validFeedPostFields(inc()) && inA() && on2('moderatedReason', 'moderatedByEmail') && tsCU() && ((iIn('type', ['looking', 'general']) && on2('authorMessId', 'authorMessName')) || (iE('type', 'tips') && (platformMgrOrSuper() || (idIn('authorMessId') && mgrActive(inc().authorMessId)))) || (iE('type', 'mess_report') && platformMgrOrSuper())))
         : ((onlyChg(['shareCount']) && inc().get('shareCount', 0) == exc().get('shareCount', 0) + 1)
@@ -2932,7 +2932,7 @@ service cloud.firestore {
       allow delete: if signedIn() && (exAU() || platformMgrOrSuper());
     }
     match /feedComments/{cid} {
-      allow read: if signedIn();
+      allow read: if true;
       allow create, update: if activeUser()
         && (isNew()
           ? (feedBanOk() && iSz(14) && inc().targetType in tlp() && id2(inc(), 'targetId', 'postOwnerUid') && oiIn('parentId')
@@ -2944,7 +2944,7 @@ service cloud.firestore {
             || (platformMgrOrSuper() && ocDT(['hidden', 'hiddenReason', 'moderatedReason', 'moderatedByEmail', 'moderatedAt'])))));
     }
     match /feedInterests/{iid} {
-      allow read: if signedIn();
+      allow read: if true;
       allow create, update: if activeUser()
         && inc().get('reaction', 'like') in ['like', 'love', 'support', 'wow', 'sad']
         && (isNew()
@@ -2967,7 +2967,7 @@ service cloud.firestore {
       allow create, update: if isOwner(userId) && inc().userId == userId && inc().size() in [29, 30] && validPerfMetrics(inc()) && nowTs('regeneratedAt');
     }
     match /performanceBadges/{userId} {
-      allow read: if signedIn();
+      allow read: if true;
       allow create, update: if isOwner(userId) && iSz(14)
         && inc().userId == userId && iB('isNewUser') && nrIn('managerReferenceCount', 0, 500) && perfBadgeOk(inc().badgeKey) && nUp();
     }

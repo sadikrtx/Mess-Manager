@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   AlertTriangle,
+  BadgeCheck,
   Building2,
   ChevronLeft,
   ChevronRight,
@@ -38,6 +39,7 @@ import {
 import type { Mess360Data } from '../../lib/admin360Service';
 import { getSafeUiErrorMessage } from '../../lib/authErrors';
 import { getTodayDhakaYMD } from '../../lib/dateUtils';
+import { formatMessShortId, normalizeCanonicalArea } from '../../lib/areaDiscoveryEngine';
 
 interface AdminMessesTabProps {
   actorUid: string;
@@ -50,10 +52,10 @@ interface AdminMessesTabProps {
 
 const PAGE_SIZE = 15;
 
-function formatMsDate(ms: number | null): string {
+function formatMsDate(ms: number | null, lang: string = 'bn'): string {
   if (!ms) return '—';
   try {
-    return new Intl.DateTimeFormat('en-GB', {
+    return new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : 'bn-BD', {
       timeZone: 'Asia/Dhaka',
       day: '2-digit',
       month: 'short',
@@ -62,6 +64,53 @@ function formatMsDate(ms: number | null): string {
   } catch {
     return '—';
   }
+}
+
+function computeMessHealthScore(m: AdminMessSummary): {
+  score: number;
+  bucket: 'healthy' | 'watch' | 'risk';
+  className: string;
+} {
+  const status = m.activityStatus ?? classifyMessStatus(m);
+  let score = 60;
+  if (status === 'active') score += 15;
+  else if (status === 'slow') score += 5;
+  else if (status === 'at_risk') score -= 20;
+  else if (status === 'inactive_90') score -= 35;
+  else if (status === 'closed' || status === 'deactivated') score -= 45;
+
+  if (m.verified) score += 10;
+  if (m.memberCount >= 6) score += 15;
+  else if (m.memberCount >= 3) score += 10;
+  else if (m.memberCount === 0) score -= 10;
+
+  for (const flag of m.healthFlags ?? []) {
+    score -= flag.severity === 'danger' ? 10 : 5;
+  }
+
+  const clamped = Math.max(0, Math.min(100, score));
+  if (clamped >= 75) {
+    return {
+      score: clamped,
+      bucket: 'healthy',
+      className:
+        'bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7]',
+    };
+  }
+  if (clamped >= 45) {
+    return {
+      score: clamped,
+      bucket: 'watch',
+      className:
+        'bg-[#FEF3C7] dark:bg-[#33270E] text-[#92400E] dark:text-[#FCD34D]',
+    };
+  }
+  return {
+    score: clamped,
+    bucket: 'risk',
+    className:
+      'bg-[#FEF2F2] dark:bg-[#3A1616] text-[#DC2626] dark:text-[#FCA5A5]',
+  };
 }
 
 export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
@@ -90,9 +139,14 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
   const [statusFilter, setStatusFilter] = useState<'all' | MessLifecycleBucket>(
     'all'
   );
-  const [sortBy, setSortBy] = useState<'created' | 'members' | 'activity'>(
-    'created'
-  );
+  const [verifiedOnly, setVerifiedOnly] = useState(false);
+  const [healthFilter, setHealthFilter] = useState<
+    'all' | 'healthy' | 'watch' | 'risk'
+  >('all');
+  const [duplicatesOnly, setDuplicatesOnly] = useState(false);
+  const [sortBy, setSortBy] = useState<
+    'created' | 'members' | 'activity' | 'health'
+  >('created');
   const [page, setPage] = useState(1);
 
   // Mess 360 Drawer state
@@ -149,22 +203,51 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
   const areaOptions = useMemo(() => {
     const set = new Set<string>();
     for (const m of messes) {
-      const area = m.area.trim();
+      const area = normalizeCanonicalArea(m.area, lang, '');
       if (area) set.add(area);
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [messes, lang]);
+
+  const duplicateNameCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const m of messes) {
+      const key = m.name.trim().toLowerCase();
+      if (!key) continue;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
   }, [messes]);
+
+  const duplicateGroupCount = useMemo(() => {
+    let groups = 0;
+    duplicateNameCounts.forEach((c) => {
+      if (c > 1) groups += 1;
+    });
+    return groups;
+  }, [duplicateNameCounts]);
 
   const filteredMesses = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = messes.filter((m) => {
       const bucket = m.activityStatus ?? classifyMessStatus(m);
       if (statusFilter !== 'all' && bucket !== statusFilter) return false;
-      if (areaFilter !== 'all' && m.area.trim() !== areaFilter) return false;
+      if (verifiedOnly && !m.verified) return false;
+      if (healthFilter !== 'all' && computeMessHealthScore(m).bucket !== healthFilter) {
+        return false;
+      }
+      if (duplicatesOnly) {
+        const key = m.name.trim().toLowerCase();
+        if ((duplicateNameCounts.get(key) ?? 0) < 2) return false;
+      }
+      const canonArea = normalizeCanonicalArea(m.area, lang, '');
+      if (areaFilter !== 'all' && canonArea !== areaFilter) return false;
       if (!q) return true;
       return (
         m.name.toLowerCase().includes(q) ||
+        m.id.toLowerCase().includes(q) ||
         m.area.toLowerCase().includes(q) ||
+        canonArea.toLowerCase().includes(q) ||
         m.managerName.toLowerCase().includes(q) ||
         m.managerEmail.toLowerCase().includes(q)
       );
@@ -172,13 +255,27 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
 
     list.sort((a, b) => {
       if (sortBy === 'members') return b.memberCount - a.memberCount;
+      if (sortBy === 'health') {
+        return computeMessHealthScore(b).score - computeMessHealthScore(a).score;
+      }
       if (sortBy === 'activity') {
         return (b.lastActivityAtMs ?? 0) - (a.lastActivityAtMs ?? 0);
       }
       return (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0);
     });
     return list;
-  }, [messes, search, areaFilter, statusFilter, sortBy]);
+  }, [
+    messes,
+    search,
+    areaFilter,
+    statusFilter,
+    verifiedOnly,
+    healthFilter,
+    duplicatesOnly,
+    duplicateNameCounts,
+    sortBy,
+    lang,
+  ]);
 
   const totalPages = Math.max(1, Math.ceil(filteredMesses.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -189,7 +286,7 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
 
   useEffect(() => {
     setPage(1);
-  }, [search, areaFilter, statusFilter, sortBy]);
+  }, [search, areaFilter, statusFilter, verifiedOnly, healthFilter, duplicatesOnly, sortBy]);
 
   const handleExportCsv = () => {
     if (filteredMesses.length === 0) {
@@ -202,17 +299,21 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
     const csv = buildMessesCsv(
       filteredMesses.map((m) => {
         const bucket = m.activityStatus ?? classifyMessStatus(m);
-        const flags = (m.healthFlags ?? [])
-          .map((f) => (bn ? f.bn : f.en))
-          .join('; ');
+        const health = computeMessHealthScore(m);
+        const canonArea = normalizeCanonicalArea(m.area, lang, '');
+        const flags = [
+          `Health ${health.score}/100`,
+          ...(m.verified ? ['Verified'] : []),
+          ...(m.healthFlags ?? []).map((f) => (bn ? f.bn : f.en)),
+        ].join('; ');
         return {
-          name: m.name,
-          area: m.area || '',
+          name: `${m.name} (${formatMessShortId(m.id)})`,
+          area: canonArea || m.area || '',
           managerName: m.managerName,
           managerEmailMasked: maskEmailForDisplay(m.managerEmail),
           memberCount: m.memberCount,
-          createdDate: formatMsDate(m.createdAtMs),
-          lastActivityDate: formatMsDate(m.lastActivityAtMs),
+          createdDate: formatMsDate(m.createdAtMs, lang),
+          lastActivityDate: formatMsDate(m.lastActivityAtMs, lang),
           statusLabel: getMessStatusLabel(bucket, lang),
           vacantSeats: m.vacantSeats ?? 0,
           healthFlags: flags,
@@ -405,6 +506,37 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
         }
       />
 
+      {/* Duplicate-name warning banner */}
+      {!loading && duplicateGroupCount > 0 && (
+        <div className="rounded-2xl bg-[#FFF7ED] dark:bg-[#2C1B10] border border-[#F97316]/35 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-start gap-2.5 text-xs sm:text-sm text-[#9A3412] dark:text-[#FDBA74]">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#F97316]" />
+            <span>
+              {bn
+                ? `${duplicateGroupCount}টি একই নামের মেস গ্রুপ পাওয়া গেছে। আইডি ও তৈরির তারিখ দেখে আলাদা করুন।`
+                : `${duplicateGroupCount} duplicate mess name ${duplicateGroupCount === 1 ? 'group' : 'groups'} detected. Use short ID & created date to tell them apart.`}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDuplicatesOnly((prev) => !prev)}
+            className={`min-h-[36px] px-3 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+              duplicatesOnly
+                ? 'bg-[#F97316] border-[#F97316] text-white'
+                : 'bg-white dark:bg-[#13201A] border-[#F97316]/40 text-[#C2410C] dark:text-[#FDBA74] hover:bg-[#FFEDD5]'
+            }`}
+          >
+            {duplicatesOnly
+              ? bn
+                ? 'সব দেখান'
+                : 'Show all'
+              : bn
+                ? 'শুধু ডুপ্লিকেট'
+                : 'Show duplicates'}
+          </button>
+        </div>
+      )}
+
       {/* Sticky Mobile Filter Chips */}
       <div className="sticky top-[calc(var(--env-bar-height)+3.5rem)] lg:static z-20 -mx-4 px-4 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 py-2 lg:py-0 bg-[#F7F8F5]/95 dark:bg-[#0D1612]/95 lg:bg-transparent backdrop-blur-sm lg:backdrop-blur-none border-b border-[#E3E9E4] dark:border-[#24372E] lg:border-none">
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
@@ -431,10 +563,22 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => setVerifiedOnly((v) => !v)}
+            className={`min-h-[38px] px-3 rounded-xl border text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1 transition-colors cursor-pointer ${
+              verifiedOnly
+                ? 'bg-[#063D27] border-[#063D27] text-white'
+                : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E] text-[#0B5D3B] dark:text-[#6EE7B7] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24]'
+            }`}
+          >
+            <BadgeCheck className="w-3.5 h-3.5 shrink-0" />
+            <span>{bn ? 'যাচাইকৃত' : 'Verified'}</span>
+          </button>
         </div>
       </div>
 
-      {/* Search + Area & Sort Controls */}
+      {/* Search + Area, Health & Sort Controls */}
       <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-3.5 sm:p-4 flex flex-col lg:flex-row gap-3">
         <div className="relative flex-1 min-w-0">
           <Search className="w-4 h-4 text-[#5B6B62] dark:text-[#98ABA0] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -451,7 +595,7 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
           />
         </div>
 
-        <div className="grid grid-cols-2 sm:flex sm:flex-nowrap gap-2 shrink-0">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-nowrap gap-2 shrink-0">
           <select
             aria-label={bn ? 'এলাকা ফিল্টার' : 'Filter by area'}
             value={areaFilter}
@@ -467,18 +611,37 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
           </select>
 
           <select
+            aria-label={bn ? 'হেলথ স্কোর ফিল্টার' : 'Filter by health score'}
+            value={healthFilter}
+            onChange={(e) =>
+              setHealthFilter(
+                e.target.value as 'all' | 'healthy' | 'watch' | 'risk'
+              )
+            }
+            className="min-h-[44px] px-3 rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-sm font-semibold text-[#14201A] dark:text-[#ECF3EE] focus:outline-none focus:border-[#0B5D3B]"
+          >
+            <option value="all">{bn ? 'সব হেলথ' : 'All health'}</option>
+            <option value="healthy">{bn ? 'সুস্থ (৭৫+)' : 'Healthy (75+)'}</option>
+            <option value="watch">{bn ? 'নজরদারি (৪৫–৭৪)' : 'Watch (45–74)'}</option>
+            <option value="risk">{bn ? 'ঝুঁকি (<৪৫)' : 'At Risk (<45)'}</option>
+          </select>
+
+          <select
             aria-label={bn ? 'সাজানোর ধরন' : 'Sort messes'}
             value={sortBy}
             onChange={(e) =>
-              setSortBy(e.target.value as 'created' | 'members' | 'activity')
+              setSortBy(
+                e.target.value as 'created' | 'members' | 'activity' | 'health'
+              )
             }
-            className="min-h-[44px] px-3 rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-sm font-semibold text-[#14201A] dark:text-[#ECF3EE] focus:outline-none focus:border-[#0B5D3B]"
+            className="col-span-2 sm:col-span-1 min-h-[44px] px-3 rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-sm font-semibold text-[#14201A] dark:text-[#ECF3EE] focus:outline-none focus:border-[#0B5D3B]"
           >
             <option value="created">{bn ? 'নতুন তৈরি' : 'Newest'}</option>
             <option value="members">{bn ? 'সদস্য সংখ্যা' : 'Members'}</option>
             <option value="activity">
               {bn ? 'শেষ কার্যক্রম' : 'Last Activity'}
             </option>
+            <option value="health">{bn ? 'হেলথ স্কোর' : 'Health Score'}</option>
           </select>
         </div>
       </div>
@@ -513,13 +676,21 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
           <p className="text-sm font-semibold text-[#14201A] dark:text-[#ECF3EE]">
             {bn ? 'কোনো মেস পাওয়া যায়নি।' : 'No messes found.'}
           </p>
-          {(statusFilter !== 'all' || areaFilter !== 'all' || search.trim()) && (
+          {(statusFilter !== 'all' ||
+            areaFilter !== 'all' ||
+            verifiedOnly ||
+            healthFilter !== 'all' ||
+            duplicatesOnly ||
+            search.trim()) && (
             <button
               type="button"
               onClick={() => {
                 setSearch('');
                 setAreaFilter('all');
                 setStatusFilter('all');
+                setVerifiedOnly(false);
+                setHealthFilter('all');
+                setDuplicatesOnly(false);
               }}
               className="min-h-[40px] px-4 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24] whitespace-nowrap cursor-pointer"
             >
@@ -539,13 +710,16 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
                     <th className="py-3.5 px-4">{bn ? 'ম্যানেজার (মাস্ক)' : 'Manager'}</th>
                     <th className="py-3.5 px-4">{bn ? 'সদস্য / খালি' : 'Members / Vacant'}</th>
                     <th className="py-3.5 px-4">{bn ? 'তৈরি / শেষ কাজ' : 'Created / Active'}</th>
-                    <th className="py-3.5 px-4">{bn ? 'স্ট্যাটাস ও ফ্ল্যাগ' : 'Status & Flags'}</th>
+                    <th className="py-3.5 px-4">{bn ? 'হেলথ ও স্ট্যাটাস' : 'Health & Status'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E3E9E4] dark:divide-[#24372E] text-sm">
                   {pageItems.map((m) => {
                     const bucket = m.activityStatus ?? classifyMessStatus(m);
                     const flags = m.healthFlags ?? [];
+                    const health = computeMessHealthScore(m);
+                    const isDuplicate =
+                      (duplicateNameCounts.get(m.name.trim().toLowerCase()) ?? 0) > 1;
                     return (
                       <tr
                         key={m.id}
@@ -553,11 +727,25 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
                         className="hover:bg-[#F7F8F5] dark:hover:bg-[#1B2C24] cursor-pointer transition-colors"
                       >
                         <td className="py-3.5 px-4">
-                          <div className="font-bold text-[#14201A] dark:text-[#ECF3EE]">
-                            {m.name}
+                          <div className="font-bold text-[#14201A] dark:text-[#ECF3EE] flex items-center gap-1.5 flex-wrap">
+                            <span>{m.name}</span>
+                            {m.verified && (
+                              <BadgeCheck
+                                className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0"
+                                aria-label={bn ? 'যাচাইকৃত' : 'Verified'}
+                              />
+                            )}
+                            <span className="text-[10px] font-semibold text-[#5B6B62] dark:text-[#98ABA0] tabular-nums">
+                              {formatMessShortId(m.id)}
+                            </span>
+                            {isDuplicate && (
+                              <span className="rounded px-1.5 py-0.5 text-[10px] font-bold bg-[#FFF7ED] dark:bg-[#2C1B10] text-[#C2410C] dark:text-[#FDBA74]">
+                                {bn ? 'একই নাম' : 'Dup'}
+                              </span>
+                            )}
                           </div>
                           <div className="text-xs text-[#5B6B62] dark:text-[#98ABA0]">
-                            {m.area || (bn ? 'এলাকা নেই' : 'No area')}
+                            {normalizeCanonicalArea(m.area, lang, bn ? 'এলাকা নেই' : 'No area')}
                           </div>
                         </td>
                         <td className="py-3.5 px-4">
@@ -570,7 +758,8 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
                         </td>
                         <td className="py-3.5 px-4 tabular-nums">
                           <div className="font-bold text-[#0B5D3B] dark:text-[#6EE7B7]">
-                            {m.memberCount} {bn ? 'সদস্য' : 'members'}
+                            {m.memberCount}{' '}
+                            {bn ? 'সদস্য' : m.memberCount === 1 ? 'member' : 'members'}
                           </div>
                           <div className="text-xs text-[#F97316] font-semibold">
                             {bn
@@ -579,15 +768,22 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
                           </div>
                         </td>
                         <td className="py-3.5 px-4 text-xs text-[#5B6B62] dark:text-[#98ABA0] tabular-nums">
-                          <div>{formatMsDate(m.createdAtMs)}</div>
-                          <div>{formatMsDate(m.lastActivityAtMs)}</div>
+                          <div>{formatMsDate(m.createdAtMs, lang)}</div>
+                          <div>{formatMsDate(m.lastActivityAtMs, lang)}</div>
                         </td>
                         <td className="py-3.5 px-4 space-y-1">
-                          <span
-                            className={`inline-flex items-center rounded-md px-2.5 py-0.5 text-xs font-bold ${getMessStatusBadgeClass(bucket)}`}
-                          >
-                            {getMessStatusLabel(bucket, lang)}
-                          </span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={`inline-flex items-center rounded-md px-2.5 py-0.5 text-xs font-bold ${getMessStatusBadgeClass(bucket)}`}
+                            >
+                              {getMessStatusLabel(bucket, lang)}
+                            </span>
+                            <span
+                              className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold tabular-nums ${health.className}`}
+                            >
+                              {health.score}/100
+                            </span>
+                          </div>
                           {flags.length > 0 && (
                             <div className="flex flex-wrap gap-1">
                               {flags.map((f) => (
@@ -614,11 +810,14 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
             </div>
           </div>
 
-          {/* Mobile Compact Cards: Name + 1 status badge + 2-column metadata grid */}
+          {/* Mobile Compact Cards: Name + status & health badges + 2-column metadata grid */}
           <div className="lg:hidden space-y-2.5">
             {pageItems.map((m) => {
               const bucket = m.activityStatus ?? classifyMessStatus(m);
               const flags = m.healthFlags ?? [];
+              const health = computeMessHealthScore(m);
+              const isDuplicate =
+                (duplicateNameCounts.get(m.name.trim().toLowerCase()) ?? 0) > 1;
               return (
                 <button
                   key={m.id}
@@ -628,18 +827,36 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE] truncate">
-                        {m.name}
+                      <div className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE] flex items-center gap-1 flex-wrap">
+                        <span className="truncate">{m.name}</span>
+                        {m.verified && (
+                          <BadgeCheck className="w-3.5 h-3.5 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0" />
+                        )}
+                        <span className="text-[10px] font-semibold text-[#5B6B62] dark:text-[#98ABA0] tabular-nums">
+                          {formatMessShortId(m.id)}
+                        </span>
+                        {isDuplicate && (
+                          <span className="rounded px-1.5 py-0.5 text-[10px] font-bold bg-[#FFF7ED] dark:bg-[#2C1B10] text-[#C2410C] dark:text-[#FDBA74]">
+                            {bn ? 'একই নাম' : 'Dup'}
+                          </span>
+                        )}
                       </div>
                       <div className="text-xs text-[#5B6B62] dark:text-[#98ABA0] truncate">
-                        {m.area || (bn ? 'এলাকা নেই' : 'No area')}
+                        {normalizeCanonicalArea(m.area, lang, bn ? 'এলাকা নেই' : 'No area')}
                       </div>
                     </div>
-                    <span
-                      className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold shrink-0 ${getMessStatusBadgeClass(bucket)}`}
-                    >
-                      {getMessStatusLabel(bucket, lang)}
-                    </span>
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      <span
+                        className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold ${getMessStatusBadgeClass(bucket)}`}
+                      >
+                        {getMessStatusLabel(bucket, lang)}
+                      </span>
+                      <span
+                        className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${health.className}`}
+                      >
+                        {bn ? 'হেলথ' : 'Health'} {health.score}
+                      </span>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] p-2.5 text-xs tabular-nums">
@@ -669,7 +886,7 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
                         {bn ? 'তৈরি' : 'Created'}
                       </div>
                       <div className="font-medium text-[#14201A] dark:text-[#ECF3EE]">
-                        {formatMsDate(m.createdAtMs)}
+                        {formatMsDate(m.createdAtMs, lang)}
                       </div>
                     </div>
                     <div className="min-w-0">
@@ -677,7 +894,7 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
                         {bn ? 'শেষ সক্রিয়' : 'Last Active'}
                       </div>
                       <div className="font-medium text-[#14201A] dark:text-[#ECF3EE]">
-                        {formatMsDate(m.lastActivityAtMs)}
+                        {formatMsDate(m.lastActivityAtMs, lang)}
                       </div>
                     </div>
                   </div>

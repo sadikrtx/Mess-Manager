@@ -30,6 +30,16 @@ export type AdminFeedPostKind =
 
 export type AdminFeedTargetAudience = 'all' | 'members' | 'managers' | 'non_members';
 
+export interface FeedSharedPostPreview {
+  origType: FeedTargetType;
+  origId: string;
+  origAuthor: string;
+  origTitle: string;
+  origBody: string;
+  origArea: string;
+  origPhoto?: string;
+}
+
 export interface FeedMessReportMeta {
   messName?: string;
   messNumber?: string;
@@ -41,19 +51,28 @@ export interface FeedMessReportMeta {
   /** Compact optional JSON/flag metadata keeping reportMeta <= 8 keys for Firestore rules */
   meta?: string;
   /** Direct studio keys (used when publishing non-report admin posts, always <= 8 keys total) */
-  kind?: AdminFeedPostKind;
+  kind?: AdminFeedPostKind | 'shared_post';
   linkUrl?: string;
   btnLabel?: string;
   badge?: string;
   messId?: string;
   options?: string[];
+  endDate?: string;
   pinned?: boolean;
   scheduleAt?: string;
   aud?: AdminFeedTargetAudience;
+  /** Shared post snapshot fields (<= 8 keys total with kind: 'shared_post') */
+  origType?: FeedTargetType;
+  origId?: string;
+  origAuthor?: string;
+  origTitle?: string;
+  origBody?: string;
+  origArea?: string;
+  origPhoto?: string;
 }
 
 export interface ParsedAdminPostMeta {
-  kind: AdminFeedPostKind | null;
+  kind: AdminFeedPostKind | 'shared_post' | null;
   pinned: boolean;
   scheduleAt: string | null;
   aud: AdminFeedTargetAudience;
@@ -69,10 +88,12 @@ export interface ParsedAdminPostMeta {
   btnLabel: string;
   badge: string;
   options: string[];
+  endDate: string | null;
   avgMealRate: number | null;
   mealRateTrend: 'up' | 'down' | 'stable' | 'none';
   transparencyPct: number | null;
   overallVerdict: 'good' | 'average' | 'needs_work';
+  sharedPreview: FeedSharedPostPreview | null;
 }
 
 export const ADMIN_POST_KIND_META: Record<
@@ -432,6 +453,18 @@ export function makeFeedInterestId(
   return `${uid}_${targetType}_${targetId}`.slice(0, 128);
 }
 
+export const COMMENT_LIKE_TARGET_PREFIX = 'cl_';
+export const TOLET_SHARE_TARGET_PREFIX = 'sh_';
+
+export function makeCommentLikeTargetId(commentId: string): string {
+  return `${COMMENT_LIKE_TARGET_PREFIX}${commentId}`.slice(0, 128);
+}
+
+export function makeToLetShareTargetId(toletId: string): string {
+  const nonce = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+  return `${TOLET_SHARE_TARGET_PREFIX}${toletId}_${nonce}`.slice(0, 128);
+}
+
 export function buildUnifiedFeedItems(
   toLetPosts: ReadonlyArray<ToLetPost>,
   feedPosts: ReadonlyArray<FeedPost>,
@@ -778,10 +811,12 @@ export function parseAdminPostMeta(post: FeedPost | null | undefined): ParsedAdm
     btnLabel: '',
     badge: '',
     options: [],
+    endDate: null,
     avgMealRate: null,
     mealRateTrend: 'none',
     transparencyPct: null,
     overallVerdict: 'average',
+    sharedPreview: null,
   };
   if (!post?.reportMeta || typeof post.reportMeta !== 'object') return empty;
 
@@ -796,7 +831,7 @@ export function parseAdminPostMeta(post: FeedPost | null | undefined): ParsedAdm
   }
 
   const rawKind = (rm.kind ?? packed.kind) as string | undefined;
-  const validKinds: ReadonlyArray<AdminFeedPostKind> = [
+  const validKinds: ReadonlyArray<AdminFeedPostKind | 'shared_post'> = [
     'product_ad',
     'mess_report',
     'announcement',
@@ -805,9 +840,12 @@ export function parseAdminPostMeta(post: FeedPost | null | undefined): ParsedAdm
     'poll',
     'notice',
     'offer',
+    'shared_post',
   ];
-  const kind: AdminFeedPostKind | null = validKinds.includes(rawKind as AdminFeedPostKind)
-    ? (rawKind as AdminFeedPostKind)
+  const kind: AdminFeedPostKind | 'shared_post' | null = validKinds.includes(
+    rawKind as AdminFeedPostKind | 'shared_post'
+  )
+    ? (rawKind as AdminFeedPostKind | 'shared_post')
     : post.type === 'mess_report'
     ? 'mess_report'
     : null;
@@ -844,6 +882,29 @@ export function parseAdminPostMeta(post: FeedPost | null | undefined): ParsedAdm
     ? rm.options.filter((x): x is string => typeof x === 'string' && Boolean(x.trim())).slice(0, 4)
     : [];
 
+  const endDateCandidate = (rm.endDate ?? packed.endDate) as string | undefined;
+  const endDate =
+    typeof endDateCandidate === 'string' && isValidYMD(endDateCandidate)
+      ? endDateCandidate
+      : null;
+
+  const sharedPreview: FeedSharedPostPreview | null =
+    kind === 'shared_post' && typeof rm.origId === 'string' && rm.origId.trim()
+      ? {
+          origType: rm.origType === 'tolet' ? 'tolet' : 'post',
+          origId: rm.origId.trim(),
+          origAuthor: typeof rm.origAuthor === 'string' ? rm.origAuthor : '',
+          origTitle: typeof rm.origTitle === 'string' ? rm.origTitle : '',
+          origBody: typeof rm.origBody === 'string' ? rm.origBody : '',
+          origArea: typeof rm.origArea === 'string' ? rm.origArea : '',
+          origPhoto:
+            typeof rm.origPhoto === 'string' &&
+            (rm.origPhoto.startsWith('https://') || rm.origPhoto.startsWith('data:image/'))
+              ? rm.origPhoto
+              : undefined,
+        }
+      : null;
+
   return {
     kind,
     pinned: rm.pinned === true || packed.pinned === true,
@@ -865,10 +926,12 @@ export function parseAdminPostMeta(post: FeedPost | null | undefined): ParsedAdm
     btnLabel: typeof rm.btnLabel === 'string' ? rm.btnLabel : '',
     badge: typeof rm.badge === 'string' ? rm.badge : '',
     options: opts,
+    endDate,
     avgMealRate: mealRateRaw,
     mealRateTrend,
     transparencyPct: transparencyRaw,
     overallVerdict,
+    sharedPreview,
   };
 }
 
@@ -882,6 +945,7 @@ export function isAdminFeedPostVisibleToViewer(
   todayYMD: string = getTodayDhakaYMD()
 ): boolean {
   if (viewer.isPlatformAdmin) return true;
+  if (post.status !== 'active') return false;
   const meta = parseAdminPostMeta(post);
   if (meta.scheduleAt && meta.scheduleAt > todayYMD) return false;
   if (meta.aud === 'all') return true;

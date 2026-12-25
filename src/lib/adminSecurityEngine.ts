@@ -213,14 +213,23 @@ const TAB_TO_FEATURE: Record<string, AdminPermissionFeature> = {
   dashboard: 'dashboard',
   analytics: 'analytics',
   growth: 'growth',
+  referrals: 'growth',
+  areas: 'growth',
   promos: 'promos',
+  'feed-studio': 'promos',
   messes: 'messes',
+  verification: 'growth',
   users: 'users',
+  support: 'users',
   'to-let': 'moderation',
   broadcasts: 'broadcasts',
   'app-update': 'app_update',
   staff: 'staff',
   system: 'system',
+  audit: 'system',
+  backup: 'system',
+  'feature-flags': 'system',
+  settings: 'system',
 };
 
 export function canRoleAccessTab(

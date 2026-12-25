@@ -129,8 +129,8 @@ export function mapAuthError(
     case 'auth/app-not-authorized':
       return {
         message: en
-          ? `Firebase project configuration error (${code}). Please verify API key and app config.`
-          : `Firebase কনফিগারেশনে সমস্যা হয়েছে (${code})। প্রজেক্ট সেটিংস যাচাই করুন।`,
+          ? 'Sign-in service is temporarily unavailable. Please try again later.'
+          : 'লগইন সেবায় সাময়িক সমস্যা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।',
       };
 
     case 'auth/popup-closed-by-user':
@@ -183,6 +183,32 @@ export function mapAuthError(
           : 'এই অ্যাকাউন্টটি সাময়িকভাবে বন্ধ আছে।',
       };
 
+    case 'auth/missing-password':
+      return {
+        message: en ? 'Enter your password.' : 'পাসওয়ার্ড লিখুন।',
+      };
+
+    case 'auth/missing-email':
+      return {
+        message: en ? 'Enter your email address.' : 'ইমেইল ঠিকানা লিখুন।',
+      };
+
+    case 'auth/user-token-expired':
+    case 'auth/invalid-user-token':
+      return {
+        message: en
+          ? 'Your session has expired. Please sign in again.'
+          : 'আপনার সেশনের মেয়াদ শেষ হয়েছে। আবার লগইন করুন।',
+      };
+
+    case 'auth/expired-action-code':
+    case 'auth/invalid-action-code':
+      return {
+        message: en
+          ? 'This link has expired or is invalid. Request a new one.'
+          : 'লিংকটির মেয়াদ শেষ হয়েছে বা সঠিক নয়। নতুন লিংক নিন।',
+      };
+
     default:
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         return {
@@ -193,8 +219,8 @@ export function mapAuthError(
       }
       return {
         message: en
-          ? `Could not complete that action${code ? ` (${code})` : ''}. Please try again.`
-          : `কাজটি সম্পন্ন করা যায়নি${code ? ` (${code})` : ''}। আবার চেষ্টা করুন।`,
+          ? 'Could not complete that action. Please try again.'
+          : 'কাজটি সম্পন্ন করা যায়নি। আবার চেষ্টা করুন।',
       };
   }
 }

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ExternalLink, ShoppingBag, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { usePreferences } from '../contexts/PreferencesContext';
+import { useSystemConfig } from '../contexts/SystemConfigContext';
 import {
   dismissPromoForUser,
   getDismissedPromoIds,
@@ -153,20 +154,26 @@ export const PromoCardVisual: React.FC<PromoCardVisualProps> = ({
 
 interface CrossPromoCardProps {
   placement: 'home' | 'feed';
+  viewerRole?: 'guest' | 'manager' | 'member';
   className?: string;
 }
 
 /**
  * Non-intrusive, dismissible cross-promo card for Home or Feed.
- * Renders strictly null (zero layout gap) when global/promo is OFF, expired, or dismissed.
- * Shows max 1 promo per screen, rotating by configured order.
+ * Renders strictly null (zero layout gap) when global/promo is OFF, expired, audience-filtered, or dismissed.
+ * Shows max 1 promo per screen, rotating by configured order and supporting A/B variants.
  */
 export const CrossPromoCard: React.FC<CrossPromoCardProps> = ({
   placement,
+  viewerRole,
   className = '',
 }) => {
   const { user } = useAuth();
+  const { isFeatureEnabled } = useSystemConfig();
+  const promoFlagEnabled = isFeatureEnabled('promo');
   const uid = user?.uid ?? null;
+  const resolvedRole: 'guest' | 'manager' | 'member' =
+    viewerRole ?? (uid ? 'member' : 'guest');
 
   const [config, setConfig] = useState<CrossPromoConfig | null>(null);
   const [promos, setPromos] = useState<CrossPromoItem[]>([]);
@@ -196,9 +203,11 @@ export const CrossPromoCard: React.FC<CrossPromoCardProps> = ({
       config.enabled,
       placement,
       dismissedIds,
-      rotationSeed
+      rotationSeed,
+      undefined,
+      resolvedRole
     );
-  }, [config, promos, placement, dismissedIds, rotationSeed]);
+  }, [config, promos, placement, dismissedIds, rotationSeed, resolvedRole]);
 
   // Count view strictly once per promo per placement per session
   useEffect(() => {
@@ -206,7 +215,7 @@ export const CrossPromoCard: React.FC<CrossPromoCardProps> = ({
     recordPromoViewOnce(selectedPromo.id, placement);
   }, [selectedPromo?.id, placement]);
 
-  if (!selectedPromo) return null;
+  if (!promoFlagEnabled || !selectedPromo) return null;
 
   const handleDismiss = () => {
     const updated = dismissPromoForUser(selectedPromo.id, uid);

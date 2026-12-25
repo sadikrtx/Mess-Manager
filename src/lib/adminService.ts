@@ -1104,6 +1104,10 @@ export async function fetchAdminDashboardData(): Promise<AdminDashboardData> {
       enquiriesSum += c.enqCount;
     }
   }
+  // Include fallback member counts beyond the first 120 messes so Dashboard matches Analytics
+  for (const extraMess of messes.slice(120)) {
+    totalMembersIncludingOffline += extraMess.memberCount;
+  }
 
   const activeWindows = computeUserActiveWindows(users, nowMs);
   const vacantAgg = aggregateVacantSeatsByArea(publishedPosts, nowMs);

@@ -712,9 +712,19 @@ export async function fetchMess360Data(
   const leaveFixedCost =
     rawMess.leaveFixedCost === 'prorata' ? 'prorata' : 'count';
 
-  const members = membersSnap.docs.map((d) =>
-    mapMemberReadOnly(d.id, d.data() as Record<string, unknown>)
-  );
+  const members = membersSnap.docs
+    .map((d) => mapMemberReadOnly(d.id, d.data() as Record<string, unknown>))
+    .sort((a, b) => {
+      const rank = (m: typeof a) => {
+        if (m.status === 'active' && m.role === 'manager') return 0;
+        if (m.status === 'active' && !(m.isOffline || !m.uid)) return 1;
+        if (m.status === 'active') return 2;
+        return 3;
+      };
+      const diff = rank(a) - rank(b);
+      if (diff !== 0) return diff;
+      return a.name.localeCompare(b.name);
+    });
 
   let activeOnlineCount = 0;
   let activeOfflineCount = 0;

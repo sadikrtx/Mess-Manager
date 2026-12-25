@@ -10,12 +10,14 @@ import {
   Clock,
   Copy,
   Eye,
+  FileEdit,
   FlaskConical,
   Link2,
   Loader2,
   Megaphone,
   RefreshCw,
   Send,
+  ShieldAlert,
   Trash2,
   Users,
   XCircle,
@@ -23,6 +25,7 @@ import {
 import { AdminPageHeader } from './AdminPageHeader';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useToast } from '../../contexts/ToastContext';
+import { normalizeCanonicalArea } from '../../lib/areaDiscoveryEngine';
 import type { BroadcastSegment } from '../../lib/adminIntelligenceEngine';
 import {
   fetchAllAdminUsersAndMesses,
@@ -81,6 +84,50 @@ function isBroadcastExpired(b: BroadcastProDoc, todayYMD: string): boolean {
   return b.status === 'sent' && Boolean(b.expiresAt && b.expiresAt < todayYMD);
 }
 
+interface BroadcastLocalDraft {
+  id: string;
+  title: string;
+  body: string;
+  segment: BroadcastProSegment;
+  segmentArea: string;
+  selectedMessId: string;
+  deepLinkPreset: string;
+  customDeepLink: string;
+  expiresAt: string;
+  sendPush: boolean;
+  savedAtMs: number;
+}
+
+const RATE_LIMIT_MAX_PER_HOUR = 5;
+const RATE_LIMIT_COOLDOWN_MS = 60_000;
+const HOUR_MS = 60 * 60 * 1000;
+
+function draftStorageKey(email: string): string {
+  return `mf_broadcast_drafts_v1:${email.trim().toLowerCase() || 'admin'}`;
+}
+
+function readLocalDrafts(email: string): BroadcastLocalDraft[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(draftStorageKey(email));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((x): x is BroadcastLocalDraft => Boolean(x && typeof x.id === 'string')).slice(0, 15);
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalDrafts(email: string, items: BroadcastLocalDraft[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(draftStorageKey(email), JSON.stringify(items.slice(0, 15)));
+  } catch {
+    // ignore quota errors
+  }
+}
+
 export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
   actorUid,
   actorEmail,
@@ -137,10 +184,14 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
   const [testingSend, setTestingSend] = useState(false);
   const [dispatchingId, setDispatchingId] = useState<string | null>(null);
 
-  // History filter + cancel modal
+  // History filter + cancel/confirm modals + drafts + rate-limit tick
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter>('all');
   const [cancellingItem, setCancellingItem] = useState<BroadcastProDoc | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [drafts, setDrafts] = useState<BroadcastLocalDraft[]>(() => readLocalDrafts(actorEmail));
+  const [confirmSendOpen, setConfirmSendOpen] = useState(false);
+  const [confirmDispatchItem, setConfirmDispatchItem] = useState<BroadcastProDoc | null>(null);
+  const [nowTick, setNowTick] = useState(() => Date.now());
 
   const loadAll = async () => {
     setLoading(true);
@@ -183,6 +234,15 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
   }, []);
 
   useEffect(() => {
+    setDrafts(readLocalDrafts(actorEmail));
+  }, [actorEmail]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTick(Date.now()), 5_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
     if (!initialPrefill) return;
     setSegment(mapIncomingSegment(initialPrefill.segment));
     if (initialPrefill.messId) setSelectedMessId(initialPrefill.messId);
@@ -201,14 +261,14 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
   const availableAreas = useMemo(() => {
     const counts = new Map<string, number>();
     for (const m of activeMesses) {
-      const area = m.area.trim();
+      const area = normalizeCanonicalArea(m.area, lang, '');
       if (!area) continue;
       counts.set(area, (counts.get(area) ?? 0) + 1);
     }
     return Array.from(counts.entries())
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .map(([area, count]) => ({ area, count }));
-  }, [activeMesses]);
+  }, [activeMesses, lang]);
 
   const filteredMessOptions = useMemo(() => {
     const q = messQuery.trim().toLowerCase();
@@ -251,6 +311,41 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
     () => (sendMode === 'schedule' ? dhakaDateTimeToMs(scheduleDate, scheduleTime) : null),
     [sendMode, scheduleDate, scheduleTime]
   );
+
+  // Real rate-limit state computed from loaded platformBroadcasts
+  const rateLimit = useMemo(() => {
+    const liveSends = broadcasts
+      .filter((b) => b.status === 'sent' && !b.isTest)
+      .map((b) => b.sentAtMs ?? b.createdAtMs ?? 0)
+      .filter((ms) => ms > 0)
+      .sort((a, b) => b - a);
+    const sentLastHour = liveSends.filter((ms) => nowTick - ms < HOUR_MS).length;
+    const latestMs = liveSends[0] ?? 0;
+    const cooldownRemainingSec =
+      latestMs > 0 && nowTick - latestMs < RATE_LIMIT_COOLDOWN_MS
+        ? Math.ceil((RATE_LIMIT_COOLDOWN_MS - (nowTick - latestMs)) / 1000)
+        : 0;
+    const hourlyExceeded = sentLastHour >= RATE_LIMIT_MAX_PER_HOUR;
+    const blocked = hourlyExceeded || cooldownRemainingSec > 0;
+    return {
+      sentLastHour,
+      maxPerHour: RATE_LIMIT_MAX_PER_HOUR,
+      cooldownRemainingSec,
+      hourlyExceeded,
+      blocked,
+    };
+  }, [broadcasts, nowTick]);
+
+  const dispatchAudiencePreview = useMemo(() => {
+    if (!confirmDispatchItem) return null;
+    return resolveBroadcastRecipients({
+      messes,
+      directory,
+      segment: confirmDispatchItem.segment,
+      area: confirmDispatchItem.segmentArea ?? undefined,
+      singleMessId: confirmDispatchItem.targetMessId ?? undefined,
+    });
+  }, [confirmDispatchItem, messes, directory]);
 
   // KPI aggregations from real Firestore docs
   const kpi = useMemo(() => {
@@ -411,23 +506,68 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
     }
   };
 
-  const handleSubmitBroadcast = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaveDraft = () => {
+    if (!title.trim() && !body.trim()) {
+      setFormError(bn ? 'ড্রাফট সেভ করতে শিরোনাম বা বিবরণ লিখুন।' : 'Enter a title or body to save a draft.');
+      return;
+    }
+    const item: BroadcastLocalDraft = {
+      id: `dr_${Date.now().toString(36)}`,
+      title: title.trim(),
+      body: body.trim(),
+      segment,
+      segmentArea,
+      selectedMessId,
+      deepLinkPreset,
+      customDeepLink,
+      expiresAt,
+      sendPush,
+      savedAtMs: Date.now(),
+    };
+    const next = [item, ...drafts].slice(0, 15);
+    setDrafts(next);
+    writeLocalDrafts(actorEmail, next);
     setFormError(null);
+    showToast(bn ? 'ড্রাফট সংরক্ষিত হয়েছে ✓' : 'Draft saved ✓', 'success');
+  };
 
+  const handleLoadDraft = (d: BroadcastLocalDraft) => {
+    setTitle(d.title);
+    setBody(d.body);
+    setSegment(d.segment);
+    setSegmentArea(d.segmentArea);
+    setSelectedMessId(d.selectedMessId);
+    setDeepLinkPreset(d.deepLinkPreset);
+    setCustomDeepLink(d.customDeepLink);
+    setExpiresAt(d.expiresAt);
+    setSendPush(d.sendPush);
+    setSendMode('now');
+    setFormError(null);
+    showToast(bn ? 'ড্রাফট লোড হয়েছে।' : 'Draft loaded.', 'success');
+  };
+
+  const handleDeleteDraft = (id: string) => {
+    const next = drafts.filter((x) => x.id !== id);
+    setDrafts(next);
+    writeLocalDrafts(actorEmail, next);
+    showToast(bn ? 'ড্রাফট মুছে ফেলা হয়েছে।' : 'Draft removed.', 'success');
+  };
+
+  const validateBeforeSubmit = (): boolean => {
+    setFormError(null);
     if (!title.trim() || !body.trim()) {
       setFormError(
         bn ? 'শিরোনাম ও ঘোষণার বিবরণ লিখুন।' : 'Please enter both title and message body.'
       );
-      return;
+      return false;
     }
     if (segment === 'area' && !segmentArea.trim()) {
       setFormError(bn ? 'একটি এলাকা বেছে নিন।' : 'Please select or enter an area.');
-      return;
+      return false;
     }
     if (segment === 'single' && !selectedMessObj) {
       setFormError(bn ? 'একটি নির্দিষ্ট মেস বেছে নিন।' : 'Please select a target mess.');
-      return;
+      return false;
     }
     if (deepLinkPreset === '__custom__' && customDeepLink.trim() && !normalizedDeepLink) {
       setFormError(
@@ -435,7 +575,7 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
           ? 'ডিপ লিংক অবশ্যই /app দিয়ে শুরু হতে হবে (যেমন /app/meal)।'
           : 'Deep link must start with /app (e.g. /app/meal).'
       );
-      return;
+      return false;
     }
     if (liveAudience.messes.length === 0 && liveAudience.targetUids.length === 0) {
       setFormError(
@@ -443,7 +583,7 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
           ? 'এই সেগমেন্টে কোনো সক্রিয় মেস বা ব্যবহারকারী পাওয়া যায়নি।'
           : 'No active messes or users match this segment.'
       );
-      return;
+      return false;
     }
     if (sendMode === 'schedule' && (!scheduledForMs || scheduledForMs <= Date.now() + 60_000)) {
       setFormError(
@@ -451,9 +591,25 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
           ? 'ভবিষ্যতের একটি সঠিক তারিখ ও সময় (Asia/Dhaka) নির্বাচন করুন।'
           : 'Choose a valid future date & time (Asia/Dhaka).'
       );
-      return;
+      return false;
     }
+    if (sendMode === 'now' && rateLimit.blocked) {
+      setFormError(
+        rateLimit.hourlyExceeded
+          ? bn
+            ? `নিরাপত্তা সীমা: প্রতি ঘণ্টায় সর্বোচ্চ ${rateLimit.maxPerHour}টি লাইভ ঘোষণা পাঠানো যাবে। এখন ড্রাফট বা শিডিউল করে রাখুন।`
+            : `Rate limit reached: max ${rateLimit.maxPerHour} live broadcasts/hour. Save as draft or schedule instead.`
+          : bn
+            ? `দুর্ঘটনা এড়াতে ${rateLimit.cooldownRemainingSec} সেকেন্ড অপেক্ষা করুন।`
+            : `Please wait ${rateLimit.cooldownRemainingSec}s before sending another live broadcast.`
+      );
+      return false;
+    }
+    return true;
+  };
 
+  const executeBroadcastSubmit = async () => {
+    setConfirmSendOpen(false);
     setSending(true);
     try {
       const res = await createBroadcastPro({
@@ -496,6 +652,7 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
       setCustomDeepLink('');
       setSelectedTemplateId('');
       setSendMode('now');
+      setNowTick(Date.now());
       await loadAll();
     } catch (err) {
       setFormError(
@@ -506,7 +663,31 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
     }
   };
 
+  const handleSubmitBroadcast = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!validateBeforeSubmit()) return;
+    if (sendMode === 'now') {
+      setConfirmSendOpen(true);
+      return;
+    }
+    await executeBroadcastSubmit();
+  };
+
   const handleDispatchScheduled = async (b: BroadcastProDoc) => {
+    if (rateLimit.blocked) {
+      showToast(
+        rateLimit.hourlyExceeded
+          ? bn
+            ? `রেট লিমিট: প্রতি ঘণ্টায় সর্বোচ্চ ${rateLimit.maxPerHour}টি লাইভ ঘোষণা পাঠানো যাবে।`
+            : `Rate limit reached (${rateLimit.maxPerHour}/hr).`
+          : bn
+            ? `অনুগ্রহ করে ${rateLimit.cooldownRemainingSec} সেকেন্ড অপেক্ষা করুন।`
+            : `Wait ${rateLimit.cooldownRemainingSec}s before dispatching.`,
+        'error'
+      );
+      return;
+    }
+    setConfirmDispatchItem(null);
     setDispatchingId(b.id);
     try {
       const res = await dispatchScheduledBroadcast({
@@ -522,6 +703,7 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
           : `Dispatched to ${res.deliveredMesses} messes & ${res.deliveredNotifs} notifications.`,
         'success'
       );
+      setNowTick(Date.now());
       await loadAll();
     } catch (err) {
       showToast(
@@ -768,6 +950,7 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
                     onClick={() => void handleDeleteTemplate()}
                     disabled={deletingTemplate}
                     title={bn ? 'টেমপ্লেট মুছুন' : 'Delete template'}
+                    aria-label={bn ? 'টেমপ্লেট মুছুন' : 'Delete template'}
                     className="min-w-[42px] min-h-[42px] rounded-xl border border-[#F3C6C6] text-[#B42318] hover:bg-[#FEF2F2] dark:hover:bg-[#3A1616]/40 flex items-center justify-center cursor-pointer disabled:opacity-60"
                   >
                     {deletingTemplate ? (
@@ -1126,6 +1309,33 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
               )}
             </div>
 
+            {/* Rate-limit quota strip */}
+            <div
+              className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold ${
+                rateLimit.blocked
+                  ? 'border-[#FDBA74] bg-[#FFF7ED] text-[#C2410C] dark:bg-[#3A220E]/40 dark:text-[#FDBA74]'
+                  : 'border-[#DCE4DE] dark:border-[#24382F] bg-[#F7F8F5] dark:bg-[#0D1612] text-[#5B6B62] dark:text-[#9BB0A4]'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                {rateLimit.blocked
+                  ? rateLimit.hourlyExceeded
+                    ? bn
+                      ? 'ঘণ্টার সর্বোচ্চ সীমা পূর্ণ (শিডিউল বা ড্রাফট করুন)'
+                      : 'Hourly limit reached (draft or schedule allowed)'
+                    : bn
+                      ? `নিরাপত্তা কুলডাউন: ${rateLimit.cooldownRemainingSec} সে.`
+                      : `Safety cooldown: ${rateLimit.cooldownRemainingSec}s`
+                  : bn
+                    ? 'দুর্ঘটনামূলক পাঠানো রোধ ও রেট-লিমিট সক্রিয়'
+                    : 'Confirm-before-send & rate limit active'}
+              </span>
+              <span className="tabular-nums font-bold">
+                {rateLimit.sentLastHour}/{rateLimit.maxPerHour} {bn ? '/ঘণ্টা' : '/hr'}
+              </span>
+            </div>
+
             {formError && (
               <div className="rounded-xl border border-[#F3C6C6] bg-[#FEF2F2] dark:bg-[#3A1616]/40 p-3 flex items-start gap-2 text-xs font-semibold text-[#B42318] dark:text-[#FCA5A5]">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -1134,24 +1344,33 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
             )}
 
             {/* Submit Actions */}
-            <div className="flex flex-col sm:flex-row gap-2 pt-1">
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleSaveDraft}
+                disabled={sending || testingSend}
+                className="min-h-[44px] px-3.5 rounded-xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#0D1612] text-xs font-bold text-[#14201A] dark:text-[#EAF2ED] hover:bg-[#F7F8F5] dark:hover:bg-[#1E2E26] inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+              >
+                <FileEdit className="w-3.5 h-3.5 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+                <span>{bn ? 'ড্রাফট সেভ' : 'Save Draft'}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => void handleTestSend()}
                 disabled={testingSend || sending}
-                className="min-h-[44px] px-4 rounded-xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#0D1612] text-sm font-bold text-[#14201A] dark:text-[#EAF2ED] hover:bg-[#F7F8F5] dark:hover:bg-[#1E2E26] inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                className="min-h-[44px] px-3.5 rounded-xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#0D1612] text-xs font-bold text-[#14201A] dark:text-[#EAF2ED] hover:bg-[#F7F8F5] dark:hover:bg-[#1E2E26] inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
               >
                 {testingSend ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 ) : (
-                  <FlaskConical className="w-4 h-4 text-[#F97316]" />
+                  <FlaskConical className="w-3.5 h-3.5 text-[#F97316]" />
                 )}
                 <span>{bn ? 'টেস্ট সেন্ড' : 'Test Send'}</span>
               </button>
               <button
                 type="submit"
-                disabled={sending || testingSend || directoryLoading}
-                className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                disabled={sending || testingSend || directoryLoading || (sendMode === 'now' && rateLimit.blocked)}
+                className="flex-1 min-w-[160px] min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-60"
               >
                 {sending ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -1170,12 +1389,59 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
                         ? 'শিডিউল সংরক্ষণ'
                         : 'Schedule Broadcast'
                       : bn
-                        ? 'ঘোষণা পাঠান'
-                        : 'Send Broadcast'}
+                        ? `পাঠান (${liveAudience.targetUids.length} জন)`
+                        : `Send (${liveAudience.targetUids.length} users)`}
                 </span>
               </button>
             </div>
           </form>
+
+          {/* Local Saved Drafts */}
+          {drafts.length > 0 && (
+            <div className="rounded-2xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <div className="text-xs font-extrabold text-[#14201A] dark:text-[#EAF2ED] flex items-center gap-1.5">
+                  <FileEdit className="w-3.5 h-3.5 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+                  {bn ? `সংরক্ষিত ড্রাফট (${drafts.length})` : `Saved Drafts (${drafts.length})`}
+                </div>
+                <span className="text-[10px] text-[#5B6B62] dark:text-[#9BB0A4]">
+                  {bn ? 'পাঠানো হয়নি' : 'Not sent'}
+                </span>
+              </div>
+              <div className="divide-y divide-[#EAF0EC] dark:divide-[#24382F]">
+                {drafts.map((d) => (
+                  <div key={d.id} className="py-2 flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold text-[#14201A] dark:text-[#EAF2ED] truncate">
+                        {d.title || (bn ? '(শিরোনামহীন ড্রাফট)' : '(Untitled draft)')}
+                      </div>
+                      <div className="text-[10px] text-[#5B6B62] dark:text-[#9BB0A4] truncate">
+                        {formatBroadcastSegmentLabel(d.segment, d.segmentArea, null, lang)} ·{' '}
+                        {formatDhakaDateTime(d.savedAtMs)}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleLoadDraft(d)}
+                        className="min-h-[32px] px-2.5 rounded-lg bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] text-[11px] font-bold cursor-pointer"
+                      >
+                        {bn ? 'লোড' : 'Load'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteDraft(d.id)}
+                        aria-label={bn ? 'ড্রাফট মুছুন' : 'Delete draft'}
+                        className="min-h-[32px] px-2 rounded-lg text-[#B42318] hover:bg-[#FEF2F2] dark:hover:bg-[#3A1616]/40 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Compact Notification Preview */}
           <div className="rounded-2xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] p-4 space-y-2.5">
@@ -1214,7 +1480,7 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
         {/* RIGHT: History & Delivery/Read Stats */}
         <div className="lg:col-span-6 space-y-3">
           {/* Status filter chips */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          <div className="flex flex-wrap items-center gap-1.5">
             {filterChips.map((chip) => {
               const active = historyFilter === chip.id;
               return (
@@ -1406,14 +1672,21 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
                         </div>
                       </div>
                     )}
+                    {b.status !== 'scheduled' && (
+                      <p className="text-[10px] text-[#5B6B62] dark:text-[#9BB0A4]">
+                        {bn
+                          ? 'পড়া (%) = নোটিফিকেশন ওপেন। আলাদা লিংক-ক্লিক কাউন্টার সংরক্ষিত হয় না।'
+                          : 'Read (%) = real notification opens. Separate link-click counts are not tracked.'}
+                      </p>
+                    )}
 
                     {/* Action Row */}
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       {b.status === 'scheduled' && (
                         <button
                           type="button"
-                          onClick={() => void handleDispatchScheduled(b)}
-                          disabled={dispatchingId === b.id}
+                          onClick={() => setConfirmDispatchItem(b)}
+                          disabled={dispatchingId === b.id || rateLimit.blocked}
                           className="min-h-[40px] sm:min-h-[36px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
                         >
                           {dispatchingId === b.id ? (
@@ -1508,6 +1781,119 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
               >
                 {cancelling && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>{bn ? 'বাতিল নিশ্চিত করুন' : 'Confirm Cancel'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Confirm Immediate Send Modal (prevents accidental sends) */}
+      {confirmSendOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] p-5 space-y-4 shadow-xl">
+            <h3 className="text-base font-extrabold text-[#14201A] dark:text-[#EAF2ED] flex items-center gap-2">
+              <Send className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+              <span>{bn ? 'ঘোষণা পাঠানো নিশ্চিত করুন' : 'Confirm Broadcast Send'}</span>
+            </h3>
+            <div className="rounded-xl bg-[#F4F9F5] dark:bg-[#0D1C15] border border-[#CFE3D6] dark:border-[#244434] p-3.5 space-y-2 text-xs">
+              <div className="font-bold text-[#063D27] dark:text-[#6EE7B7]">
+                {formatBroadcastSegmentLabel(segment, segmentArea, selectedMessObj?.name, lang)}
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-center tabular-nums">
+                <div className="rounded-lg bg-white dark:bg-[#13201A] py-1.5">
+                  <div className="text-sm font-extrabold">{liveAudience.messes.length}</div>
+                  <div className="text-[10px] text-[#5B6B62]">{bn ? 'মেস' : 'Messes'}</div>
+                </div>
+                <div className="rounded-lg bg-white dark:bg-[#13201A] py-1.5">
+                  <div className="text-sm font-extrabold text-[#0B5D3B] dark:text-[#6EE7B7]">
+                    {liveAudience.targetUids.length}
+                  </div>
+                  <div className="text-[10px] text-[#5B6B62]">{bn ? 'ব্যবহারকারী' : 'Users'}</div>
+                </div>
+                <div className="rounded-lg bg-white dark:bg-[#13201A] py-1.5">
+                  <div className="text-sm font-extrabold text-[#C2410C] dark:text-[#FDBA74]">
+                    {sendPush ? liveAudience.pushEligibleCount : 0}
+                  </div>
+                  <div className="text-[10px] text-[#5B6B62]">{bn ? 'পুশ' : 'Push'}</div>
+                </div>
+              </div>
+              <div className="pt-1 border-t border-[#CFE3D6]/70 dark:border-[#244434]">
+                <div className="font-bold text-[#14201A] dark:text-[#EAF2ED] break-words">
+                  {title.trim()}
+                </div>
+                <p className="text-[#5B6B62] dark:text-[#9BB0A4] line-clamp-2 mt-0.5 break-words">
+                  {body.trim()}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmSendOpen(false)}
+                className="min-h-[42px] px-4 rounded-xl border border-[#DCE4DE] dark:border-[#24382F] text-sm font-bold text-[#14201A] dark:text-[#EAF2ED] cursor-pointer"
+              >
+                {bn ? 'ফিরে যান' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void executeBroadcastSubmit()}
+                className="min-h-[42px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Send className="w-4 h-4" />
+                <span>
+                  {bn
+                    ? `হ্যাঁ, ${liveAudience.targetUids.length} জনকে পাঠান`
+                    : `Send to ${liveAudience.targetUids.length} users`}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Scheduled Dispatch Modal */}
+      {confirmDispatchItem && dispatchAudiencePreview && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] p-5 space-y-4 shadow-xl">
+            <h3 className="text-base font-extrabold text-[#14201A] dark:text-[#EAF2ED]">
+              {bn ? 'নির্ধারিত ঘোষণা এখন পাঠাবেন?' : 'Dispatch scheduled broadcast now?'}
+            </h3>
+            <div className="rounded-xl bg-[#F4F9F5] dark:bg-[#0D1C15] border border-[#CFE3D6] dark:border-[#244434] p-3.5 space-y-1.5 text-xs">
+              <div className="font-bold text-[#14201A] dark:text-[#EAF2ED] break-words">
+                {confirmDispatchItem.title}
+              </div>
+              <div className="text-[#0B5D3B] dark:text-[#6EE7B7] font-bold tabular-nums">
+                {bn
+                  ? `${dispatchAudiencePreview.messes.length}টি মেস • ${dispatchAudiencePreview.targetUids.length} জন ব্যবহারকারী`
+                  : `${dispatchAudiencePreview.messes.length} messes • ${dispatchAudiencePreview.targetUids.length} users`}
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDispatchItem(null)}
+                className="min-h-[42px] px-4 rounded-xl border border-[#DCE4DE] dark:border-[#24382F] text-sm font-bold cursor-pointer"
+              >
+                {bn ? 'ফিরে যান' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDispatchScheduled(confirmDispatchItem)}
+                className="min-h-[42px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Send className="w-4 h-4" />
+                <span>
+                  {bn
+                    ? `এখনই পাঠান (${dispatchAudiencePreview.targetUids.length})`
+                    : `Dispatch (${dispatchAudiencePreview.targetUids.length})`}
+                </span>
               </button>
             </div>
           </div>

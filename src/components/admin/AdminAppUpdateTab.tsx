@@ -262,23 +262,58 @@ export const AdminAppUpdateTab: React.FC<AdminAppUpdateTabProps> = ({
           </div>
 
           <div>
-            <label
-              htmlFor="update-message-input"
-              className="block text-sm font-semibold text-[#14201A] dark:text-[#ECF3EE] mb-1.5"
-            >
-              {bn ? 'আপডেট বার্তা' : 'Update Message'}
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
+              <label
+                htmlFor="update-message-input"
+                className="block text-sm font-semibold text-[#14201A] dark:text-[#ECF3EE]"
+              >
+                {bn ? 'চেঞ্জলগ / আপডেট বার্তা (Changelog)' : 'Changelog / Update Notes'}
+              </label>
+              <span className="text-[11px] text-[#5B6B62] tabular-nums">
+                {message.length}/500
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5 mb-2">
+              {(bn
+                ? [
+                    '• বাগ ফিক্স ও স্থিতিশীলতা উন্নতি',
+                    '• অ্যাপের গতি আরও দ্রুত করা হয়েছে',
+                    '• নতুন ফিচার ও সহজ ডিজাইন যুক্ত',
+                    '• নিরাপত্তা আপডেট সম্পন্ন',
+                  ]
+                : [
+                    '• Bug fixes and stability improvements',
+                    '• Faster load times and smoother UI',
+                    '• New features added',
+                    '• Security updates applied',
+                  ]
+              ).map((tpl) => (
+                <button
+                  key={tpl}
+                  type="button"
+                  disabled={saving}
+                  onClick={() =>
+                    setMessage((prev) =>
+                      prev.trim() ? `${prev.trim()}\n${tpl}`.slice(0, 500) : tpl
+                    )
+                  }
+                  className="px-2.5 py-1 rounded-lg bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] hover:border-[#0B5D3B]/40 text-[11px] font-semibold text-[#063D27] dark:text-[#A7F3D0] cursor-pointer"
+                >
+                  + {tpl.replace(/^•\s*/, '')}
+                </button>
+              ))}
+            </div>
             <textarea
               id="update-message-input"
-              rows={3}
+              rows={4}
               maxLength={500}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               disabled={saving}
               placeholder={
                 bn
-                  ? 'যেমন: নতুন ভার্সন এসেছে। আরও দ্রুত ও ঝামেলাহীন হিসাবের জন্য এখনই আপডেট করুন।'
-                  : 'e.g., A new version is live with bug fixes and faster performance.'
+                  ? 'প্রতি লাইনে একটি পরিবর্তন লিখুন:\n• বাগ ফিক্স ও দ্রুত লোডিং\n• নতুন মিল ও হিসাব উন্নতি'
+                  : 'List changes (one per line):\n• Bug fixes and faster loading\n• Improved meal tracking'
               }
               className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-sm text-[#14201A] dark:text-[#ECF3EE] focus:outline-none focus:border-[#0B5D3B] resize-y"
             />
@@ -417,7 +452,7 @@ export const AdminAppUpdateTab: React.FC<AdminAppUpdateTabProps> = ({
                       : `Current: v${APP_VERSION} → Latest: v${previewVersion}`}
                   </p>
                 </div>
-                <p className="text-xs text-[#14201A] dark:text-[#ECF3EE] leading-relaxed">
+                <p className="text-xs text-[#14201A] dark:text-[#ECF3EE] leading-relaxed whitespace-pre-line text-left bg-[#F7F8F5] dark:bg-[#0D1612] rounded-xl p-3">
                   {previewMessage}
                 </p>
                 <div className="w-full min-h-[42px] px-4 rounded-xl bg-[#0B5D3B] text-white font-bold text-xs inline-flex items-center justify-center gap-2">
@@ -447,7 +482,7 @@ export const AdminAppUpdateTab: React.FC<AdminAppUpdateTabProps> = ({
                       ? `নতুন ভার্সন v${previewVersion} এসেছে`
                       : `New version v${previewVersion} available`}
                   </div>
-                  <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0] leading-snug break-words">
+                  <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0] leading-snug break-words whitespace-pre-line">
                     {previewMessage}
                   </p>
                 </div>

@@ -6,8 +6,10 @@ import {
   Building2,
   CheckCircle2,
   ExternalLink,
+  MapPin,
   Megaphone,
   Minus,
+  Repeat2,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
@@ -98,20 +100,25 @@ export const AdminFeedCardBody: React.FC<AdminFeedCardBodyProps> = ({
           />
         )}
 
-        <div className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="min-w-0 space-y-0.5">
-            <h4 className="text-[15px] font-extrabold text-[#14201A] dark:text-[#F0F5F2] leading-snug">
+        <div className="p-3.5 space-y-3">
+          <div className="min-w-0 space-y-1">
+            <h4 className="text-[15px] font-extrabold text-[#14201A] dark:text-[#F0F5F2] leading-snug break-words">
               {post.title}
             </h4>
-            <p className="text-xs text-[#5B6B62] dark:text-[#B9C8BF] line-clamp-2 leading-relaxed">
+            <p className="text-xs text-[#5B6B62] dark:text-[#B9C8BF] leading-relaxed break-words">
               {post.body}
             </p>
           </div>
           {safeLink && (
-            <span className="shrink-0 min-h-[40px] px-4 rounded-xl bg-[#F97316] group-hover:bg-[#EA580C] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shadow-sm transition-colors">
-              <span>{meta.btnLabel || bi('পণ্য দেখুন', 'View product')}</span>
-              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-            </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <span className="text-[11px] font-medium text-[#5B6B62] dark:text-[#A7B8AE] break-all min-w-0">
+                {safeLink.replace(/^https?:\/\//, '')}
+              </span>
+              <span className="shrink-0 min-h-[40px] px-4 rounded-xl bg-[#F97316] group-hover:bg-[#EA580C] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shadow-sm transition-colors">
+                <span>{meta.btnLabel || bi('পণ্য দেখুন', 'View product')}</span>
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+              </span>
+            </div>
           )}
         </div>
       </div>
@@ -320,9 +327,16 @@ export const AdminFeedCardBody: React.FC<AdminFeedCardBodyProps> = ({
   if (meta.kind === 'poll' && meta.options.length >= 2) {
     return (
       <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#101814] border border-[#E3E9E4] dark:border-[#2A3830] p-3.5 space-y-2.5">
-        <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-[#0B5D3B] dark:text-[#6EE7B7]">
-          <BarChart3 className="w-3.5 h-3.5" />
-          <span>{bi('কমিউনিটি পোল — আপনার মতামত দিন', 'Community Poll — pick an option')}</span>
+        <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-extrabold text-[#0B5D3B] dark:text-[#6EE7B7]">
+          <span className="inline-flex items-center gap-1.5">
+            <BarChart3 className="w-3.5 h-3.5" />
+            <span>{bi('কমিউনিটি পোল — আপনার মতামত দিন', 'Community Poll — pick an option')}</span>
+          </span>
+          {meta.endDate && (
+            <span className="text-[10px] font-semibold text-[#5B6B62] dark:text-[#9CB0A5]">
+              {bi(`শেষ তারিখ: ${meta.endDate}`, `Ends: ${meta.endDate}`)}
+            </span>
+          )}
         </div>
         <div className="space-y-2">
           {meta.options.map((opt, idx) => {
@@ -394,6 +408,49 @@ export const AdminFeedCardBody: React.FC<AdminFeedCardBodyProps> = ({
             <ExternalLink className="w-3 h-3" />
           </a>
         )}
+      </div>
+    );
+  }
+
+  // === SHARED POST PREVIEW CARD ===
+  if (meta.kind === 'shared_post' && meta.sharedPreview) {
+    const sp = meta.sharedPreview;
+    return (
+      <div className="rounded-xl border border-[#E3E9E4] dark:border-[#2A3830] bg-[#F7F8F5] dark:bg-[#101814] overflow-hidden">
+        <div className="px-3 py-1.5 bg-[#EEF2EF] dark:bg-[#1A2620] border-b border-[#E3E9E4] dark:border-[#2A3830] flex items-center gap-1.5 text-[11px] font-bold text-[#405248] dark:text-[#B9C8BF]">
+          <Repeat2 className="w-3.5 h-3.5 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0" />
+          <span className="truncate">
+            {bi('শেয়ার করা মূল পোস্ট', 'Shared original post')}
+            {sp.origAuthor ? ` · ${sp.origAuthor}` : ''}
+          </span>
+        </div>
+        {sp.origPhoto && (
+          <img
+            src={sp.origPhoto}
+            alt={sp.origTitle || sp.origAuthor}
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            className="w-full max-h-52 object-cover bg-[#E9EEEB] dark:bg-[#16211B]"
+          />
+        )}
+        <div className="p-3 space-y-1">
+          {sp.origTitle && (
+            <h4 className="text-[13.5px] font-extrabold text-[#14201A] dark:text-[#EDF3EF] leading-snug line-clamp-2">
+              {sp.origTitle}
+            </h4>
+          )}
+          {sp.origBody && (
+            <p className="text-xs text-[#405248] dark:text-[#B9C8BF] leading-relaxed line-clamp-3 whitespace-pre-wrap">
+              {sp.origBody}
+            </p>
+          )}
+          {sp.origArea && (
+            <div className="pt-0.5 flex items-center gap-1 text-[11px] font-semibold text-[#5B6B62] dark:text-[#9CB0A5]">
+              <MapPin className="w-3 h-3 shrink-0" />
+              <span>{sp.origArea}</span>
+            </div>
+          )}
+        </div>
       </div>
     );
   }

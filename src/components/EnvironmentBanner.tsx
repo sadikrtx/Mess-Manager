@@ -14,6 +14,15 @@ export const EnvironmentBanner: React.FC<EnvironmentBannerProps> = ({
   useEffect(() => {
     document.documentElement.style.setProperty('--env-bar-height', `${ENV_BAR_HEIGHT_PX}px`);
     document.title = formatDocumentTitle(pageTitle);
+    if (IS_TEST_ENV) {
+      let robotsMeta = document.querySelector<HTMLMetaElement>('meta[name="robots"]');
+      if (!robotsMeta) {
+        robotsMeta = document.createElement('meta');
+        robotsMeta.setAttribute('name', 'robots');
+        document.head.appendChild(robotsMeta);
+      }
+      robotsMeta.setAttribute('content', 'noindex, nofollow');
+    }
   }, [pageTitle]);
 
   if (!IS_TEST_ENV) {

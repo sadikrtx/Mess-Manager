@@ -150,6 +150,11 @@ function CleanUrlSync() {
   return null;
 }
 
+function LegacyFeedRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={`/app/feed${search || ''}`} replace />;
+}
+
 export default function App() {
   if (!IS_FIREBASE_CONFIGURED) {
     return <ProductionMaintenanceScreen />;
@@ -177,6 +182,7 @@ export default function App() {
                       <Route path="/area/:slug" element={<AreaDiscoveryPage />} />
                       <Route path="/find-seat" element={<FeatureFlagGuard flag="seat"><ToLetSearchPage /></FeatureFlagGuard>} />
                       <Route path="/find-seat/:postId" element={<FeatureFlagGuard flag="seat"><ToLetSearchPage /></FeatureFlagGuard>} />
+                      <Route path="/feed" element={<LegacyFeedRedirect />} />
                       <Route path="/privacy" element={<LegalPage kind="privacy" />} />
                       <Route path="/terms" element={<LegalPage kind="terms" />} />
                 <Route

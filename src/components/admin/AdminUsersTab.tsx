@@ -42,14 +42,15 @@ interface AdminUsersTabProps {
   initialSelectedUid?: string | null;
   onClearInitialSelection?: () => void;
   onOpenModeration?: () => void;
+  onOpenSupport?: () => void;
 }
 
 const PAGE_SIZE = 20;
 
-function formatMsDate(ms: number | null): string {
+function formatMsDate(ms: number | null, lang: string = 'bn'): string {
   if (!ms) return '—';
   try {
-    return new Intl.DateTimeFormat('en-GB', {
+    return new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : 'bn-BD', {
       timeZone: 'Asia/Dhaka',
       day: '2-digit',
       month: 'short',
@@ -67,6 +68,7 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
   initialSelectedUid,
   onClearInitialSelection,
   onOpenModeration,
+  onOpenSupport,
 }) => {
   const { lang } = usePreferences();
   const bn = lang !== 'en';
@@ -83,6 +85,9 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | UserLifecycleBucket>(
+    'all'
+  );
+  const [roleFilter, setRoleFilter] = useState<'all' | 'manager' | 'member'>(
     'all'
   );
   const [page, setPage] = useState(1);
@@ -145,6 +150,8 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
     return users.filter((u) => {
       const status = classifyUserStatus(u);
       if (statusFilter !== 'all' && status !== statusFilter) return false;
+      if (roleFilter === 'manager' && u.currentMessRole !== 'manager') return false;
+      if (roleFilter === 'member' && u.currentMessRole !== 'member') return false;
       if (!q) return true;
       return (
         u.name.toLowerCase().includes(q) ||
@@ -152,7 +159,7 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
         (u.currentMessName ?? '').toLowerCase().includes(q)
       );
     });
-  }, [users, search, statusFilter]);
+  }, [users, search, statusFilter, roleFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredUsers.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -163,10 +170,10 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
 
   useEffect(() => {
     setPage(1);
-  }, [search, statusFilter]);
+  }, [search, statusFilter, roleFilter]);
 
   const executeToggle = async (reasonText: string) => {
-    if (!selectedUser || !canAct || saving) return;
+    if (!selectedUser || !canAct || saving || selectedUser.uid === actorUid) return;
     const nextDeactivated = !selectedUser.deactivated;
     if (nextDeactivated && reasonText.trim().length < 3) {
       setModalError(
@@ -222,7 +229,7 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
   };
 
   const executeFeedBan = async (reasonText: string) => {
-    if (!selectedUser || !canAct || banSaving) return;
+    if (!selectedUser || !canAct || banSaving || selectedUser.uid === actorUid) return;
     const nextBanned = !selectedUser.feedBanned;
     if (nextBanned && reasonText.trim().length < 3) {
       setBanError(
@@ -338,9 +345,9 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
         </div>
       </div>
 
-      {/* Search */}
-      <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-3.5 sm:p-4">
-        <div className="relative">
+      {/* Search + Mess Role Filter */}
+      <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-3.5 sm:p-4 flex flex-col sm:flex-row gap-3">
+        <div className="relative flex-1 min-w-0">
           <Search className="w-4 h-4 text-[#5B6B62] dark:text-[#98ABA0] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
@@ -353,6 +360,31 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
             }
             className="w-full min-h-[44px] pl-10 pr-3.5 rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-sm text-[#14201A] dark:text-[#ECF3EE] placeholder:text-[#5B6B62] dark:placeholder:text-[#98ABA0] focus:outline-none focus:bg-white dark:focus:bg-[#13201A] focus:border-[#0B5D3B]"
           />
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {(
+            [
+              { id: 'all', bn: 'সব ভূমিকা', en: 'All roles' },
+              { id: 'manager', bn: 'ম্যানেজার', en: 'Manager' },
+              { id: 'member', bn: 'সদস্য', en: 'Member' },
+            ] as const
+          ).map((r) => {
+            const active = roleFilter === r.id;
+            return (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => setRoleFilter(r.id)}
+                className={`min-h-[44px] px-3 rounded-xl border text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-[#063D27] border-[#063D27] text-white'
+                    : 'bg-[#F7F8F5] dark:bg-[#0D1612] border-[#E3E9E4] dark:border-[#24372E] text-[#5B6B62] dark:text-[#98ABA0] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24]'
+                }`}
+              >
+                {bn ? r.bn : r.en}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -386,12 +418,13 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
           <p className="text-sm font-semibold text-[#14201A] dark:text-[#ECF3EE]">
             {bn ? 'কোনো ইউজার পাওয়া যায়নি।' : 'No users found.'}
           </p>
-          {(statusFilter !== 'all' || search.trim()) && (
+          {(statusFilter !== 'all' || roleFilter !== 'all' || search.trim()) && (
             <button
               type="button"
               onClick={() => {
                 setSearch('');
                 setStatusFilter('all');
+                setRoleFilter('all');
               }}
               className="min-h-[40px] px-4 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24] whitespace-nowrap cursor-pointer"
             >
@@ -452,10 +485,10 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
                           )}
                         </td>
                         <td className="py-3.5 px-4 text-xs text-[#5B6B62] dark:text-[#98ABA0] tabular-nums">
-                          {formatMsDate(u.createdAtMs)}
+                          {formatMsDate(u.createdAtMs, lang)}
                         </td>
                         <td className="py-3.5 px-4 text-xs text-[#5B6B62] dark:text-[#98ABA0] tabular-nums">
-                          {formatMsDate(u.lastActiveAtMs)}
+                          {formatMsDate(u.lastActiveAtMs, lang)}
                         </td>
                         <td className="py-3.5 px-4">
                           <span
@@ -485,8 +518,13 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE] truncate">
-                        {u.name}
+                      <div className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE] flex items-center gap-1.5 min-w-0">
+                        <span className="truncate">{u.name}</span>
+                        {u.uid === actorUid && (
+                          <span className="rounded-md bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] px-1.5 py-0.5 text-[10px] font-bold shrink-0">
+                            {bn ? 'আপনি' : 'You'}
+                          </span>
+                        )}
                       </div>
                       <div className="text-xs text-[#5B6B62] dark:text-[#98ABA0] truncate tabular-nums">
                         {maskEmailForDisplay(u.email)} ·{' '}
@@ -516,7 +554,7 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
                         {bn ? 'যোগদান' : 'Joined'}
                       </div>
                       <div className="font-medium text-[#14201A] dark:text-[#ECF3EE]">
-                        {formatMsDate(u.createdAtMs)}
+                        {formatMsDate(u.createdAtMs, lang)}
                       </div>
                     </div>
                     <div className="min-w-0">
@@ -524,7 +562,7 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
                         {bn ? 'শেষ সক্রিয়' : 'Last Active'}
                       </div>
                       <div className="font-medium text-[#14201A] dark:text-[#ECF3EE]">
-                        {formatMsDate(u.lastActiveAtMs)}
+                        {formatMsDate(u.lastActiveAtMs, lang)}
                       </div>
                     </div>
                   </div>
@@ -579,6 +617,11 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
             setSelectedUser(null);
             if (onOpenModeration) onOpenModeration();
             else navigate('/admin/to-let');
+          }}
+          onOpenSupport={() => {
+            setSelectedUser(null);
+            if (onOpenSupport) onOpenSupport();
+            else navigate('/admin/support');
           }}
           onOpenViewAs={(messId, targetUid, targetName) => {
             const params = new URLSearchParams({

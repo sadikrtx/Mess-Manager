@@ -169,7 +169,7 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const resolvedUser = redirectUser ?? adminAuth.currentUser ?? null;
       applyUser(resolvedUser);
 
-      if (redirectError) {
+      if (hadPendingRedirect && redirectError) {
         setPendingRedirectResult({ user: null, error: redirectError });
       } else if (redirectUser || (hadPendingRedirect && resolvedUser)) {
         setPendingRedirectResult({ user: resolvedUser, error: null });

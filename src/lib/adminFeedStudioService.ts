@@ -24,6 +24,7 @@ import {
 } from './feedEngine';
 import type { MessPerformanceReport } from './performanceReportEngine';
 import { isSafePromoUrl } from './promoEngine';
+import { normalizeCanonicalArea } from './areaDiscoveryEngine';
 
 function tsMs(val: unknown): number {
   if (!val) return 0;
@@ -36,6 +37,8 @@ export interface AdminMessSummaryOption {
   messId: string;
   messName: string;
   area: string;
+  createdAtMs: number;
+  closed?: boolean;
   badgeKey: MessPerformanceReport['badgeKey'];
   activeMembersCount: number;
   hisabClarityPct: number | null;
@@ -49,40 +52,98 @@ export interface AdminMessSummaryOption {
 
 export async function fetchMessReportsForAdminStudio(): Promise<AdminMessSummaryOption[]> {
   try {
-    const snap = await getDocs(query(collection(adminDb, 'messPerformanceReports'), limit(150)));
-    return snap.docs
-      .map((d) => {
-        const raw = d.data() as Record<string, unknown>;
-        const extra = (raw.extra && typeof raw.extra === 'object'
-          ? (raw.extra as Record<string, unknown>)
-          : {}) as Record<string, unknown>;
-        const trendRaw = extra.mealRateTrend;
-        return {
-          messId: d.id,
-          messName: typeof raw.messName === 'string' && raw.messName.trim() ? raw.messName : d.id,
-          area: typeof raw.area === 'string' ? raw.area : '',
-          badgeKey:
-            raw.badgeKey === 'verified_mess' || raw.badgeKey === 'transparent_mess'
-              ? raw.badgeKey
-              : 'new_mess',
-          activeMembersCount:
-            typeof raw.activeMembersCount === 'number' ? raw.activeMembersCount : 0,
-          hisabClarityPct:
-            typeof raw.hisabClarityPct === 'number' ? Math.round(raw.hisabClarityPct) : null,
-          foodRatingAvg: typeof raw.foodRatingAvg === 'number' ? raw.foodRatingAvg : null,
-          foodRatingCount: typeof raw.foodRatingCount === 'number' ? raw.foodRatingCount : 0,
-          closedMonthsCount:
-            typeof raw.closedMonthsCount === 'number' ? raw.closedMonthsCount : 0,
-          totalMonthsTracked:
-            typeof raw.totalMonthsTracked === 'number' ? raw.totalMonthsTracked : 0,
-          avgMealRate: typeof extra.avgMealRate === 'number' ? Math.round(extra.avgMealRate) : null,
-          mealRateTrend:
-            trendRaw === 'up' || trendRaw === 'down' || trendRaw === 'stable'
-              ? trendRaw
-              : 'none',
-        } as AdminMessSummaryOption;
-      })
-      .sort((a, b) => (b.hisabClarityPct ?? -1) - (a.hisabClarityPct ?? -1));
+    const [messesSnap, reportsSnap] = await Promise.all([
+      getDocs(query(collection(adminDb, 'messes'), limit(300))).catch(() => null),
+      getDocs(query(collection(adminDb, 'messPerformanceReports'), limit(300))).catch(() => null),
+    ]);
+
+    const reportByMessId = new Map<string, Record<string, unknown>>();
+    if (reportsSnap) {
+      for (const d of reportsSnap.docs) {
+        reportByMessId.set(d.id, d.data() as Record<string, unknown>);
+      }
+    }
+
+    const merged = new Map<string, AdminMessSummaryOption>();
+
+    const buildOption = (
+      messId: string,
+      messData: Record<string, unknown> | null,
+      reportData: Record<string, unknown> | null
+    ): AdminMessSummaryOption => {
+      const extra =
+        reportData?.extra && typeof reportData.extra === 'object'
+          ? (reportData.extra as Record<string, unknown>)
+          : {};
+      const trendRaw = extra.mealRateTrend;
+      const rawName =
+        (typeof messData?.name === 'string' && messData.name.trim() ? messData.name.trim() : '') ||
+        (typeof reportData?.messName === 'string' && reportData.messName.trim()
+          ? reportData.messName.trim()
+          : '') ||
+        messId;
+      const rawArea =
+        (typeof messData?.area === 'string' && messData.area.trim() ? messData.area.trim() : '') ||
+        (typeof reportData?.area === 'string' ? reportData.area : '');
+      const memberCountFallback =
+        typeof messData?.memberCount === 'number' && Number.isFinite(messData.memberCount)
+          ? Math.max(0, Math.round(messData.memberCount))
+          : 0;
+      const activeMembersCount =
+        typeof reportData?.activeMembersCount === 'number'
+          ? reportData.activeMembersCount
+          : memberCountFallback;
+
+      return {
+        messId,
+        messName: rawName,
+        area: rawArea ? normalizeCanonicalArea(rawArea, 'bn', '') : '',
+        createdAtMs: tsMs(messData?.createdAt),
+        closed: messData?.closed === true || messData?.deactivated === true,
+        badgeKey:
+          reportData?.badgeKey === 'verified_mess' || reportData?.badgeKey === 'transparent_mess'
+            ? reportData.badgeKey
+            : 'new_mess',
+        activeMembersCount,
+        hisabClarityPct:
+          typeof reportData?.hisabClarityPct === 'number'
+            ? Math.round(reportData.hisabClarityPct)
+            : null,
+        foodRatingAvg:
+          typeof reportData?.foodRatingAvg === 'number' ? reportData.foodRatingAvg : null,
+        foodRatingCount:
+          typeof reportData?.foodRatingCount === 'number' ? reportData.foodRatingCount : 0,
+        closedMonthsCount:
+          typeof reportData?.closedMonthsCount === 'number' ? reportData.closedMonthsCount : 0,
+        totalMonthsTracked:
+          typeof reportData?.totalMonthsTracked === 'number' ? reportData.totalMonthsTracked : 0,
+        avgMealRate: typeof extra.avgMealRate === 'number' ? Math.round(extra.avgMealRate) : null,
+        mealRateTrend:
+          trendRaw === 'up' || trendRaw === 'down' || trendRaw === 'stable'
+            ? trendRaw
+            : 'none',
+      };
+    };
+
+    if (messesSnap) {
+      for (const d of messesSnap.docs) {
+        const mRaw = d.data() as Record<string, unknown>;
+        merged.set(d.id, buildOption(d.id, mRaw, reportByMessId.get(d.id) ?? null));
+      }
+    }
+    for (const [messId, rRaw] of reportByMessId.entries()) {
+      if (!merged.has(messId)) {
+        merged.set(messId, buildOption(messId, null, rRaw));
+      }
+    }
+
+    return Array.from(merged.values()).sort((a, b) => {
+      if ((a.closed ? 1 : 0) !== (b.closed ? 1 : 0)) return (a.closed ? 1 : 0) - (b.closed ? 1 : 0);
+      if ((b.hisabClarityPct ?? -1) !== (a.hisabClarityPct ?? -1)) {
+        return (b.hisabClarityPct ?? -1) - (a.hisabClarityPct ?? -1);
+      }
+      return a.messName.localeCompare(b.messName);
+    });
   } catch {
     return [];
   }
@@ -155,6 +216,51 @@ export async function fetchAdminFeedPosts(): Promise<FeedPost[]> {
   }
 }
 
+export interface AdminFeedEngagementCount {
+  likes: number;
+  comments: number;
+}
+
+export async function fetchAdminFeedEngagementMap(): Promise<
+  Record<string, AdminFeedEngagementCount>
+> {
+  const out: Record<string, AdminFeedEngagementCount> = {};
+  try {
+    const [interestsSnap, commentsSnap] = await Promise.all([
+      getDocs(query(collection(db, 'feedInterests'), limit(500))).catch(() => null),
+      getDocs(query(collection(db, 'feedComments'), limit(500))).catch(() => null),
+    ]);
+
+    if (interestsSnap) {
+      for (const d of interestsSnap.docs) {
+        const data = d.data() as Record<string, unknown>;
+        if (data.targetType === 'tolet') continue;
+        const targetId = typeof data.targetId === 'string' ? data.targetId : '';
+        if (!targetId || targetId.startsWith('__cl__:') || targetId.startsWith('comment_like:')) {
+          continue;
+        }
+        if (targetId.includes('__comment_like__') || targetId.startsWith('cl_')) continue;
+        if (!out[targetId]) out[targetId] = { likes: 0, comments: 0 };
+        out[targetId].likes += 1;
+      }
+    }
+
+    if (commentsSnap) {
+      for (const d of commentsSnap.docs) {
+        const data = d.data() as Record<string, unknown>;
+        if (data.status === 'hidden' || data.status === 'removed') continue;
+        const postId = typeof data.postId === 'string' ? data.postId : '';
+        if (!postId) continue;
+        if (!out[postId]) out[postId] = { likes: 0, comments: 0 };
+        out[postId].comments += 1;
+      }
+    }
+  } catch {
+    // non-fatal; counts remain 0 if inaccessible
+  }
+  return out;
+}
+
 export interface PublishAdminFeedPostInput {
   id?: string;
   kind: AdminFeedPostKind;
@@ -182,6 +288,9 @@ export interface PublishAdminFeedPostInput {
   badge?: string;
   // Poll fields
   pollOptions?: string[];
+  pollEndDate?: string | null;
+  // Draft / OFF state
+  isDraft?: boolean;
   // Actor
   actorUid: string;
   actorName: string;
@@ -239,10 +348,15 @@ function buildCompactReportMeta(input: PublishAdminFeedPostInput): Record<string
       .map((o) => o.trim().slice(0, 80))
       .filter(Boolean)
       .slice(0, 4);
-    // 5 keys max
+    const cleanEndDate =
+      input.pollEndDate && /^\d{4}-\d{2}-\d{2}$/.test(input.pollEndDate)
+        ? input.pollEndDate
+        : '';
+    // 6 keys max (<= 8 Firestore limit)
     return {
       kind: 'poll',
       options: cleanOptions,
+      endDate: cleanEndDate,
       pinned: input.pinned,
       scheduleAt: cleanSchedule,
       aud: input.aud,
@@ -292,6 +406,9 @@ export async function publishAdminFeedPost(input: PublishAdminFeedPostInput): Pr
     .filter((p) => typeof p === 'string' && p.length >= 8 && p.length <= 280_000)
     .slice(0, 4);
 
+  const normalizedActorEmail = normalizeAdminEmail(input.actorEmail);
+  const saveAsDraft = input.isDraft === true;
+
   if (input.id) {
     await updateDoc(doc(db, 'feedPosts', input.id), {
       area,
@@ -301,19 +418,25 @@ export async function publishAdminFeedPost(input: PublishAdminFeedPostInput): Pr
       reportMeta,
       updatedAt: serverTimestamp(),
     });
+    await updateDoc(doc(db, 'feedPosts', input.id), {
+      status: saveAsDraft ? 'hidden' : 'active',
+      moderatedReason: saveAsDraft ? 'Draft / OFF' : null,
+      moderatedByEmail: normalizedActorEmail,
+      updatedAt: serverTimestamp(),
+    });
     await appendPlatformAudit({
-      actorEmail: normalizeAdminEmail(input.actorEmail),
+      actorEmail: normalizedActorEmail,
       action: 'promo_save',
       targetType: 'settings',
       targetId: input.id,
-      details: `অ্যাডমিন ফিড পোস্ট আপডেট (${input.kind}): ${title.slice(0, 60)}`,
+      details: `অ্যাডমিন ফিড পোস্ট আপডেট (${input.kind}${saveAsDraft ? ' · Draft/OFF' : ''}): ${title.slice(0, 60)}`,
     }).catch(() => {});
     return input.id;
   }
 
   const postRef = doc(collection(db, 'feedPosts'));
   const fsType = mapKindToFirestorePostType(input.kind);
-  // Strictly <= 23 fields matching firestore.rules `feedPosts` create check
+  // Strictly <= 23 fields matching firestore.rules `feedPosts` create check (must start 'active')
   await setDoc(postRef, {
     type: fsType,
     authorUid: input.actorUid,
@@ -340,15 +463,47 @@ export async function publishAdminFeedPost(input: PublishAdminFeedPostInput): Pr
     updatedAt: serverTimestamp(),
   });
 
+  if (saveAsDraft) {
+    // Immediate moderation update sets status='hidden' so Draft/OFF posts never appear in live feed
+    await updateDoc(postRef, {
+      status: 'hidden',
+      moderatedReason: 'Draft / OFF',
+      moderatedByEmail: normalizedActorEmail,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
   await appendPlatformAudit({
-    actorEmail: normalizeAdminEmail(input.actorEmail),
+    actorEmail: normalizedActorEmail,
     action: 'promo_save',
     targetType: 'settings',
     targetId: postRef.id,
-    details: `অ্যাডমিন ফিড পোস্ট প্রকাশ (${input.kind}): ${title.slice(0, 60)}`,
+    details: `অ্যাডমিন ফিড পোস্ট ${saveAsDraft ? 'ড্রাফট সেভ' : 'প্রকাশ'} (${input.kind}): ${title.slice(0, 60)}`,
   }).catch(() => {});
 
   return postRef.id;
+}
+
+export async function toggleAdminFeedPostActive(
+  postId: string,
+  title: string,
+  nextActive: boolean,
+  actorEmail: string
+): Promise<void> {
+  const normalizedActorEmail = normalizeAdminEmail(actorEmail);
+  await updateDoc(doc(db, 'feedPosts', postId), {
+    status: nextActive ? 'active' : 'hidden',
+    moderatedReason: nextActive ? null : 'Draft / OFF',
+    moderatedByEmail: normalizedActorEmail,
+    updatedAt: serverTimestamp(),
+  });
+  await appendPlatformAudit({
+    actorEmail: normalizedActorEmail,
+    action: 'promo_save',
+    targetType: 'settings',
+    targetId: postId,
+    details: nextActive ? `পোস্ট চালু করা হয়েছে: ${title.slice(0, 60)}` : `পোস্ট ড্রাফট/বন্ধ করা হয়েছে: ${title.slice(0, 60)}`,
+  }).catch(() => {});
 }
 
 export async function togglePinAdminFeedPost(

@@ -18,10 +18,14 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebase';
 import {
+  COMMENT_LIKE_TARGET_PREFIX,
   FEED_CONSTRAINTS,
   FEED_REACTIONS,
+  TOLET_SHARE_TARGET_PREFIX,
+  makeCommentLikeTargetId,
   makeFeedInterestId,
   makeFeedItemKey,
+  makeToLetShareTargetId,
   type FeedAuthorRole,
   type FeedComment,
   type FeedMessReportMeta,
@@ -60,32 +64,90 @@ function normalizeReaction(val: unknown): FeedReactionType {
 }
 
 function normalizeReportMeta(val: unknown): FeedMessReportMeta | null {
-  if (!val || typeof val !== 'object') return null;
+  if (!val || typeof val !== 'object' || Array.isArray(val)) return null;
   const raw = val as Record<string, unknown>;
+  const keys = Object.keys(raw);
+  if (keys.length === 0) return null;
+
+  // Shared post snapshot (strictly <= 8 keys)
+  if (raw.kind === 'shared_post' && typeof raw.origId === 'string' && raw.origId.trim()) {
+    const out: FeedMessReportMeta = {
+      kind: 'shared_post',
+      origType: raw.origType === 'tolet' ? 'tolet' : 'post',
+      origId: raw.origId.trim().slice(0, 128),
+      origAuthor:
+        typeof raw.origAuthor === 'string' ? raw.origAuthor.trim().slice(0, 80) : '',
+      origTitle:
+        typeof raw.origTitle === 'string' ? raw.origTitle.trim().slice(0, 100) : '',
+      origBody:
+        typeof raw.origBody === 'string' ? raw.origBody.trim().slice(0, 260) : '',
+      origArea:
+        typeof raw.origArea === 'string' ? raw.origArea.trim().slice(0, 60) : '',
+    };
+    if (typeof raw.origPhoto === 'string' && isSafeAvatarUrl(raw.origPhoto)) {
+      out.origPhoto = raw.origPhoto.trim();
+    }
+    return out;
+  }
+
+  // Non-report Super Admin studio posts (product_ad, offer, announcement, notice, poll, featured_mess, tips)
+  const adminKinds = new Set([
+    'product_ad',
+    'offer',
+    'announcement',
+    'notice',
+    'poll',
+    'featured_mess',
+    'tips',
+  ]);
+  if (typeof raw.kind === 'string' && adminKinds.has(raw.kind)) {
+    const out: Record<string, unknown> = { kind: raw.kind };
+    const allowedKeys = [
+      'linkUrl',
+      'btnLabel',
+      'badge',
+      'messId',
+      'messName',
+      'area',
+      'perfLabel',
+      'options',
+      'pinned',
+      'scheduleAt',
+      'aud',
+      'meta',
+    ];
+    for (const k of allowedKeys) {
+      if (Object.keys(out).length >= 8) break;
+      if (raw[k] !== undefined) out[k] = raw[k];
+    }
+    return out as FeedMessReportMeta;
+  }
+
+  // Official mess report (always <= 8 keys including optional packed meta JSON)
   const messName = typeof raw.messName === 'string' ? raw.messName.trim() : '';
   if (!messName) return null;
   const progressRaw = typeof raw.progressPct === 'number' ? raw.progressPct : 0;
   const progressPct = Math.max(0, Math.min(100, Math.round(progressRaw)));
-  return {
+  const out: FeedMessReportMeta = {
     messName: messName.slice(0, 100),
-    messNumber:
-      typeof raw.messNumber === 'string' && raw.messNumber.trim()
-        ? raw.messNumber.trim().slice(0, 40)
-        : undefined,
-    area:
-      typeof raw.area === 'string' && raw.area.trim()
-        ? raw.area.trim().slice(0, 80)
-        : undefined,
     progressPct,
     perfLabel:
-      typeof raw.perfLabel === 'string'
-        ? raw.perfLabel.trim().slice(0, 60)
-        : 'ভালো',
+      typeof raw.perfLabel === 'string' ? raw.perfLabel.trim().slice(0, 60) : 'ভালো',
     goodPoints:
       typeof raw.goodPoints === 'string' ? raw.goodPoints.trim().slice(0, 400) : '',
     badPoints:
       typeof raw.badPoints === 'string' ? raw.badPoints.trim().slice(0, 400) : '',
   };
+  if (typeof raw.messNumber === 'string' && raw.messNumber.trim()) {
+    out.messNumber = raw.messNumber.trim().slice(0, 40);
+  }
+  if (typeof raw.area === 'string' && raw.area.trim()) {
+    out.area = raw.area.trim().slice(0, 80);
+  }
+  if (typeof raw.meta === 'string' && raw.meta.trim()) {
+    out.meta = raw.meta.trim().slice(0, 380);
+  }
+  return out;
 }
 
 function tsToMs(val: unknown): number {
@@ -152,8 +214,7 @@ function normalizeFeedPost(id: string, data: Record<string, unknown>): FeedPost 
       typeof data.shareCount === 'number' && Number.isFinite(data.shareCount)
         ? Math.max(0, Math.round(data.shareCount))
         : 0,
-    reportMeta:
-      type === 'mess_report' ? normalizeReportMeta(data.reportMeta) : null,
+    reportMeta: normalizeReportMeta(data.reportMeta),
     status,
     moderatedReason:
       typeof data.moderatedReason === 'string' ? data.moderatedReason : null,
@@ -202,19 +263,26 @@ function normalizeFeedComment(
 
 export function subscribeFeedPosts(
   onData: (posts: FeedPost[]) => void,
-  onError?: (err: unknown) => void
+  onError?: (err: unknown) => void,
+  publicOnly = false
 ): Unsubscribe {
-  const q = query(
-    collection(db, 'feedPosts'),
-    orderBy('createdAt', 'desc'),
-    limit(FEED_CONSTRAINTS.FEED_LIMIT)
-  );
+  const q = publicOnly
+    ? query(
+        collection(db, 'feedPosts'),
+        where('audience', '==', 'public'),
+        limit(FEED_CONSTRAINTS.FEED_LIMIT)
+      )
+    : query(
+        collection(db, 'feedPosts'),
+        orderBy('createdAt', 'desc'),
+        limit(FEED_CONSTRAINTS.FEED_LIMIT)
+      );
   return onSnapshot(
     q,
     (snap) => {
-      const list = snap.docs.map((d) =>
-        normalizeFeedPost(d.id, d.data() as Record<string, unknown>)
-      );
+      const list = snap.docs
+        .map((d) => normalizeFeedPost(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
       onData(list);
     },
     (err) => {
@@ -295,8 +363,7 @@ export async function createFeedPost(params: {
     moveInDate: isLooking && params.moveInDate ? params.moveInDate.trim() : null,
     preferredMemberType: params.preferredMemberType ?? 'all',
     shareCount: 0,
-    reportMeta:
-      params.type === 'mess_report' ? normalizeReportMeta(params.reportMeta) : null,
+    reportMeta: normalizeReportMeta(params.reportMeta),
     status: 'active',
     moderatedReason: null,
     moderatedByEmail: null,
@@ -363,8 +430,7 @@ export async function updateFeedPost(params: {
         : null,
     moveInDate: isLooking && params.moveInDate ? params.moveInDate.trim() : null,
     preferredMemberType: params.preferredMemberType,
-    reportMeta:
-      params.type === 'mess_report' ? normalizeReportMeta(params.reportMeta) : null,
+    reportMeta: normalizeReportMeta(params.reportMeta),
     updatedAt: serverTimestamp(),
   });
 }
@@ -502,13 +568,45 @@ export async function fetchCommentCountsByKey(): Promise<Record<string, number>>
   }
 }
 
-// --- Reactions / Interests ---
+/**
+ * Live listener for comment + reply counts across visible feed posts.
+ * Counts strictly non-deleted, non-hidden comments & replies so card counts always match the modal header.
+ */
+export function subscribeCommentCountsByKey(
+  onData: (countsByKey: Record<string, number>) => void
+): Unsubscribe {
+  const q = query(collection(db, 'feedComments'), limit(500));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const counts: Record<string, number> = {};
+      for (const d of snap.docs) {
+        const data = d.data() as Record<string, unknown>;
+        if (data.deleted === true || data.hidden === true) continue;
+        const tType: FeedTargetType = data.targetType === 'tolet' ? 'tolet' : 'post';
+        const tId = typeof data.targetId === 'string' ? data.targetId : '';
+        if (!tId) continue;
+        const key = makeFeedItemKey(tType, tId);
+        counts[key] = (counts[key] ?? 0) + 1;
+      }
+      onData(counts);
+    },
+    () => {
+      // Keep last known counts on transient error
+    }
+  );
+}
+
+// --- Reactions / Interests / Comment Likes / ToLet Persisted Shares ---
 
 export interface FeedInterestsSnapshot {
   countsByKey: Record<string, number>;
   myKeys: Set<string>;
   myReactionByKey: Record<string, FeedReactionType>;
   reactionCountsByKey: Record<string, Partial<Record<FeedReactionType, number>>>;
+  commentLikeCountsById: Record<string, number>;
+  myLikedCommentIds: Set<string>;
+  toletShareCountsById: Record<string, number>;
 }
 
 export function subscribeFeedInterests(
@@ -526,11 +624,39 @@ export function subscribeFeedInterests(
         string,
         Partial<Record<FeedReactionType, number>>
       > = {};
+      const commentLikeCountsById: Record<string, number> = {};
+      const myLikedCommentIds = new Set<string>();
+      const toletShareCountsById: Record<string, number> = {};
+
       for (const d of snap.docs) {
         const data = d.data() as Record<string, unknown>;
         const tType: FeedTargetType = data.targetType === 'tolet' ? 'tolet' : 'post';
         const tId = typeof data.targetId === 'string' ? data.targetId : '';
         if (!tId) continue;
+
+        // Namespaced comment & reply likes (do not pollute post reaction counts)
+        if (tType === 'post' && tId.startsWith(COMMENT_LIKE_TARGET_PREFIX)) {
+          const commentId = tId.slice(COMMENT_LIKE_TARGET_PREFIX.length);
+          if (commentId) {
+            commentLikeCountsById[commentId] = (commentLikeCountsById[commentId] ?? 0) + 1;
+            if (uid && data.userId === uid) {
+              myLikedCommentIds.add(commentId);
+            }
+          }
+          continue;
+        }
+
+        // Namespaced persisted to-let share events (zero rules edits needed)
+        if (tType === 'tolet' && tId.startsWith(TOLET_SHARE_TARGET_PREFIX)) {
+          const rest = tId.slice(TOLET_SHARE_TARGET_PREFIX.length);
+          const sepIdx = rest.lastIndexOf('_');
+          const toletId = sepIdx > 0 ? rest.slice(0, sepIdx) : rest;
+          if (toletId) {
+            toletShareCountsById[toletId] = (toletShareCountsById[toletId] ?? 0) + 1;
+          }
+          continue;
+        }
+
         const key = makeFeedItemKey(tType, tId);
         const rx = normalizeReaction(data.reaction);
         countsByKey[key] = (countsByKey[key] ?? 0) + 1;
@@ -541,7 +667,15 @@ export function subscribeFeedInterests(
           myReactionByKey[key] = rx;
         }
       }
-      onData({ countsByKey, myKeys, myReactionByKey, reactionCountsByKey });
+      onData({
+        countsByKey,
+        myKeys,
+        myReactionByKey,
+        reactionCountsByKey,
+        commentLikeCountsById,
+        myLikedCommentIds,
+        toletShareCountsById,
+      });
     },
     () => {
       onData({
@@ -549,9 +683,48 @@ export function subscribeFeedInterests(
         myKeys: new Set(),
         myReactionByKey: {},
         reactionCountsByKey: {},
+        commentLikeCountsById: {},
+        myLikedCommentIds: new Set(),
+        toletShareCountsById: {},
       });
     }
   );
+}
+
+export async function toggleCommentLike(params: {
+  uid: string;
+  commentId: string;
+  currentlyLiked: boolean;
+}): Promise<void> {
+  const targetId = makeCommentLikeTargetId(params.commentId);
+  const id = makeFeedInterestId(params.uid, 'post', targetId);
+  const ref = doc(db, 'feedInterests', id);
+  if (params.currentlyLiked) {
+    await deleteDoc(ref);
+  } else {
+    await setDoc(ref, {
+      userId: params.uid,
+      targetType: 'post',
+      targetId,
+      reaction: 'like',
+      createdAt: serverTimestamp(),
+    });
+  }
+}
+
+export async function recordToLetShareInterest(params: {
+  uid: string;
+  toletId: string;
+}): Promise<void> {
+  const targetId = makeToLetShareTargetId(params.toletId);
+  const id = makeFeedInterestId(params.uid, 'tolet', targetId);
+  await setDoc(doc(db, 'feedInterests', id), {
+    userId: params.uid,
+    targetType: 'tolet',
+    targetId,
+    reaction: 'like',
+    createdAt: serverTimestamp(),
+  });
 }
 
 export async function setFeedReaction(params: {

@@ -3,6 +3,8 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
   BedDouble,
+  BookOpen,
+  Building2,
   Calculator,
   CalendarClock,
   ChevronDown,
@@ -14,17 +16,21 @@ import {
   Home,
   KeyRound,
   LayoutGrid,
+  LogIn,
   LogOut,
   Megaphone,
   MessageCircle,
   MessageSquareWarning,
   Package,
+  Rss,
   Scale,
   Search,
   Settings,
   ShoppingBasket,
   User,
+  UserPlus,
   Users,
+  UserSearch,
   UtensilsCrossed,
   Vote,
   X,
@@ -122,13 +128,16 @@ function getPageTitle(pathname: string, bi: (bn: string, en: string) => string):
 export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
   children,
 }) => {
-  const { user, profile, hasPasswordProvider, logout } = useAuth();
+  const { user, authReady, profile, hasPasswordProvider, logout } = useAuth();
   const { selectedMess, messesLoading, members, archivedMesses, membershipPeriods } = useMess();
   const { pendingCount, syncing } = useOfflineSync();
   const { lang, t, bi } = usePreferences();
   const { isFeatureEnabled } = useSystemConfig();
   const location = useLocation();
   const navigate = useNavigate();
+
+  const isGuest = authReady && !user;
+  const authPending = !authReady && !user;
 
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [searchText, setSearchText] = useState('');
@@ -480,13 +489,79 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
     profile?.name ||
     user?.displayName ||
     user?.email?.split('@')[0] ||
-    bi('বন্ধু', 'Friend');
+    '';
   const displayEmail = profile?.email || user?.email || '';
   const photoURL = !avatarLoadError
     ? profile?.photoURL || user?.photoURL || undefined
     : undefined;
   const initialLetter = displayName.trim().slice(0, 1).toUpperCase() || 'M';
   const pageTitle = getPageTitle(path, bi);
+
+  const locationParams = useMemo(
+    () => new URLSearchParams(location.search),
+    [location.search]
+  );
+  const currentFeedTab = locationParams.get('tab') || 'all';
+  const currentFeedGuide = locationParams.get('guide') === '1';
+  const currentFeedQuery = locationParams.get('q') || '';
+  const currentReturnUrl = path.startsWith('/app/feed')
+    ? `${path}${location.search}`
+    : '/app/feed';
+
+  const guestNavItems = useMemo(
+    () => [
+      {
+        id: 'feed',
+        label: bi('কমিউনিটি ফিড', 'Feed'),
+        active:
+          path.startsWith('/app/feed') &&
+          !currentFeedGuide &&
+          currentFeedTab !== 'seat' &&
+          currentFeedTab !== 'looking',
+        onClick: () => navigate('/app/feed'),
+        icon: Rss,
+      },
+      {
+        id: 'seats',
+        label: bi('সিট খালি', 'Seats'),
+        active: path.startsWith('/app/feed') && currentFeedTab === 'seat',
+        onClick: () => navigate('/app/feed?tab=seat'),
+        icon: Building2,
+      },
+      {
+        id: 'looking',
+        label: bi('সিট চাই', 'Looking'),
+        active: path.startsWith('/app/feed') && currentFeedTab === 'looking',
+        onClick: () => navigate('/app/feed?tab=looking'),
+        icon: UserSearch,
+      },
+      {
+        id: 'guide',
+        label: bi('কীভাবে কাজ করে', 'How it works'),
+        active: path.startsWith('/app/feed') && currentFeedGuide,
+        onClick: () => navigate('/app/feed?guide=1'),
+        icon: BookOpen,
+      },
+      {
+        id: 'signin',
+        label: bi('সাইন ইন', 'Sign in'),
+        active: false,
+        onClick: () =>
+          navigate(`/login?next=${encodeURIComponent(currentReturnUrl)}`),
+        icon: LogIn,
+      },
+    ],
+    [bi, path, currentFeedGuide, currentFeedTab, navigate, currentReturnUrl]
+  );
+
+  const handleGuestSearchChange = (value: string) => {
+    const nextParams = new URLSearchParams(location.search);
+    nextParams.delete('guide');
+    if (value.trim()) nextParams.set('q', value);
+    else nextParams.delete('q');
+    const qs = nextParams.toString();
+    navigate(qs ? `/app/feed?${qs}` : '/app/feed', { replace: true });
+  };
 
   const executeLogout = async () => {
     if (loggingOut) return;
@@ -522,214 +597,290 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
           <div className="h-16 px-4 border-b border-[#E3E9E4] dark:border-[#24372D] flex items-center shrink-0">
             <button
               type="button"
-              onClick={() => navigate(`/app${messQuery}`)}
+              onClick={() => navigate(isGuest ? '/app/feed' : `/app${messQuery}`)}
               className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5D3B] rounded-xl cursor-pointer"
             >
               <BrandLogo size="sm" />
             </button>
           </div>
 
-          {/* 2. Mess Switcher (Active Mess + History-Only Past Messes) */}
-          <div ref={switcherRef} className="relative px-3 pt-2 pb-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setSwitcherOpen((prev) => !prev)}
-              aria-expanded={switcherOpen}
-              className="w-full px-3 py-2 rounded-xl bg-[#F7F8F5] dark:bg-[#1B2B23] hover:bg-[#EAF4EE] dark:hover:bg-[#1C3A2C] border border-[#E3E9E4] dark:border-[#24372D] flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
-            >
-              <div className="min-w-0 flex-1">
-                {messesLoading && !selectedMess ? (
-                  <div className="space-y-1.5 py-0.5" aria-busy="true">
-                    <div className="h-3.5 w-28 rounded bg-[#E3E9E4] dark:bg-[#24372D] animate-pulse" />
-                    <div className="h-2.5 w-20 rounded bg-[#E3E9E4]/80 dark:bg-[#24372D]/70 animate-pulse" />
+          {isGuest ? (
+            <>
+              {/* Guest Public-Only Sidebar Navigation */}
+              <div className="flex-1 min-h-0 flex flex-col justify-between p-3 overflow-y-auto no-scrollbar">
+                <nav aria-label={bi('পাবলিক মেনু', 'Public menu')} className="space-y-1">
+                  <div className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wide text-[#5B6B62] dark:text-[#8DA297]">
+                    {bi('এক্সপ্লোর করুন', 'Explore')}
                   </div>
-                ) : (
-                  <>
-                    <div className="text-[13px] font-bold leading-snug text-[#14201A] dark:text-[#EDF3EF] truncate">
-                      {selectedMess ? selectedMess.name : bi('কোনো সক্রিয় মেস নেই', 'No active mess')}
-                    </div>
-                    <div className="text-[11px] font-medium leading-snug py-0.5 text-[#5B6B62] dark:text-[#9CB0A5] truncate tabular-nums">
-                      {selectedMess
-                        ? `${getMembershipRoleLabel(
-                            resolveEffectivePeriodRole(selectedMess.myRole, selectedMess.myIsHelper),
-                            lang
-                          )} · ${bi(`${activeMemberCount} জন`, `${activeMemberCount} members`)}`
-                        : bi('মেস তৈরি বা আমন্ত্রণে যোগ দিন', 'Create or join via invite')}
-                    </div>
-                  </>
-                )}
-              </div>
-              <ChevronDown
-                className={`w-4 h-4 text-[#5B6B62] shrink-0 transition-transform ${
-                  switcherOpen ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
+                  {guestNavItems.map((gItem) => {
+                    const Icon = gItem.icon;
+                    return (
+                      <button
+                        key={gItem.id}
+                        type="button"
+                        onClick={gItem.onClick}
+                        aria-current={gItem.active ? 'page' : undefined}
+                        className={`w-full min-h-[42px] px-3 rounded-xl flex items-center gap-2.5 text-[13px] font-bold transition-colors cursor-pointer ${
+                          gItem.active
+                            ? 'bg-[#EAF4EE] dark:bg-[#0B3D2A] text-[#0B5D3B] dark:text-[#6EE7B7]'
+                            : 'text-[#405248] dark:text-[#A7B8AE] hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23] hover:text-[#14201A] dark:hover:text-[#EDF3EF]'
+                        }`}
+                      >
+                        <Icon className="w-[18px] h-[18px] shrink-0" strokeWidth={gItem.active ? 2.2 : 1.9} />
+                        <span className="truncate">{gItem.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
 
-            {switcherOpen && (
-              <div className="absolute left-3 right-3 top-full mt-1.5 rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft overflow-hidden z-50">
-                {selectedMess && (
-                  <div className="p-2 border-b border-[#E3E9E4] dark:border-[#2A3830]">
-                    <div className="px-2 pb-1 text-[11px] font-semibold text-[#5B6B62] dark:text-[#9CB0A5]">
-                      {bi('বর্তমান সক্রিয় মেস', 'Active mess')}
-                    </div>
+                {/* Guest Sidebar Account Card */}
+                <div className="mt-4 rounded-2xl bg-[#F7F8F5] dark:bg-[#1B2B23] border border-[#E3E9E4] dark:border-[#24372D] p-3.5 space-y-2.5">
+                  <p className="text-xs font-extrabold text-[#14201A] dark:text-[#EDF3EF] leading-snug">
+                    {bi('সিট খুঁজছেন বা পোস্ট করবেন?', 'Looking for a seat or posting?')}
+                  </p>
+                  <p className="text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] leading-relaxed">
+                    {bi(
+                      'লাইক, মন্তব্য, সেভ ও সরাসরি মেস ম্যানেজারের সাথে কথা বলতে সাইন ইন করুন।',
+                      'Sign in to react, comment, save posts, and message mess managers.'
+                    )}
+                  </p>
+                  <div className="space-y-1.5 pt-0.5">
                     <button
                       type="button"
-                      onClick={() => {
-                        setSwitcherOpen(false);
-                        navigate(`/app${messQuery}`);
-                      }}
-                      className="w-full px-2.5 py-2 rounded-xl bg-[#EAF4EE] dark:bg-[#0B3D2A] text-left flex items-center justify-between gap-2 cursor-pointer"
+                      onClick={() =>
+                        navigate(`/login?next=${encodeURIComponent(currentReturnUrl)}`)
+                      }
+                      className="w-full min-h-[40px] px-3 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                     >
-                      <span className="text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7] truncate">
-                        {selectedMess.name}
-                      </span>
-                      <span className="text-[11px] font-semibold text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0">
-                        {bi('সক্রিয়', 'Active')}
-                      </span>
+                      <LogIn className="w-3.5 h-3.5 shrink-0" />
+                      <span>{bi('সাইন ইন করুন', 'Sign in')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate(`/login?mode=signup&next=${encodeURIComponent(currentReturnUrl)}`)
+                      }
+                      className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-[#131F19] hover:bg-[#FFF7ED] border border-[#F97316]/35 text-[#C2410C] dark:text-[#FDBA74] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                      <span>{bi('অ্যাকাউন্ট খুলুন', 'Create account')}</span>
                     </button>
                   </div>
-                )}
-
-                <div className="p-2 max-h-56 overflow-y-auto no-scrollbar">
-                  <div className="px-2 pb-1 text-[11px] font-semibold text-[#5B6B62] dark:text-[#9CB0A5]">
-                    {bi('পূর্বের মেস (শুধু ইতিহাস)', 'Past messes (History only)')}
+                </div>
+              </div>
+            </>
+          ) : authPending ? (
+            <div className="flex-1 p-3 space-y-2.5 animate-pulse">
+              <div className="h-12 rounded-xl bg-[#F2F4F2] dark:bg-[#1B2B23]" />
+              <div className="h-8 rounded-lg bg-[#F7F8F5] dark:bg-[#17211C]" />
+              <div className="h-8 rounded-lg bg-[#F7F8F5] dark:bg-[#17211C]" />
+              <div className="h-8 rounded-lg bg-[#F7F8F5] dark:bg-[#17211C]" />
+            </div>
+          ) : (
+            <>
+              {/* 2. Mess Switcher (Active Mess + History-Only Past Messes) */}
+              <div ref={switcherRef} className="relative px-3 pt-2 pb-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setSwitcherOpen((prev) => !prev)}
+                  aria-expanded={switcherOpen}
+                  className="w-full px-3 py-2 rounded-xl bg-[#F7F8F5] dark:bg-[#1B2B23] hover:bg-[#EAF4EE] dark:hover:bg-[#1C3A2C] border border-[#E3E9E4] dark:border-[#24372D] flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+                >
+                  <div className="min-w-0 flex-1">
+                    {messesLoading && !selectedMess ? (
+                      <div className="space-y-1.5 py-0.5" aria-busy="true">
+                        <div className="h-3.5 w-28 rounded bg-[#E3E9E4] dark:bg-[#24372D] animate-pulse" />
+                        <div className="h-2.5 w-20 rounded bg-[#E3E9E4]/80 dark:bg-[#24372D]/70 animate-pulse" />
+                      </div>
+                    ) : (
+                      <>
+                        <div className="text-[13px] font-bold leading-snug text-[#14201A] dark:text-[#EDF3EF] truncate">
+                          {selectedMess ? selectedMess.name : bi('কোনো সক্রিয় মেস নেই', 'No active mess')}
+                        </div>
+                        <div className="text-[11px] font-medium leading-snug py-0.5 text-[#5B6B62] dark:text-[#9CB0A5] truncate tabular-nums">
+                          {selectedMess
+                            ? `${getMembershipRoleLabel(
+                                resolveEffectivePeriodRole(selectedMess.myRole, selectedMess.myIsHelper),
+                                lang
+                              )} · ${bi(`${activeMemberCount} জন`, `${activeMemberCount} members`)}`
+                            : bi('মেস তৈরি বা আমন্ত্রণে যোগ দিন', 'Create or join via invite')}
+                        </div>
+                      </>
+                    )}
                   </div>
-                  {pastMesses.length > 0 ? (
-                    <div className="space-y-1">
-                      {pastMesses.map((pm) => (
+                  <ChevronDown
+                    className={`w-4 h-4 text-[#5B6B62] shrink-0 transition-transform ${
+                      switcherOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {switcherOpen && (
+                  <div className="absolute left-3 right-3 top-full mt-1.5 rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft overflow-hidden z-50">
+                    {selectedMess && (
+                      <div className="p-2 border-b border-[#E3E9E4] dark:border-[#2A3830]">
+                        <div className="px-2 pb-1 text-[11px] font-semibold text-[#5B6B62] dark:text-[#9CB0A5]">
+                          {bi('বর্তমান সক্রিয় মেস', 'Active mess')}
+                        </div>
                         <button
-                          key={pm.messId}
                           type="button"
                           onClick={() => {
                             setSwitcherOpen(false);
-                            navigate(
-                              pm.periodId
-                                ? `/app/archive/${pm.messId}?period=${pm.periodId}`
-                                : `/app/archive/${pm.messId}`
-                            );
+                            navigate(`/app${messQuery}`);
                           }}
-                          className="w-full px-2.5 py-2 rounded-xl hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23] text-left flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                          className="w-full px-2.5 py-2 rounded-xl bg-[#EAF4EE] dark:bg-[#0B3D2A] text-left flex items-center justify-between gap-2 cursor-pointer"
                         >
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold text-[#14201A] dark:text-[#EDF3EF] truncate">
-                              {pm.messName}
-                            </div>
-                            <div className="text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] tabular-nums">
-                              {bi('শুধু ইতিহাস', 'History only')}
-                              {pm.count > 1 ? ` · ${bi(`${pm.count} মেয়াদ`, `${pm.count} stays`)}` : ''}
-                            </div>
-                          </div>
-                          <ChevronRight className="w-3.5 h-3.5 text-[#5B6B62] shrink-0" />
+                          <span className="text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7] truncate">
+                            {selectedMess.name}
+                          </span>
+                          <span className="text-[11px] font-semibold text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0">
+                            {bi('সক্রিয়', 'Active')}
+                          </span>
                         </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="px-2 py-2 text-xs text-[#5B6B62] dark:text-[#9CB0A5]">
-                      {bi('কোনো পূর্বের মেস নেই', 'No past messes')}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* 3. Grouped Nav (compact fit + non-overlapping scroll-more strip above footer) */}
-          <div className="flex-1 min-h-0 flex flex-col">
-            <div className="relative flex-1 min-h-0 flex flex-col">
-              <nav
-                ref={navRef}
-                className="flex-1 min-h-0 overflow-y-auto no-scrollbar overscroll-contain px-2.5 pt-1 pb-2 space-y-2"
-              >
-                {groups.map((group) => {
-                  const visibleItems = group.items.filter(
-                    (item) => !item.requiresMess || Boolean(selectedMess)
-                  );
-                  if (visibleItems.length === 0) return null;
-                  return (
-                    <div key={group.id} className="space-y-0.5">
-                      <div className="px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#5B6B62] dark:text-[#8DA297] leading-tight">
-                        {lang === 'en' ? group.labelEn : group.labelBn}
                       </div>
-                      {visibleItems.map((item) => {
-                        const Icon = item.icon;
-                        const active = isActiveItem(item);
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => navigate(item.to)}
-                            aria-current={active ? 'page' : undefined}
-                            className={`w-full min-h-[30px] px-2.5 py-0.5 rounded-lg flex items-center gap-2.5 text-[12.5px] leading-snug font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                              active
-                                ? 'bg-[#EAF4EE] dark:bg-[#0B3D2A] text-[#0B5D3B] dark:text-[#6EE7B7]'
-                                : 'text-[#5B6B62] dark:text-[#A7B8AE] hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23] hover:text-[#14201A] dark:hover:text-[#EDF3EF]'
-                            }`}
-                          >
-                            <Icon className="w-[16px] h-[16px] shrink-0" strokeWidth={active ? 2.2 : 1.85} />
-                            <span className="truncate">{lang === 'en' ? item.labelEn : item.labelBn}</span>
-                          </button>
-                        );
-                      })}
+                    )}
+
+                    <div className="p-2 max-h-56 overflow-y-auto no-scrollbar">
+                      <div className="px-2 pb-1 text-[11px] font-semibold text-[#5B6B62] dark:text-[#9CB0A5]">
+                        {bi('পূর্বের মেস (শুধু ইতিহাস)', 'Past messes (History only)')}
+                      </div>
+                      {pastMesses.length > 0 ? (
+                        <div className="space-y-1">
+                          {pastMesses.map((pm) => (
+                            <button
+                              key={pm.messId}
+                              type="button"
+                              onClick={() => {
+                                setSwitcherOpen(false);
+                                navigate(
+                                  pm.periodId
+                                    ? `/app/archive/${pm.messId}?period=${pm.periodId}`
+                                    : `/app/archive/${pm.messId}`
+                                );
+                              }}
+                              className="w-full px-2.5 py-2 rounded-xl hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23] text-left flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                            >
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-[#14201A] dark:text-[#EDF3EF] truncate">
+                                  {pm.messName}
+                                </div>
+                                <div className="text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] tabular-nums">
+                                  {bi('শুধু ইতিহাস', 'History only')}
+                                  {pm.count > 1 ? ` · ${bi(`${pm.count} মেয়াদ`, `${pm.count} stays`)}` : ''}
+                                </div>
+                              </div>
+                              <ChevronRight className="w-3.5 h-3.5 text-[#5B6B62] shrink-0" />
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="px-2 py-2 text-xs text-[#5B6B62] dark:text-[#9CB0A5]">
+                          {bi('কোনো পূর্বের মেস নেই', 'No past messes')}
+                        </div>
+                      )}
                     </div>
-                  );
-                })}
-              </nav>
-              <div
-                aria-hidden="true"
-                className={`pointer-events-none absolute inset-x-0 bottom-0 h-4 bg-gradient-to-t from-white dark:from-[#131F19] to-transparent transition-opacity ${
-                  canScrollMore ? 'opacity-100' : 'opacity-0'
-                }`}
-              />
-            </div>
-            {canScrollMore && (
-              <div className="shrink-0 px-3 py-1 bg-white dark:bg-[#131F19] border-t border-[#E3E9E4]/70 dark:border-[#24372D] flex justify-center">
+                  </div>
+                )}
+              </div>
+
+              {/* 3. Grouped Nav (compact fit + non-overlapping scroll-more strip above footer) */}
+              <div className="flex-1 min-h-0 flex flex-col">
+                <div className="relative flex-1 min-h-0 flex flex-col">
+                  <nav
+                    ref={navRef}
+                    className="flex-1 min-h-0 overflow-y-auto no-scrollbar overscroll-contain px-2.5 pt-1 pb-2 space-y-2"
+                  >
+                    {groups.map((group) => {
+                      const visibleItems = group.items.filter(
+                        (item) => !item.requiresMess || Boolean(selectedMess)
+                      );
+                      if (visibleItems.length === 0) return null;
+                      return (
+                        <div key={group.id} className="space-y-0.5">
+                          <div className="px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#5B6B62] dark:text-[#8DA297] leading-tight">
+                            {lang === 'en' ? group.labelEn : group.labelBn}
+                          </div>
+                          {visibleItems.map((item) => {
+                            const Icon = item.icon;
+                            const active = isActiveItem(item);
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => navigate(item.to)}
+                                aria-current={active ? 'page' : undefined}
+                                className={`w-full min-h-[30px] px-2.5 py-0.5 rounded-lg flex items-center gap-2.5 text-[12.5px] leading-snug font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                                  active
+                                    ? 'bg-[#EAF4EE] dark:bg-[#0B3D2A] text-[#0B5D3B] dark:text-[#6EE7B7]'
+                                    : 'text-[#5B6B62] dark:text-[#A7B8AE] hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23] hover:text-[#14201A] dark:hover:text-[#EDF3EF]'
+                                }`}
+                              >
+                                <Icon className="w-[16px] h-[16px] shrink-0" strokeWidth={active ? 2.2 : 1.85} />
+                                <span className="truncate">{lang === 'en' ? item.labelEn : item.labelBn}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </nav>
+                  <div
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute inset-x-0 bottom-0 h-4 bg-gradient-to-t from-white dark:from-[#131F19] to-transparent transition-opacity ${
+                      canScrollMore ? 'opacity-100' : 'opacity-0'
+                    }`}
+                  />
+                </div>
+                {canScrollMore && (
+                  <div className="shrink-0 px-3 py-1 bg-white dark:bg-[#131F19] border-t border-[#E3E9E4]/70 dark:border-[#24372D] flex justify-center">
+                    <button
+                      type="button"
+                      onClick={() => navRef.current?.scrollBy({ top: 180, behavior: 'smooth' })}
+                      aria-label={bi('নিচে আরও মেনু দেখুন', 'Scroll down for more menu items')}
+                      className="inline-flex items-center gap-1 rounded-full bg-[#F7F8F5] dark:bg-[#1E2A23] border border-[#E3E9E4] dark:border-[#2A3830] px-2.5 py-0.5 text-[10px] font-bold text-[#0B5D3B] dark:text-[#6EE7B7] hover:bg-[#EAF4EE] cursor-pointer whitespace-nowrap"
+                    >
+                      <ChevronDown className="w-3 h-3" />
+                      <span>{bi('আরও নিচে', 'More')}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* 4. User Card at Bottom */}
+              <div className="relative z-10 p-2.5 bg-white dark:bg-[#131F19] border-t border-[#E3E9E4] dark:border-[#24372D] shadow-[0_-4px_14px_rgba(11,93,59,0.06)] shrink-0">
                 <button
                   type="button"
-                  onClick={() => navRef.current?.scrollBy({ top: 180, behavior: 'smooth' })}
-                  aria-label={bi('নিচে আরও মেনু দেখুন', 'Scroll down for more menu items')}
-                  className="inline-flex items-center gap-1 rounded-full bg-[#F7F8F5] dark:bg-[#1E2A23] border border-[#E3E9E4] dark:border-[#2A3830] px-2.5 py-0.5 text-[10px] font-bold text-[#0B5D3B] dark:text-[#6EE7B7] hover:bg-[#EAF4EE] cursor-pointer whitespace-nowrap"
+                  onClick={() =>
+                    navigate(selectedMess ? '/app/my' : '/app/settings')
+                  }
+                  className="w-full p-2 rounded-xl hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23] flex items-center gap-2.5 text-left transition-colors cursor-pointer"
                 >
-                  <ChevronDown className="w-3 h-3" />
-                  <span>{bi('আরও নিচে', 'More')}</span>
+                  {photoURL ? (
+                    <img
+                      src={photoURL}
+                      alt={displayName}
+                      referrerPolicy="no-referrer"
+                      onError={() => setAvatarLoadError(true)}
+                      className="w-9 h-9 rounded-full object-cover border border-[#E3E9E4] dark:border-[#2A3830] shrink-0"
+                    />
+                  ) : (
+                    <span className="w-9 h-9 rounded-full bg-[#0B5D3B] text-white font-bold text-sm flex items-center justify-center shrink-0">
+                      {initialLetter}
+                    </span>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13px] font-bold text-[#14201A] dark:text-[#EDF3EF] truncate">
+                      {displayName}
+                    </div>
+                    <div className="text-[11px] font-medium text-[#5B6B62] dark:text-[#9CB0A5] truncate">
+                      {displayEmail || bi('প্রোফাইল ও সেটিংস', 'Profile & settings')}
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-[#5B6B62] shrink-0" />
                 </button>
               </div>
-            )}
-          </div>
-
-          {/* 4. User Card at Bottom */}
-          <div className="relative z-10 p-2.5 bg-white dark:bg-[#131F19] border-t border-[#E3E9E4] dark:border-[#24372D] shadow-[0_-4px_14px_rgba(11,93,59,0.06)] shrink-0">
-            <button
-              type="button"
-              onClick={() =>
-                navigate(selectedMess ? '/app/my' : '/app/settings')
-              }
-              className="w-full p-2 rounded-xl hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23] flex items-center gap-2.5 text-left transition-colors cursor-pointer"
-            >
-              {photoURL ? (
-                <img
-                  src={photoURL}
-                  alt={displayName}
-                  referrerPolicy="no-referrer"
-                  onError={() => setAvatarLoadError(true)}
-                  className="w-9 h-9 rounded-full object-cover border border-[#E3E9E4] dark:border-[#2A3830] shrink-0"
-                />
-              ) : (
-                <span className="w-9 h-9 rounded-full bg-[#0B5D3B] text-white font-bold text-sm flex items-center justify-center shrink-0">
-                  {initialLetter}
-                </span>
-              )}
-              <div className="min-w-0 flex-1">
-                <div className="text-[13px] font-bold text-[#14201A] dark:text-[#EDF3EF] truncate">
-                  {displayName}
-                </div>
-                <div className="text-[11px] font-medium text-[#5B6B62] dark:text-[#9CB0A5] truncate">
-                  {displayEmail || bi('প্রোফাইল ও সেটিংস', 'Profile & settings')}
-                </div>
-              </div>
-              <ChevronRight className="w-4 h-4 text-[#5B6B62] shrink-0" />
-            </button>
-          </div>
+            </>
+          )}
         </div>
       </aside>
 
@@ -743,235 +894,306 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
               <div className="text-[16px] font-bold text-[#14201A] dark:text-[#EDF3EF] leading-snug truncate">
                 {pageTitle}
               </div>
-              {selectedMess && (
+              {isGuest ? (
                 <div className="text-[11.5px] font-medium leading-snug py-0.5 text-[#5B6B62] dark:text-[#9CB0A5] truncate">
-                  {selectedMess.name}
-                  {selectedMess.area ? ` · ${selectedMess.area}` : ''}
+                  {bi('পাবলিক সিট ও কমিউনিটি ফিড', 'Public seats & community feed')}
                 </div>
+              ) : (
+                selectedMess && (
+                  <div className="text-[11.5px] font-medium leading-snug py-0.5 text-[#5B6B62] dark:text-[#9CB0A5] truncate">
+                    {selectedMess.name}
+                    {selectedMess.area ? ` · ${selectedMess.area}` : ''}
+                  </div>
+                )
               )}
             </div>
 
-            {/* Center: Working Quick Search */}
-            <div ref={searchRef} className="relative flex-1 max-w-md">
-              <Search className="w-4 h-4 text-[#5B6B62] dark:text-[#9CB0A5] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                role="searchbox"
-                value={searchText}
-                onFocus={() => setSearchFocused(true)}
-                onChange={(e) => {
-                  setSearchText(e.target.value);
-                  setSearchFocused(true);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && flatSearchItems.length > 0) {
-                    navigate(flatSearchItems[0].to);
-                    setSearchText('');
-                    setSearchFocused(false);
-                  }
-                }}
-                placeholder={bi('পেজ বা ফিচার খুঁজুন…', 'Search pages or tools…')}
-                aria-label={bi('পেজ বা ফিচার খুঁজুন', 'Search pages or tools')}
-                className="w-full h-10 pl-10 pr-8 rounded-xl bg-[#F7F8F5] dark:bg-[#1E2A23] border border-[#E3E9E4] dark:border-[#2A3830] text-sm text-[#14201A] dark:text-[#EDF3EF] placeholder:text-[#5B6B62]/80 focus:outline-none focus:border-[#0B5D3B] focus:bg-white dark:focus:bg-[#17211C] transition-colors"
-              />
-              {searchText && (
-                <button
-                  type="button"
-                  onClick={() => setSearchText('')}
-                  aria-label={bi('মুছুন', 'Clear')}
-                  className="w-6 h-6 rounded-full hover:bg-[#E3E9E4] dark:hover:bg-[#2A3830] text-[#5B6B62] flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
+            {isGuest ? (
+              <>
+                {/* Center: Guest Feed Keyword Search (syncs directly with /app/feed?q= — zero dropdown overlap) */}
+                <div className="relative flex-1 max-w-md">
+                  <Search className="w-4 h-4 text-[#5B6B62] dark:text-[#9CB0A5] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={currentFeedQuery}
+                    onChange={(e) => handleGuestSearchChange(e.target.value)}
+                    placeholder={bi(
+                      'পোস্ট, সিট বা এলাকা খুঁজুন…',
+                      'Search posts, seats, or areas…'
+                    )}
+                    aria-label={bi(
+                      'পোস্ট, সিট বা এলাকা খুঁজুন',
+                      'Search posts, seats, or areas'
+                    )}
+                    className="w-full h-10 pl-10 pr-8 rounded-xl bg-[#F7F8F5] dark:bg-[#1E2A23] border border-[#E3E9E4] dark:border-[#2A3830] text-sm text-[#14201A] dark:text-[#EDF3EF] placeholder:text-[#5B6B62]/80 focus:outline-none focus:border-[#0B5D3B] focus:bg-white dark:focus:bg-[#17211C] transition-colors"
+                  />
+                  {currentFeedQuery && (
+                    <button
+                      type="button"
+                      onClick={() => handleGuestSearchChange('')}
+                      aria-label={bi('খোঁজা পরিষ্কার করুন', 'Clear search')}
+                      className="w-6 h-6 rounded-full hover:bg-[#E3E9E4] dark:hover:bg-[#2A3830] text-[#5B6B62] flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
 
-              {searchFocused && (
-                <div className="absolute left-0 right-0 top-full mt-1.5 rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft overflow-hidden z-50 p-1.5 max-h-80 overflow-y-auto no-scrollbar">
-                  {flatSearchItems.length > 0 ? (
-                    flatSearchItems.map((item) => {
-                      const Icon = item.icon;
-                      return (
-                        <button
-                          key={`${item.id}-${item.to}`}
-                          type="button"
-                          onClick={() => {
-                            navigate(item.to);
-                            setSearchText('');
-                            setSearchFocused(false);
-                          }}
-                          className="w-full px-3 py-2 rounded-xl hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23] flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
-                        >
-                          <span className="flex items-center gap-2.5 min-w-0">
-                            <Icon className="w-4 h-4 text-[#0B5D3B] dark:text-[#2FA36B] shrink-0" />
-                            <span className="text-sm font-semibold text-[#14201A] dark:text-[#EDF3EF] truncate">
-                              {lang === 'en' ? item.labelEn : item.labelBn}
-                            </span>
-                          </span>
-                          <span className="text-[11px] font-medium text-[#5B6B62] dark:text-[#9CB0A5] whitespace-nowrap shrink-0">
-                            {item.groupLabel}
-                          </span>
-                        </button>
-                      );
-                    })
-                  ) : (
-                    <div className="px-3 py-4 text-center text-xs font-medium text-[#5B6B62] dark:text-[#9CB0A5]">
-                      {bi('কোনো মিল পাওয়া যায়নি', 'No matching page found')}
+                {/* Right: Prominent Sign in + Create account (NO bell, NO fake avatar) */}
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate(`/login?next=${encodeURIComponent(currentReturnUrl)}`)
+                    }
+                    className="min-h-[40px] px-4 rounded-xl bg-[#F2F4F2] dark:bg-[#1E2A23] hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A] text-[#0B5D3B] dark:text-[#6EE7B7] border border-[#0B5D3B]/20 text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+                  >
+                    <LogIn className="w-4 h-4 shrink-0" />
+                    <span>{bi('সাইন ইন', 'Sign in')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate(
+                        `/login?mode=signup&next=${encodeURIComponent(currentReturnUrl)}`
+                      )
+                    }
+                    className="min-h-[40px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap shadow-sm cursor-pointer transition-colors"
+                  >
+                    <UserPlus className="w-4 h-4 shrink-0" />
+                    <span>{bi('অ্যাকাউন্ট খুলুন', 'Create account')}</span>
+                  </button>
+                </div>
+              </>
+            ) : authPending ? (
+              <div className="flex-1 flex items-center justify-end gap-2">
+                <div className="h-9 w-28 rounded-xl bg-[#F2F4F2] dark:bg-[#1E2A23] animate-pulse" />
+              </div>
+            ) : (
+              <>
+                {/* Center: Working Quick Search */}
+                <div ref={searchRef} className="relative flex-1 max-w-md">
+                  <Search className="w-4 h-4 text-[#5B6B62] dark:text-[#9CB0A5] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    role="searchbox"
+                    value={searchText}
+                    onFocus={() => setSearchFocused(true)}
+                    onChange={(e) => {
+                      setSearchText(e.target.value);
+                      setSearchFocused(true);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && flatSearchItems.length > 0) {
+                        navigate(flatSearchItems[0].to);
+                        setSearchText('');
+                        setSearchFocused(false);
+                      }
+                    }}
+                    placeholder={bi('পেজ বা ফিচার খুঁজুন…', 'Search pages or tools…')}
+                    aria-label={bi('পেজ বা ফিচার খুঁজুন', 'Search pages or tools')}
+                    className="w-full h-10 pl-10 pr-8 rounded-xl bg-[#F7F8F5] dark:bg-[#1E2A23] border border-[#E3E9E4] dark:border-[#2A3830] text-sm text-[#14201A] dark:text-[#EDF3EF] placeholder:text-[#5B6B62]/80 focus:outline-none focus:border-[#0B5D3B] focus:bg-white dark:focus:bg-[#17211C] transition-colors"
+                  />
+                  {searchText && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchText('')}
+                      aria-label={bi('মুছুন', 'Clear')}
+                      className="w-6 h-6 rounded-full hover:bg-[#E3E9E4] dark:hover:bg-[#2A3830] text-[#5B6B62] flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+
+                  {searchFocused && (
+                    <div className="absolute left-0 right-0 top-full mt-1.5 rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft overflow-hidden z-50 p-1.5 max-h-80 overflow-y-auto no-scrollbar">
+                      {flatSearchItems.length > 0 ? (
+                        flatSearchItems.map((item) => {
+                          const Icon = item.icon;
+                          return (
+                            <button
+                              key={`${item.id}-${item.to}`}
+                              type="button"
+                              onClick={() => {
+                                navigate(item.to);
+                                setSearchText('');
+                                setSearchFocused(false);
+                              }}
+                              className="w-full px-3 py-2 rounded-xl hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23] flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+                            >
+                              <span className="flex items-center gap-2.5 min-w-0">
+                                <Icon className="w-4 h-4 text-[#0B5D3B] dark:text-[#2FA36B] shrink-0" />
+                                <span className="text-sm font-semibold text-[#14201A] dark:text-[#EDF3EF] truncate">
+                                  {lang === 'en' ? item.labelEn : item.labelBn}
+                                </span>
+                              </span>
+                              <span className="text-[11px] font-medium text-[#5B6B62] dark:text-[#9CB0A5] whitespace-nowrap shrink-0">
+                                {item.groupLabel}
+                              </span>
+                            </button>
+                          );
+                        })
+                      ) : (
+                        <div className="px-3 py-4 text-center text-xs font-medium text-[#5B6B62] dark:text-[#9CB0A5]">
+                          {bi('কোনো মিল পাওয়া যায়নি', 'No matching page found')}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
-              )}
-            </div>
 
-            {/* Right: Pending Sync, Notice, Notifications, Profile Menu */}
-            <div className="flex items-center gap-2 shrink-0">
-              {pendingCount > 0 && (
-                <span
-                  title={bi(
-                    `${pendingCount}টি এন্ট্রি sync বাকি`,
-                    `${pendingCount} entries pending sync`
-                  )}
-                  className="inline-flex items-center gap-1 rounded-xl bg-[#FFF7ED] border border-[#F97316]/30 text-[#C2410C] px-2.5 py-1.5 text-xs font-bold tabular-nums whitespace-nowrap shrink-0"
-                >
-                  <CloudUpload className={`w-3.5 h-3.5 ${syncing ? 'animate-pulse' : ''}`} />
-                  <span>{pendingCount}</span>
-                </span>
-              )}
-
-              {selectedMess && (
-                <button
-                  type="button"
-                  onClick={() => navigate(`/app/notices${messQuery}`)}
-                  title={bi('নোটিশ বোর্ড', 'Notice board')}
-                  aria-label={bi('নোটিশ বোর্ড', 'Notice board')}
-                  className="w-10 h-10 rounded-xl border border-[#E3E9E4] dark:border-[#2A3830] hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A] text-[#5B6B62] hover:text-[#0B5D3B] dark:text-[#A7B8AE] flex items-center justify-center transition-colors cursor-pointer shrink-0"
-                >
-                  <Megaphone className="w-4.5 h-4.5" />
-                </button>
-              )}
-
-              <NotificationBell />
-
-              {/* Profile Avatar Dropdown */}
-              <div ref={menuRef} className="relative">
-                <button
-                  type="button"
-                  aria-label={bi('প্রোফাইল মেনু', 'Profile menu')}
-                  aria-expanded={menuOpen}
-                  aria-haspopup="menu"
-                  onClick={() => setMenuOpen((prev) => !prev)}
-                  className="min-h-[40px] pl-1 pr-2.5 rounded-full hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23] flex items-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5D3B]"
-                >
-                  {photoURL ? (
-                    <img
-                      src={photoURL}
-                      alt={displayName}
-                      referrerPolicy="no-referrer"
-                      onError={() => setAvatarLoadError(true)}
-                      className="w-8 h-8 rounded-full object-cover border border-[#E3E9E4] dark:border-[#2A3830] shrink-0"
-                    />
-                  ) : (
-                    <span className="w-8 h-8 rounded-full bg-[#0B5D3B] text-white font-bold text-xs flex items-center justify-center shrink-0">
-                      {initialLetter}
+                {/* Right: Pending Sync, Notice, Notifications, Profile Menu */}
+                <div className="flex items-center gap-2 shrink-0">
+                  {pendingCount > 0 && (
+                    <span
+                      title={bi(
+                        `${pendingCount}টি এন্ট্রি sync বাকি`,
+                        `${pendingCount} entries pending sync`
+                      )}
+                      className="inline-flex items-center gap-1 rounded-xl bg-[#FFF7ED] border border-[#F97316]/30 text-[#C2410C] px-2.5 py-1.5 text-xs font-bold tabular-nums whitespace-nowrap shrink-0"
+                    >
+                      <CloudUpload className={`w-3.5 h-3.5 ${syncing ? 'animate-pulse' : ''}`} />
+                      <span>{pendingCount}</span>
                     </span>
                   )}
-                  <ChevronDown className="w-3.5 h-3.5 text-[#5B6B62] shrink-0" />
-                </button>
 
-                {menuOpen && (
-                  <div
-                    role="menu"
-                    className="absolute right-0 mt-2 w-72 rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft overflow-hidden z-50"
-                  >
-                    <div className="px-4 py-3.5 bg-[#F7F8F5] dark:bg-[#1E2A23] border-b border-[#E3E9E4] dark:border-[#2A3830]">
-                      <div className="text-sm font-bold text-[#14201A] dark:text-[#EDF3EF] truncate">
-                        {displayName}
-                      </div>
-                      {displayEmail && (
-                        <div className="text-xs text-[#5B6B62] dark:text-[#9CB0A5] truncate mt-0.5">
-                          {displayEmail}
-                        </div>
-                      )}
-                      {selectedMess && (
-                        <div className="mt-2 pt-2 border-t border-[#E3E9E4] dark:border-[#2A3830] flex items-center justify-between gap-2 text-xs">
-                          <span className="font-semibold text-[#0B5D3B] dark:text-[#6EE7B7] truncate">
-                            {selectedMess.name}
-                          </span>
-                          <span className="text-[#5B6B62] dark:text-[#9CB0A5] whitespace-nowrap shrink-0">
-                            {getMembershipRoleLabel(
-                              resolveEffectivePeriodRole(
-                                selectedMess.myRole,
-                                selectedMess.myIsHelper
-                              ),
-                              lang
-                            )}
-                          </span>
-                        </div>
-                      )}
-                      {selectedMess?.myJoinDate && (
-                        <div className="mt-1 text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] tabular-nums">
-                          {bi('যোগদান:', 'Joined:')} {formatDisplayDate(selectedMess.myJoinDate, lang)}
-                        </div>
-                      )}
-                    </div>
+                  {selectedMess && (
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/app/notices${messQuery}`)}
+                      title={bi('নোটিশ বোর্ড', 'Notice board')}
+                      aria-label={bi('নোটিশ বোর্ড', 'Notice board')}
+                      className="w-10 h-10 rounded-xl border border-[#E3E9E4] dark:border-[#2A3830] hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A] text-[#5B6B62] hover:text-[#0B5D3B] dark:text-[#A7B8AE] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                    >
+                      <Megaphone className="w-4.5 h-4.5" />
+                    </button>
+                  )}
 
-                    <div className="p-1.5 space-y-0.5">
-                      {selectedMess && (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setMenuOpen(false);
-                            navigate('/app/my');
-                          }}
-                          className="w-full min-h-[40px] px-3 rounded-xl text-left text-sm font-semibold text-[#14201A] dark:text-[#EDF3EF] hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A] hover:text-[#0B5D3B] flex items-center gap-2.5 transition-colors cursor-pointer"
-                        >
-                          <User className="w-4 h-4 shrink-0 text-[#0B5D3B] dark:text-[#2FA36B]" />
-                          <span>{bi('আমার স্ক্রিন', 'My Dashboard')}</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          navigate('/app/settings');
-                        }}
-                        className="w-full min-h-[40px] px-3 rounded-xl text-left text-sm font-semibold text-[#14201A] dark:text-[#EDF3EF] hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A] hover:text-[#0B5D3B] flex items-center gap-2.5 transition-colors cursor-pointer"
-                      >
-                        <Settings className="w-4 h-4 shrink-0 text-[#0B5D3B] dark:text-[#2FA36B]" />
-                        <span>{t('settings.title')}</span>
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          setPasswordModalOpen(true);
-                        }}
-                        className="w-full min-h-[40px] px-3 rounded-xl text-left text-sm font-semibold text-[#14201A] dark:text-[#EDF3EF] hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A] hover:text-[#0B5D3B] flex items-center gap-2.5 transition-colors cursor-pointer"
-                      >
-                        <KeyRound className="w-4 h-4 shrink-0 text-[#0B5D3B] dark:text-[#2FA36B]" />
-                        <span>
-                          {hasPasswordProvider
-                            ? bi('পাসওয়ার্ড বদলান', 'Change password')
-                            : bi('পাসওয়ার্ড সেট করুন', 'Set password')}
+                  <NotificationBell />
+
+                  {/* Profile Avatar Dropdown */}
+                  <div ref={menuRef} className="relative">
+                    <button
+                      type="button"
+                      aria-label={bi('প্রোফাইল মেনু', 'Profile menu')}
+                      aria-expanded={menuOpen}
+                      aria-haspopup="menu"
+                      onClick={() => setMenuOpen((prev) => !prev)}
+                      className="min-h-[40px] pl-1 pr-2.5 rounded-full hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23] flex items-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5D3B]"
+                    >
+                      {photoURL ? (
+                        <img
+                          src={photoURL}
+                          alt={displayName}
+                          referrerPolicy="no-referrer"
+                          onError={() => setAvatarLoadError(true)}
+                          className="w-8 h-8 rounded-full object-cover border border-[#E3E9E4] dark:border-[#2A3830] shrink-0"
+                        />
+                      ) : (
+                        <span className="w-8 h-8 rounded-full bg-[#0B5D3B] text-white font-bold text-xs flex items-center justify-center shrink-0">
+                          {initialLetter}
                         </span>
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        disabled={loggingOut}
-                        onClick={handleLogoutClick}
-                        className="w-full min-h-[40px] px-3 rounded-xl text-left text-sm font-semibold text-[#DC2626] hover:bg-[#FEF2F2] flex items-center gap-2.5 transition-colors cursor-pointer disabled:opacity-60"
+                      )}
+                      <ChevronDown className="w-3.5 h-3.5 text-[#5B6B62] shrink-0" />
+                    </button>
+
+                    {menuOpen && (
+                      <div
+                        role="menu"
+                        className="absolute right-0 mt-2 w-72 rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft overflow-hidden z-50"
                       >
-                        <LogOut className="w-4 h-4 shrink-0" />
-                        <span>{bi('লগআউট', 'Log out')}</span>
-                      </button>
-                    </div>
+                        <div className="px-4 py-3.5 bg-[#F7F8F5] dark:bg-[#1E2A23] border-b border-[#E3E9E4] dark:border-[#2A3830]">
+                          <div className="text-sm font-bold text-[#14201A] dark:text-[#EDF3EF] truncate">
+                            {displayName}
+                          </div>
+                          {displayEmail && (
+                            <div className="text-xs text-[#5B6B62] dark:text-[#9CB0A5] truncate mt-0.5">
+                              {displayEmail}
+                            </div>
+                          )}
+                          {selectedMess && (
+                            <div className="mt-2 pt-2 border-t border-[#E3E9E4] dark:border-[#2A3830] flex items-center justify-between gap-2 text-xs">
+                              <span className="font-semibold text-[#0B5D3B] dark:text-[#6EE7B7] truncate">
+                                {selectedMess.name}
+                              </span>
+                              <span className="text-[#5B6B62] dark:text-[#9CB0A5] whitespace-nowrap shrink-0">
+                                {getMembershipRoleLabel(
+                                  resolveEffectivePeriodRole(
+                                    selectedMess.myRole,
+                                    selectedMess.myIsHelper
+                                  ),
+                                  lang
+                                )}
+                              </span>
+                            </div>
+                          )}
+                          {selectedMess?.myJoinDate && (
+                            <div className="mt-1 text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] tabular-nums">
+                              {bi('যোগদান:', 'Joined:')} {formatDisplayDate(selectedMess.myJoinDate, lang)}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="p-1.5 space-y-0.5">
+                          {selectedMess && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setMenuOpen(false);
+                                navigate('/app/my');
+                              }}
+                              className="w-full min-h-[40px] px-3 rounded-xl text-left text-sm font-semibold text-[#14201A] dark:text-[#EDF3EF] hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A] hover:text-[#0B5D3B] flex items-center gap-2.5 transition-colors cursor-pointer"
+                            >
+                              <User className="w-4 h-4 shrink-0 text-[#0B5D3B] dark:text-[#2FA36B]" />
+                              <span>{bi('আমার স্ক্রিন', 'My Dashboard')}</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              navigate('/app/settings');
+                            }}
+                            className="w-full min-h-[40px] px-3 rounded-xl text-left text-sm font-semibold text-[#14201A] dark:text-[#EDF3EF] hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A] hover:text-[#0B5D3B] flex items-center gap-2.5 transition-colors cursor-pointer"
+                          >
+                            <Settings className="w-4 h-4 shrink-0 text-[#0B5D3B] dark:text-[#2FA36B]" />
+                            <span>{t('settings.title')}</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              setPasswordModalOpen(true);
+                            }}
+                            className="w-full min-h-[40px] px-3 rounded-xl text-left text-sm font-semibold text-[#14201A] dark:text-[#EDF3EF] hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A] hover:text-[#0B5D3B] flex items-center gap-2.5 transition-colors cursor-pointer"
+                          >
+                            <KeyRound className="w-4 h-4 shrink-0 text-[#0B5D3B] dark:text-[#2FA36B]" />
+                            <span>
+                              {hasPasswordProvider
+                                ? bi('পাসওয়ার্ড বদলান', 'Change password')
+                                : bi('পাসওয়ার্ড সেট করুন', 'Set password')}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            disabled={loggingOut}
+                            onClick={handleLogoutClick}
+                            className="w-full min-h-[40px] px-3 rounded-xl text-left text-sm font-semibold text-[#DC2626] hover:bg-[#FEF2F2] flex items-center gap-2.5 transition-colors cursor-pointer disabled:opacity-60"
+                          >
+                            <LogOut className="w-4 h-4 shrink-0" />
+                            <span>{bi('লগআউট', 'Log out')}</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-            </div>
+                </div>
+              </>
+            )}
           </div>
         </header>
 

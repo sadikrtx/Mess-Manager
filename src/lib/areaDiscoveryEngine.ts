@@ -272,6 +272,41 @@ export function getSlugForAreaName(areaName: string): string | null {
   return getAreaByQuery(areaName)?.slug ?? null;
 }
 
+/**
+ * Canonicalizes variant area names (e.g. "salna", "Salna", "সালনা", "gazipur", "গাজীপুর")
+ * so admin analytics, area filters, and reports never split counts across duplicates.
+ */
+export function normalizeCanonicalArea(
+  rawArea: string | null | undefined,
+  lang: AppLanguage = 'bn',
+  fallback = lang === 'en' ? 'Unspecified' : 'উল্লেখ নেই'
+): string {
+  const cleaned = typeof rawArea === 'string' ? rawArea.trim().replace(/\s+/g, ' ') : '';
+  if (!cleaned) return fallback;
+  const lower = cleaned.toLowerCase();
+  if (lower === 'অন্যান্য' || lower === 'other' || lower === 'unspecified' || lower === 'উল্লেখ নেই') {
+    return fallback;
+  }
+  const matched = getAreaByQuery(cleaned);
+  if (matched) return getAreaLabel(matched, lang);
+  // Common city-wide variants not tied to a single sub-area entry
+  if (lower === 'gazipur' || lower === 'গাজীপুর' || lower === 'gazipur sadar' || lower === 'গাজীপুর সদর') {
+    return lang === 'en' ? 'Gazipur' : 'গাজীপুর';
+  }
+  if (lower === 'dhaka' || lower === 'ঢাকা') {
+    return lang === 'en' ? 'Dhaka' : 'ঢাকা';
+  }
+  return cleaned;
+}
+
+/** Compact deterministic ID suffix to distinguish duplicate mess names. */
+export function formatMessShortId(messId: string | null | undefined): string {
+  if (!messId) return '';
+  const clean = messId.trim();
+  if (!clean) return '';
+  return `#${clean.slice(-6).toUpperCase()}`;
+}
+
 export function matchesAreaEntry(postArea: string, entry: AreaDirectoryEntry): boolean {
   const norm = normalizeText(postArea);
   if (!norm) return false;

@@ -58,7 +58,8 @@ export type PlatformAuditAction =
   | 'promo_save'
   | 'promo_toggle'
   | 'promo_delete'
-  | 'promo_config_save';
+  | 'promo_config_save'
+  | 'support_ticket_update';
 
 export type PlatformAuditTargetType =
   | 'auth'
@@ -127,6 +128,7 @@ export const PLATFORM_AUDIT_ACTION_LABELS: Record<PlatformAuditAction, string> =
   promo_toggle: 'ক্রস-প্রোমো ON/OFF পরিবর্তন',
   promo_delete: 'ক্রস-প্রোমো মুছে ফেলা হয়েছে',
   promo_config_save: 'ক্রস-প্রোমো গ্লোবাল সুইচ পরিবর্তন',
+  support_ticket_update: 'সাপোর্ট টিকেট হালনাগাদ',
 };
 
 export const PLATFORM_AUDIT_ACTION_LABELS_EN: Record<PlatformAuditAction, string> = {
@@ -184,6 +186,7 @@ export const PLATFORM_AUDIT_ACTION_LABELS_EN: Record<PlatformAuditAction, string
   promo_toggle: 'Cross-promo toggled',
   promo_delete: 'Cross-promo deleted',
   promo_config_save: 'Global cross-promo switch updated',
+  support_ticket_update: 'Support ticket updated',
 };
 
 export function getPlatformAuditActionLabel(

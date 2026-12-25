@@ -10,6 +10,7 @@ import {
   ExternalLink,
   Eye,
   FileCode2,
+  Gift,
   Globe,
   Link2,
   Loader2,
@@ -21,15 +22,24 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
+  Trophy,
+  Upload,
   Users,
   X,
   XCircle,
 } from 'lucide-react';
 import { AdminPageHeader } from './AdminPageHeader';
 import { BrandLogoSlotCard } from './BrandLogoSlotCard';
+import {
+  FeaturedMessSpotlightPanel,
+  ReferralQrGeneratorCard,
+  SeoChecklistAndSchemaCard,
+} from './GrowthSeoExtras';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useToast } from '../../contexts/ToastContext';
 import type { PlatformAdminRole } from '../../lib/adminConfig';
+import { BRAND_PROD_ORIGIN } from '../../lib/brand';
+import { IS_TEST_ENV } from '../../lib/env';
 import {
   canPerformManagerAdminAction,
 } from '../../lib/adminEngine';
@@ -72,7 +82,7 @@ import {
 import type { ToLetPost } from '../../lib/toLetEngine';
 import { fetchAllToLetPostsForAdmin } from '../../lib/toLetService';
 
-type GrowthSubTab =
+export type GrowthSubTab =
   | 'seo'
   | 'crawlers'
   | 'areas'
@@ -84,6 +94,7 @@ type GrowthSubTab =
 interface AdminGrowthSeoTabProps {
   actorEmail: string;
   adminRole: PlatformAdminRole;
+  initialSubTab?: GrowthSubTab;
   onOpenUser: (uid: string) => void;
   onBroadcastMess: (messId: string, title: string, body: string) => void;
 }
@@ -100,10 +111,10 @@ function downloadTextFile(filename: string, content: string, mime: string): void
   URL.revokeObjectURL(url);
 }
 
-function formatDateTime(ms: number | null | undefined): string {
+function formatDateTime(ms: number | null | undefined, lang: string = 'bn'): string {
   if (!ms) return '—';
   try {
-    return new Intl.DateTimeFormat('en-GB', {
+    return new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : 'bn-BD', {
       timeZone: 'Asia/Dhaka',
       day: '2-digit',
       month: 'short',
@@ -118,6 +129,7 @@ function formatDateTime(ms: number | null | undefined): string {
 export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
   actorEmail,
   adminRole,
+  initialSubTab,
   onOpenUser,
   onBroadcastMess,
 }) => {
@@ -128,7 +140,11 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
   const isSuperAdmin = adminRole === 'super_admin';
   const canBroadcast = canPerformManagerAdminAction(adminRole);
 
-  const [subTab, setSubTab] = useState<GrowthSubTab>('seo');
+  const [subTab, setSubTab] = useState<GrowthSubTab>(initialSubTab || 'seo');
+
+  useEffect(() => {
+    if (initialSubTab) setSubTab(initialSubTab);
+  }, [initialSubTab]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -176,10 +192,26 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
   // Quality score filter
   const [qualityFilter, setQualityFilter] = useState<'all' | 'low'>('all');
 
-  const origin =
+  // Local OG image upload preview (crawlers require https:// URL)
+  const [ogPreviewDataUrl, setOgPreviewDataUrl] = useState('');
+
+  // Crawlers preview mode: current build output vs canonical production template
+  const [crawlerMode, setCrawlerMode] = useState<'current' | 'prod'>(
+    IS_TEST_ENV ? 'current' : 'prod'
+  );
+
+  // Areas sorting & page preview modal
+  const [areaSort, setAreaSort] = useState<'popularity' | 'messes' | 'users' | 'name'>('popularity');
+  const [previewAreaSlug, setPreviewAreaSlug] = useState<string | null>(null);
+
+  // Verified vs Featured segmented toggle
+  const [programView, setProgramView] = useState<'verified' | 'featured'>('verified');
+
+  const canonicalOrigin = BRAND_PROD_ORIGIN.replace(/\/+$/, '');
+  const currentOrigin =
     typeof window !== 'undefined' && window.location.origin
       ? window.location.origin.replace(/\/+$/, '')
-      : 'https://messfamily.web.app';
+      : canonicalOrigin;
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -361,13 +393,37 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
     }
   };
 
-  // Computed real crawler files
-  const robotsTxt = useMemo(() => generateRobotsTxt(origin), [origin]);
+  // Computed real crawler files (TEST surface automatically excludes sitemap & disallows crawlers)
+  const testModeForPreview = crawlerMode === 'prod' ? false : IS_TEST_ENV;
+  const previewOrigin = crawlerMode === 'prod' ? canonicalOrigin : currentOrigin;
+
+  const robotsTxt = useMemo(
+    () => generateRobotsTxt(previewOrigin, testModeForPreview),
+    [previewOrigin, testModeForPreview]
+  );
   const sitemapEntries = useMemo(
-    () => buildPublicSitemapEntries({ origin, seo, posts }),
-    [origin, seo, posts]
+    () =>
+      buildPublicSitemapEntries({
+        origin: previewOrigin,
+        seo,
+        posts,
+        isTestEnv: testModeForPreview,
+      }),
+    [previewOrigin, seo, posts, testModeForPreview]
   );
   const sitemapXml = useMemo(() => generateSitemapXml(sitemapEntries), [sitemapEntries]);
+
+  // Production sitemap always evaluated for the Indexing Checklist
+  const prodSitemapEntries = useMemo(
+    () =>
+      buildPublicSitemapEntries({
+        origin: canonicalOrigin,
+        seo,
+        posts,
+        isTestEnv: false,
+      }),
+    [canonicalOrigin, seo, posts]
+  );
 
   const handleCopyCrawler = async (kind: 'robots' | 'sitemap') => {
     const text = kind === 'robots' ? robotsTxt : sitemapXml;
@@ -389,11 +445,59 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
     }
   };
 
-  // Area stats from real messes & live public posts
-  const areaRows = useMemo(() => {
+  const handleOgFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      showToast(bn ? 'শুধুমাত্র ইমেজ ফাইল নির্বাচন করুন।' : 'Please pick an image file.', 'error');
+      return;
+    }
+    if (file.size > 2_500_000) {
+      showToast(bn ? 'ইমেজ ২.৫ MB এর নিচে হতে হবে।' : 'Image must be under 2.5 MB.', 'error');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setOgPreviewDataUrl(reader.result);
+        showToast(
+          bn
+            ? 'প্রিভিউতে লোড হয়েছে। ক্রলারের জন্য পাবলিক https:// URL দিন।'
+            : 'Loaded in preview. Enter a public https:// URL for crawlers.'
+        );
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  // Area stats from real messes & live public posts (with merged alias tracking)
+  const { areaRows, unmatchedAreas } = useMemo(() => {
     const livePosts = posts.filter((p) => isLivePublicPost(p));
-    return AREA_DIRECTORY.map((area) => {
-      const messCount = messes.filter((m) => getAreaDirectoryMatch(area, m.area || '')).length;
+    const unmatchedCounts = new Map<string, number>();
+    for (const m of messes) {
+      const raw = (m.area || '').trim();
+      if (!raw) continue;
+      const matchedAny = AREA_DIRECTORY.some((entry) => getAreaDirectoryMatch(entry, raw));
+      if (!matchedAny) {
+        unmatchedCounts.set(raw, (unmatchedCounts.get(raw) ?? 0) + 1);
+      }
+    }
+
+    const rows = AREA_DIRECTORY.map((area) => {
+      const matchingMesses = messes.filter((m) => getAreaDirectoryMatch(area, m.area || ''));
+      const messCount = matchingMesses.length;
+      const userCount = matchingMesses.reduce(
+        (acc, m) => acc + Math.max(0, Math.floor(m.memberCount || 0)),
+        0
+      );
+      const rawAliases = Array.from(
+        new Set(
+          matchingMesses
+            .map((m) => (m.area || '').trim())
+            .filter(Boolean)
+        )
+      );
       const matchingPosts = livePosts.filter((p) => matchesAreaEntry(p.area, area));
       const seatCount = matchingPosts.reduce(
         (acc, p) => acc + Math.max(0, Math.floor(p.seatsRemaining || 0)),
@@ -403,13 +507,34 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
       return {
         area,
         messCount,
+        userCount,
+        rawAliases,
         postCount: matchingPosts.length,
         seatCount,
         enabled: isAreaPageEnabled(seo, area.slug),
         hasCustomSeo: Boolean(ov.seoTitle || ov.seoDescription),
+        seoTitle: ov.seoTitle,
+        seoDescription: ov.seoDescription,
       };
     });
-  }, [messes, posts, seo]);
+
+    rows.sort((a, b) => {
+      if (areaSort === 'messes') return b.messCount - a.messCount || b.seatCount - a.seatCount;
+      if (areaSort === 'users') return b.userCount - a.userCount || b.messCount - a.messCount;
+      if (areaSort === 'name') {
+        return getAreaLabel(a.area, lang).localeCompare(getAreaLabel(b.area, lang));
+      }
+      // popularity default: seats + messes + users
+      const scoreA = a.seatCount * 3 + a.messCount * 2 + a.userCount;
+      const scoreB = b.seatCount * 3 + b.messCount * 2 + b.userCount;
+      return scoreB - scoreA || getAreaLabel(a.area, lang).localeCompare(getAreaLabel(b.area, lang));
+    });
+
+    return {
+      areaRows: rows,
+      unmatchedAreas: Array.from(unmatchedCounts.entries()).sort((a, b) => b[1] - a[1]),
+    };
+  }, [messes, posts, seo, areaSort, lang]);
 
   // Landing analytics summary
   const analytics = useMemo(
@@ -425,7 +550,7 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
     return Math.max(m, 1);
   }, [analytics.dailySeries]);
 
-  // Referrals summary
+  // Referrals summary (real signup_click events for honest conversion rate)
   const referralSummary = useMemo(() => {
     const attributed = referrals.filter((r) => Boolean(r.referrerUid));
     const counts = new Map<string, number>();
@@ -445,13 +570,20 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
     const recentAttributed = [...attributed]
       .sort((a, b) => b.createdAtMs - a.createdAtMs)
       .slice(0, 20);
+    const totalSignupClicks = events.filter((e) => e.type === 'signup_click').length;
+    const conversionPct =
+      totalSignupClicks > 0
+        ? Math.min(100, Math.round((attributed.length / totalSignupClicks) * 1000) / 10)
+        : null;
     return {
       totalProfiles: referrals.length,
       totalAttributed: attributed.length,
+      totalSignupClicks,
+      conversionPct,
       topReferrers,
       recentAttributed,
     };
-  }, [referrals, usersById]);
+  }, [referrals, usersById, events]);
 
   // Verified mess eligibility rows
   const verifyRows = useMemo(() => {
@@ -567,7 +699,7 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
     { id: 'areas', labelBn: 'এলাকা পেজ', labelEn: 'Area Pages', icon: MapPin },
     { id: 'analytics', labelBn: 'ল্যান্ডিং অ্যানালিটিক্স', labelEn: 'Analytics', icon: BarChart3 },
     { id: 'referrals', labelBn: 'রেফারেল', labelEn: 'Referrals', icon: Link2 },
-    { id: 'verified', labelBn: 'ভেরিফায়েড প্রোগ্রাম', labelEn: 'Verified Mess', icon: BadgeCheck },
+    { id: 'verified', labelBn: 'ফিচার্ড ও ভেরিফায়েড', labelEn: 'Featured & Verified', icon: BadgeCheck },
     {
       id: 'quality',
       labelBn: 'টু-লেট কোয়ালিটি',
@@ -662,208 +794,266 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
               1. SEO SETTINGS + LIVE GOOGLE & FACEBOOK PREVIEW
           ================================================================ */}
           {subTab === 'seo' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              <div className="lg:col-span-7 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-4">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div>
-                    <h2 className="text-base font-bold text-[#14201A] dark:text-[#ECF3EE]">
-                      {bn ? 'গ্লোবাল SEO সেটিংস' : 'Global SEO Settings'}
-                    </h2>
-                    <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0]">
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <div className="lg:col-span-7 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div>
+                      <h2 className="text-base font-bold text-[#14201A] dark:text-[#ECF3EE]">
+                        {bn ? 'গ্লোবাল SEO সেটিংস' : 'Global SEO Settings'}
+                      </h2>
+                      <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0]">
+                        {bn
+                          ? `ক্যানোনিকাল প্রোডাকশন URL: ${canonicalOrigin}`
+                          : `Canonical production URL: ${canonicalOrigin}`}
+                      </p>
+                    </div>
+                    {seo.updatedAtMs && (
+                      <span className="text-[11px] text-[#5B6B62] dark:text-[#98ABA0] tabular-nums">
+                        {bn ? 'আপডেট:' : 'Updated:'} {formatDateTime(seo.updatedAtMs, lang)}
+                      </span>
+                    )}
+                  </div>
+
+                  {IS_TEST_ENV && (
+                    <div className="rounded-xl bg-[#FFFBEB] dark:bg-[#2A200E] border border-[#F59E0B]/40 px-3.5 py-2.5 text-xs font-semibold text-[#92400E] dark:text-[#FCD34D]">
                       {bn
-                        ? 'ল্যান্ডিং ও পাবলিক পেজে স্বয়ংক্রিয়ভাবে প্রয়োগ হয়। শুধু সুপার অ্যাডমিন সংরক্ষণ করতে পারবেন।'
-                        : 'Applied live to landing and public pages. Editable by Super Admin only.'}
-                    </p>
-                  </div>
-                  {seo.updatedAtMs && (
-                    <span className="text-[11px] text-[#5B6B62] dark:text-[#98ABA0] tabular-nums">
-                      {bn ? 'আপডেট:' : 'Updated:'} {formatDateTime(seo.updatedAtMs)}
-                    </span>
+                        ? '[TEST] এই প্রিভিউ সাইটে noindex চালু এবং sitemap বাদ দেওয়া হয়েছে। Production SEO অপরিবর্তিত আছে।'
+                        : '[TEST] This preview surface has noindex enabled and is excluded from sitemap. Production SEO is unchanged.'}
+                    </div>
                   )}
-                </div>
 
-                {!isSuperAdmin && (
-                  <div className="rounded-xl bg-[#FFFBEB] dark:bg-[#2A200E] border border-[#D97706]/30 px-3.5 py-2.5 text-xs font-semibold text-[#92400E] dark:text-[#FCD34D]">
-                    {bn
-                      ? 'আপনি শুধু দেখতে পারবেন — SEO সেটিংস পরিবর্তন করতে সুপার অ্যাডমিন অ্যাক্সেস প্রয়োজন।'
-                      : 'Read-only view — Super Admin role is required to edit global SEO settings.'}
-                  </div>
-                )}
+                  {!isSuperAdmin && (
+                    <div className="rounded-xl bg-[#FFFBEB] dark:bg-[#2A200E] border border-[#D97706]/30 px-3.5 py-2.5 text-xs font-semibold text-[#92400E] dark:text-[#FCD34D]">
+                      {bn
+                        ? 'আপনি শুধু দেখতে পারবেন — SEO সেটিংস পরিবর্তন করতে সুপার অ্যাডমিন অ্যাক্সেস প্রয়োজন।'
+                        : 'Read-only view — Super Admin role is required to edit global SEO settings.'}
+                    </div>
+                  )}
 
-                <div className="space-y-3.5">
-                  <label className="block space-y-1">
-                    <span className="text-xs font-bold text-[#14201A] dark:text-[#ECF3EE]">
-                      {bn ? 'সাইট টাইটেল (Site Title)' : 'Site Title'}{' '}
-                      <span className="font-normal text-[#5B6B62] tabular-nums">
-                        ({draftTitle.length}/120)
-                      </span>
-                    </span>
-                    <input
-                      type="text"
-                      maxLength={120}
-                      disabled={!isSuperAdmin}
-                      value={draftTitle}
-                      onChange={(e) => setDraftTitle(e.target.value)}
-                      className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#0D1612] text-sm text-[#14201A] dark:text-[#ECF3EE] disabled:opacity-60 focus:border-[#0B5D3B] focus:outline-none"
-                    />
-                  </label>
-
-                  <label className="block space-y-1">
-                    <span className="text-xs font-bold text-[#14201A] dark:text-[#ECF3EE]">
-                      {bn ? 'মেটা বিবরণ (Meta Description)' : 'Meta Description'}{' '}
-                      <span className="font-normal text-[#5B6B62] tabular-nums">
-                        ({draftDesc.length}/260)
-                      </span>
-                    </span>
-                    <textarea
-                      rows={3}
-                      maxLength={260}
-                      disabled={!isSuperAdmin}
-                      value={draftDesc}
-                      onChange={(e) => setDraftDesc(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#0D1612] text-sm text-[#14201A] dark:text-[#ECF3EE] disabled:opacity-60 focus:border-[#0B5D3B] focus:outline-none"
-                    />
-                  </label>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-3.5">
                     <label className="block space-y-1">
                       <span className="text-xs font-bold text-[#14201A] dark:text-[#ECF3EE]">
-                        {bn ? 'OG টাইটেল (Facebook/Social)' : 'OG Title'}
+                        {bn ? 'সাইট টাইটেল (Site Title)' : 'Site Title'}{' '}
+                        <span className="font-normal text-[#5B6B62] tabular-nums">
+                          ({draftTitle.length}/120 · {bn ? 'আদর্শ ৩০–৬০' : 'ideal 30–60'})
+                        </span>
                       </span>
                       <input
                         type="text"
                         maxLength={120}
                         disabled={!isSuperAdmin}
-                        value={draftOgTitle}
-                        onChange={(e) => setDraftOgTitle(e.target.value)}
+                        value={draftTitle}
+                        onChange={(e) => setDraftTitle(e.target.value)}
                         className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#0D1612] text-sm text-[#14201A] dark:text-[#ECF3EE] disabled:opacity-60 focus:border-[#0B5D3B] focus:outline-none"
                       />
                     </label>
+
                     <label className="block space-y-1">
                       <span className="text-xs font-bold text-[#14201A] dark:text-[#ECF3EE]">
-                        {bn ? 'OG ইমেজ URL (https://)' : 'OG Image URL (https://)'}
+                        {bn ? 'মেটা বিবরণ (Meta Description)' : 'Meta Description'}{' '}
+                        <span className="font-normal text-[#5B6B62] tabular-nums">
+                          ({draftDesc.length}/260 · {bn ? 'আদর্শ ১২০–১৬০' : 'ideal 120–160'})
+                        </span>
+                      </span>
+                      <textarea
+                        rows={3}
+                        maxLength={260}
+                        disabled={!isSuperAdmin}
+                        value={draftDesc}
+                        onChange={(e) => setDraftDesc(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#0D1612] text-sm text-[#14201A] dark:text-[#ECF3EE] disabled:opacity-60 focus:border-[#0B5D3B] focus:outline-none"
+                      />
+                    </label>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <label className="block space-y-1">
+                        <span className="text-xs font-bold text-[#14201A] dark:text-[#ECF3EE]">
+                          {bn ? 'OG টাইটেল (Facebook/Social)' : 'OG Title'}
+                        </span>
+                        <input
+                          type="text"
+                          maxLength={120}
+                          disabled={!isSuperAdmin}
+                          value={draftOgTitle}
+                          onChange={(e) => setDraftOgTitle(e.target.value)}
+                          className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#0D1612] text-sm text-[#14201A] dark:text-[#ECF3EE] disabled:opacity-60 focus:border-[#0B5D3B] focus:outline-none"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-xs font-bold text-[#14201A] dark:text-[#ECF3EE]">
+                          {bn ? 'OG ইমেজ URL (https://)' : 'OG Image URL (https://)'}
+                        </span>
+                        <input
+                          type="url"
+                          maxLength={500}
+                          disabled={!isSuperAdmin}
+                          placeholder="https://..."
+                          value={draftOgImage}
+                          onChange={(e) => {
+                            setDraftOgImage(e.target.value);
+                            if (e.target.value.trim()) setOgPreviewDataUrl('');
+                          }}
+                          className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#0D1612] text-sm text-[#14201A] dark:text-[#ECF3EE] disabled:opacity-60 focus:border-[#0B5D3B] focus:outline-none"
+                        />
+                      </label>
+                    </div>
+
+                    {/* OG Image local upload preview helper */}
+                    <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] px-3 py-2.5">
+                      <label className="min-h-[36px] px-3 rounded-lg bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer hover:border-[#0B5D3B]/40">
+                        <Upload className="w-3.5 h-3.5 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+                        <span>{bn ? 'OG ছবি আপলোড (প্রিভিউ)' : 'Upload OG Preview'}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={handleOgFileChange}
+                        />
+                      </label>
+                      {ogPreviewDataUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setOgPreviewDataUrl('')}
+                          className="text-xs font-bold text-[#DC2626] cursor-pointer"
+                        >
+                          {bn ? 'প্রিভিউ সরান' : 'Clear preview'}
+                        </button>
+                      )}
+                      <span className="text-[11px] text-[#5B6B62] dark:text-[#98ABA0]">
+                        {bn
+                          ? 'প্রস্তাবিত 1200×630। লাইভ শেয়ারের জন্য পাবলিক https:// URL সেভ করুন।'
+                          : '1200×630 recommended. Save a public https:// URL for live crawlers.'}
+                      </span>
+                    </div>
+
+                    <label className="block space-y-1">
+                      <span className="text-xs font-bold text-[#14201A] dark:text-[#ECF3EE]">
+                        {bn ? 'OG বিবরণ (Social Share Description)' : 'OG Description'}
+                      </span>
+                      <textarea
+                        rows={2}
+                        maxLength={260}
+                        disabled={!isSuperAdmin}
+                        value={draftOgDesc}
+                        onChange={(e) => setDraftOgDesc(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#0D1612] text-sm text-[#14201A] dark:text-[#ECF3EE] disabled:opacity-60 focus:border-[#0B5D3B] focus:outline-none"
+                      />
+                    </label>
+
+                    <label className="block space-y-1">
+                      <span className="text-xs font-bold text-[#14201A] dark:text-[#ECF3EE]">
+                        {bn ? 'কীওয়ার্ড (কমা দিয়ে আলাদা করুন)' : 'Keywords (comma-separated)'}
                       </span>
                       <input
-                        type="url"
-                        maxLength={500}
+                        type="text"
+                        maxLength={320}
                         disabled={!isSuperAdmin}
-                        placeholder="https://..."
-                        value={draftOgImage}
-                        onChange={(e) => setDraftOgImage(e.target.value)}
+                        value={draftKeywords}
+                        onChange={(e) => setDraftKeywords(e.target.value)}
                         className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#0D1612] text-sm text-[#14201A] dark:text-[#ECF3EE] disabled:opacity-60 focus:border-[#0B5D3B] focus:outline-none"
                       />
                     </label>
-                  </div>
 
-                  <label className="block space-y-1">
-                    <span className="text-xs font-bold text-[#14201A] dark:text-[#ECF3EE]">
-                      {bn ? 'OG বিবরণ (Social Share Description)' : 'OG Description'}
-                    </span>
-                    <textarea
-                      rows={2}
-                      maxLength={260}
-                      disabled={!isSuperAdmin}
-                      value={draftOgDesc}
-                      onChange={(e) => setDraftOgDesc(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#0D1612] text-sm text-[#14201A] dark:text-[#ECF3EE] disabled:opacity-60 focus:border-[#0B5D3B] focus:outline-none"
-                    />
-                  </label>
-
-                  <label className="block space-y-1">
-                    <span className="text-xs font-bold text-[#14201A] dark:text-[#ECF3EE]">
-                      {bn ? 'কীওয়ার্ড (কমা দিয়ে আলাদা করুন)' : 'Keywords (comma-separated)'}
-                    </span>
-                    <input
-                      type="text"
-                      maxLength={320}
-                      disabled={!isSuperAdmin}
-                      value={draftKeywords}
-                      onChange={(e) => setDraftKeywords(e.target.value)}
-                      className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#0D1612] text-sm text-[#14201A] dark:text-[#ECF3EE] disabled:opacity-60 focus:border-[#0B5D3B] focus:outline-none"
-                    />
-                  </label>
-
-                  {isSuperAdmin && (
-                    <div className="pt-1 flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => void handleSaveGlobalSeo()}
-                        disabled={savingSeo}
-                        className="min-h-[44px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-60"
-                      >
-                        {savingSeo ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <Save className="w-4 h-4" />
-                        )}
-                        <span>{bn ? 'SEO সংরক্ষণ করুন' : 'Save SEO Settings'}</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Live Preview Cards */}
-              <div className="lg:col-span-5 space-y-4">
-                {/* Google Search Preview */}
-                <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-3">
-                  <div className="flex items-center gap-2 text-xs font-bold text-[#5B6B62] dark:text-[#98ABA0]">
-                    <Search className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
-                    <span>{bn ? 'Google সার্চ প্রিভিউ' : 'Google Search Preview'}</span>
-                  </div>
-                  <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] p-4 space-y-1">
-                    <div className="text-[11px] text-[#5B6B62] dark:text-[#98ABA0] truncate">
-                      {origin}
-                    </div>
-                    <div className="text-base font-semibold text-[#1A0DAB] dark:text-[#93C5FD] leading-snug line-clamp-2">
-                      {draftTitle.trim() || DEFAULT_SEO_SETTINGS.siteTitle}
-                    </div>
-                    <p className="text-xs text-[#4D5156] dark:text-[#CBD5E1] leading-relaxed line-clamp-3">
-                      {draftDesc.trim() || DEFAULT_SEO_SETTINGS.metaDescription}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Facebook / Social Share Preview */}
-                <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-3">
-                  <div className="flex items-center gap-2 text-xs font-bold text-[#5B6B62] dark:text-[#98ABA0]">
-                    <Globe className="w-4 h-4 text-[#F97316]" />
-                    <span>{bn ? 'Facebook শেয়ার প্রিভিউ' : 'Facebook Share Preview'}</span>
-                  </div>
-                  <div className="rounded-xl overflow-hidden border border-[#E3E9E4] dark:border-[#24372E] bg-[#F2F3F5] dark:bg-[#0D1612]">
-                    {draftOgImage.trim().startsWith('https://') ? (
-                      <div className="aspect-[1.91/1] w-full bg-[#EAF4EE] dark:bg-[#1B2C24] overflow-hidden">
-                        <img
-                          src={draftOgImage.trim()}
-                          alt="OG Preview"
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                    ) : (
-                      <div className="aspect-[1.91/1] w-full bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white flex flex-col items-center justify-center p-4 text-center">
-                        <span className="text-lg font-bold tracking-tight">মেস ফ্যামিলি · MessFamily</span>
-                        <span className="text-xs text-white/75 mt-1">
-                          {bn ? 'কোনো OG ইমেজ URL দেওয়া হয়নি' : 'No OG image URL set'}
-                        </span>
+                    {isSuperAdmin && (
+                      <div className="pt-1 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => void handleSaveGlobalSeo()}
+                          disabled={savingSeo}
+                          className="min-h-[44px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                        >
+                          {savingSeo ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Save className="w-4 h-4" />
+                          )}
+                          <span>{bn ? 'SEO সংরক্ষণ করুন' : 'Save SEO Settings'}</span>
+                        </button>
                       </div>
                     )}
-                    <div className="p-3.5 space-y-0.5 bg-white dark:bg-[#13201A] border-t border-[#E3E9E4] dark:border-[#24372E]">
-                      <div className="text-[10px] uppercase tracking-wider text-[#5B6B62] dark:text-[#98ABA0] truncate">
-                        {origin.replace(/^https?:\/\//, '')}
-                      </div>
-                      <div className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE] line-clamp-1">
-                        {draftOgTitle.trim() || draftTitle.trim() || DEFAULT_SEO_SETTINGS.ogTitle}
-                      </div>
-                      <div className="text-xs text-[#5B6B62] dark:text-[#98ABA0] line-clamp-2">
-                        {draftOgDesc.trim() || draftDesc.trim() || DEFAULT_SEO_SETTINGS.ogDescription}
-                      </div>
-                    </div>
                   </div>
                 </div>
 
-                {/* Owner Brand Logo Upload Slot */}
-                <BrandLogoSlotCard bn={bn} canEdit={isSuperAdmin} />
+                {/* Live Preview Cards */}
+                <div className="lg:col-span-5 space-y-4">
+                  {/* Google Search Preview */}
+                  <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-3">
+                    <div className="flex items-center gap-2 text-xs font-bold text-[#5B6B62] dark:text-[#98ABA0]">
+                      <Search className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+                      <span>{bn ? 'Google সার্চ প্রিভিউ (Production)' : 'Google Search Preview (Production)'}</span>
+                    </div>
+                    <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] p-4 space-y-1">
+                      <div className="text-[11px] text-[#5B6B62] dark:text-[#98ABA0] truncate">
+                        {canonicalOrigin}
+                      </div>
+                      <div className="text-base font-semibold text-[#1A0DAB] dark:text-[#93C5FD] leading-snug line-clamp-2">
+                        {draftTitle.trim() || DEFAULT_SEO_SETTINGS.siteTitle}
+                      </div>
+                      <p className="text-xs text-[#4D5156] dark:text-[#CBD5E1] leading-relaxed line-clamp-3">
+                        {draftDesc.trim() || DEFAULT_SEO_SETTINGS.metaDescription}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Facebook / Social Share Preview */}
+                  <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-3">
+                    <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#5B6B62] dark:text-[#98ABA0]">
+                      <span className="inline-flex items-center gap-2">
+                        <Globe className="w-4 h-4 text-[#F97316]" />
+                        <span>{bn ? 'Facebook শেয়ার প্রিভিউ' : 'Facebook Share Preview'}</span>
+                      </span>
+                      {ogPreviewDataUrl && (
+                        <span className="text-[10px] font-bold text-[#C2410C]">
+                          {bn ? 'লোকাল প্রিভিউ' : 'Local preview'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="rounded-xl overflow-hidden border border-[#E3E9E4] dark:border-[#24372E] bg-[#F2F3F5] dark:bg-[#0D1612]">
+                      {ogPreviewDataUrl || draftOgImage.trim().startsWith('https://') ? (
+                        <div className="aspect-[1.91/1] w-full bg-[#EAF4EE] dark:bg-[#1B2C24] overflow-hidden">
+                          <img
+                            src={ogPreviewDataUrl || draftOgImage.trim()}
+                            alt="OG Preview"
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                      ) : (
+                        <div className="aspect-[1.91/1] w-full bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white flex flex-col items-center justify-center p-4 text-center">
+                          <span className="text-lg font-bold tracking-tight">মেস ফ্যামিলি · MessFamily</span>
+                          <span className="text-xs text-white/75 mt-1">
+                            {bn ? 'কোনো OG ইমেজ URL দেওয়া হয়নি' : 'No OG image URL set'}
+                          </span>
+                        </div>
+                      )}
+                      <div className="p-3.5 space-y-0.5 bg-white dark:bg-[#13201A] border-t border-[#E3E9E4] dark:border-[#24372E]">
+                        <div className="text-[10px] uppercase tracking-wider text-[#5B6B62] dark:text-[#98ABA0] truncate">
+                          {canonicalOrigin.replace(/^https?:\/\//, '')}
+                        </div>
+                        <div className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE] line-clamp-1">
+                          {draftOgTitle.trim() || draftTitle.trim() || DEFAULT_SEO_SETTINGS.ogTitle}
+                        </div>
+                        <div className="text-xs text-[#5B6B62] dark:text-[#98ABA0] line-clamp-2">
+                          {draftOgDesc.trim() || draftDesc.trim() || DEFAULT_SEO_SETTINGS.ogDescription}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Owner Brand Logo Upload Slot */}
+                  <BrandLogoSlotCard bn={bn} canEdit={isSuperAdmin} />
+                </div>
               </div>
+
+              <SeoChecklistAndSchemaCard
+                bn={bn}
+                canEdit={isSuperAdmin}
+                title={draftTitle}
+                description={draftDesc}
+                ogImage={draftOgImage}
+                ogImagePreviewOnly={Boolean(ogPreviewDataUrl && !draftOgImage.trim())}
+                prodSitemapEntries={prodSitemapEntries}
+              />
             </div>
           )}
 
@@ -872,6 +1062,44 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
           ================================================================ */}
           {subTab === 'crawlers' && (
             <div className="space-y-4">
+              {IS_TEST_ENV && (
+                <div className="rounded-xl bg-[#FFFBEB] dark:bg-[#2A200E] border border-[#F59E0B]/40 px-4 py-3 text-xs font-semibold text-[#92400E] dark:text-[#FCD34D]">
+                  {bn
+                    ? '[TEST] প্রিভিউ বিল্ডে সব ক্রলার ব্লক (Disallow: /) ও sitemap খালি রাখা হয়েছে। নিচের টগল দিয়ে Production টেমপ্লেট অডিট করতে পারবেন।'
+                    : '[TEST] Crawlers are disallowed (Disallow: /) and sitemap is excluded on TEST builds. Toggle below to audit the Production template.'}
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="inline-flex rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-white dark:bg-[#13201A] p-1">
+                  <button
+                    type="button"
+                    onClick={() => setCrawlerMode('current')}
+                    className={`min-h-[36px] px-3.5 rounded-lg text-xs font-bold cursor-pointer ${
+                      crawlerMode === 'current' ? 'bg-[#0B5D3B] text-white' : 'text-[#5B6B62]'
+                    }`}
+                  >
+                    {IS_TEST_ENV
+                      ? bn
+                        ? 'বর্তমান TEST আউটপুট'
+                        : 'Current TEST Output'
+                      : bn
+                        ? 'বর্তমান আউটপুট'
+                        : 'Current Output'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCrawlerMode('prod')}
+                    className={`min-h-[36px] px-3.5 rounded-lg text-xs font-bold cursor-pointer ${
+                      crawlerMode === 'prod' ? 'bg-[#F97316] text-white' : 'text-[#5B6B62]'
+                    }`}
+                  >
+                    {bn ? 'Production টেমপ্লেট' : 'Production Template'}
+                  </button>
+                </div>
+                <span className="text-[11px] font-mono text-[#5B6B62] dark:text-[#98ABA0]">
+                  {previewOrigin}
+                </span>
+              </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-3">
                   <div className="flex items-start justify-between gap-3">
@@ -1006,17 +1234,68 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
           ================================================================ */}
           {subTab === 'areas' && (
             <div className="space-y-4">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0]">
+                  {bn
+                    ? 'একই এলাকার ভিন্ন বানান (যেমন: salna / গাজীপুর / Gazipur) স্বয়ংক্রিয়ভাবে এক ক্যানোনিকাল নামে যুক্ত হয়।'
+                    : 'Duplicate area spellings (e.g. salna / গাজীপুর / Gazipur) are automatically merged into canonical entries.'}
+                </p>
+                <div className="inline-flex rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-white dark:bg-[#13201A] p-1 flex-wrap">
+                  {(
+                    [
+                      ['popularity', bn ? 'জনপ্রিয়তা' : 'Popular'],
+                      ['messes', bn ? 'মেস' : 'Messes'],
+                      ['users', bn ? 'সদস্য' : 'Users'],
+                      ['name', bn ? 'নাম' : 'Name'],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setAreaSort(id)}
+                      className={`min-h-[34px] px-3 rounded-lg text-xs font-bold cursor-pointer ${
+                        areaSort === id ? 'bg-[#0B5D3B] text-white' : 'text-[#5B6B62]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {unmatchedAreas.length > 0 && (
+                <div className="rounded-2xl bg-[#FFFBEB] dark:bg-[#2A200E] border border-[#F59E0B]/40 p-4 space-y-2">
+                  <div className="text-xs font-bold text-[#92400E] dark:text-[#FCD34D] flex items-center gap-1.5">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>
+                      {bn
+                        ? `ম্যাচ না হওয়া এলাকা নাম (${unmatchedAreas.length}টি)`
+                        : `Unmapped Raw Area Names (${unmatchedAreas.length})`}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {unmatchedAreas.map(([raw, count]) => (
+                      <span
+                        key={raw}
+                        className="px-2.5 py-1 rounded-lg bg-white/80 dark:bg-[#13201A] border border-[#F59E0B]/30 text-[11px] font-semibold text-[#92400E] dark:text-[#FCD34D]"
+                      >
+                        {raw} · {count}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Desktop sticky table */}
               <div className="hidden md:block rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft overflow-hidden">
                 <div className="overflow-x-auto max-h-[68vh]">
                   <table className="w-full text-left text-xs">
                     <thead className="sticky top-0 bg-[#F7F8F5] dark:bg-[#0D1612] border-b border-[#E3E9E4] dark:border-[#24372E] text-[#5B6B62] dark:text-[#98ABA0]">
                       <tr>
-                        <th className="px-4 py-3 font-bold">{bn ? 'এলাকা' : 'Area'}</th>
-                        <th className="px-4 py-3 font-bold">{bn ? 'শহর' : 'City'}</th>
+                        <th className="px-4 py-3 font-bold">{bn ? 'এলাকা ও মার্জড নাম' : 'Area & Merged Names'}</th>
                         <th className="px-4 py-3 font-bold text-right">{bn ? 'মেস' : 'Messes'}</th>
+                        <th className="px-4 py-3 font-bold text-right">{bn ? 'সদস্য' : 'Users'}</th>
                         <th className="px-4 py-3 font-bold text-right">{bn ? 'পাবলিক সিট' : 'Public Seats'}</th>
-                        <th className="px-4 py-3 font-bold">{bn ? 'কাস্টম SEO' : 'Custom SEO'}</th>
                         <th className="px-4 py-3 font-bold">{bn ? 'অবস্থা' : 'Status'}</th>
                         <th className="px-4 py-3 font-bold text-right">{bn ? 'অ্যাকশন' : 'Actions'}</th>
                       </tr>
@@ -1024,37 +1303,53 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
                     <tbody className="divide-y divide-[#E3E9E4] dark:divide-[#24372E]">
                       {areaRows.map((row) => (
                         <tr key={row.area.slug} className="hover:bg-[#F7F8F5]/70 dark:hover:bg-[#1B2C24]/40">
-                          <td className="px-4 py-3 font-bold text-[#14201A] dark:text-[#ECF3EE]">
-                            <div>{getAreaLabel(row.area, lang)}</div>
+                          <td className="px-4 py-3">
+                            <div className="font-bold text-[#14201A] dark:text-[#ECF3EE]">
+                              {getAreaLabel(row.area, lang)}{' '}
+                              <span className="font-normal text-[#5B6B62] dark:text-[#98ABA0]">
+                                · {bn ? row.area.cityBn : row.area.cityEn}
+                              </span>
+                            </div>
                             <div className="text-[11px] font-mono text-[#5B6B62] dark:text-[#98ABA0]">
                               /area/{row.area.slug}
                             </div>
-                          </td>
-                          <td className="px-4 py-3 text-[#5B6B62] dark:text-[#98ABA0]">
-                            {bn ? row.area.cityBn : row.area.cityEn}
+                            {row.rawAliases.length > 0 && (
+                              <div className="flex flex-wrap gap-1 mt-1">
+                                {row.rawAliases.slice(0, 4).map((alias) => (
+                                  <span
+                                    key={alias}
+                                    className="px-1.5 py-0.5 rounded bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#063D27] dark:text-[#A7F3D0] text-[10px] font-medium"
+                                  >
+                                    {alias}
+                                  </span>
+                                ))}
+                                {row.rawAliases.length > 4 && (
+                                  <span className="text-[10px] text-[#5B6B62]">
+                                    +{row.rawAliases.length - 4}
+                                  </span>
+                                )}
+                              </div>
+                            )}
                           </td>
                           <td className="px-4 py-3 text-right tabular-nums font-semibold">
                             {row.messCount}
                           </td>
+                          <td className="px-4 py-3 text-right tabular-nums font-semibold">
+                            {row.userCount}
+                          </td>
                           <td className="px-4 py-3 text-right tabular-nums font-semibold text-[#0B5D3B] dark:text-[#6EE7B7]">
                             {row.seatCount} ({row.postCount})
-                          </td>
-                          <td className="px-4 py-3">
-                            {row.hasCustomSeo ? (
-                              <span className="inline-flex px-2 py-0.5 rounded-md bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] font-bold">
-                                {bn ? 'সেট আছে' : 'Custom'}
-                              </span>
-                            ) : (
-                              <span className="text-[#5B6B62] dark:text-[#98ABA0]">
-                                {bn ? 'ডিফল্ট' : 'Default'}
-                              </span>
-                            )}
                           </td>
                           <td className="px-4 py-3">
                             <button
                               type="button"
                               role="switch"
                               aria-checked={row.enabled}
+                              aria-label={
+                                bn
+                                  ? `${getAreaLabel(row.area, lang)} পেজ চালু বা বন্ধ করুন`
+                                  : `Toggle ${getAreaLabel(row.area, lang)} area page`
+                              }
                               disabled={!isSuperAdmin}
                               onClick={() => void handleQuickToggleArea(row.area.slug, !row.enabled)}
                               className={`relative w-11 h-6 rounded-full transition-colors cursor-pointer disabled:opacity-50 ${
@@ -1070,15 +1365,14 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
                           </td>
                           <td className="px-4 py-3 text-right">
                             <div className="inline-flex items-center gap-1.5">
-                              <a
-                                href={`/area/${row.area.slug}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="min-h-[36px] px-2.5 rounded-lg border border-[#E3E9E4] dark:border-[#24372E] inline-flex items-center gap-1 font-semibold hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24]"
+                              <button
+                                type="button"
+                                onClick={() => setPreviewAreaSlug(row.area.slug)}
+                                className="min-h-[36px] px-2.5 rounded-lg border border-[#E3E9E4] dark:border-[#24372E] inline-flex items-center gap-1 font-semibold hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24] cursor-pointer"
                               >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                                <span>{bn ? 'দেখুন' : 'View'}</span>
-                              </a>
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>{bn ? 'প্রিভিউ' : 'Preview'}</span>
+                              </button>
                               {isSuperAdmin && (
                                 <button
                                   type="button"
@@ -1118,6 +1412,11 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
                         type="button"
                         role="switch"
                         aria-checked={row.enabled}
+                        aria-label={
+                          bn
+                            ? `${getAreaLabel(row.area, lang)} পেজ চালু বা বন্ধ করুন`
+                            : `Toggle ${getAreaLabel(row.area, lang)} area page`
+                        }
                         disabled={!isSuperAdmin}
                         onClick={() => void handleQuickToggleArea(row.area.slug, !row.enabled)}
                         className={`relative w-11 h-6 rounded-full shrink-0 transition-colors cursor-pointer disabled:opacity-50 ${
@@ -1131,32 +1430,49 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
                         />
                       </button>
                     </div>
-                    <div className="grid grid-cols-2 gap-2 text-xs tabular-nums">
-                      <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] px-3 py-2">
-                        <span className="text-[#5B6B62] dark:text-[#98ABA0]">
-                          {bn ? 'মেস: ' : 'Messes: '}
-                        </span>
-                        <span className="font-bold">{row.messCount}</span>
+                    {row.rawAliases.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {row.rawAliases.slice(0, 4).map((alias) => (
+                          <span
+                            key={alias}
+                            className="px-1.5 py-0.5 rounded bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#063D27] dark:text-[#A7F3D0] text-[10px] font-medium"
+                          >
+                            {alias}
+                          </span>
+                        ))}
                       </div>
-                      <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] px-3 py-2">
-                        <span className="text-[#5B6B62] dark:text-[#98ABA0]">
-                          {bn ? 'পাবলিক সিট: ' : 'Seats: '}
-                        </span>
-                        <span className="font-bold text-[#0B5D3B] dark:text-[#6EE7B7]">
+                    )}
+                    <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
+                      <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] px-2.5 py-2 text-center">
+                        <div className="text-[10px] text-[#5B6B62] dark:text-[#98ABA0]">
+                          {bn ? 'মেস' : 'Messes'}
+                        </div>
+                        <div className="font-bold">{row.messCount}</div>
+                      </div>
+                      <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] px-2.5 py-2 text-center">
+                        <div className="text-[10px] text-[#5B6B62] dark:text-[#98ABA0]">
+                          {bn ? 'সদস্য' : 'Users'}
+                        </div>
+                        <div className="font-bold">{row.userCount}</div>
+                      </div>
+                      <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] px-2.5 py-2 text-center">
+                        <div className="text-[10px] text-[#5B6B62] dark:text-[#98ABA0]">
+                          {bn ? 'সিট' : 'Seats'}
+                        </div>
+                        <div className="font-bold text-[#0B5D3B] dark:text-[#6EE7B7]">
                           {row.seatCount}
-                        </span>
+                        </div>
                       </div>
                     </div>
                     <div className="flex gap-2">
-                      <a
-                        href={`/area/${row.area.slug}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex-1 min-h-[42px] px-3 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                      <button
+                        type="button"
+                        onClick={() => setPreviewAreaSlug(row.area.slug)}
+                        className="flex-1 min-h-[42px] px-3 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                       >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        <span>{bn ? 'পেজ দেখুন' : 'View Page'}</span>
-                      </a>
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>{bn ? 'প্রিভিউ' : 'Preview'}</span>
+                      </button>
                       {isSuperAdmin && (
                         <button
                           type="button"
@@ -1205,10 +1521,22 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
 
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 {[
-                  { label: bn ? 'ভিজিট' : 'Visits', value: analytics.visits },
-                  { label: bn ? 'সাইনআপ ক্লিক' : 'Signup Clicks', value: analytics.signupClicks },
-                  { label: bn ? 'সিট পোস্ট ভিউ' : 'Seat Post Views', value: analytics.seatViews },
-                  { label: bn ? 'এনকোয়ারি ক্লিক' : 'Enquiry Clicks', value: analytics.enquiryClicks },
+                  {
+                    label: bn ? `ভিজিট (${rangeDays} দিন)` : `Visits (${rangeDays}d)`,
+                    value: analytics.visits,
+                  },
+                  {
+                    label: bn ? `সাইনআপ ক্লিক (${rangeDays} দিন)` : `Signup Clicks (${rangeDays}d)`,
+                    value: analytics.signupClicks,
+                  },
+                  {
+                    label: bn ? `সিট পোস্ট ভিউ (${rangeDays} দিন)` : `Seat Post Views (${rangeDays}d)`,
+                    value: analytics.seatViews,
+                  },
+                  {
+                    label: bn ? `এনকোয়ারি ক্লিক (${rangeDays} দিন)` : `Enquiry Clicks (${rangeDays}d)`,
+                    value: analytics.enquiryClicks,
+                  },
                 ].map((kpi) => (
                   <div
                     key={kpi.label}
@@ -1225,7 +1553,7 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
               </div>
 
               {!analytics.hasAnyData ? (
-                <div className="rounded-2xl border border-dashed border-[#E3E9E4] dark:border-[#24372E] bg-white dark:bg-[#13201A] p-10 text-center space-y-1">
+                <div className="rounded-2xl border border-dashed border-[#E3E9E4] dark:border-[#24372E] bg-white dark:bg-[#13201A] p-6 sm:p-8 text-center space-y-1">
                   <div className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE]">
                     {bn ? 'এখনো কোনো ডেটা নেই' : 'No data yet'}
                   </div>
@@ -1270,7 +1598,9 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
 
                   <div className="lg:col-span-4 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-3">
                     <h3 className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE]">
-                      {bn ? 'শীর্ষ রেফারার উৎস' : 'Top Referrer Sources'}
+                      {bn
+                        ? `শীর্ষ রেফারার উৎস (${rangeDays} দিন)`
+                        : `Top Referrer Sources (${rangeDays}d)`}
                     </h3>
                     {analytics.topReferrers.length === 0 ? (
                       <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0]">
@@ -1302,13 +1632,27 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
           ================================================================ */}
           {subTab === 'referrals' && (
             <div className="space-y-4">
-              <div className="rounded-2xl bg-[#EAF4EE]/65 dark:bg-[#1B2C24]/70 border border-[#0B5D3B]/20 px-4 py-3 text-xs font-medium text-[#063D27] dark:text-[#A7F3D0]">
-                {bn
-                  ? 'নোট: এটি শুধু কে কার ইনভাইট লিংক দিয়ে যুক্ত হয়েছেন তা ট্র্যাক করে। কোনো বোনাস বা পেমেন্ট প্রতিশ্রুতি এতে নেই।'
-                  : 'Note: Simple invite attribution only — no cash reward or payout promise is built in.'}
+              {/* Reward Placeholder — OFF (100% Free Now) */}
+              <div className="rounded-2xl bg-[#EAF4EE]/65 dark:bg-[#1B2C24]/70 border border-[#0B5D3B]/20 px-4 py-3.5 flex items-start justify-between gap-3 flex-wrap">
+                <div className="flex items-start gap-2.5 text-xs text-[#063D27] dark:text-[#A7F3D0]">
+                  <Gift className="w-4 h-4 shrink-0 mt-0.5 text-[#F97316]" />
+                  <div>
+                    <div className="font-bold">
+                      {bn ? 'রেফারেল রিওয়ার্ড প্রোগ্রাম — বন্ধ (এখন সম্পূর্ণ ফ্রি)' : 'Referral Rewards — OFF (100% Free Now)'}
+                    </div>
+                    <div className="text-[11px] opacity-90 mt-0.5">
+                      {bn
+                        ? 'বর্তমানে শুধু ইনভাইট অ্যাট্রিবিউশন ট্র্যাক করা হয়। কোনো ক্যাশ বোনাস বা পেমেন্ট প্রতিশ্রুতি নেই।'
+                        : 'Tracks invite attributions only. No cash bonus or payout promise is active.'}
+                    </div>
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 rounded-lg bg-white/90 dark:bg-[#13201A] border border-[#0B5D3B]/20 text-[11px] font-bold text-[#5B6B62]">
+                  {bn ? 'রিওয়ার্ড: OFF' : 'Rewards: OFF'}
+                </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 max-w-md">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-4">
                   <div className="text-xs font-semibold text-[#5B6B62] dark:text-[#98ABA0]">
                     {bn ? 'কোড নিবন্ধিত' : 'Active Codes'}
@@ -1319,19 +1663,39 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
                 </div>
                 <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-4">
                   <div className="text-xs font-semibold text-[#5B6B62] dark:text-[#98ABA0]">
-                    {bn ? 'রেফারে যুক্ত' : 'Attributed Signups'}
+                    {bn ? 'সাইনআপ ক্লিক' : 'Signup Clicks'}
+                  </div>
+                  <div className="text-2xl font-bold tabular-nums mt-1">
+                    {referralSummary.totalSignupClicks}
+                  </div>
+                </div>
+                <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-4">
+                  <div className="text-xs font-semibold text-[#5B6B62] dark:text-[#98ABA0]">
+                    {bn ? 'রেফারে যুক্ত' : 'Attributed Joins'}
                   </div>
                   <div className="text-2xl font-bold tabular-nums text-[#0B5D3B] dark:text-[#6EE7B7] mt-1">
                     {referralSummary.totalAttributed}
                   </div>
                 </div>
+                <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-4">
+                  <div className="text-xs font-semibold text-[#5B6B62] dark:text-[#98ABA0]">
+                    {bn ? 'কনভার্সন রেট' : 'Conversion'}
+                  </div>
+                  <div className="text-2xl font-bold tabular-nums text-[#F97316] mt-1">
+                    {referralSummary.conversionPct !== null
+                      ? `${referralSummary.conversionPct}%`
+                      : '—'}
+                  </div>
+                </div>
               </div>
+
+              <ReferralQrGeneratorCard bn={bn} usersById={usersById} messes={messes} />
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-3">
                   <h3 className="text-sm font-bold flex items-center gap-2">
-                    <Users className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
-                    <span>{bn ? 'শীর্ষ ইনভাইটার' : 'Top Referrers'}</span>
+                    <Trophy className="w-4 h-4 text-[#F97316]" />
+                    <span>{bn ? 'লিডারবোর্ড (শীর্ষ ইনভাইটার)' : 'Leaderboard (Top Referrers)'}</span>
                   </h3>
                   {referralSummary.topReferrers.length === 0 ? (
                     <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0]">
@@ -1339,16 +1703,31 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
                     </p>
                   ) : (
                     <div className="space-y-2">
-                      {referralSummary.topReferrers.map((item) => (
+                      {referralSummary.topReferrers.map((item, idx) => (
                         <button
                           key={item.uid}
                           type="button"
                           onClick={() => onOpenUser(item.uid)}
                           className="w-full min-h-[44px] rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24] px-3.5 py-2 flex items-center justify-between gap-2 text-xs cursor-pointer"
                         >
-                          <span className="font-bold truncate">{item.name}</span>
-                          <span className="font-bold tabular-nums text-[#0B5D3B] dark:text-[#6EE7B7]">
-                            {item.count}
+                          <span className="inline-flex items-center gap-2 min-w-0">
+                            <span
+                              className={`w-6 h-6 rounded-lg inline-flex items-center justify-center text-[11px] font-bold shrink-0 ${
+                                idx === 0
+                                  ? 'bg-[#F97316] text-white'
+                                  : idx === 1
+                                    ? 'bg-[#0B5D3B] text-white'
+                                    : idx === 2
+                                      ? 'bg-[#063D27]/80 text-white'
+                                      : 'bg-[#E3E9E4] dark:bg-[#24372E] text-[#5B6B62]'
+                              }`}
+                            >
+                              {idx + 1}
+                            </span>
+                            <span className="font-bold truncate">{item.name}</span>
+                          </span>
+                          <span className="font-bold tabular-nums text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0">
+                            {item.count} {bn ? 'জন' : 'joins'}
                           </span>
                         </button>
                       ))}
@@ -1357,8 +1736,9 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
                 </div>
 
                 <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-3">
-                  <h3 className="text-sm font-bold">
-                    {bn ? 'সাম্প্রতিক অ্যাট্রিবিউশন' : 'Recent Attributions'}
+                  <h3 className="text-sm font-bold flex items-center gap-2">
+                    <Users className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+                    <span>{bn ? 'সাম্প্রতিক অ্যাট্রিবিউশন' : 'Recent Attributions'}</span>
                   </h3>
                   {referralSummary.recentAttributed.length === 0 ? (
                     <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0]">
@@ -1384,7 +1764,7 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
                             </div>
                           </div>
                           <span className="text-[11px] text-[#5B6B62] dark:text-[#98ABA0] tabular-nums shrink-0">
-                            {formatDateTime(r.createdAtMs)}
+                            {formatDateTime(r.createdAtMs, lang)}
                           </span>
                         </div>
                       ))}
@@ -1396,18 +1776,50 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
           )}
 
           {/* ================================================================
-              6. VERIFIED MESS PROGRAM (strict eligibility + Bangla reasons)
+              6. FEATURED & VERIFIED MESS PROGRAM
           ================================================================ */}
           {subTab === 'verified' && (
-            <div className="space-y-3">
-              <div className="rounded-2xl bg-[#EAF4EE]/65 dark:bg-[#1B2C24]/70 border border-[#0B5D3B]/20 px-4 py-3 text-xs font-medium text-[#063D27] dark:text-[#A7F3D0] flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 shrink-0" />
-                <span>
-                  {bn
-                    ? 'যোগ্যতার শর্ত: সক্রিয় মেস + ম্যানেজারের যাচাইকৃত যোগাযোগ + সাম্প্রতিক ৩০ দিনে কার্যক্রম। অযোগ্য মেস ভেরিফাই করা যাবে না।'
-                    : 'Eligibility requires: active mess + verified manager contact + activity in last 30 days. Ineligible messes cannot be verified.'}
-                </span>
+            <div className="space-y-4">
+              <div className="inline-flex rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-white dark:bg-[#13201A] p-1">
+                <button
+                  type="button"
+                  onClick={() => setProgramView('verified')}
+                  className={`min-h-[38px] px-4 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                    programView === 'verified' ? 'bg-[#0B5D3B] text-white' : 'text-[#5B6B62]'
+                  }`}
+                >
+                  <BadgeCheck className="w-4 h-4" />
+                  <span>{bn ? 'ভেরিফায়েড ব্যাজ' : 'Verified Badge'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProgramView('featured')}
+                  className={`min-h-[38px] px-4 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                    programView === 'featured' ? 'bg-[#F97316] text-white' : 'text-[#5B6B62]'
+                  }`}
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>{bn ? 'ফিচার্ড মেস' : 'Featured Mess'}</span>
+                </button>
               </div>
+
+              {programView === 'featured' ? (
+                <FeaturedMessSpotlightPanel
+                  bn={bn}
+                  canPublish={canBroadcast}
+                  actorEmail={actorEmail}
+                  messes={messes}
+                />
+              ) : (
+                <>
+                  <div className="rounded-2xl bg-[#EAF4EE]/65 dark:bg-[#1B2C24]/70 border border-[#0B5D3B]/20 px-4 py-3 text-xs font-medium text-[#063D27] dark:text-[#A7F3D0] flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 shrink-0" />
+                    <span>
+                      {bn
+                        ? 'যোগ্যতার শর্ত: সক্রিয় মেস + ম্যানেজারের যাচাইকৃত যোগাযোগ + সাম্প্রতিক ৩০ দিনে কার্যক্রম। অযোগ্য মেস ভেরিফাই করা যাবে না।'
+                        : 'Eligibility requires: active mess + verified manager contact + activity in last 30 days. Ineligible messes cannot be verified.'}
+                    </span>
+                  </div>
 
               {verifyRows.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-[#E3E9E4] dark:border-[#24372E] bg-white dark:bg-[#13201A] p-10 text-center text-sm font-semibold text-[#5B6B62]">
@@ -1523,6 +1935,8 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
                     </div>
                   ))}
                 </div>
+              )}
+                </>
               )}
             </div>
           )}
@@ -1842,6 +2256,90 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
           </div>
         </div>
       )}
+      {/* Area Page Preview Modal */}
+      {previewAreaSlug && (() => {
+        const row = areaRows.find((r) => r.area.slug === previewAreaSlug);
+        if (!row) return null;
+        const label = getAreaLabel(row.area, lang);
+        const city = bn ? row.area.cityBn : row.area.cityEn;
+        const previewTitle =
+          row.seoTitle ||
+          (bn
+            ? `${row.area.nameBn} মেসের খালি সিট ও রুম — মেস ফ্যামিলি`
+            : `Mess Seats & Rooms in ${row.area.nameEn} — MessFamily`);
+        const previewDesc =
+          row.seoDescription ||
+          (bn
+            ? `${label} (${city}) এলাকায় ${row.messCount}টি মেস, ${row.userCount} জন সদস্য এবং ${row.seatCount}টি প্রকাশিত খালি সিট আছে।`
+            : `${row.messCount} messes, ${row.userCount} users, and ${row.seatCount} published vacant seats in ${label} (${city}).`);
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-50 bg-[#14201A]/55 backdrop-blur-[2px] flex items-center justify-center p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setPreviewAreaSlug(null);
+            }}
+          >
+            <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-xl p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-base font-bold">
+                  {bn ? 'এলাকা পেজ প্রিভিউ:' : 'Area Page Preview:'}{' '}
+                  <span className="text-[#0B5D3B] dark:text-[#6EE7B7]">{label}</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setPreviewAreaSlug(null)}
+                  className="w-9 h-9 rounded-lg hover:bg-[#F7F8F5] dark:hover:bg-[#1B2C24] flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] p-4 space-y-1">
+                <div className="text-[11px] text-[#5B6B62] truncate">
+                  {canonicalOrigin}/area/{row.area.slug}
+                </div>
+                <div className="text-sm font-semibold text-[#1A0DAB] dark:text-[#93C5FD]">
+                  {previewTitle}
+                </div>
+                <p className="text-xs text-[#4D5156] dark:text-[#CBD5E1]">{previewDesc}</p>
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-center tabular-nums">
+                <div className="rounded-xl bg-[#EAF4EE]/60 dark:bg-[#1B2C24] p-2.5">
+                  <div className="text-[10px] text-[#5B6B62]">{bn ? 'মেস' : 'Messes'}</div>
+                  <div className="text-lg font-bold text-[#063D27] dark:text-[#A7F3D0]">{row.messCount}</div>
+                </div>
+                <div className="rounded-xl bg-[#EAF4EE]/60 dark:bg-[#1B2C24] p-2.5">
+                  <div className="text-[10px] text-[#5B6B62]">{bn ? 'সদস্য' : 'Users'}</div>
+                  <div className="text-lg font-bold text-[#063D27] dark:text-[#A7F3D0]">{row.userCount}</div>
+                </div>
+                <div className="rounded-xl bg-[#FFF7ED] dark:bg-[#2E1E10] p-2.5">
+                  <div className="text-[10px] text-[#C2410C]">{bn ? 'পাবলিক সিট' : 'Public Seats'}</div>
+                  <div className="text-lg font-bold text-[#F97316]">{row.seatCount}</div>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPreviewAreaSlug(null)}
+                  className="min-h-[40px] px-4 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] text-xs font-bold cursor-pointer"
+                >
+                  {bn ? 'বন্ধ করুন' : 'Close'}
+                </button>
+                <a
+                  href={`/area/${row.area.slug}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="min-h-[40px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>{bn ? 'লাইভ পেজ খুলুন' : 'Open Live Page'}</span>
+                </a>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

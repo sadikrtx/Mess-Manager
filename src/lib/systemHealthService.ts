@@ -106,6 +106,9 @@ export async function saveSystemConfigAdmin(params: {
   const cleanMsg = params.maintenanceMessage.trim().slice(0, 300);
   const cleanFlags: FeatureFlagsMap = {
     feed: params.flags.feed !== false,
+    promo: params.flags.promo !== false,
+    broadcast: params.flags.broadcast !== false,
+    registration: params.flags.registration !== false,
     seat: params.flags.seat !== false,
     chat: params.flags.chat !== false,
     poll: params.flags.poll !== false,
@@ -126,7 +129,7 @@ export async function saveSystemConfigAdmin(params: {
     targetType: 'settings',
     targetId: 'systemConfig',
     reason: params.reason.trim().slice(0, 300),
-    details: `maint=${params.maintenanceMode ? 'ON' : 'OFF'} · feed=${cleanFlags.feed ? 1 : 0} seat=${cleanFlags.seat ? 1 : 0} chat=${cleanFlags.chat ? 1 : 0} poll=${cleanFlags.poll ? 1 : 0}`,
+    details: `maint=${params.maintenanceMode ? 'ON' : 'OFF'} · feed=${cleanFlags.feed ? 1 : 0} promo=${cleanFlags.promo ? 1 : 0} bcast=${cleanFlags.broadcast ? 1 : 0} reg=${cleanFlags.registration ? 1 : 0} seat=${cleanFlags.seat ? 1 : 0} chat=${cleanFlags.chat ? 1 : 0} poll=${cleanFlags.poll ? 1 : 0}`,
   });
 
   return {
