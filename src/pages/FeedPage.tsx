@@ -10,7 +10,6 @@ import {
   LogIn,
   Rss,
   ShoppingBasket,
-  UserPlus,
   UserSearch,
   UtensilsCrossed,
 } from 'lucide-react';
@@ -18,6 +17,10 @@ import { BrandLogo } from '../components/BrandLogo';
 import { NotificationBell } from '../components/NotificationCentre';
 import { OfflineBanner } from '../components/OfflineBanner';
 import { FeedHomeView } from '../components/feed/FeedHomeView';
+import {
+  GuestFullFooter,
+  GuestMessOverviewSections,
+} from '../components/feed/GuestMessOverviewSections';
 import { useAuth } from '../contexts/AuthContext';
 import { usePreferences } from '../contexts/PreferencesContext';
 import type { TranslationKey } from '../lib/i18n';
@@ -36,7 +39,7 @@ const NAV_ITEMS: {
 
 export const FeedPage: React.FC = () => {
   const { user, authReady } = useAuth();
-  const { t, bi } = usePreferences();
+  const { lang, setLanguage, t, bi } = usePreferences();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -54,9 +57,28 @@ export const FeedPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] dark:bg-[#0E1512] text-[#14201A] dark:text-[#EDF3EF] flex flex-col">
+    <div
+      className={`relative overflow-x-clip min-h-[calc(100dvh-var(--env-bar-height))] text-[#14201A] dark:text-[#EDF3EF] flex flex-col ${
+        isGuest
+          ? 'bg-[#F3F7F4] dark:bg-[#0D1411]'
+          : 'bg-[#F7F8F5] dark:bg-[#0E1512]'
+      }`}
+    >
+      {isGuest && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-0 bg-[radial-gradient(ellipse_65%_50%_at_10%_0%,rgba(11,93,59,0.12),transparent_60%),radial-gradient(ellipse_55%_45%_at_92%_8%,rgba(249,115,22,0.09),transparent_55%),radial-gradient(ellipse_60%_50%_at_50%_100%,rgba(11,93,59,0.08),transparent_65%)] dark:bg-[radial-gradient(ellipse_65%_50%_at_10%_0%,rgba(16,185,129,0.11),transparent_60%),radial-gradient(ellipse_55%_45%_at_92%_8%,rgba(249,115,22,0.07),transparent_55%)]"
+        />
+      )}
+
       {/* Top Sticky Header (mobile/tablet only — desktop uses DesktopSidebarShell header) */}
-      <header className="lg:hidden sticky top-[var(--env-bar-height)] z-40 h-14 sm:h-16 bg-white/95 dark:bg-[#17211C]/95 backdrop-blur-md border-b border-[#E3E9E4] dark:border-[#2A3830]">
+      <header
+        className={`lg:hidden sticky top-[var(--env-bar-height)] z-40 h-14 sm:h-16 backdrop-blur-xl border-b ${
+          isGuest
+            ? 'bg-white/72 dark:bg-[#131F19]/72 border-white/75 dark:border-white/10 shadow-[0_2px_18px_rgba(11,93,59,0.05)]'
+            : 'bg-white/95 dark:bg-[#17211C]/95 border-[#E3E9E4] dark:border-[#2A3830]'
+        }`}
+      >
         <div className="h-full max-w-[1280px] mx-auto px-3 sm:px-6 flex items-center justify-between gap-2">
           {isGuest ? (
             <>
@@ -71,25 +93,21 @@ export const FeedPage: React.FC = () => {
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() =>
-                    navigate(`/login?next=${encodeURIComponent(currentReturnUrl)}`)
-                  }
-                  className="min-h-[40px] px-3 rounded-xl bg-[#EAF4EE] dark:bg-[#173025] text-[#0B5D3B] dark:text-[#6EE7B7] text-xs font-extrabold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                  onClick={() => void setLanguage(lang === 'en' ? 'bn' : 'en')}
+                  className="min-h-[38px] px-2.5 rounded-xl border border-white/80 dark:border-white/15 bg-white/70 dark:bg-[#1B2B23]/70 text-[11px] font-bold text-[#14201A] dark:text-[#EDF3EF] whitespace-nowrap cursor-pointer"
+                  aria-label={lang === 'en' ? 'বাংলায় পরিবর্তন করুন' : 'Switch to English'}
                 >
-                  <LogIn className="w-3.5 h-3.5 shrink-0" />
-                  <span>{bi('সাইন ইন', 'Sign in')}</span>
+                  {lang === 'en' ? 'বাংলা' : 'EN'}
                 </button>
                 <button
                   type="button"
                   onClick={() =>
-                    navigate(
-                      `/login?mode=signup&next=${encodeURIComponent(currentReturnUrl)}`
-                    )
+                    navigate(`/login?next=${encodeURIComponent(currentReturnUrl)}`)
                   }
-                  className="min-h-[40px] px-3 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-extrabold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                  className="min-h-[38px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shadow-[0_4px_14px_rgba(11,93,59,0.22)] cursor-pointer transition-colors"
                 >
-                  <UserPlus className="w-3.5 h-3.5 shrink-0" />
-                  <span>{bi('অ্যাকাউন্ট খুলুন', 'Join')}</span>
+                  <LogIn className="w-3.5 h-3.5 shrink-0" />
+                  <span>{bi('সাইন ইন', 'Sign in')}</span>
                 </button>
               </div>
             </>
@@ -135,15 +153,22 @@ export const FeedPage: React.FC = () => {
 
       <OfflineBanner />
 
-      <main className="flex-1 w-full max-w-[1060px] mx-auto px-3 sm:px-5 lg:px-6 pt-3.5 sm:pt-4 lg:pt-5 pb-2">
+      <main className="relative z-10 flex-1 w-full max-w-[1060px] mx-auto px-3 sm:px-5 lg:px-6 pt-3.5 sm:pt-4 lg:pt-5 pb-2">
         <FeedHomeView />
       </main>
+
+      {isGuest && (
+        <div className="relative z-10">
+          <GuestMessOverviewSections />
+          <GuestFullFooter mobileBottomNavOffset />
+        </div>
+      )}
 
       {/* Mobile Bottom Navigation */}
       {isGuest ? (
         <nav
           aria-label={bi('পাবলিক নেভিগেশন', 'Public navigation')}
-          className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white dark:bg-[#131F19] border-t border-[#E3E9E4] dark:border-[#24372D] pb-safe"
+          className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/80 dark:bg-[#131F19]/80 backdrop-blur-xl border-t border-white/75 dark:border-white/10 pb-safe"
         >
           <div className="grid grid-cols-5 h-16">
             {[
@@ -155,7 +180,10 @@ export const FeedPage: React.FC = () => {
                   !currentGuide &&
                   currentTab !== 'seat' &&
                   currentTab !== 'looking',
-                onClick: () => navigate('/app/feed'),
+                onClick: () => {
+                  navigate('/app/feed');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                },
               },
               {
                 id: 'seat',
@@ -173,10 +201,14 @@ export const FeedPage: React.FC = () => {
               },
               {
                 id: 'guide',
-                label: bi('কীভাবে', 'How'),
+                label: bi('ফিচার', 'About'),
                 icon: BookOpen,
                 active: currentGuide,
-                onClick: () => navigate('/app/feed?guide=1'),
+                onClick: () => {
+                  const el = document.getElementById('about-messfamily');
+                  if (el) el.scrollIntoView({ behavior: 'smooth' });
+                  else navigate('/app/feed?guide=1');
+                },
               },
               {
                 id: 'signin',

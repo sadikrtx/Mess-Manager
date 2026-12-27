@@ -161,16 +161,20 @@ export const PermissionMatrixPanel: React.FC<{
   return (
     <section className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-base font-bold text-[#14201A] dark:text-[#ECF3EE] flex items-center gap-2">
-            <Lock className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
-            <span>{bn ? 'রোল × ফিচার অনুমতি ম্যাট্রিক্স' : 'Role × Feature Permission Matrix'}</span>
-          </h2>
-          <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0] mt-1">
-            {bn
-              ? 'সুপার অ্যাডমিন সর্বদা পূর্ণ অধিকার সংরক্ষণ করে। পরিবর্তন করলে সাথে সাথে মেনু ও ডিরেক্ট URL প্রবেশে কার্যকর হবে।'
-              : 'Super Admin always retains full access. Changes apply immediately to navigation and direct URL access.'}
-          </p>
+        <div className="flex items-start gap-3">
+          <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] inline-flex items-center justify-center shrink-0 mt-0.5">
+            <Lock className="w-4 h-4" />
+          </span>
+          <div>
+            <h2 className="text-base font-extrabold text-[#14201A] dark:text-[#ECF3EE] font-bangla">
+              {bn ? 'রোল × ফিচার অনুমতি ম্যাট্রিক্স' : 'Role × Feature Permission Matrix'}
+            </h2>
+            <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0] mt-0.5">
+              {bn
+                ? 'সুপার অ্যাডমিন সর্বদা পূর্ণ অধিকার সংরক্ষণ করে। পরিবর্তন করলে সাথে সাথে মেনু ও ডিরেক্ট URL প্রবেশে কার্যকর হবে।'
+                : 'Super Admin always retains full access. Changes apply immediately to navigation and direct URL access.'}
+            </p>
+          </div>
         </div>
         {isSuperAdmin && (
           <button
@@ -255,16 +259,28 @@ export const PermissionMatrixPanel: React.FC<{
                   </th>
                   {PLATFORM_ADMIN_ROLES.map((role) => (
                     <th key={role} className="text-center px-3 py-3 font-bold whitespace-nowrap">
-                      {getAdminRoleLabel(role, lang)}
+                      <span
+                        className={`inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${
+                          role === 'super_admin'
+                            ? 'bg-[#063D27] text-white'
+                            : role === 'admin'
+                              ? 'bg-[#0B5D3B]/15 text-[#0B5D3B] dark:text-[#6EE7B7]'
+                              : role === 'moderator'
+                                ? 'bg-[#FFF7ED] text-[#C2410C] dark:bg-[#2A1D12] dark:text-[#FDBA74]'
+                                : 'bg-[#EAF4EE] text-[#063D27] dark:bg-[#1B2C24] dark:text-[#A7F3D0]'
+                        }`}
+                      >
+                        {getAdminRoleLabel(role, lang)}
+                      </span>
                     </th>
                   ))}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E3E9E4] dark:divide-[#24372E]">
                 {ADMIN_PERMISSION_FEATURES.map((feat) => (
-                  <tr key={feat.id} className="hover:bg-[#F7F8F5]/60 dark:hover:bg-white/[0.02]">
-                    <td className="px-4 py-3">
-                      <div className="font-bold text-[#14201A] dark:text-[#ECF3EE]">
+                  <tr key={feat.id} className="hover:bg-[#F7F8F5]/80 dark:hover:bg-white/[0.03] transition-colors">
+                    <td className="px-4 py-3.5">
+                      <div className="font-bold text-[#14201A] dark:text-[#ECF3EE] font-bangla">
                         {bn ? feat.labelBn : feat.labelEn}
                       </div>
                       <div className="text-[11px] text-[#5B6B62] dark:text-[#98ABA0]">
@@ -283,13 +299,18 @@ export const PermissionMatrixPanel: React.FC<{
                             aria-label={`${getAdminRoleLabel(role, lang)} — ${bn ? feat.labelBn : feat.labelEn}`}
                             disabled={locked}
                             onClick={() => toggleCell(role, feat.id)}
-                            className={`min-h-[34px] min-w-[62px] px-2.5 rounded-lg text-xs font-bold border transition-colors ${
+                            className={`min-h-[34px] min-w-[74px] px-2.5 rounded-lg text-xs font-bold border transition-colors inline-flex items-center justify-center gap-1 ${
                               checked
                                 ? 'bg-[#EAF4EE] dark:bg-[#1B2C24] border-[#0B5D3B]/35 text-[#0B5D3B] dark:text-[#6EE7B7]'
                                 : 'bg-[#F7F8F5] dark:bg-[#0D1612] border-[#E3E9E4] dark:border-[#24372E] text-[#5B6B62] dark:text-[#98ABA0]'
-                            } ${locked ? 'opacity-65 cursor-not-allowed' : 'cursor-pointer hover:border-[#0B5D3B]'}`}
+                            } ${locked ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer hover:border-[#0B5D3B]'}`}
                           >
-                            {checked ? (bn ? 'চালু' : 'ON') : (bn ? 'বন্ধ' : 'OFF')}
+                            {checked ? (
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            ) : locked ? (
+                              <Lock className="w-3 h-3 shrink-0 opacity-70" />
+                            ) : null}
+                            <span>{checked ? (bn ? 'চালু' : 'ON') : (bn ? 'বন্ধ' : 'OFF')}</span>
                           </button>
                         </td>
                       );

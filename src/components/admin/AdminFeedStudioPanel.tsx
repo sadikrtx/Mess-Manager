@@ -545,74 +545,98 @@ export const AdminFeedStudioPanel: React.FC<AdminFeedStudioPanelProps> = ({
   };
 
   return (
-    <div className="space-y-5">
-      {/* Quick Status Strip + Moderation Queue Jump */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 tabular-nums">
-        <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-3.5">
-          <div className="text-[11px] font-semibold text-[#5B6B62] dark:text-[#9CB0A5]">
-            {bi('মোট অ্যাডমিন পোস্ট', 'Admin posts')}
+    <div className="space-y-5 font-bangla">
+      {/* KPI Status Strip + Moderation Queue Jump */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 tabular-nums">
+        <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 flex items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-semibold text-[#55695E] dark:text-[#9BB0A3]">
+              {bi('মোট অ্যাডমিন পোস্ট', 'Admin posts')}
+            </div>
+            <div className="text-2xl sm:text-3xl font-extrabold text-[#14201A] dark:text-[#F0F5F2] mt-1 leading-none">
+              {posts.length}
+            </div>
           </div>
-          <div className="text-xl font-extrabold text-[#14201A] dark:text-[#F0F5F2] mt-0.5">
-            {posts.length}
-          </div>
+          <span className="w-10 h-10 rounded-xl bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] flex items-center justify-center shrink-0">
+            <Sparkles className="w-5 h-5" />
+          </span>
         </div>
-        <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-3.5">
-          <div className="text-[11px] font-semibold text-[#5B6B62] dark:text-[#9CB0A5]">
-            {bi('পিন করা পোস্ট', 'Pinned')}
+        <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 flex items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-semibold text-[#55695E] dark:text-[#9BB0A3]">
+              {bi('পিন করা পোস্ট', 'Pinned posts')}
+            </div>
+            <div className="text-2xl sm:text-3xl font-extrabold text-[#0B5D3B] dark:text-[#6EE7B7] mt-1 leading-none">
+              {posts.filter((p) => parseAdminPostMeta(p).pinned).length}
+            </div>
           </div>
-          <div className="text-xl font-extrabold text-[#0B5D3B] dark:text-[#6EE7B7] mt-0.5">
-            {posts.filter((p) => parseAdminPostMeta(p).pinned).length}
-          </div>
+          <span className="w-10 h-10 rounded-xl bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] flex items-center justify-center shrink-0">
+            <Pin className="w-5 h-5" />
+          </span>
         </div>
-        <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-3.5">
-          <div className="text-[11px] font-semibold text-[#5B6B62] dark:text-[#9CB0A5]">
-            {bi('মেস রিপোর্ট ডেটা', 'Mess reports ready')}
+        <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 flex items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-semibold text-[#55695E] dark:text-[#9BB0A3]">
+              {bi('মেস রিপোর্ট ডেটা', 'Mess reports ready')}
+            </div>
+            <div className="text-2xl sm:text-3xl font-extrabold text-[#14201A] dark:text-[#F0F5F2] mt-1 leading-none">
+              {messes.length}
+            </div>
           </div>
-          <div className="text-xl font-extrabold text-[#14201A] dark:text-[#F0F5F2] mt-0.5">
-            {messes.length}
-          </div>
+          <span className="w-10 h-10 rounded-xl bg-[#F7F8F5] dark:bg-[#182820] text-[#415349] dark:text-[#B9CABC] flex items-center justify-center shrink-0">
+            <BarChart3 className="w-5 h-5" />
+          </span>
         </div>
         <button
           type="button"
           onClick={onOpenModeration}
-          className="rounded-2xl bg-[#FFF7ED] dark:bg-[#2F1D11] border border-[#F97316]/30 p-3.5 text-left hover:bg-[#FFEDD5] dark:hover:bg-[#3A2313] cursor-pointer transition-colors"
+          className="rounded-2xl bg-gradient-to-br from-[#FFF7ED] to-[#FFEDD5]/70 dark:from-[#2F1D11] dark:to-[#24150C] border border-[#F97316]/35 p-4 text-left hover:border-[#F97316] cursor-pointer transition-all shadow-soft flex items-center justify-between gap-3"
         >
-          <div className="text-[11px] font-bold text-[#C2410C] dark:text-[#FDBA74] flex items-center gap-1">
-            <ShieldAlert className="w-3.5 h-3.5" />
-            <span>{bi('মডারেশন কিউ', 'Moderation queue')}</span>
+          <div>
+            <div className="text-xs font-bold text-[#C2410C] dark:text-[#FDBA74] flex items-center gap-1">
+              <span>{bi('মডারেশন কিউ', 'Moderation queue')}</span>
+            </div>
+            <div className="text-2xl sm:text-3xl font-extrabold text-[#EA580C] dark:text-[#FDBA74] mt-1 leading-none">
+              {openReportsCount}
+            </div>
           </div>
-          <div className="text-xl font-extrabold text-[#EA580C] dark:text-[#FDBA74] mt-0.5 flex items-center justify-between">
-            <span>{openReportsCount}</span>
-            <ExternalLink className="w-3.5 h-3.5 opacity-75" />
-          </div>
+          <span className="w-10 h-10 rounded-xl bg-[#F97316]/15 text-[#EA580C] dark:text-[#FDBA74] flex items-center justify-center shrink-0">
+            <ShieldAlert className="w-5 h-5" />
+          </span>
         </button>
       </div>
 
-      {/* Composer + Live Preview Grid */}
+      {/* Composer + Sticky Live Preview Grid */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         <form
           onSubmit={handlePublish}
-          className="xl:col-span-7 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 sm:p-5 space-y-4"
+          className="xl:col-span-7 rounded-3xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft overflow-hidden"
         >
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h3 className="text-base font-extrabold text-[#14201A] dark:text-[#F0F5F2]">
-                {editingId
-                  ? bi('অ্যাডমিন পোস্ট এডিট করুন', 'Edit admin post')
-                  : bi('নতুন ফিড পোস্ট তৈরি করুন', 'Publish to MessFamily Feed')}
-              </h3>
-              <p className="text-xs text-[#5B6B62] dark:text-[#9CB0A5]">
-                {bi(
-                  'প্রতিটি পোস্টে লাইক, কমেন্ট ও শেয়ার সক্রিয় থাকে।',
-                  'Every post supports real likes, comments, and shares.'
-                )}
-              </p>
+          {/* Deep Green Composer Banner */}
+          <div className="bg-gradient-to-r from-[#0B5D3B] to-[#063D27] px-5 py-4 text-white flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-10 h-10 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
+                <Sparkles className="w-5 h-5 text-[#FDBA74]" />
+              </span>
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold leading-tight truncate">
+                  {editingId
+                    ? bi('অ্যাডমিন পোস্ট এডিট করুন', 'Edit admin post')
+                    : bi('ফিড স্টুডিও কম্পোজার', 'Feed Studio Composer')}
+                </h3>
+                <p className="text-[11px] sm:text-xs text-white/75 mt-0.5 truncate">
+                  {bi(
+                    'পোস্টের ধরন বেছে নিন — ডানপাশে সাথে সাথে ফেসবুক-স্টাইল প্রিভিউ দেখবেন',
+                    'Choose a post type — live Facebook-style preview updates instantly'
+                  )}
+                </p>
+              </div>
             </div>
             {editingId && (
               <button
                 type="button"
                 onClick={() => resetForm(kind)}
-                className="min-h-[36px] px-3 rounded-xl border border-[#E3E9E4] dark:border-[#2A3830] text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                className="min-h-[36px] px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
               >
                 <X className="w-3.5 h-3.5" />
                 <span>{bi('বাতিল', 'Cancel')}</span>
@@ -620,39 +644,57 @@ export const AdminFeedStudioPanel: React.FC<AdminFeedStudioPanelProps> = ({
             )}
           </div>
 
-          {/* 8 Post Type Selector */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {KIND_ORDER.map((k) => {
-              const Icon = KIND_ICONS[k];
-              const active = kind === k;
-              return (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => {
-                    setKind(k);
-                    if (!btnLabel && (k === 'product_ad' || k === 'offer')) {
-                      setBtnLabel(bi('পণ্য দেখুন', 'View product'));
-                    }
-                  }}
-                  className={`min-h-[42px] px-2.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                    active
-                      ? 'bg-[#0B5D3B] border-[#0B5D3B] text-white'
-                      : 'bg-[#F7F8F5] dark:bg-[#0E1813] border-[#E3E9E4] dark:border-[#24372D] text-[#14201A] dark:text-[#EDF3EF] hover:border-[#0B5D3B]/40'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">
-                    {lang === 'en' ? ADMIN_POST_KIND_META[k].en : ADMIN_POST_KIND_META[k].bn}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          <p className="text-[11px] text-[#5B6B62] dark:text-[#9CB0A5]">
-            {lang === 'en' ? ADMIN_POST_KIND_META[kind].descEn : ADMIN_POST_KIND_META[kind].descBn}
-          </p>
+          <div className="p-4 sm:p-5 space-y-5">
+            {/* 8 Post Type Icon Cards */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#415349] dark:text-[#B9CABC]">
+                  {bi('১. পোস্টের ধরন নির্বাচন করুন', '1. Select Post Type')}
+                </span>
+                <span className="text-[11px] font-medium text-[#6B7F74] dark:text-[#869B8F]">
+                  {bi('৮টি ধরন', '8 formats')}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {KIND_ORDER.map((k) => {
+                  const Icon = KIND_ICONS[k];
+                  const active = kind === k;
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => {
+                        setKind(k);
+                        if (!btnLabel && (k === 'product_ad' || k === 'offer')) {
+                          setBtnLabel(bi('পণ্য দেখুন', 'View product'));
+                        }
+                      }}
+                      className={`p-2.5 rounded-2xl border flex flex-col items-center text-center gap-1.5 cursor-pointer transition-all ${
+                        active
+                          ? 'bg-[#0B5D3B] border-[#0B5D3B] text-white shadow-sm ring-2 ring-[#0B5D3B]/20'
+                          : 'bg-[#F7F8F5] dark:bg-[#0E1813] border-[#E3E9E4] dark:border-[#24372D] text-[#14201A] dark:text-[#EDF3EF] hover:border-[#0B5D3B]/45 hover:bg-white dark:hover:bg-[#172820]'
+                      }`}
+                    >
+                      <span
+                        className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                          active
+                            ? 'bg-white/20 text-[#FDBA74]'
+                            : 'bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7]'
+                        }`}
+                      >
+                        <Icon className="w-4 h-4" />
+                      </span>
+                      <span className="text-[11px] font-bold leading-tight line-clamp-1">
+                        {lang === 'en' ? ADMIN_POST_KIND_META[k].en : ADMIN_POST_KIND_META[k].bn}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-xs text-[#55695E] dark:text-[#9BB0A3] bg-[#F7F8F5] dark:bg-[#0E1813] rounded-xl px-3 py-2 border border-[#E3E9E4]/70 dark:border-[#24372D]">
+                {lang === 'en' ? ADMIN_POST_KIND_META[kind].descEn : ADMIN_POST_KIND_META[kind].descBn}
+              </p>
+            </div>
 
           {/* Mess Auto-fill Picker for mess_report / featured_mess */}
           {(kind === 'mess_report' || kind === 'featured_mess') && (
@@ -1108,10 +1150,11 @@ export const AdminFeedStudioPanel: React.FC<AdminFeedStudioPanelProps> = ({
           {formError && (
             <p className="text-xs font-semibold text-[#DC2626] dark:text-[#FCA5A5]">{formError}</p>
           )}
+          </div>
         </form>
 
-        {/* Exact Facebook-Style Live Feed Card Preview */}
-        <div className="xl:col-span-5 space-y-2.5">
+        {/* Exact Facebook-Style Sticky Live Feed Card Preview */}
+        <div className="xl:col-span-5 space-y-2.5 xl:sticky xl:top-[calc(var(--env-bar-height)+5rem)]">
           <div className="flex items-center justify-between gap-2">
             <h4 className="text-xs font-extrabold uppercase tracking-wide text-[#5B6B62] dark:text-[#9CB0A5]">
               {bi('লাইভ ফিড প্রিভিউ (ফেসবুক স্টাইল)', 'Live feed preview')}
@@ -1281,10 +1324,18 @@ export const AdminFeedStudioPanel: React.FC<AdminFeedStudioPanelProps> = ({
             <Loader2 className="w-5 h-5 animate-spin text-[#0B5D3B]" />
           </div>
         ) : posts.length === 0 ? (
-          <div className="py-10 text-center space-y-1.5">
-            <Sparkles className="w-7 h-7 text-[#0B5D3B]/45 mx-auto" />
-            <p className="text-xs font-semibold text-[#5B6B62] dark:text-[#9CB0A5]">
-              {bi('এখনো কোনো অ্যাডমিন ফিড পোস্ট নেই।', 'No admin feed posts yet.')}
+          <div className="rounded-2xl bg-[#F7F8F5] dark:bg-[#0E1813] border border-dashed border-[#DCE5DF] dark:border-[#24372E] py-12 px-4 text-center space-y-2.5">
+            <span className="w-14 h-14 rounded-2xl bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] flex items-center justify-center mx-auto">
+              <Sparkles className="w-7 h-7" />
+            </span>
+            <p className="text-sm font-bold text-[#14201A] dark:text-[#F0F5F2]">
+              {bi('এখনো কোনো অ্যাডমিন ফিড পোস্ট নেই', 'No admin feed posts yet')}
+            </p>
+            <p className="text-xs text-[#5B6B62] dark:text-[#9CB0A5] max-w-sm mx-auto">
+              {bi(
+                'উপরের কম্পোজার থেকে বিজ্ঞাপন, নোটিশ, টিপস বা পোল তৈরি করে ফিডে প্রকাশ করুন।',
+                'Use the composer above to publish an announcement, tip, poll, or product post.'
+              )}
             </p>
           </div>
         ) : studioView === 'list' ? (
@@ -1594,17 +1645,69 @@ export const AdminFeedStudioPanel: React.FC<AdminFeedStudioPanelProps> = ({
                 <div className="grid grid-cols-3 gap-2.5 tabular-nums text-center">
                   <div className="rounded-xl bg-[#EAF4EE] dark:bg-[#173025] p-3">
                     <div className="text-[11px] font-semibold text-[#0B5D3B] dark:text-[#6EE7B7]">{bi('মোট লাইক', 'Total Likes')}</div>
-                    <div className="text-lg font-extrabold text-[#0B5D3B] dark:text-[#ECF3EE]">{sumLikes}</div>
+                    <div className="text-xl font-extrabold text-[#0B5D3B] dark:text-[#ECF3EE]">{sumLikes}</div>
                   </div>
                   <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0E1813] border border-[#E3E9E4] dark:border-[#24372D] p-3">
                     <div className="text-[11px] font-semibold text-[#5B6B62] dark:text-[#9CB0A5]">{bi('মোট মন্তব্য', 'Comments')}</div>
-                    <div className="text-lg font-extrabold text-[#14201A] dark:text-[#F0F5F2]">{sumComments}</div>
+                    <div className="text-xl font-extrabold text-[#14201A] dark:text-[#F0F5F2]">{sumComments}</div>
                   </div>
                   <div className="rounded-xl bg-[#FFF7ED] dark:bg-[#2F1D11] p-3">
                     <div className="text-[11px] font-semibold text-[#C2410C] dark:text-[#FDBA74]">{bi('মোট শেয়ার', 'Shares')}</div>
-                    <div className="text-lg font-extrabold text-[#EA580C] dark:text-[#FDBA74]">{sumShares}</div>
+                    <div className="text-xl font-extrabold text-[#EA580C] dark:text-[#FDBA74]">{sumShares}</div>
                   </div>
                 </div>
+
+                {/* Engagement Mini Bar Chart (top 6 posts) */}
+                {ranked.length > 0 && (
+                  <div className="rounded-2xl bg-[#F7F8F5] dark:bg-[#0E1813] border border-[#E3E9E4] dark:border-[#24372D] p-4 space-y-2.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-[#14201A] dark:text-[#F0F5F2]">
+                        {bi('শীর্ষ পোস্টের এনগেজমেন্ট গ্রাফ', 'Top Post Engagement Chart')}
+                      </span>
+                      <span className="text-[11px] text-[#6B7F74] dark:text-[#869B8F]">
+                        {bi('লাইক + মন্তব্য + শেয়ার', 'Likes + Comments + Shares')}
+                      </span>
+                    </div>
+                    <div className="space-y-2">
+                      {(() => {
+                        const top = ranked.slice(0, 6);
+                        const maxTotal = Math.max(1, ...top.map((x) => x.total));
+                        return top.map((row) => (
+                          <div key={`bar-${row.post.id}`} className="space-y-1">
+                            <div className="flex items-center justify-between gap-2 text-[11px]">
+                              <span className="font-semibold text-[#14201A] dark:text-[#ECF3EE] truncate">
+                                {row.post.title}
+                              </span>
+                              <span className="font-bold text-[#0B5D3B] dark:text-[#6EE7B7] tabular-nums shrink-0">
+                                {row.total}
+                              </span>
+                            </div>
+                            <div className="h-2.5 rounded-full bg-white dark:bg-[#17211C] overflow-hidden flex">
+                              {row.likes > 0 && (
+                                <div
+                                  className="h-full bg-[#0B5D3B]"
+                                  style={{ width: `${(row.likes / maxTotal) * 100}%` }}
+                                />
+                              )}
+                              {row.comments > 0 && (
+                                <div
+                                  className="h-full bg-[#3B9A6E]"
+                                  style={{ width: `${(row.comments / maxTotal) * 100}%` }}
+                                />
+                              )}
+                              {row.shares > 0 && (
+                                <div
+                                  className="h-full bg-[#F97316]"
+                                  style={{ width: `${(row.shares / maxTotal) * 100}%` }}
+                                />
+                              )}
+                            </div>
+                          </div>
+                        ));
+                      })()}
+                    </div>
+                  </div>
+                )}
 
                 <div className="hidden md:block rounded-xl border border-[#E3E9E4] dark:border-[#24372D] overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">

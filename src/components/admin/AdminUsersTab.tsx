@@ -9,7 +9,6 @@ import {
   Search,
   Users,
 } from 'lucide-react';
-import { AdminPageHeader } from './AdminPageHeader';
 import { DangerConfirmModal } from './DangerConfirmModal';
 import { AdminUser360Drawer } from './AdminUser360Drawer';
 import { usePreferences } from '../../contexts/PreferencesContext';
@@ -144,6 +143,23 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
     }
     onClearInitialSelection?.();
   }, [initialSelectedUid, loading, users]);
+
+  const userKpis = useMemo(() => {
+    let active = 0;
+    let inactive = 0;
+    let banned = 0;
+    let deactivated = 0;
+    let managers = 0;
+    for (const u of users) {
+      const st = classifyUserStatus(u);
+      if (st === 'active') active += 1;
+      else if (st === 'inactive_30d') inactive += 1;
+      else if (st === 'banned') banned += 1;
+      else if (st === 'deactivated') deactivated += 1;
+      if (u.currentMessRole === 'manager') managers += 1;
+    }
+    return { total: users.length, active, inactive, banned, deactivated, managers };
+  }, [users]);
 
   const filteredUsers = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -299,31 +315,130 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
   ];
 
   return (
-    <div className="space-y-4">
-      <AdminPageHeader
-        title={bn ? 'ইউজার' : 'Users'}
-        subtitle={
-          bn
-            ? `মোট ${filteredUsers.length} জন অ্যাপ ইউজার (সর্বমোট ${users.length} জন) · ইমেইল ও ফোন মাস্ক করা (অফলাইন সদস্য আলাদা)`
-            : `${filteredUsers.length} shown (${users.length} registered app users) · emails & phones masked`
-        }
-        actions={
+    <div className="space-y-5 font-bangla">
+      {/* Editorial Hero Header matching Dashboard */}
+      <section className="rounded-3xl bg-gradient-to-br from-[#0B5D3B] via-[#0B5D3B] to-[#063D27] text-white p-5 sm:p-6 shadow-md">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="min-w-0">
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight leading-snug">
+              {bn ? 'ইউজার ডিরেক্টরি ৩৬০' : 'Users Directory 360'}
+            </h2>
+            <p className="text-xs sm:text-sm text-white/80 mt-1 leading-relaxed">
+              {bn
+                ? `দেখানো হচ্ছে ${filteredUsers.length} জন অ্যাপ ইউজার (সর্বমোট ${users.length} জন · ${userKpis.managers} জন ম্যানেজার) · ইমেইল ও ফোন সুরক্ষিত`
+                : `Showing ${filteredUsers.length} of ${users.length} registered users (${userKpis.managers} managers) · PII masked`}
+            </p>
+          </div>
           <button
             type="button"
             onClick={() => void loadData()}
             disabled={loading}
-            className="min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#13201A] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24] border border-[#E3E9E4] dark:border-[#24372E] text-sm font-semibold text-[#14201A] dark:text-[#ECF3EE] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+            className="min-h-[42px] px-4 rounded-xl bg-white/12 hover:bg-white/20 border border-white/15 text-xs sm:text-sm font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60 transition-colors shrink-0"
           >
             <RefreshCw
-              className={`w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0 ${loading ? 'animate-spin' : ''}`}
+              className={`w-4 h-4 shrink-0 ${loading ? 'animate-spin' : ''}`}
             />
             <span>{bn ? 'রিফ্রেশ' : 'Refresh'}</span>
           </button>
-        }
-      />
+        </div>
+      </section>
 
-      {/* Sticky Mobile Status Filter Chips */}
-      <div className="sticky top-[calc(var(--env-bar-height)+3.5rem)] lg:static z-20 -mx-4 px-4 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 py-2 lg:py-0 bg-[#F7F8F5]/95 dark:bg-[#0D1612]/95 lg:bg-transparent backdrop-blur-sm lg:backdrop-blur-none border-b border-[#E3E9E4] dark:border-[#24372E] lg:border-none">
+      {/* Active / Lifecycle KPI Cards */}
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+        <button
+          type="button"
+          onClick={() => setStatusFilter(statusFilter === 'active' ? 'all' : 'active')}
+          className={`rounded-2xl border shadow-soft p-4 text-left transition-all cursor-pointer ${
+            statusFilter === 'active'
+              ? 'bg-[#EAF4EE] dark:bg-[#1B2C24] border-[#0B5D3B]'
+              : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E] hover:border-[#0B5D3B]/45'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[#0B5D3B] dark:text-[#6EE7B7]">
+              {bn ? 'সক্রিয় ইউজার' : 'Active Users'}
+            </span>
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 ring-4 ring-emerald-500/20" />
+          </div>
+          <p className="text-2xl sm:text-3xl font-extrabold text-[#063D27] dark:text-[#A7F3D0] tabular-nums mt-1.5 leading-none">
+            {userKpis.active}
+          </p>
+          <div className="mt-2.5 h-1.5 rounded-full bg-[#EFF3F0] dark:bg-[#203028] overflow-hidden">
+            <div
+              className="h-full rounded-full bg-[#0B5D3B]"
+              style={{ width: `${userKpis.total > 0 ? Math.round((userKpis.active / userKpis.total) * 100) : 0}%` }}
+            />
+          </div>
+          <p className="text-[11px] text-[#55695E] dark:text-[#9BB0A3] mt-1.5 tabular-nums">
+            {userKpis.total > 0
+              ? `${Math.round((userKpis.active / userKpis.total) * 100)}% ${bn ? 'মোট ইউজারের' : 'of total users'}`
+              : '—'}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusFilter(statusFilter === 'inactive_30d' ? 'all' : 'inactive_30d')}
+          className={`rounded-2xl border shadow-soft p-4 text-left transition-all cursor-pointer ${
+            statusFilter === 'inactive_30d'
+              ? 'bg-[#FFFBEB] dark:bg-[#2D2510] border-amber-500'
+              : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E] hover:border-amber-400/60'
+          }`}
+        >
+          <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+            {bn ? 'নিষ্ক্রিয় ৩০+ দিন' : 'Inactive 30d+'}
+          </p>
+          <p className="text-2xl sm:text-3xl font-extrabold text-amber-700 dark:text-amber-300 tabular-nums mt-1.5 leading-none">
+            {userKpis.inactive}
+          </p>
+          <p className="text-[11px] text-[#6B7F74] dark:text-[#869B8F] mt-3">
+            {bn ? 'ফিরিয়ে আনার সুযোগ' : 'Re-engagement opportunity'}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusFilter(statusFilter === 'banned' ? 'all' : 'banned')}
+          className={`rounded-2xl border shadow-soft p-4 text-left transition-all cursor-pointer ${
+            statusFilter === 'banned'
+              ? 'bg-[#FFF7ED] dark:bg-[#2C1B10] border-[#F97316]'
+              : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E] hover:border-[#F97316]/50'
+          }`}
+        >
+          <p className="text-xs font-semibold text-[#C2410C] dark:text-[#FDBA74]">
+            {bn ? 'ফিডে নিষিদ্ধ' : 'Feed Banned'}
+          </p>
+          <p className="text-2xl sm:text-3xl font-extrabold text-[#EA580C] dark:text-[#FDBA74] tabular-nums mt-1.5 leading-none">
+            {userKpis.banned}
+          </p>
+          <p className="text-[11px] text-[#6B7F74] dark:text-[#869B8F] mt-3">
+            {bn ? 'কমিউনিটি নীতিমালা' : 'Policy moderation'}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusFilter(statusFilter === 'deactivated' ? 'all' : 'deactivated')}
+          className={`rounded-2xl border shadow-soft p-4 text-left transition-all cursor-pointer ${
+            statusFilter === 'deactivated'
+              ? 'bg-red-50 dark:bg-red-950/30 border-red-500'
+              : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E] hover:border-red-400/50'
+          }`}
+        >
+          <p className="text-xs font-semibold text-red-700 dark:text-red-300">
+            {bn ? 'অ্যাকাউন্ট বন্ধ' : 'Disabled'}
+          </p>
+          <p className="text-2xl sm:text-3xl font-extrabold text-red-600 dark:text-red-400 tabular-nums mt-1.5 leading-none">
+            {userKpis.deactivated}
+          </p>
+          <p className="text-[11px] text-[#6B7F74] dark:text-[#869B8F] mt-3">
+            {bn ? 'পুনরায় সক্রিয় করা যায়' : 'Can be restored'}
+          </p>
+        </button>
+      </div>
+
+      {/* Sticky Mobile Status Filter Chips — aligned cleanly under h-16 header */}
+      <div className="sticky top-[calc(var(--env-bar-height)+4rem)] lg:static z-10 -mx-3 px-3 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 py-2 lg:py-0 bg-[#F7F8F5]/95 dark:bg-[#0D1612]/95 lg:bg-transparent backdrop-blur-sm lg:backdrop-blur-none border-b border-[#E3E9E4] dark:border-[#24372E] lg:border-none">
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           {statusChips.map((chip) => {
             const active = statusFilter === chip.id;
@@ -332,10 +447,10 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
                 key={chip.id}
                 type="button"
                 onClick={() => setStatusFilter(chip.id)}
-                className={`min-h-[38px] px-3 rounded-xl border text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   active
-                    ? 'bg-[#0B5D3B] border-[#0B5D3B] text-white'
-                    : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E] text-[#5B6B62] dark:text-[#98ABA0] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24]'
+                    ? 'bg-[#0B5D3B] border-[#0B5D3B] text-white shadow-xs'
+                    : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E] text-[#415349] dark:text-[#B9CABC] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24]'
                 }`}
               >
                 {bn ? chip.bn : chip.en}
@@ -457,17 +572,32 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
                         className="hover:bg-[#F7F8F5] dark:hover:bg-[#1B2C24] cursor-pointer transition-colors"
                       >
                         <td className="py-3.5 px-4">
-                          <div className="font-bold text-[#14201A] dark:text-[#ECF3EE] flex items-center gap-1.5">
-                            <span>{u.name}</span>
-                            {u.uid === actorUid && (
-                              <span className="rounded-md bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] px-2 py-0.5 text-[10px] font-bold">
-                                {bn ? 'আপনি' : 'You'}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-xs text-[#5B6B62] dark:text-[#98ABA0] tabular-nums">
-                            {maskEmailForDisplay(u.email)} ·{' '}
-                            {maskPhoneForDisplay(u.phone, lang)}
+                          <div className="flex items-center gap-3">
+                            <span
+                              className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-extrabold shrink-0 ${
+                                status === 'active'
+                                  ? 'bg-[#0B5D3B] text-white'
+                                  : status === 'banned'
+                                    ? 'bg-[#F97316] text-white'
+                                    : 'bg-[#E3E9E4] dark:bg-[#24372E] text-[#415349] dark:text-[#B9CABC]'
+                              }`}
+                            >
+                              {(u.name.trim()[0] || 'U').toUpperCase()}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="font-bold text-[14px] text-[#14201A] dark:text-[#ECF3EE] flex items-center gap-1.5">
+                                <span className="truncate">{u.name}</span>
+                                {u.uid === actorUid && (
+                                  <span className="rounded-md bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] px-2 py-0.5 text-[10px] font-bold">
+                                    {bn ? 'আপনি' : 'You'}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-xs text-[#6B7F74] dark:text-[#869B8F] tabular-nums mt-0.5">
+                                {maskEmailForDisplay(u.email)} ·{' '}
+                                {maskPhoneForDisplay(u.phone, lang)}
+                              </div>
+                            </div>
                           </div>
                         </td>
                         <td className="py-3.5 px-4 text-xs text-[#14201A] dark:text-[#ECF3EE]">
@@ -516,23 +646,36 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
                   onClick={() => void openUserDetail(u)}
                   className="w-full rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 text-left space-y-2.5 cursor-pointer"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE] flex items-center gap-1.5 min-w-0">
-                        <span className="truncate">{u.name}</span>
-                        {u.uid === actorUid && (
-                          <span className="rounded-md bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] px-1.5 py-0.5 text-[10px] font-bold shrink-0">
-                            {bn ? 'আপনি' : 'You'}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-xs text-[#5B6B62] dark:text-[#98ABA0] truncate tabular-nums">
-                        {maskEmailForDisplay(u.email)} ·{' '}
-                        {maskPhoneForDisplay(u.phone, lang)}
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-extrabold shrink-0 ${
+                          status === 'active'
+                            ? 'bg-[#0B5D3B] text-white'
+                            : status === 'banned'
+                              ? 'bg-[#F97316] text-white'
+                              : 'bg-[#E3E9E4] dark:bg-[#24372E] text-[#415349] dark:text-[#B9CABC]'
+                        }`}
+                      >
+                        {(u.name.trim()[0] || 'U').toUpperCase()}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE] flex items-center gap-1.5 min-w-0">
+                          <span className="truncate">{u.name}</span>
+                          {u.uid === actorUid && (
+                            <span className="rounded-md bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] px-1.5 py-0.5 text-[10px] font-bold shrink-0">
+                              {bn ? 'আপনি' : 'You'}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-[#6B7F74] dark:text-[#869B8F] truncate tabular-nums">
+                          {maskEmailForDisplay(u.email)} ·{' '}
+                          {maskPhoneForDisplay(u.phone, lang)}
+                        </div>
                       </div>
                     </div>
                     <span
-                      className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold shrink-0 ${getUserStatusBadgeClass(status)}`}
+                      className={`inline-flex items-center rounded-lg px-2 py-0.5 text-[11px] font-bold shrink-0 ${getUserStatusBadgeClass(status)}`}
                     >
                       {getUserStatusLabel(status, lang)}
                     </span>

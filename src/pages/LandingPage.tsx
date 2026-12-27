@@ -15,19 +15,28 @@ import {
   Home,
   Lock,
   MapPin,
+  LogIn,
   MessageCircle,
   PlusCircle,
+  Rss,
   Search,
   ShieldCheck,
   Sparkles,
+  UserSearch,
   Users,
   UtensilsCrossed,
   Wallet,
+  BookOpen,
 } from 'lucide-react';
 import { SeatListingCard, SeatListingCardSkeleton } from '../components/SeatListingCard';
 import { SeatAlertSheet } from '../components/SeatAlertSheet';
 import { DevelopedByXadik } from '../components/DevelopedByXadik';
-import { BrandIcon } from '../components/BrandLogo';
+import { BrandIcon, BrandLogo } from '../components/BrandLogo';
+import { FeedHomeView } from '../components/feed/FeedHomeView';
+import {
+  GuestFullFooter,
+  GuestMessOverviewSections,
+} from '../components/feed/GuestMessOverviewSections';
 import { useAuth } from '../contexts/AuthContext';
 import { useMess } from '../contexts/MessContext';
 import { usePreferences } from '../contexts/PreferencesContext';
@@ -56,7 +65,7 @@ type GenderChoice = 'all' | 'male' | 'female';
 
 export const LandingPage: React.FC = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, authReady } = useAuth();
   const { activeMess } = useMess();
   const { lang, setLanguage } = usePreferences();
   const { seoConfig, isAreaEnabled } = useSeoConfig();
@@ -288,6 +297,158 @@ export const LandingPage: React.FC = () => {
       sub: bn ? 'যাচাই ও রিপোর্ট মডারেশন' : 'Moderated mess seats',
     },
   ];
+
+  // Logged-out pre-login experience: clean frosted-glass Facebook-style trending guest feed (ONE header Sign in button)
+  if (authReady && !user) {
+    return (
+      <div className="relative overflow-x-clip min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F3F7F4] dark:bg-[#0D1411] text-[#14201A] dark:text-[#EDF3EF] flex flex-col">
+        {/* Ambient emerald & warm amber mesh backdrop for luminous glass cards */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-0 bg-[radial-gradient(ellipse_65%_50%_at_10%_0%,rgba(11,93,59,0.12),transparent_60%),radial-gradient(ellipse_55%_45%_at_92%_8%,rgba(249,115,22,0.09),transparent_55%),radial-gradient(ellipse_60%_50%_at_50%_100%,rgba(11,93,59,0.08),transparent_65%)] dark:bg-[radial-gradient(ellipse_65%_50%_at_10%_0%,rgba(16,185,129,0.11),transparent_60%),radial-gradient(ellipse_55%_45%_at_92%_8%,rgba(249,115,22,0.07),transparent_55%)]"
+        />
+
+        <header className="sticky top-[var(--env-bar-height)] z-40 h-14 sm:h-16 bg-white/72 dark:bg-[#131F19]/72 backdrop-blur-xl border-b border-white/75 dark:border-white/10 shadow-[0_2px_18px_rgba(11,93,59,0.05)]">
+          <div className="h-full max-w-[1280px] mx-auto px-3 sm:px-6 flex items-center justify-between gap-2">
+            <Link
+              to="/"
+              className="shrink-0 min-h-[44px] flex items-center whitespace-nowrap"
+            >
+              <BrandLogo size="sm" />
+            </Link>
+
+            <nav className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <Link
+                to="/app/feed?tab=seat"
+                className="hidden lg:inline-flex min-h-[40px] items-center rounded-xl px-3 text-sm font-semibold text-[#405248] dark:text-[#B9C8BF] hover:bg-white/70 dark:hover:bg-[#173025] hover:text-[#0B5D3B] whitespace-nowrap transition-colors"
+              >
+                {bn ? 'সিট খালি' : 'Seats'}
+              </Link>
+              <a
+                href="#features"
+                className="hidden lg:inline-flex min-h-[40px] items-center rounded-xl px-3 text-sm font-semibold text-[#405248] dark:text-[#B9C8BF] hover:bg-white/70 dark:hover:bg-[#173025] hover:text-[#0B5D3B] whitespace-nowrap transition-colors"
+              >
+                {bn ? 'ফিচারসমূহ' : 'Features'}
+              </a>
+              <Link
+                to="/areas"
+                className="hidden lg:inline-flex min-h-[40px] items-center rounded-xl px-3 text-sm font-semibold text-[#405248] dark:text-[#B9C8BF] hover:bg-white/70 dark:hover:bg-[#173025] hover:text-[#0B5D3B] whitespace-nowrap transition-colors"
+              >
+                {bn ? 'এলাকা' : 'Areas'}
+              </Link>
+              <button
+                type="button"
+                onClick={() => void setLanguage(bn ? 'en' : 'bn')}
+                className="min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-xl border border-white/80 dark:border-white/15 bg-white/70 dark:bg-[#1B2B23]/70 text-[11px] sm:text-xs font-bold text-[#14201A] dark:text-[#EDF3EF] whitespace-nowrap cursor-pointer"
+                aria-label={bn ? 'Switch to English' : 'বাংলায় পরিবর্তন করুন'}
+              >
+                {bn ? 'EN' : 'বাংলা'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void trackGrowthEvent({ type: 'signup_click', route: '/' });
+                  navigate('/login?next=%2Fapp%2Ffeed');
+                }}
+                className="min-h-[38px] sm:min-h-[40px] px-3.5 sm:px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap shadow-[0_4px_14px_rgba(11,93,59,0.22)] cursor-pointer transition-colors"
+              >
+                <LogIn className="w-3.5 h-3.5 shrink-0" />
+                <span>{bn ? 'সাইন ইন' : 'Sign in'}</span>
+              </button>
+            </nav>
+          </div>
+        </header>
+
+        <main className="relative z-10 flex-1 w-full max-w-[1060px] mx-auto px-3 sm:px-5 lg:px-6 pt-3 sm:pt-4 pb-2">
+          <FeedHomeView />
+        </main>
+
+        {/* Detailed MessFamily overview, interactive preview, features, comparison, areas, FAQ */}
+        <div className="relative z-10">
+          <GuestMessOverviewSections
+            onOpenAuth={(mode) => {
+              void trackGrowthEvent({ type: 'signup_click', route: '/' });
+              navigate(
+                mode === 'signup'
+                  ? '/login?mode=signup&next=%2Fapp%2Ffeed'
+                  : '/login?next=%2Fapp%2Ffeed'
+              );
+            }}
+          />
+
+          {/* Rich Multi-Column Footer (single DevelopedByXadik credit) */}
+          <GuestFullFooter mobileBottomNavOffset />
+        </div>
+
+        {/* Mobile Guest Bottom Navigation */}
+        <nav
+          aria-label={bn ? 'পাবলিক নেভিগেশন' : 'Public navigation'}
+          className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/80 dark:bg-[#131F19]/80 backdrop-blur-xl border-t border-white/75 dark:border-white/10 pb-safe"
+        >
+          <div className="grid grid-cols-5 h-16">
+            {[
+              {
+                id: 'feed',
+                label: bn ? 'ফিড' : 'Feed',
+                icon: Rss,
+                active: true,
+                onClick: () => window.scrollTo({ top: 0, behavior: 'smooth' }),
+              },
+              {
+                id: 'seat',
+                label: bn ? 'সিট খালি' : 'Seats',
+                icon: Building2,
+                active: false,
+                onClick: () => navigate('/app/feed?tab=seat'),
+              },
+              {
+                id: 'looking',
+                label: bn ? 'সিট চাই' : 'Looking',
+                icon: UserSearch,
+                active: false,
+                onClick: () => navigate('/app/feed?tab=looking'),
+              },
+              {
+                id: 'guide',
+                label: bn ? 'ফিচার' : 'About',
+                icon: BookOpen,
+                active: false,
+                onClick: () => {
+                  const el = document.getElementById('about-messfamily');
+                  if (el) el.scrollIntoView({ behavior: 'smooth' });
+                  else navigate('/app/feed?guide=1');
+                },
+              },
+              {
+                id: 'signin',
+                label: bn ? 'সাইন ইন' : 'Sign in',
+                icon: LogIn,
+                active: false,
+                onClick: () => navigate('/login?next=%2Fapp%2Ffeed'),
+              },
+            ].map(({ id, label, icon: Icon, active, onClick }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={onClick}
+                aria-current={active ? 'page' : undefined}
+                className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] px-0.5 transition-colors cursor-pointer ${
+                  active
+                    ? 'text-[#0B5D3B] dark:text-[#6EE7B7]'
+                    : 'text-[#5B6B62] dark:text-[#9CB0A5] hover:text-[#0B5D3B] dark:hover:text-[#6EE7B7]'
+                }`}
+              >
+                <Icon className="w-5 h-5 shrink-0" strokeWidth={active ? 2.2 : 1.8} />
+                <span className="text-[11px] font-semibold leading-tight whitespace-nowrap truncate max-w-full">
+                  {label}
+                </span>
+              </button>
+            ))}
+          </div>
+        </nav>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] font-sans pb-20 md:pb-0">

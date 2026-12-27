@@ -28,7 +28,6 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { AdminPageHeader } from './AdminPageHeader';
 import { BrandLogoSlotCard } from './BrandLogoSlotCard';
 import {
   FeaturedMessSpotlightPanel,
@@ -711,28 +710,43 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
 
   return (
     <div className="space-y-5">
-      <AdminPageHeader
-        title={bn ? 'গ্রোথ ও SEO' : 'Growth & SEO'}
-        subtitle={
-          bn
-            ? 'সার্চ ইঞ্জিন মেটা, সাইটম্যাপ, এলাকা পেজ, ল্যান্ডিং ট্রাফিক, রেফারেল ও পোস্টের মান নিয়ন্ত্রণ'
-            : 'Manage SEO metadata, crawler files, area pages, landing metrics, referrals, verification, and post quality'
-        }
-        actions={
-          <button
-            type="button"
-            onClick={() => void loadAll()}
-            disabled={loading}
-            className="min-h-[42px] px-3.5 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-white dark:bg-[#13201A] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24] text-xs font-bold text-[#14201A] dark:text-[#ECF3EE] inline-flex items-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-50"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            <span>{bn ? 'রিফ্রেশ' : 'Refresh'}</span>
-          </button>
-        }
-      />
+      <section className="rounded-3xl bg-gradient-to-br from-[#0B5D3B] via-[#094F32] to-[#063D27] text-white shadow-soft p-5 relative overflow-hidden">
+        <div className="pointer-events-none absolute -right-10 -top-12 w-44 h-44 rounded-full bg-white/[0.06]" />
+        <div className="pointer-events-none absolute right-24 -bottom-16 w-40 h-40 rounded-full bg-[#F97316]/[0.14]" />
+        <div className="relative flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <span className="w-10 h-10 rounded-xl bg-white/15 border border-white/15 inline-flex items-center justify-center shrink-0">
+                <Globe className="w-5 h-5 text-[#FDBA74]" />
+              </span>
+              <div>
+                <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight font-bangla">
+                  {bn ? 'গ্রোথ ও SEO' : 'Growth & SEO'}
+                </h1>
+                <p className="text-xs text-emerald-100/85 mt-0.5 font-bangla">
+                  {bn
+                    ? 'সার্চ ইঞ্জিন মেটা, সাইটম্যাপ, এলাকা পেজ, ল্যান্ডিং ট্রাফিক, রেফারেল ও পোস্টের মান নিয়ন্ত্রণ'
+                    : 'Manage SEO metadata, crawler files, area pages, landing metrics, referrals, verification, and post quality'}
+                </p>
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void loadAll()}
+              disabled={loading}
+              className="min-h-[42px] px-4 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-xs font-bold text-white inline-flex items-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+              <span>{bn ? 'রিফ্রেশ' : 'Refresh'}</span>
+            </button>
+          </div>
+        </div>
+      </section>
 
       {/* Sticky Scrollable Sub-Nav Chips */}
-      <div className="sticky top-[calc(var(--env-bar-height)+3.5rem)] lg:top-[var(--env-bar-height)] z-20 -mx-4 px-4 sm:mx-0 sm:px-0 py-2 bg-[#F7F8F5]/95 dark:bg-[#0D1612]/95 backdrop-blur flex gap-2 overflow-x-auto no-scrollbar">
+      <div className="sticky top-[calc(var(--env-bar-height)+4rem)] z-20 -mx-4 px-4 sm:mx-0 sm:px-0 py-2 bg-[#F7F8F5]/95 dark:bg-[#0D1612]/95 backdrop-blur flex gap-2 overflow-x-auto no-scrollbar border-b border-transparent">
         {subTabs.map((t) => {
           const Icon = t.icon;
           const active = subTab === t.id;
@@ -831,147 +845,198 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
                     </div>
                   )}
 
-                  <div className="space-y-3.5">
-                    <label className="block space-y-1">
-                      <span className="text-xs font-bold text-[#14201A] dark:text-[#ECF3EE]">
-                        {bn ? 'সাইট টাইটেল (Site Title)' : 'Site Title'}{' '}
-                        <span className="font-normal text-[#5B6B62] tabular-nums">
-                          ({draftTitle.length}/120 · {bn ? 'আদর্শ ৩০–৬০' : 'ideal 30–60'})
+                  <div className="space-y-4">
+                    {/* Group 1: Basic Meta & Search */}
+                    <div className="rounded-2xl bg-[#F7F8F5]/80 dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] p-4 space-y-3.5">
+                      <div className="flex items-center gap-2 text-xs font-extrabold text-[#0B5D3B] dark:text-[#6EE7B7] font-bangla">
+                        <span className="w-6 h-6 rounded-lg bg-[#0B5D3B] text-white inline-flex items-center justify-center text-[11px]">
+                          {bn ? '১' : '1'}
                         </span>
-                      </span>
-                      <input
-                        type="text"
-                        maxLength={120}
-                        disabled={!isSuperAdmin}
-                        value={draftTitle}
-                        onChange={(e) => setDraftTitle(e.target.value)}
-                        className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#0D1612] text-sm text-[#14201A] dark:text-[#ECF3EE] disabled:opacity-60 focus:border-[#0B5D3B] focus:outline-none"
-                      />
-                    </label>
+                        <span>{bn ? 'বেসিক মেটা ও সার্চ টাইটেল' : 'Basic Meta & Search Snippet'}</span>
+                      </div>
 
-                    <label className="block space-y-1">
-                      <span className="text-xs font-bold text-[#14201A] dark:text-[#ECF3EE]">
-                        {bn ? 'মেটা বিবরণ (Meta Description)' : 'Meta Description'}{' '}
-                        <span className="font-normal text-[#5B6B62] tabular-nums">
-                          ({draftDesc.length}/260 · {bn ? 'আদর্শ ১২০–১৬০' : 'ideal 120–160'})
-                        </span>
-                      </span>
-                      <textarea
-                        rows={3}
-                        maxLength={260}
-                        disabled={!isSuperAdmin}
-                        value={draftDesc}
-                        onChange={(e) => setDraftDesc(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#0D1612] text-sm text-[#14201A] dark:text-[#ECF3EE] disabled:opacity-60 focus:border-[#0B5D3B] focus:outline-none"
-                      />
-                    </label>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <label className="block space-y-1">
-                        <span className="text-xs font-bold text-[#14201A] dark:text-[#ECF3EE]">
-                          {bn ? 'OG টাইটেল (Facebook/Social)' : 'OG Title'}
-                        </span>
+                      <label className="block space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-xs font-bold text-[#14201A] dark:text-[#ECF3EE]">
+                            {bn ? 'সাইট টাইটেল (Site Title)' : 'Site Title'}
+                          </span>
+                          <span
+                            className={`text-[11px] font-bold tabular-nums px-2 py-0.5 rounded-md ${
+                              draftTitle.length >= 30 && draftTitle.length <= 60
+                                ? 'bg-[#ECFDF5] text-[#0B5D3B] dark:bg-[#10241C] dark:text-[#6EE7B7]'
+                                : 'bg-[#FFF7ED] text-[#C2410C] dark:bg-[#2A1D12] dark:text-[#FDBA74]'
+                            }`}
+                          >
+                            {draftTitle.length}/120 · {bn ? 'আদর্শ ৩০–৬০' : 'ideal 30–60'}
+                          </span>
+                        </div>
                         <input
                           type="text"
                           maxLength={120}
                           disabled={!isSuperAdmin}
-                          value={draftOgTitle}
-                          onChange={(e) => setDraftOgTitle(e.target.value)}
-                          className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#0D1612] text-sm text-[#14201A] dark:text-[#ECF3EE] disabled:opacity-60 focus:border-[#0B5D3B] focus:outline-none"
+                          value={draftTitle}
+                          onChange={(e) => setDraftTitle(e.target.value)}
+                          className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-white dark:bg-[#13201A] text-sm text-[#14201A] dark:text-[#ECF3EE] disabled:opacity-60 focus:border-[#0B5D3B] focus:outline-none"
                         />
                       </label>
-                      <label className="block space-y-1">
+
+                      <label className="block space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-xs font-bold text-[#14201A] dark:text-[#ECF3EE]">
+                            {bn ? 'মেটা বিবরণ (Meta Description)' : 'Meta Description'}
+                          </span>
+                          <span
+                            className={`text-[11px] font-bold tabular-nums px-2 py-0.5 rounded-md ${
+                              draftDesc.length >= 120 && draftDesc.length <= 160
+                                ? 'bg-[#ECFDF5] text-[#0B5D3B] dark:bg-[#10241C] dark:text-[#6EE7B7]'
+                                : 'bg-[#FFF7ED] text-[#C2410C] dark:bg-[#2A1D12] dark:text-[#FDBA74]'
+                            }`}
+                          >
+                            {draftDesc.length}/260 · {bn ? 'আদর্শ ১২০–১৬০' : 'ideal 120–160'}
+                          </span>
+                        </div>
+                        <textarea
+                          rows={3}
+                          maxLength={260}
+                          disabled={!isSuperAdmin}
+                          value={draftDesc}
+                          onChange={(e) => setDraftDesc(e.target.value)}
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-white dark:bg-[#13201A] text-sm text-[#14201A] dark:text-[#ECF3EE] disabled:opacity-60 focus:border-[#0B5D3B] focus:outline-none"
+                        />
+                      </label>
+                    </div>
+
+                    {/* Group 2: Social Open Graph & Image */}
+                    <div className="rounded-2xl bg-[#F7F8F5]/80 dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] p-4 space-y-3.5">
+                      <div className="flex items-center gap-2 text-xs font-extrabold text-[#0B5D3B] dark:text-[#6EE7B7] font-bangla">
+                        <span className="w-6 h-6 rounded-lg bg-[#F97316] text-white inline-flex items-center justify-center text-[11px]">
+                          {bn ? '২' : '2'}
+                        </span>
+                        <span>{bn ? 'সোশ্যাল শেয়ার (Open Graph) ও OG ছবি' : 'Social Share (Open Graph) & OG Image'}</span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <label className="block space-y-1.5">
+                          <span className="text-xs font-bold text-[#14201A] dark:text-[#ECF3EE]">
+                            {bn ? 'OG টাইটেল (Facebook/Social)' : 'OG Title'}
+                          </span>
+                          <input
+                            type="text"
+                            maxLength={120}
+                            disabled={!isSuperAdmin}
+                            value={draftOgTitle}
+                            onChange={(e) => setDraftOgTitle(e.target.value)}
+                            className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-white dark:bg-[#13201A] text-sm text-[#14201A] dark:text-[#ECF3EE] disabled:opacity-60 focus:border-[#0B5D3B] focus:outline-none"
+                          />
+                        </label>
+                        <label className="block space-y-1.5">
+                          <span className="text-xs font-bold text-[#14201A] dark:text-[#ECF3EE]">
+                            {bn ? 'OG ইমেজ URL (https://)' : 'OG Image URL (https://)'}
+                          </span>
+                          <input
+                            type="url"
+                            maxLength={500}
+                            disabled={!isSuperAdmin}
+                            placeholder="https://..."
+                            value={draftOgImage}
+                            onChange={(e) => {
+                              setDraftOgImage(e.target.value);
+                              if (e.target.value.trim()) setOgPreviewDataUrl('');
+                            }}
+                            className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-white dark:bg-[#13201A] text-sm text-[#14201A] dark:text-[#ECF3EE] disabled:opacity-60 focus:border-[#0B5D3B] focus:outline-none"
+                          />
+                        </label>
+                      </div>
+
+                      {/* OG Image local upload preview helper */}
+                      <div className="flex flex-wrap items-center gap-2.5 rounded-xl bg-white dark:bg-[#13201A] border border-dashed border-[#CBD5CE] dark:border-[#2D4539] px-3.5 py-2.5">
+                        <label className="min-h-[36px] px-3 rounded-lg bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer hover:opacity-90">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>{bn ? 'OG ছবি আপলোড (প্রিভিউ)' : 'Upload OG Preview'}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={handleOgFileChange}
+                          />
+                        </label>
+                        {ogPreviewDataUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setOgPreviewDataUrl('')}
+                            className="text-xs font-bold text-[#DC2626] cursor-pointer"
+                          >
+                            {bn ? 'প্রিভিউ সরান' : 'Clear preview'}
+                          </button>
+                        )}
+                        <span className="text-[11px] text-[#5B6B62] dark:text-[#98ABA0]">
+                          {bn
+                            ? 'প্রস্তাবিত 1200×630। লাইভ শেয়ারের জন্য পাবলিক https:// URL সেভ করুন।'
+                            : '1200×630 recommended. Save a public https:// URL for live crawlers.'}
+                        </span>
+                      </div>
+
+                      <label className="block space-y-1.5">
                         <span className="text-xs font-bold text-[#14201A] dark:text-[#ECF3EE]">
-                          {bn ? 'OG ইমেজ URL (https://)' : 'OG Image URL (https://)'}
+                          {bn ? 'OG বিবরণ (Social Share Description)' : 'OG Description'}
+                        </span>
+                        <textarea
+                          rows={2}
+                          maxLength={260}
+                          disabled={!isSuperAdmin}
+                          value={draftOgDesc}
+                          onChange={(e) => setDraftOgDesc(e.target.value)}
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-white dark:bg-[#13201A] text-sm text-[#14201A] dark:text-[#ECF3EE] disabled:opacity-60 focus:border-[#0B5D3B] focus:outline-none"
+                        />
+                      </label>
+                    </div>
+
+                    {/* Group 3: Keywords & Save */}
+                    <div className="rounded-2xl bg-[#F7F8F5]/80 dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] p-4 space-y-3.5">
+                      <div className="flex items-center gap-2 text-xs font-extrabold text-[#0B5D3B] dark:text-[#6EE7B7] font-bangla">
+                        <span className="w-6 h-6 rounded-lg bg-[#063D27] text-white inline-flex items-center justify-center text-[11px]">
+                          {bn ? '৩' : '3'}
+                        </span>
+                        <span>{bn ? 'সার্চ কীওয়ার্ড ও সংরক্ষণ' : 'Search Keywords & Save'}</span>
+                      </div>
+
+                      <label className="block space-y-1.5">
+                        <span className="text-xs font-bold text-[#14201A] dark:text-[#ECF3EE]">
+                          {bn ? 'কীওয়ার্ড (কমা দিয়ে আলাদা করুন)' : 'Keywords (comma-separated)'}
                         </span>
                         <input
-                          type="url"
-                          maxLength={500}
+                          type="text"
+                          maxLength={320}
                           disabled={!isSuperAdmin}
-                          placeholder="https://..."
-                          value={draftOgImage}
-                          onChange={(e) => {
-                            setDraftOgImage(e.target.value);
-                            if (e.target.value.trim()) setOgPreviewDataUrl('');
-                          }}
-                          className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#0D1612] text-sm text-[#14201A] dark:text-[#ECF3EE] disabled:opacity-60 focus:border-[#0B5D3B] focus:outline-none"
+                          value={draftKeywords}
+                          onChange={(e) => setDraftKeywords(e.target.value)}
+                          className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-white dark:bg-[#13201A] text-sm text-[#14201A] dark:text-[#ECF3EE] disabled:opacity-60 focus:border-[#0B5D3B] focus:outline-none"
                         />
                       </label>
-                    </div>
 
-                    {/* OG Image local upload preview helper */}
-                    <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] px-3 py-2.5">
-                      <label className="min-h-[36px] px-3 rounded-lg bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer hover:border-[#0B5D3B]/40">
-                        <Upload className="w-3.5 h-3.5 text-[#0B5D3B] dark:text-[#6EE7B7]" />
-                        <span>{bn ? 'OG ছবি আপলোড (প্রিভিউ)' : 'Upload OG Preview'}</span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={handleOgFileChange}
-                        />
-                      </label>
-                      {ogPreviewDataUrl && (
-                        <button
-                          type="button"
-                          onClick={() => setOgPreviewDataUrl('')}
-                          className="text-xs font-bold text-[#DC2626] cursor-pointer"
-                        >
-                          {bn ? 'প্রিভিউ সরান' : 'Clear preview'}
-                        </button>
+                      {isSuperAdmin && (
+                        <div className="pt-1 flex items-center justify-between gap-3 flex-wrap">
+                          <span className="text-[11px] text-[#5B6B62] dark:text-[#98ABA0]">
+                            {bn
+                              ? 'সেভ করলে লাইভ প্রোডাকশন মেটা ট্যাগ আপডেট হবে।'
+                              : 'Saving updates live production meta tags.'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void handleSaveGlobalSeo()}
+                            disabled={savingSeo}
+                            className="min-h-[44px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-60 shadow-sm"
+                          >
+                            {savingSeo ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <Save className="w-4 h-4" />
+                            )}
+                            <span>{bn ? 'SEO সংরক্ষণ করুন' : 'Save SEO Settings'}</span>
+                          </button>
+                        </div>
                       )}
-                      <span className="text-[11px] text-[#5B6B62] dark:text-[#98ABA0]">
-                        {bn
-                          ? 'প্রস্তাবিত 1200×630। লাইভ শেয়ারের জন্য পাবলিক https:// URL সেভ করুন।'
-                          : '1200×630 recommended. Save a public https:// URL for live crawlers.'}
-                      </span>
                     </div>
-
-                    <label className="block space-y-1">
-                      <span className="text-xs font-bold text-[#14201A] dark:text-[#ECF3EE]">
-                        {bn ? 'OG বিবরণ (Social Share Description)' : 'OG Description'}
-                      </span>
-                      <textarea
-                        rows={2}
-                        maxLength={260}
-                        disabled={!isSuperAdmin}
-                        value={draftOgDesc}
-                        onChange={(e) => setDraftOgDesc(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#0D1612] text-sm text-[#14201A] dark:text-[#ECF3EE] disabled:opacity-60 focus:border-[#0B5D3B] focus:outline-none"
-                      />
-                    </label>
-
-                    <label className="block space-y-1">
-                      <span className="text-xs font-bold text-[#14201A] dark:text-[#ECF3EE]">
-                        {bn ? 'কীওয়ার্ড (কমা দিয়ে আলাদা করুন)' : 'Keywords (comma-separated)'}
-                      </span>
-                      <input
-                        type="text"
-                        maxLength={320}
-                        disabled={!isSuperAdmin}
-                        value={draftKeywords}
-                        onChange={(e) => setDraftKeywords(e.target.value)}
-                        className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#0D1612] text-sm text-[#14201A] dark:text-[#ECF3EE] disabled:opacity-60 focus:border-[#0B5D3B] focus:outline-none"
-                      />
-                    </label>
-
-                    {isSuperAdmin && (
-                      <div className="pt-1 flex justify-end">
-                        <button
-                          type="button"
-                          onClick={() => void handleSaveGlobalSeo()}
-                          disabled={savingSeo}
-                          className="min-h-[44px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-60"
-                        >
-                          {savingSeo ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : (
-                            <Save className="w-4 h-4" />
-                          )}
-                          <span>{bn ? 'SEO সংরক্ষণ করুন' : 'Save SEO Settings'}</span>
-                        </button>
-                      </div>
-                    )}
                   </div>
                 </div>
 
@@ -1301,44 +1366,64 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#E3E9E4] dark:divide-[#24372E]">
-                      {areaRows.map((row) => (
-                        <tr key={row.area.slug} className="hover:bg-[#F7F8F5]/70 dark:hover:bg-[#1B2C24]/40">
-                          <td className="px-4 py-3">
-                            <div className="font-bold text-[#14201A] dark:text-[#ECF3EE]">
-                              {getAreaLabel(row.area, lang)}{' '}
-                              <span className="font-normal text-[#5B6B62] dark:text-[#98ABA0]">
-                                · {bn ? row.area.cityBn : row.area.cityEn}
+                      {(() => {
+                        const maxMesses = Math.max(1, ...areaRows.map((a) => a.messCount));
+                        const maxUsers = Math.max(1, ...areaRows.map((a) => a.userCount));
+                        const maxSeats = Math.max(1, ...areaRows.map((a) => a.seatCount));
+                        return areaRows.map((row) => (
+                        <tr key={row.area.slug} className="hover:bg-[#F7F8F5]/80 dark:hover:bg-[#1B2C24]/50 transition-colors">
+                          <td className="px-4 py-3.5">
+                            <div className="flex items-start gap-3">
+                              <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] inline-flex items-center justify-center shrink-0 mt-0.5">
+                                <MapPin className="w-4 h-4" />
                               </span>
-                            </div>
-                            <div className="text-[11px] font-mono text-[#5B6B62] dark:text-[#98ABA0]">
-                              /area/{row.area.slug}
-                            </div>
-                            {row.rawAliases.length > 0 && (
-                              <div className="flex flex-wrap gap-1 mt-1">
-                                {row.rawAliases.slice(0, 4).map((alias) => (
-                                  <span
-                                    key={alias}
-                                    className="px-1.5 py-0.5 rounded bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#063D27] dark:text-[#A7F3D0] text-[10px] font-medium"
-                                  >
-                                    {alias}
+                              <div className="min-w-0">
+                                <div className="font-bold text-sm text-[#14201A] dark:text-[#ECF3EE] font-bangla">
+                                  {getAreaLabel(row.area, lang)}{' '}
+                                  <span className="font-normal text-xs text-[#5B6B62] dark:text-[#98ABA0]">
+                                    · {bn ? row.area.cityBn : row.area.cityEn}
                                   </span>
-                                ))}
-                                {row.rawAliases.length > 4 && (
-                                  <span className="text-[10px] text-[#5B6B62]">
-                                    +{row.rawAliases.length - 4}
-                                  </span>
+                                </div>
+                                <div className="text-[11px] font-mono text-[#5B6B62] dark:text-[#98ABA0]">
+                                  /area/{row.area.slug}
+                                </div>
+                                {row.rawAliases.length > 0 && (
+                                  <div className="flex flex-wrap gap-1 mt-1.5">
+                                    {row.rawAliases.slice(0, 4).map((alias) => (
+                                      <span
+                                        key={alias}
+                                        className="px-2 py-0.5 rounded-md bg-[#EAF4EE] dark:bg-[#1B2C24] border border-[#0B5D3B]/15 text-[#063D27] dark:text-[#A7F3D0] text-[10px] font-semibold"
+                                      >
+                                        {alias}
+                                      </span>
+                                    ))}
+                                    {row.rawAliases.length > 4 && (
+                                      <span className="text-[10px] font-semibold text-[#5B6B62] self-center">
+                                        +{row.rawAliases.length - 4}
+                                      </span>
+                                    )}
+                                  </div>
                                 )}
                               </div>
-                            )}
+                            </div>
                           </td>
-                          <td className="px-4 py-3 text-right tabular-nums font-semibold">
-                            {row.messCount}
+                          <td className="px-4 py-3.5 text-right tabular-nums">
+                            <div className="font-extrabold text-sm text-[#14201A] dark:text-[#ECF3EE]">{row.messCount}</div>
+                            <div className="mt-1 ml-auto w-16 h-1.5 rounded-full bg-[#EFF3F0] dark:bg-[#1B2C24] overflow-hidden">
+                              <div className="h-full rounded-full bg-[#0B5D3B]" style={{ width: `${row.messCount > 0 ? Math.max(8, Math.round((row.messCount / maxMesses) * 100)) : 0}%` }} />
+                            </div>
                           </td>
-                          <td className="px-4 py-3 text-right tabular-nums font-semibold">
-                            {row.userCount}
+                          <td className="px-4 py-3.5 text-right tabular-nums">
+                            <div className="font-extrabold text-sm text-[#14201A] dark:text-[#ECF3EE]">{row.userCount}</div>
+                            <div className="mt-1 ml-auto w-16 h-1.5 rounded-full bg-[#EFF3F0] dark:bg-[#1B2C24] overflow-hidden">
+                              <div className="h-full rounded-full bg-[#1F7A54]" style={{ width: `${row.userCount > 0 ? Math.max(8, Math.round((row.userCount / maxUsers) * 100)) : 0}%` }} />
+                            </div>
                           </td>
-                          <td className="px-4 py-3 text-right tabular-nums font-semibold text-[#0B5D3B] dark:text-[#6EE7B7]">
-                            {row.seatCount} ({row.postCount})
+                          <td className="px-4 py-3.5 text-right tabular-nums">
+                            <div className="font-extrabold text-sm text-[#F97316]">{row.seatCount} <span className="text-[11px] font-semibold text-[#5B6B62]">({row.postCount})</span></div>
+                            <div className="mt-1 ml-auto w-16 h-1.5 rounded-full bg-[#EFF3F0] dark:bg-[#1B2C24] overflow-hidden">
+                              <div className="h-full rounded-full bg-[#F97316]" style={{ width: `${row.seatCount > 0 ? Math.max(8, Math.round((row.seatCount / maxSeats) * 100)) : 0}%` }} />
+                            </div>
                           </td>
                           <td className="px-4 py-3">
                             <button
@@ -1386,26 +1471,32 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
                             </div>
                           </td>
                         </tr>
-                      ))}
+                      ));
+                      })()}
                     </tbody>
                   </table>
                 </div>
               </div>
 
               {/* Mobile cards */}
-              <div className="md:hidden space-y-2.5">
+              <div className="md:hidden space-y-3">
                 {areaRows.map((row) => (
                   <div
                     key={row.area.slug}
-                    className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-4 space-y-3"
+                    className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 space-y-3"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE] truncate">
-                          {getAreaLabel(row.area, lang)}
-                        </div>
-                        <div className="text-[11px] text-[#5B6B62] dark:text-[#98ABA0]">
-                          {bn ? row.area.cityBn : row.area.cityEn} · /area/{row.area.slug}
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <span className="w-9 h-9 rounded-xl bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] inline-flex items-center justify-center shrink-0">
+                          <MapPin className="w-4 h-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE] truncate font-bangla">
+                            {getAreaLabel(row.area, lang)}
+                          </div>
+                          <div className="text-[11px] text-[#5B6B62] dark:text-[#98ABA0] truncate">
+                            {bn ? row.area.cityBn : row.area.cityEn} · /area/{row.area.slug}
+                          </div>
                         </div>
                       </div>
                       <button
@@ -1519,108 +1610,219 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
                 {[
                   {
                     label: bn ? `ভিজিট (${rangeDays} দিন)` : `Visits (${rangeDays}d)`,
-                    value: analytics.visits,
+                    value: analytics.hasAnyData ? analytics.visits : 0,
+                    icon: Eye,
+                    tone: 'bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7]',
+                    bar: 'bg-[#0B5D3B]',
                   },
                   {
                     label: bn ? `সাইনআপ ক্লিক (${rangeDays} দিন)` : `Signup Clicks (${rangeDays}d)`,
-                    value: analytics.signupClicks,
+                    value: analytics.hasAnyData ? analytics.signupClicks : 0,
+                    icon: Users,
+                    tone: 'bg-[#ECFDF5] dark:bg-[#10241C] text-[#1F7A54] dark:text-[#6EE7B7]',
+                    bar: 'bg-[#1F7A54]',
                   },
                   {
                     label: bn ? `সিট পোস্ট ভিউ (${rangeDays} দিন)` : `Seat Post Views (${rangeDays}d)`,
-                    value: analytics.seatViews,
+                    value: analytics.hasAnyData ? analytics.seatViews : 0,
+                    icon: Sparkles,
+                    tone: 'bg-[#FFF7ED] dark:bg-[#2A1D12] text-[#F97316]',
+                    bar: 'bg-[#F97316]',
                   },
                   {
                     label: bn ? `এনকোয়ারি ক্লিক (${rangeDays} দিন)` : `Enquiry Clicks (${rangeDays}d)`,
-                    value: analytics.enquiryClicks,
+                    value: analytics.hasAnyData ? analytics.enquiryClicks : 0,
+                    icon: Megaphone,
+                    tone: 'bg-[#FEF3C7] dark:bg-[#2D220D] text-[#B45309] dark:text-[#FCD34D]',
+                    bar: 'bg-[#D97706]',
                   },
-                ].map((kpi) => (
-                  <div
-                    key={kpi.label}
-                    className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4"
-                  >
-                    <div className="text-xs font-semibold text-[#5B6B62] dark:text-[#98ABA0]">
-                      {kpi.label}
+                ].map((kpi) => {
+                  const Icon = kpi.icon;
+                  const totalEvents = Math.max(1, analytics.visits + analytics.signupClicks + analytics.seatViews + analytics.enquiryClicks);
+                  const pct = kpi.value > 0 ? Math.max(6, Math.round((kpi.value / totalEvents) * 100)) : 0;
+                  return (
+                    <div
+                      key={kpi.label}
+                      className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#5B6B62] dark:text-[#98ABA0] font-bangla">
+                          {kpi.label}
+                        </span>
+                        <span className={`w-8 h-8 rounded-xl inline-flex items-center justify-center shrink-0 ${kpi.tone}`}>
+                          <Icon className="w-4 h-4" />
+                        </span>
+                      </div>
+                      <div className="text-3xl font-extrabold tabular-nums text-[#14201A] dark:text-[#ECF3EE] leading-none">
+                        {kpi.value}
+                      </div>
+                      <div className="h-1.5 rounded-full bg-[#EFF3F0] dark:bg-[#1B2C24] overflow-hidden">
+                        <div className={`h-full rounded-full ${kpi.bar}`} style={{ width: `${pct}%` }} />
+                      </div>
                     </div>
-                    <div className="text-2xl font-bold tabular-nums text-[#14201A] dark:text-[#ECF3EE] mt-1">
-                      {analytics.hasAnyData ? kpi.value : 0}
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               {!analytics.hasAnyData ? (
-                <div className="rounded-2xl border border-dashed border-[#E3E9E4] dark:border-[#24372E] bg-white dark:bg-[#13201A] p-6 sm:p-8 text-center space-y-1">
-                  <div className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE]">
+                <div className="rounded-2xl border border-dashed border-[#CBD5CE] dark:border-[#2D4539] bg-white dark:bg-[#13201A] p-8 sm:p-10 text-center space-y-2">
+                  <div className="w-12 h-12 rounded-2xl bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] inline-flex items-center justify-center mx-auto">
+                    <BarChart3 className="w-6 h-6" />
+                  </div>
+                  <div className="text-sm font-extrabold text-[#14201A] dark:text-[#ECF3EE] font-bangla">
                     {bn ? 'এখনো কোনো ডেটা নেই' : 'No data yet'}
                   </div>
-                  <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0]">
+                  <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0] max-w-md mx-auto">
                     {bn
-                      ? 'ল্যান্ডিং পেজ ভিজিট, সাইনআপ ক্লিক, সিট ভিউ বা এনকোয়ারি হলে এখানে বাস্তব সংখ্যা দেখা যাবে।'
-                      : 'Real counters will populate automatically as visitors browse the landing page and public listings.'}
+                      ? 'ল্যান্ডিং পেজ ভিজিট, সাইনআপ ক্লিক, সিট ভিউ বা এনকোয়ারি হলে এখানে বাস্তব সংখ্যা ও গ্রাফ দেখা যাবে।'
+                      : 'Real counters and stacked charts will populate automatically as visitors browse the landing page and public listings.'}
                   </p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                  <div className="lg:col-span-8 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-3">
-                    <h3 className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE]">
-                      {bn ? `দৈনিক কার্যক্রম (${rangeDays} দিন)` : `Daily Activity (${rangeDays}d)`}
-                    </h3>
-                    <div className="flex items-end gap-1.5 h-44 pt-4 overflow-x-auto">
-                      {analytics.dailySeries.map((day) => {
-                        const total = day.visits + day.signups + day.seatViews + day.enquiries;
-                        const pct = Math.max(4, Math.round((total / maxDailyTotal) * 100));
-                        return (
-                          <div
-                            key={day.dateKey}
-                            className="flex-1 min-w-[18px] h-full flex flex-col justify-end items-center gap-1"
-                            title={`${day.dateKey}: ${total}`}
-                          >
-                            <div
-                              className={`w-full rounded-t-md transition-all ${
-                                total > 0 ? 'bg-[#0B5D3B]' : 'bg-[#E3E9E4] dark:bg-[#24372E]'
-                              }`}
-                              style={{ height: `${total > 0 ? pct : 4}%` }}
-                            />
-                            {(rangeDays === 7 || Number(day.label.slice(3)) % 5 === 0) && (
-                              <span className="text-[9px] text-[#5B6B62] dark:text-[#98ABA0] tabular-nums">
-                                {day.label}
-                              </span>
-                            )}
+                <div className="space-y-4">
+                  {/* Conversion Funnel Strip */}
+                  <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-3">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <h3 className="text-sm font-extrabold text-[#14201A] dark:text-[#ECF3EE] font-bangla">
+                        {bn ? 'ল্যান্ডিং কনভার্সন ফানেল' : 'Landing Conversion Funnel'}
+                      </h3>
+                      <span className="text-[11px] font-semibold text-[#5B6B62] dark:text-[#98ABA0]">
+                        {bn ? `গত ${rangeDays} দিন` : `Last ${rangeDays}d`}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                      {[
+                        { label: bn ? '১. পেজ ভিজিট' : '1. Page Visits', val: analytics.visits, color: '#0B5D3B', pct: 100 },
+                        {
+                          label: bn ? '২. সাইনআপ ক্লিক' : '2. Signup Clicks',
+                          val: analytics.signupClicks,
+                          color: '#1F7A54',
+                          pct: analytics.visits > 0 ? Math.min(100, Math.round((analytics.signupClicks / analytics.visits) * 100)) : 0,
+                        },
+                        {
+                          label: bn ? '৩. সিট ভিউ' : '3. Seat Views',
+                          val: analytics.seatViews,
+                          color: '#F97316',
+                          pct: analytics.visits > 0 ? Math.min(100, Math.round((analytics.seatViews / analytics.visits) * 100)) : 0,
+                        },
+                        {
+                          label: bn ? '৪. এনকোয়ারি' : '4. Enquiries',
+                          val: analytics.enquiryClicks,
+                          color: '#063D27',
+                          pct: analytics.visits > 0 ? Math.min(100, Math.round((analytics.enquiryClicks / analytics.visits) * 100)) : 0,
+                        },
+                      ].map((step) => (
+                        <div key={step.label} className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] p-3.5 space-y-2">
+                          <div className="flex items-center justify-between text-xs gap-2">
+                            <span className="font-bold text-[#14201A] dark:text-[#ECF3EE] font-bangla">{step.label}</span>
+                            <span className="font-extrabold tabular-nums text-[#5B6B62] dark:text-[#98ABA0]">{step.pct}%</span>
                           </div>
-                        );
-                      })}
+                          <div className="text-xl font-extrabold tabular-nums text-[#14201A] dark:text-[#ECF3EE]">{step.val}</div>
+                          <div className="h-2 rounded-full bg-[#E3E9E4] dark:bg-[#1B2C24] overflow-hidden">
+                            <div className="h-full rounded-full transition-all" style={{ width: `${step.val > 0 ? Math.max(8, step.pct) : 0}%`, backgroundColor: step.color }} />
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   </div>
 
-                  <div className="lg:col-span-4 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-3">
-                    <h3 className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE]">
-                      {bn
-                        ? `শীর্ষ রেফারার উৎস (${rangeDays} দিন)`
-                        : `Top Referrer Sources (${rangeDays}d)`}
-                    </h3>
-                    {analytics.topReferrers.length === 0 ? (
-                      <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0]">
-                        {bn ? 'কোনো রেফারার তথ্য নেই।' : 'No referrer data yet.'}
-                      </p>
-                    ) : (
-                      <div className="space-y-2">
-                        {analytics.topReferrers.map((ref) => (
-                          <div
-                            key={ref.source}
-                            className="flex items-center justify-between gap-2 text-xs rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] px-3 py-2"
-                          >
-                            <span className="truncate font-semibold">{ref.source}</span>
-                            <span className="font-bold tabular-nums text-[#0B5D3B] dark:text-[#6EE7B7]">
-                              {ref.count}
-                            </span>
-                          </div>
-                        ))}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                    <div className="lg:col-span-8 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-4">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <h3 className="text-sm font-extrabold text-[#14201A] dark:text-[#ECF3EE] font-bangla">
+                          {bn ? `দৈনিক কার্যক্রম (${rangeDays} দিন)` : `Daily Activity (${rangeDays}d)`}
+                        </h3>
+                        <div className="flex items-center gap-3 text-[11px] font-semibold text-[#5B6B62] dark:text-[#98ABA0] flex-wrap">
+                          <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-[#0B5D3B]" />{bn ? 'ভিজিট' : 'Visits'}</span>
+                          <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-[#1F7A54]" />{bn ? 'সাইনআপ' : 'Signups'}</span>
+                          <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-[#F97316]" />{bn ? 'সিট ভিউ' : 'Views'}</span>
+                          <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-[#D97706]" />{bn ? 'এনকোয়ারি' : 'Enquiries'}</span>
+                        </div>
                       </div>
-                    )}
+                      <div className="flex items-end gap-1.5 h-48 pt-4 overflow-x-auto pb-1">
+                        {analytics.dailySeries.map((day) => {
+                          const total = day.visits + day.signups + day.seatViews + day.enquiries;
+                          const pct = total > 0 ? Math.max(8, Math.round((total / maxDailyTotal) * 100)) : 4;
+                          const vPct = total > 0 ? (day.visits / total) * 100 : 0;
+                          const sPct = total > 0 ? (day.signups / total) * 100 : 0;
+                          const wPct = total > 0 ? (day.seatViews / total) * 100 : 0;
+                          const ePct = total > 0 ? (day.enquiries / total) * 100 : 0;
+                          return (
+                            <div
+                              key={day.dateKey}
+                              className="flex-1 min-w-[20px] h-full flex flex-col justify-end items-center gap-1"
+                              title={`${day.dateKey} · V:${day.visits} S:${day.signups} PV:${day.seatViews} E:${day.enquiries}`}
+                            >
+                              {total > 0 && rangeDays === 7 && (
+                                <span className="text-[10px] font-bold tabular-nums text-[#5B6B62] dark:text-[#98ABA0]">
+                                  {total}
+                                </span>
+                              )}
+                              <div
+                                className="w-full rounded-t-md overflow-hidden flex flex-col-reverse bg-[#E3E9E4] dark:bg-[#24372E]"
+                                style={{ height: `${pct}%` }}
+                              >
+                                {total > 0 && (
+                                  <>
+                                    <div className="w-full bg-[#0B5D3B]" style={{ height: `${vPct}%` }} />
+                                    <div className="w-full bg-[#1F7A54]" style={{ height: `${sPct}%` }} />
+                                    <div className="w-full bg-[#F97316]" style={{ height: `${wPct}%` }} />
+                                    <div className="w-full bg-[#D97706]" style={{ height: `${ePct}%` }} />
+                                  </>
+                                )}
+                              </div>
+                              {(rangeDays === 7 || Number(day.label.slice(3)) % 5 === 0) && (
+                                <span className="text-[9px] font-semibold text-[#5B6B62] dark:text-[#98ABA0] tabular-nums">
+                                  {day.label}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="lg:col-span-4 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-3.5">
+                      <h3 className="text-sm font-extrabold text-[#14201A] dark:text-[#ECF3EE] font-bangla">
+                        {bn
+                          ? `শীর্ষ রেফারার উৎস (${rangeDays} দিন)`
+                          : `Top Referrer Sources (${rangeDays}d)`}
+                      </h3>
+                      {analytics.topReferrers.length === 0 ? (
+                        <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0]">
+                          {bn ? 'কোনো রেফারার তথ্য নেই।' : 'No referrer data yet.'}
+                        </p>
+                      ) : (
+                        <div className="space-y-2.5">
+                          {(() => {
+                            const maxRef = Math.max(1, ...analytics.topReferrers.map((x) => x.count));
+                            return analytics.topReferrers.map((ref) => (
+                              <div
+                                key={ref.source}
+                                className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4]/70 dark:border-[#24372E] p-3 space-y-1.5"
+                              >
+                                <div className="flex items-center justify-between gap-2 text-xs">
+                                  <span className="truncate font-bold text-[#14201A] dark:text-[#ECF3EE]">{ref.source}</span>
+                                  <span className="font-extrabold tabular-nums text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0">
+                                    {ref.count}
+                                  </span>
+                                </div>
+                                <div className="h-1.5 rounded-full bg-[#E3E9E4] dark:bg-[#1B2C24] overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full bg-[#0B5D3B]"
+                                    style={{ width: `${Math.max(8, Math.round((ref.count / maxRef) * 100))}%` }}
+                                  />
+                                </div>
+                              </div>
+                            ));
+                          })()}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               )}
@@ -1652,36 +1854,56 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-4">
-                  <div className="text-xs font-semibold text-[#5B6B62] dark:text-[#98ABA0]">
-                    {bn ? 'কোড নিবন্ধিত' : 'Active Codes'}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#5B6B62] dark:text-[#98ABA0] font-bangla">
+                      {bn ? 'কোড নিবন্ধিত' : 'Active Codes'}
+                    </span>
+                    <span className="w-8 h-8 rounded-xl bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] inline-flex items-center justify-center">
+                      <Link2 className="w-4 h-4" />
+                    </span>
                   </div>
-                  <div className="text-2xl font-bold tabular-nums mt-1">
+                  <div className="text-3xl font-extrabold tabular-nums text-[#14201A] dark:text-[#ECF3EE] leading-none">
                     {referralSummary.totalProfiles}
                   </div>
                 </div>
-                <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-4">
-                  <div className="text-xs font-semibold text-[#5B6B62] dark:text-[#98ABA0]">
-                    {bn ? 'সাইনআপ ক্লিক' : 'Signup Clicks'}
+                <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#5B6B62] dark:text-[#98ABA0] font-bangla">
+                      {bn ? 'সাইনআপ ক্লিক' : 'Signup Clicks'}
+                    </span>
+                    <span className="w-8 h-8 rounded-xl bg-[#ECFDF5] dark:bg-[#10241C] text-[#1F7A54] dark:text-[#6EE7B7] inline-flex items-center justify-center">
+                      <Sparkles className="w-4 h-4" />
+                    </span>
                   </div>
-                  <div className="text-2xl font-bold tabular-nums mt-1">
+                  <div className="text-3xl font-extrabold tabular-nums text-[#14201A] dark:text-[#ECF3EE] leading-none">
                     {referralSummary.totalSignupClicks}
                   </div>
                 </div>
-                <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-4">
-                  <div className="text-xs font-semibold text-[#5B6B62] dark:text-[#98ABA0]">
-                    {bn ? 'রেফারে যুক্ত' : 'Attributed Joins'}
+                <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#5B6B62] dark:text-[#98ABA0] font-bangla">
+                      {bn ? 'রেফারে যুক্ত' : 'Attributed Joins'}
+                    </span>
+                    <span className="w-8 h-8 rounded-xl bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] inline-flex items-center justify-center">
+                      <Users className="w-4 h-4" />
+                    </span>
                   </div>
-                  <div className="text-2xl font-bold tabular-nums text-[#0B5D3B] dark:text-[#6EE7B7] mt-1">
+                  <div className="text-3xl font-extrabold tabular-nums text-[#0B5D3B] dark:text-[#6EE7B7] leading-none">
                     {referralSummary.totalAttributed}
                   </div>
                 </div>
-                <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-4">
-                  <div className="text-xs font-semibold text-[#5B6B62] dark:text-[#98ABA0]">
-                    {bn ? 'কনভার্সন রেট' : 'Conversion'}
+                <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#5B6B62] dark:text-[#98ABA0] font-bangla">
+                      {bn ? 'কনভার্সন রেট' : 'Conversion'}
+                    </span>
+                    <span className="w-8 h-8 rounded-xl bg-[#FFF7ED] dark:bg-[#2A1D12] text-[#F97316] inline-flex items-center justify-center">
+                      <Trophy className="w-4 h-4" />
+                    </span>
                   </div>
-                  <div className="text-2xl font-bold tabular-nums text-[#F97316] mt-1">
+                  <div className="text-3xl font-extrabold tabular-nums text-[#F97316] leading-none">
                     {referralSummary.conversionPct !== null
                       ? `${referralSummary.conversionPct}%`
                       : '—'}
@@ -1692,70 +1914,91 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
               <ReferralQrGeneratorCard bn={bn} usersById={usersById} messes={messes} />
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-3">
-                  <h3 className="text-sm font-bold flex items-center gap-2">
-                    <Trophy className="w-4 h-4 text-[#F97316]" />
-                    <span>{bn ? 'লিডারবোর্ড (শীর্ষ ইনভাইটার)' : 'Leaderboard (Top Referrers)'}</span>
-                  </h3>
+                <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-extrabold flex items-center gap-2 font-bangla">
+                      <span className="w-8 h-8 rounded-xl bg-[#FFF7ED] dark:bg-[#2A1D12] inline-flex items-center justify-center">
+                        <Trophy className="w-4 h-4 text-[#F97316]" />
+                      </span>
+                      <span>{bn ? 'লিডারবোর্ড (শীর্ষ ইনভাইটার)' : 'Leaderboard (Top Referrers)'}</span>
+                    </h3>
+                  </div>
                   {referralSummary.topReferrers.length === 0 ? (
-                    <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0]">
+                    <div className="rounded-xl border border-dashed border-[#CBD5CE] dark:border-[#2D4539] p-6 text-center text-xs text-[#5B6B62] dark:text-[#98ABA0]">
                       {bn ? 'এখনো কোনো রেফারেল সাইনআপ নেই।' : 'No attributed referrals yet.'}
-                    </p>
+                    </div>
                   ) : (
-                    <div className="space-y-2">
-                      {referralSummary.topReferrers.map((item, idx) => (
-                        <button
-                          key={item.uid}
-                          type="button"
-                          onClick={() => onOpenUser(item.uid)}
-                          className="w-full min-h-[44px] rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24] px-3.5 py-2 flex items-center justify-between gap-2 text-xs cursor-pointer"
-                        >
-                          <span className="inline-flex items-center gap-2 min-w-0">
-                            <span
-                              className={`w-6 h-6 rounded-lg inline-flex items-center justify-center text-[11px] font-bold shrink-0 ${
-                                idx === 0
-                                  ? 'bg-[#F97316] text-white'
-                                  : idx === 1
-                                    ? 'bg-[#0B5D3B] text-white'
-                                    : idx === 2
-                                      ? 'bg-[#063D27]/80 text-white'
-                                      : 'bg-[#E3E9E4] dark:bg-[#24372E] text-[#5B6B62]'
-                              }`}
-                            >
-                              {idx + 1}
-                            </span>
-                            <span className="font-bold truncate">{item.name}</span>
-                          </span>
-                          <span className="font-bold tabular-nums text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0">
-                            {item.count} {bn ? 'জন' : 'joins'}
-                          </span>
-                        </button>
-                      ))}
+                    <div className="space-y-2.5">
+                      {(() => {
+                        const maxCount = Math.max(1, ...referralSummary.topReferrers.map((x) => x.count));
+                        return referralSummary.topReferrers.map((item, idx) => (
+                          <button
+                            key={item.uid}
+                            type="button"
+                            onClick={() => onOpenUser(item.uid)}
+                            className={`w-full rounded-xl border px-3.5 py-2.5 text-left transition-colors cursor-pointer space-y-1.5 ${
+                              idx === 0
+                                ? 'bg-[#FFF7ED]/70 dark:bg-[#241910] border-[#FED7AA] dark:border-[#5C3415]'
+                                : 'bg-[#F7F8F5] dark:bg-[#0D1612] border-[#E3E9E4] dark:border-[#24372E] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="inline-flex items-center gap-2.5 min-w-0">
+                                <span
+                                  className={`w-7 h-7 rounded-lg inline-flex items-center justify-center text-xs font-extrabold shrink-0 ${
+                                    idx === 0
+                                      ? 'bg-[#F97316] text-white shadow-xs'
+                                      : idx === 1
+                                        ? 'bg-[#0B5D3B] text-white'
+                                        : idx === 2
+                                          ? 'bg-[#063D27] text-white'
+                                          : 'bg-[#E3E9E4] dark:bg-[#24372E] text-[#5B6B62]'
+                                  }`}
+                                >
+                                  {idx + 1}
+                                </span>
+                                <span className="font-bold text-[#14201A] dark:text-[#ECF3EE] truncate font-bangla">{item.name}</span>
+                              </span>
+                              <span className="font-extrabold tabular-nums text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0">
+                                {item.count} {bn ? 'জন' : 'joins'}
+                              </span>
+                            </div>
+                            <div className="h-1.5 rounded-full bg-[#E3E9E4] dark:bg-[#1B2C24] overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${idx === 0 ? 'bg-[#F97316]' : 'bg-[#0B5D3B]'}`}
+                                style={{ width: `${Math.max(10, Math.round((item.count / maxCount) * 100))}%` }}
+                              />
+                            </div>
+                          </button>
+                        ));
+                      })()}
                     </div>
                   )}
                 </div>
 
-                <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-3">
-                  <h3 className="text-sm font-bold flex items-center gap-2">
-                    <Users className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+                <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-3.5">
+                  <h3 className="text-sm font-extrabold flex items-center gap-2 font-bangla">
+                    <span className="w-8 h-8 rounded-xl bg-[#EAF4EE] dark:bg-[#1B2C24] inline-flex items-center justify-center">
+                      <Users className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+                    </span>
                     <span>{bn ? 'সাম্প্রতিক অ্যাট্রিবিউশন' : 'Recent Attributions'}</span>
                   </h3>
                   {referralSummary.recentAttributed.length === 0 ? (
-                    <p className="text-xs text-[#5B6B62] dark:text-[#98ABA0]">
+                    <div className="rounded-xl border border-dashed border-[#CBD5CE] dark:border-[#2D4539] p-6 text-center text-xs text-[#5B6B62] dark:text-[#98ABA0]">
                       {bn ? 'এখনো কোনো ডেটা নেই।' : 'No data yet.'}
-                    </p>
+                    </div>
                   ) : (
                     <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
                       {referralSummary.recentAttributed.map((r) => (
                         <div
                           key={r.userId}
-                          className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] px-3 py-2 text-xs flex items-center justify-between gap-2"
+                          className="rounded-xl bg-[#F7F8F5] dark:bg-[#0D1612] border border-[#E3E9E4]/80 dark:border-[#24372E] px-3.5 py-2.5 text-xs flex items-center justify-between gap-2"
                         >
                           <div className="min-w-0">
                             <button
                               type="button"
                               onClick={() => onOpenUser(r.userId)}
-                              className="font-bold text-[#0B5D3B] dark:text-[#6EE7B7] hover:underline truncate cursor-pointer"
+                              className="font-bold text-[#0B5D3B] dark:text-[#6EE7B7] hover:underline truncate cursor-pointer font-bangla"
                             >
                               {usersById.get(r.userId)?.name || `${r.userId.slice(0, 8)}…`}
                             </button>
@@ -1763,7 +2006,7 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
                               via {r.referrerCode}
                             </div>
                           </div>
-                          <span className="text-[11px] text-[#5B6B62] dark:text-[#98ABA0] tabular-nums shrink-0">
+                          <span className="text-[11px] font-semibold text-[#5B6B62] dark:text-[#98ABA0] tabular-nums shrink-0">
                             {formatDateTime(r.createdAtMs, lang)}
                           </span>
                         </div>

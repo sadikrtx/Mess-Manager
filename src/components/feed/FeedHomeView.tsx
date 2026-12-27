@@ -1,20 +1,26 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  ArrowRight,
+  BadgeCheck,
   BarChart3,
   Bell,
   Bookmark,
   Building2,
+  Calculator,
   CheckCircle2,
+  ChevronDown,
+  Clock,
+  Flame,
   ImagePlus,
-  LogIn,
+  Lock,
   MapPin,
   MessageSquare,
   RefreshCw,
   Search,
   SlidersHorizontal,
   Sparkles,
-  UserPlus,
+  User,
   UserSearch,
   X,
 } from 'lucide-react';
@@ -27,19 +33,23 @@ import { isSuperAdminEmail } from '../../lib/adminConfig';
 import { resolveAdminAccess } from '../../lib/adminService';
 import { trackPostEvent } from '../../lib/feedAnalyticsService';
 import {
+  buildFeedSearchResults,
   buildUnifiedFeedItems,
   DEFAULT_FEED_FILTER,
   FEED_POPULAR_AREAS,
   filterAndSortUnifiedFeed,
   isAdminFeedPostVisibleToViewer,
   makeFeedItemKey,
+  selectGuestTrendingItems,
   type FeedAuthorRole,
   type FeedComment,
+  type FeedEngagementCounts,
   type FeedFilterChip,
   type FeedFilterState,
   type FeedPost,
   type FeedPostType,
   type FeedReactionType,
+  type FeedSearchScope,
   type UnifiedFeedItem,
 } from '../../lib/feedEngine';
 import {
@@ -88,6 +98,7 @@ import {
   type GuestSignInContext,
 } from './FeedGuestSignInSheet';
 import { FeedPostCard } from './FeedPostCard';
+import { FeedPostDetailModal } from './FeedPostDetailModal';
 import { FeedShareSheet } from './FeedShareSheet';
 import { MessProfileModal } from './MessProfileModal';
 import { SeatMatchPrefModal } from './SeatMatchPrefModal';
@@ -95,7 +106,34 @@ import { subscribeMySeatMatchPref } from '../../lib/seatMatchingService';
 import type { SeatMatchPref } from '../../lib/seatMatchingEngine';
 
 const AREA_PREF_KEY = 'mm_feed_area_pref';
+const RECENT_SEARCH_KEY = 'mm_feed_recent_searches';
 const PAGE_BATCH = 10;
+
+function readRecentSearches(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_SEARCH_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((s): s is string => typeof s === 'string' && s.trim().length > 0).slice(0, 6)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentSearch(term: string): string[] {
+  const clean = term.trim();
+  if (!clean) return readRecentSearches();
+  const prev = readRecentSearches().filter((s) => s.toLowerCase() !== clean.toLowerCase());
+  const next = [clean, ...prev].slice(0, 6);
+  try {
+    localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+  return next;
+}
 
 const FeedCardSkeleton: React.FC = () => (
   <div className="rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] p-4 space-y-3 animate-pulse">
@@ -271,8 +309,34 @@ export const FeedHomeView: React.FC = () => {
   const [activeChatEnquiry, setActiveChatEnquiry] = useState<ToLetEnquiry | null>(null);
   const [reportTarget, setReportTarget] = useState<FeedReportTarget | null>(null);
   const [seatMatchModalOpen, setSeatMatchModalOpen] = useState(false);
+  const [detailItemKey, setDetailItemKey] = useState<string | null>(null);
+
+  // Sticky Facebook-style search dropdown state
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [searchScope, setSearchScope] = useState<FeedSearchScope>('all');
+  const [searchSort, setSearchSort] = useState<'popular' | 'recent'>('popular');
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => readRecentSearches());
+  const searchBoxRef = useRef<HTMLDivElement | null>(null);
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!searchFocused) return;
+    const onDown = (e: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setSearchFocused(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSearchFocused(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [searchFocused]);
   const howItWorksRef = useRef<HTMLDivElement | null>(null);
 
   // Subscribe to published to-lets
@@ -479,7 +543,7 @@ export const FeedHomeView: React.FC = () => {
         next.delete('action');
         if (currentUid) {
           if (actionParam === 'comment' && resolvedKey) {
-            setOpenCommentKey(resolvedKey);
+            setDetailItemKey(resolvedKey);
           } else if (actionParam === 'post') {
             setCreateSheetState({
               open: true,
@@ -493,9 +557,11 @@ export const FeedHomeView: React.FC = () => {
             const matchedToLet = publicToLets.find((t) => t.id === toletParam) || ownMessToLets.find((t) => t.id === toletParam);
             if (matchedToLet) setEnquiryPost(matchedToLet);
           }
+        } else if (resolvedKey) {
+          setDetailItemKey(resolvedKey);
         }
       } else if (resolvedKey && !toletParam) {
-        setOpenCommentKey(resolvedKey);
+        setDetailItemKey(resolvedKey);
       }
 
       setSearchParams(next, { replace: true });
@@ -565,12 +631,56 @@ export const FeedHomeView: React.FC = () => {
     });
   }, [mergedToLets, feedPosts, blockedUserIds, isActiveMember, isActiveManager, currentUid, isPlatformAdmin]);
 
+  const engagementByKey = useMemo<Record<string, FeedEngagementCounts>>(() => {
+    const map: Record<string, FeedEngagementCounts> = {};
+    for (const item of allItems) {
+      const baseShares =
+        item.kind === 'post'
+          ? item.post.shareCount ?? 0
+          : toletShareCountsById[item.tolet.id] ?? 0;
+      map[item.key] = {
+        reactions: reactionCountsTotal[item.key] ?? 0,
+        comments: commentCountsByKey[item.key] ?? 0,
+        shares: baseShares + (shareBumpByKey[item.key] ?? 0),
+      };
+    }
+    return map;
+  }, [allItems, reactionCountsTotal, commentCountsByKey, toletShareCountsById, shareBumpByKey]);
+
+  const hasActiveGuestFilter = Boolean(
+    filter.chip !== 'all' ||
+      (filter.area && filter.area !== 'all') ||
+      filter.search.trim().length > 0
+  );
+
+  // Guests on the default feed see ONLY trending/popular posts; rest unlock after login
+  const guestTrending = useMemo(() => {
+    if (!isGuest || hasActiveGuestFilter || savedOnly) return null;
+    return selectGuestTrendingItems(allItems, engagementByKey, {
+      maxCount: 12,
+      minFallback: 6,
+    });
+  }, [isGuest, hasActiveGuestFilter, savedOnly, allItems, engagementByKey]);
+
   const filteredItems = useMemo(() => {
     if (savedOnly) {
       return allItems.filter((item) => savedKeys.has(item.key));
     }
-    return filterAndSortUnifiedFeed(allItems, filter);
-  }, [allItems, filter, savedKeys, savedOnly]);
+    if (guestTrending) {
+      return guestTrending.items;
+    }
+    return filterAndSortUnifiedFeed(allItems, filter, engagementByKey);
+  }, [allItems, filter, savedKeys, savedOnly, guestTrending, engagementByKey]);
+
+  const searchResults = useMemo(
+    () => buildFeedSearchResults(allItems, filter.search, engagementByKey, searchSort),
+    [allItems, filter.search, engagementByKey, searchSort]
+  );
+
+  const detailItem = useMemo(
+    () => (detailItemKey ? allItems.find((i) => i.key === detailItemKey) ?? null : null),
+    [allItems, detailItemKey]
+  );
 
   const visibleItems = useMemo(
     () => filteredItems.slice(0, visibleCount),
@@ -819,6 +929,10 @@ export const FeedHomeView: React.FC = () => {
   };
 
   const handleReportItem = (item: UnifiedFeedItem) => {
+    if (!currentUid) {
+      openGuestSignIn('report', item);
+      return;
+    }
     if (item.kind === 'tolet') {
       setReportTarget({
         targetType: 'post',
@@ -992,141 +1106,446 @@ export const FeedHomeView: React.FC = () => {
   return (
     <div className="w-full max-w-[980px] mx-auto lg:grid lg:grid-cols-[minmax(0,620px)_320px] lg:justify-center lg:gap-6 items-start">
       {/* === CENTER FEED COLUMN === */}
-      <div className="w-full max-w-[620px] mx-auto lg:mx-0 space-y-3.5 pb-24 lg:pb-10">
-        {/* Mobile-only Search Box + Quick Filter Sheet Trigger */}
-        <div className="lg:hidden flex items-center gap-2">
-          <div className="relative flex-1 min-w-0">
-            <Search className="w-4 h-4 text-[#788880] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={filter.search}
-              onChange={(e) => setFilter((prev) => ({ ...prev, search: e.target.value }))}
-              placeholder={bi('এলাকা, মেস বা পোস্ট খুঁজুন…', 'Search area, mess, or posts…')}
-              className="w-full min-h-[44px] pl-10 pr-9 rounded-full bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] text-sm text-[#14201A] dark:text-[#EDF3EF] placeholder:text-[#788880] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]"
-            />
-            {filter.search && (
-              <button
-                type="button"
-                onClick={() => setFilter((prev) => ({ ...prev, search: '' }))}
-                aria-label={bi('খোঁজা পরিষ্কার করুন', 'Clear search')}
-                className="w-9 h-9 rounded-full flex items-center justify-center absolute right-1 top-1/2 -translate-y-1/2 text-[#788880] cursor-pointer"
+      <div className={`w-full max-w-[620px] mx-auto lg:mx-0 space-y-3.5 ${isGuest ? 'pb-4 lg:pb-6' : 'pb-24 lg:pb-10'}`}>
+        {/* Unified Sticky Search Bar (mobile + desktop — zero overlap with header or dropdown) */}
+        <div
+          ref={searchBoxRef}
+          className="sticky top-[calc(var(--env-bar-height)+3.5rem)] sm:top-[calc(var(--env-bar-height)+4rem)] z-30 -mx-3 px-3 sm:-mx-2 sm:px-2 py-2 bg-[#F4F7F4]/70 dark:bg-[#0D1411]/70 backdrop-blur-xl border-b border-white/60 dark:border-white/10"
+        >
+          <div className="flex items-center gap-2 relative">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-[#0B5D3B]/70 dark:text-[#6EE7B7]/80 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={filter.search}
+                onFocus={() => setSearchFocused(true)}
+                onChange={(e) => {
+                  setFilter((prev) => ({ ...prev, search: e.target.value }));
+                  setSearchFocused(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    if (filter.search.trim()) {
+                      setRecentSearches(saveRecentSearch(filter.search));
+                    }
+                    setSearchFocused(false);
+                  }
+                }}
+                placeholder={bi(
+                  'পোস্ট, মেস, এলাকা বা মানুষ খুঁজুন…',
+                  'Search posts, messes, areas, or people…'
+                )}
+                aria-label={bi('পোস্ট, মেস, এলাকা বা মানুষ খুঁজুন', 'Search posts, messes, areas, or people')}
+                className="w-full min-h-[44px] pl-10 pr-9 rounded-full bg-white/80 dark:bg-[#17211C]/80 backdrop-blur-xl border border-white/90 dark:border-white/15 text-sm text-[#14201A] dark:text-[#EDF3EF] placeholder:text-[#687970] dark:placeholder:text-[#8CA095] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]/40 shadow-[0_4px_18px_rgba(11,93,59,0.06)]"
+              />
+              {filter.search && (
+                <button
+                  type="button"
+                  onClick={() => setFilter((prev) => ({ ...prev, search: '' }))}
+                  aria-label={bi('খোঁজা পরিষ্কার করুন', 'Clear search')}
+                  className="w-9 h-9 rounded-full flex items-center justify-center absolute right-1 top-1/2 -translate-y-1/2 text-[#788880] hover:text-[#14201A] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setMobileFilterOpen(true)}
+              aria-label={bi('এলাকা ও সাজানো ফিল্টার', 'Area and sort filters')}
+              className={`lg:hidden min-h-[44px] px-3 rounded-full border text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors backdrop-blur-xl ${
+                hasActiveArea || filter.sortBy !== 'nearby'
+                  ? 'bg-[#0B5D3B] text-white border-[#0B5D3B]'
+                  : 'bg-white/80 dark:bg-[#17211C]/80 border-white/90 dark:border-white/15 text-[#14201A] dark:text-[#EDF3EF] shadow-[0_4px_14px_rgba(11,93,59,0.05)]'
+              }`}
+            >
+              <SlidersHorizontal className="w-4 h-4 shrink-0" />
+              <span className="max-w-[68px] truncate">
+                {hasActiveArea ? filter.area : bi('ফিল্টার', 'Filter')}
+              </span>
+            </button>
+
+            {/* Facebook-style Search Results Dropdown positioned cleanly BELOW the search bar */}
+            {searchFocused && (
+              <div
+                role="listbox"
+                aria-label={bi('খোঁজার ফলাফল', 'Search results')}
+                className="absolute left-0 right-0 top-full mt-2 z-40 rounded-2xl bg-white/92 dark:bg-[#17211C]/92 backdrop-blur-xl border border-white/90 dark:border-white/15 shadow-2xl overflow-hidden max-h-[70vh] flex flex-col"
               >
-                <X className="w-4 h-4" />
-              </button>
+                {/* Entity Scope Tabs + Sort Toggle */}
+                <div className="shrink-0 px-3 pt-2.5 pb-2 border-b border-[#E3E9E4] dark:border-[#2A3830] space-y-2 bg-[#FAFBF9] dark:bg-[#141D18]">
+                  <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                    {(
+                      [
+                        { id: 'all', label: bi('সব', 'All') },
+                        { id: 'posts', label: bi('পোস্ট', 'Posts') },
+                        { id: 'messes', label: bi('মেস', 'Messes') },
+                        { id: 'areas', label: bi('এলাকা', 'Areas') },
+                        { id: 'people', label: bi('মানুষ', 'People') },
+                      ] as const
+                    ).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setSearchScope(tab.id)}
+                        className={`min-h-[34px] px-3 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                          searchScope === tab.id
+                            ? 'bg-[#0B5D3B] text-white'
+                            : 'bg-white dark:bg-[#1E2A23] text-[#405248] dark:text-[#B9C8BF] border border-[#E3E9E4] dark:border-[#2A3830]'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-semibold text-[#5B6B62] dark:text-[#9CB0A5]">
+                      {filter.search.trim()
+                        ? bi(`"${filter.search.trim()}"-এর ফলাফল`, `Results for "${filter.search.trim()}"`)
+                        : bi('জনপ্রিয় ও সাম্প্রতিক খোঁজ', 'Popular & recent')}
+                    </span>
+                    <div className="inline-flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setSearchSort('popular')}
+                        className={`px-2 py-1 rounded-md font-bold inline-flex items-center gap-1 cursor-pointer ${
+                          searchSort === 'popular'
+                            ? 'bg-[#EAF4EE] dark:bg-[#173025] text-[#0B5D3B] dark:text-[#6EE7B7]'
+                            : 'text-[#5B6B62] dark:text-[#9CB0A5]'
+                        }`}
+                      >
+                        <Flame className="w-3 h-3" />
+                        <span>{bi('জনপ্রিয়', 'Popular')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSearchSort('recent')}
+                        className={`px-2 py-1 rounded-md font-bold inline-flex items-center gap-1 cursor-pointer ${
+                          searchSort === 'recent'
+                            ? 'bg-[#EAF4EE] dark:bg-[#173025] text-[#0B5D3B] dark:text-[#6EE7B7]'
+                            : 'text-[#5B6B62] dark:text-[#9CB0A5]'
+                        }`}
+                      >
+                        <Clock className="w-3 h-3" />
+                        <span>{bi('সাম্প্রতিক', 'Recent')}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Dropdown Body */}
+                <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-2.5">
+                  {!filter.search.trim() && recentSearches.length > 0 && (
+                    <div>
+                      <div className="px-2 pb-1 flex items-center justify-between text-[11px] font-bold text-[#5B6B62] dark:text-[#9CB0A5]">
+                        <span>{bi('সাম্প্রতিক খোঁজ', 'Recent searches')}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRecentSearches([]);
+                            try {
+                              localStorage.removeItem(RECENT_SEARCH_KEY);
+                            } catch {
+                              // ignore
+                            }
+                          }}
+                          className="text-[#0B5D3B] dark:text-[#6EE7B7] hover:underline cursor-pointer"
+                        >
+                          {bi('মুছুন', 'Clear')}
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-1.5 flex-wrap px-2">
+                        {recentSearches.map((term) => (
+                          <button
+                            key={term}
+                            type="button"
+                            onClick={() => {
+                              setFilter((prev) => ({ ...prev, search: term }));
+                              setSearchFocused(false);
+                            }}
+                            className="min-h-[32px] px-2.5 rounded-lg bg-[#F2F4F2] dark:bg-[#223029] text-xs font-semibold text-[#14201A] dark:text-[#EDF3EF] inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Clock className="w-3 h-3 text-[#788880]" />
+                            <span>{term}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Areas */}
+                  {(searchScope === 'all' || searchScope === 'areas') &&
+                    searchResults.areas.length > 0 && (
+                      <div>
+                        <p className="px-2 pb-1 text-[11px] font-bold text-[#5B6B62] dark:text-[#9CB0A5]">
+                          {bi('এলাকা', 'Areas')}
+                        </p>
+                        <div className="space-y-0.5">
+                          {searchResults.areas.slice(0, searchScope === 'areas' ? 6 : 3).map((hit) => (
+                            <button
+                              key={hit.area}
+                              type="button"
+                              onClick={() => {
+                                setFilter((prev) => ({ ...prev, area: hit.area, search: '' }));
+                                setRecentSearches(saveRecentSearch(hit.area));
+                                setSearchFocused(false);
+                              }}
+                              className="w-full px-2.5 py-2 rounded-xl hover:bg-[#F2F4F2] dark:hover:bg-[#223029] flex items-center justify-between gap-2 text-left cursor-pointer"
+                            >
+                              <span className="flex items-center gap-2.5 min-w-0">
+                                <span className="w-8 h-8 rounded-full bg-[#EAF4EE] dark:bg-[#173025] text-[#0B5D3B] dark:text-[#6EE7B7] flex items-center justify-center shrink-0">
+                                  <MapPin className="w-4 h-4" />
+                                </span>
+                                <span className="text-xs font-bold text-[#14201A] dark:text-[#EDF3EF] truncate">
+                                  {hit.area}
+                                </span>
+                              </span>
+                              <span className="text-[11px] font-semibold text-[#5B6B62] dark:text-[#9CB0A5] tabular-nums whitespace-nowrap shrink-0">
+                                {hit.openSeats > 0
+                                  ? bi(`${hit.openSeats} সিট খালি`, `${hit.openSeats} open`)
+                                  : bi(`${hit.postCount} পোস্ট`, `${hit.postCount} posts`)}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                  {/* Messes */}
+                  {(searchScope === 'all' || searchScope === 'messes') &&
+                    searchResults.messes.length > 0 && (
+                      <div>
+                        <p className="px-2 pb-1 text-[11px] font-bold text-[#5B6B62] dark:text-[#9CB0A5]">
+                          {bi('মেস', 'Messes')}
+                        </p>
+                        <div className="space-y-0.5">
+                          {searchResults.messes.slice(0, searchScope === 'messes' ? 5 : 3).map((hit) => (
+                            <button
+                              key={hit.messId}
+                              type="button"
+                              onClick={() => {
+                                if (filter.search.trim()) {
+                                  setRecentSearches(saveRecentSearch(filter.search));
+                                }
+                                setSearchFocused(false);
+                                if (hit.sampleToLet) {
+                                  setMessProfilePost(hit.sampleToLet);
+                                } else {
+                                  setMessProfilePost(null);
+                                  setMessProfileIdDirect(hit.messId);
+                                }
+                              }}
+                              className="w-full px-2.5 py-2 rounded-xl hover:bg-[#F2F4F2] dark:hover:bg-[#223029] flex items-center justify-between gap-2 text-left cursor-pointer"
+                            >
+                              <span className="flex items-center gap-2.5 min-w-0">
+                                <span className="w-8 h-8 rounded-full bg-[#FFF7ED] dark:bg-[#2F1D10] text-[#F97316] flex items-center justify-center shrink-0">
+                                  <Building2 className="w-4 h-4" />
+                                </span>
+                                <span className="min-w-0">
+                                  <span className="flex items-center gap-1 text-xs font-bold text-[#14201A] dark:text-[#EDF3EF] truncate">
+                                    <span className="truncate">{hit.messName}</span>
+                                    {hit.verified && (
+                                      <BadgeCheck className="w-3.5 h-3.5 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0" />
+                                    )}
+                                  </span>
+                                  {hit.area && (
+                                    <span className="block text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] truncate">
+                                      {hit.area}
+                                    </span>
+                                  )}
+                                </span>
+                              </span>
+                              {hit.openSeats > 0 && (
+                                <span className="text-[11px] font-bold text-[#0B5D3B] dark:text-[#6EE7B7] tabular-nums whitespace-nowrap shrink-0">
+                                  {bi(`${hit.openSeats} খালি`, `${hit.openSeats} open`)}
+                                </span>
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                  {/* People */}
+                  {(searchScope === 'all' || searchScope === 'people') &&
+                    searchResults.people.length > 0 && (
+                      <div>
+                        <p className="px-2 pb-1 text-[11px] font-bold text-[#5B6B62] dark:text-[#9CB0A5]">
+                          {bi('মানুষ', 'People')}
+                        </p>
+                        <div className="space-y-0.5">
+                          {searchResults.people.slice(0, searchScope === 'people' ? 5 : 3).map((person) => (
+                            <button
+                              key={person.uid}
+                              type="button"
+                              onClick={() => {
+                                if (filter.search.trim()) {
+                                  setRecentSearches(saveRecentSearch(filter.search));
+                                }
+                                setSearchFocused(false);
+                                setProfileModalTarget({
+                                  uid: person.uid,
+                                  name: person.name,
+                                  subtitle: person.messName,
+                                  photoURL: person.photoURL,
+                                });
+                              }}
+                              className="w-full px-2.5 py-2 rounded-xl hover:bg-[#F2F4F2] dark:hover:bg-[#223029] flex items-center justify-between gap-2 text-left cursor-pointer"
+                            >
+                              <span className="flex items-center gap-2.5 min-w-0">
+                                {person.photoURL ? (
+                                  <img
+                                    src={person.photoURL}
+                                    alt={person.name}
+                                    referrerPolicy="no-referrer"
+                                    className="w-8 h-8 rounded-full object-cover shrink-0"
+                                  />
+                                ) : (
+                                  <span className="w-8 h-8 rounded-full bg-[#EFF6FF] dark:bg-[#172538] text-[#1D4ED8] dark:text-[#93C5FD] flex items-center justify-center shrink-0">
+                                    <User className="w-4 h-4" />
+                                  </span>
+                                )}
+                                <span className="min-w-0">
+                                  <span className="block text-xs font-bold text-[#14201A] dark:text-[#EDF3EF] truncate">
+                                    {person.name}
+                                  </span>
+                                  {person.messName && (
+                                    <span className="block text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] truncate">
+                                      {person.messName}
+                                    </span>
+                                  )}
+                                </span>
+                              </span>
+                              <span className="text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] tabular-nums shrink-0">
+                                {bi(`${person.postCount} পোস্ট`, `${person.postCount} posts`)}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                  {/* Posts */}
+                  {(searchScope === 'all' || searchScope === 'posts') &&
+                    searchResults.posts.length > 0 && (
+                      <div>
+                        <p className="px-2 pb-1 text-[11px] font-bold text-[#5B6B62] dark:text-[#9CB0A5]">
+                          {bi('পোস্ট', 'Posts')}
+                        </p>
+                        <div className="space-y-0.5">
+                          {searchResults.posts.slice(0, searchScope === 'posts' ? 6 : 4).map((hit) => {
+                            const title =
+                              hit.kind === 'tolet'
+                                ? `${hit.tolet.messName} — ${hit.tolet.area}`
+                                : hit.post.title || hit.post.body.slice(0, 60);
+                            const eng = engagementByKey[hit.key];
+                            return (
+                              <button
+                                key={hit.key}
+                                type="button"
+                                onClick={() => {
+                                  if (filter.search.trim()) {
+                                    setRecentSearches(saveRecentSearch(filter.search));
+                                  }
+                                  setSearchFocused(false);
+                                  setDetailItemKey(hit.key);
+                                }}
+                                className="w-full px-2.5 py-2 rounded-xl hover:bg-[#F2F4F2] dark:hover:bg-[#223029] flex items-center justify-between gap-2 text-left cursor-pointer"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-xs font-bold text-[#14201A] dark:text-[#EDF3EF] truncate">
+                                    {title}
+                                  </p>
+                                  <p className="text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] truncate">
+                                    {hit.kind === 'tolet'
+                                      ? bi(`সিট খালি · ৳${hit.tolet.monthlyRent}`, `Seat · ৳${hit.tolet.monthlyRent}`)
+                                      : `${hit.post.authorName}${hit.area && hit.area !== 'বাংলাদেশ' ? ` · ${hit.area}` : ''}`}
+                                  </p>
+                                </div>
+                                {eng && (eng.reactions > 0 || eng.comments > 0) && (
+                                  <span className="text-[10.5px] font-semibold text-[#5B6B62] dark:text-[#9CB0A5] tabular-nums whitespace-nowrap shrink-0">
+                                    {eng.reactions} · {eng.comments}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                  {searchResults.posts.length === 0 &&
+                    searchResults.messes.length === 0 &&
+                    searchResults.areas.length === 0 &&
+                    searchResults.people.length === 0 && (
+                      <div className="py-6 text-center text-xs font-medium text-[#5B6B62] dark:text-[#9CB0A5]">
+                        {bi('কোনো মিল পাওয়া যায়নি — অন্য শব্দে খুঁজুন।', 'No matching results found.')}
+                      </div>
+                    )}
+                </div>
+              </div>
             )}
           </div>
-          <button
-            type="button"
-            onClick={() => setMobileFilterOpen(true)}
-            aria-label={bi('এলাকা ও সাজানো ফিল্টার', 'Area and sort filters')}
-            className={`min-h-[44px] px-3.5 rounded-full border text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
-              hasActiveArea || filter.sortBy !== 'nearby'
-                ? 'bg-[#0B5D3B] text-white border-[#0B5D3B]'
-                : 'bg-white dark:bg-[#17211C] border-[#E3E9E4] dark:border-[#2A3830] text-[#14201A] dark:text-[#EDF3EF]'
-            }`}
-          >
-            <SlidersHorizontal className="w-4 h-4 shrink-0" />
-            <span>{hasActiveArea ? filter.area : bi('এলাকা', 'Filter')}</span>
-          </button>
         </div>
 
-        {/* Composer (Signed-in) OR Guest Hero / CTA Card (Logged-out — zero fake 'U' composer) */}
+        {/* Composer (Signed-in) OR Calm Glassy Guest Intro Strip (Zero repetitive auth buttons) */}
         {isGuest ? (
           <section
             ref={howItWorksRef}
-            className={`rounded-2xl bg-gradient-to-br from-[#0B5D3B] via-[#094F32] to-[#063D27] text-white p-4 sm:p-5 space-y-4 shadow-soft transition-all ${
-              guideFocused ? 'ring-2 ring-[#F97316] ring-offset-2 ring-offset-[#F7F8F5]' : ''
+            className={`rounded-2xl bg-white/75 dark:bg-[#17211C]/75 backdrop-blur-xl border border-white/85 dark:border-white/10 shadow-[0_8px_32px_rgba(11,93,59,0.06)] px-4 py-3.5 transition-all ${
+              guideFocused ? 'ring-2 ring-[#F97316]/70 ring-offset-2 ring-offset-[#F4F7F4]' : ''
             }`}
           >
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-              <div className="space-y-1">
-                <h1 className="text-lg sm:text-xl font-extrabold tracking-tight leading-snug">
-                  {bi('মেসে সিট খুঁজছেন?', 'Looking for a mess seat?')}
-                </h1>
-                <p className="text-xs sm:text-[13px] text-white/85 leading-relaxed">
-                  {bi(
-                    'পোস্ট করতে, লাইক-মন্তব্য দিতে বা ম্যানেজারের সাথে কথা বলতে সাইন ইন করুন।',
-                    'Sign in to post seat requests, react, comment, or message mess managers.'
-                  )}
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() =>
-                    navigate(`/login?next=${encodeURIComponent(guestAuthReturnUrl)}`)
-                  }
-                  className="min-h-[44px] px-4 rounded-xl bg-white hover:bg-[#EAF4EE] text-[#0B5D3B] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <LogIn className="w-4 h-4 shrink-0" />
-                  <span>{bi('সাইন ইন', 'Sign in')}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    navigate(
-                      `/login?mode=signup&next=${encodeURIComponent(guestAuthReturnUrl)}`
-                    )
-                  }
-                  className="min-h-[44px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-sm"
-                >
-                  <UserPlus className="w-4 h-4 shrink-0" />
-                  <span>{bi('অ্যাকাউন্ট খুলুন', 'Create account')}</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Compact 3-Step How It Works Strip */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
-              {howItWorksSteps.map((step) => (
-                <div
-                  key={step.num}
-                  className="rounded-xl bg-white/10 backdrop-blur-sm border border-white/15 px-3 py-2.5 flex items-start gap-2.5"
-                >
-                  <span className="w-6 h-6 rounded-full bg-[#F97316] text-white text-xs font-extrabold flex items-center justify-center shrink-0 mt-0.5">
-                    {step.num}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-xs font-extrabold text-white leading-snug">
-                      {step.title}
-                    </p>
-                    <p className="text-[11px] text-white/80 leading-snug mt-0.5">
-                      {step.desc}
-                    </p>
-                  </div>
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+              <div className="min-w-0 flex items-start gap-2.5">
+                <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#FFF7ED] to-[#FFEDD5] dark:from-[#332013] dark:to-[#24160C] text-[#EA580C] dark:text-[#FDBA74] border border-[#F97316]/20 flex items-center justify-center shrink-0 mt-0.5">
+                  <Flame className="w-4 h-4" />
+                </span>
+                <div className="min-w-0 space-y-0.5">
+                  <h1 className="text-sm sm:text-base font-extrabold text-[#14201A] dark:text-[#EDF3EF] leading-snug">
+                    {guestTrending
+                      ? bi('জনপ্রিয় পোস্ট ও মেস সিট', 'Trending posts & mess seats')
+                      : bi('পাবলিক মেস ফিড', 'Public mess feed')}
+                  </h1>
+                  <p className="text-xs text-[#5B6B62] dark:text-[#9CB0A5] leading-relaxed">
+                    {bi(
+                      'পোস্টে ক্লিক করে বিস্তারিত ও সব মন্তব্য পড়ুন — নম্বর ও পূর্ণ ঠিকানা গোপন থাকে।',
+                      'Tap any post to read full details and comments — contacts stay private.'
+                    )}
+                  </p>
                 </div>
-              ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const el = document.getElementById('about-messfamily');
+                  el?.scrollIntoView({ behavior: 'smooth' });
+                }}
+                className="self-start sm:self-center shrink-0 min-h-[38px] px-3.5 rounded-xl bg-[#EAF4EE]/90 dark:bg-[#173025]/90 hover:bg-[#D7ECE0] dark:hover:bg-[#1E3D2F] text-[#0B5D3B] dark:text-[#6EE7B7] border border-[#0B5D3B]/15 text-xs font-extrabold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
+              >
+                <span>{bi('মেস ও ফিচার দেখুন', 'Explore features')}</span>
+                <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+              </button>
             </div>
-
-            {/* Quick Popular Areas inside Guest Hero */}
-            <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-              <span className="text-[11px] font-bold text-white/80 mr-1">
-                {bi('জনপ্রিয় এলাকা:', 'Popular areas:')}
-              </span>
-              {FEED_POPULAR_AREAS.slice(0, 6).map((area) => {
-                const active = filter.area === area;
-                return (
-                  <button
-                    key={area}
-                    type="button"
-                    onClick={() =>
-                      setFilter((prev) => ({
-                        ...prev,
-                        area: prev.area === area ? 'all' : area,
-                      }))
-                    }
-                    className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
-                      active
-                        ? 'bg-[#F97316] text-white'
-                        : 'bg-white/15 hover:bg-white/25 text-white'
-                    }`}
+            {guideFocused && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-3 pt-3 border-t border-[#E3E9E4]/80 dark:border-white/10">
+                {howItWorksSteps.map((step) => (
+                  <div
+                    key={step.num}
+                    className="rounded-xl bg-[#F4F7F4]/85 dark:bg-[#101814]/70 border border-white/70 dark:border-white/5 px-3 py-2 flex items-start gap-2"
                   >
-                    {area}
-                  </button>
-                );
-              })}
-            </div>
+                    <span className="w-5 h-5 rounded-full bg-[#0B5D3B] text-white text-[11px] font-extrabold flex items-center justify-center shrink-0 mt-0.5">
+                      {step.num}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[#14201A] dark:text-[#EDF3EF] leading-snug">{step.title}</p>
+                      <p className="text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] leading-snug">{step.desc}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
         ) : currentUid ? (
           <section className="rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft p-3.5 space-y-3">
@@ -1218,10 +1637,10 @@ export const FeedHomeView: React.FC = () => {
                   setSavedOnly(false);
                   setFilter((prev) => ({ ...prev, chip: chip.key }));
                 }}
-                className={`shrink-0 min-h-[40px] sm:min-h-[36px] px-3.5 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                className={`shrink-0 min-h-[40px] sm:min-h-[36px] px-3.5 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer transition-all backdrop-blur-md ${
                   active
-                    ? 'bg-[#0B5D3B] text-white'
-                    : 'bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] text-[#405248] dark:text-[#B9C8BF] hover:border-[#0B5D3B]/40'
+                    ? 'bg-[#0B5D3B] text-white shadow-[0_4px_12px_rgba(11,93,59,0.22)]'
+                    : 'bg-white/75 dark:bg-[#17211C]/75 border border-white/85 dark:border-white/10 text-[#405248] dark:text-[#B9C8BF] hover:bg-white dark:hover:bg-[#1D2B24] hover:border-[#0B5D3B]/35'
                 }`}
               >
                 {chip.label}
@@ -1374,6 +1793,7 @@ export const FeedHomeView: React.FC = () => {
                       setMessProfileIdDirect(messId);
                     }}
                     onOpenDetail={(post) => setMessProfilePost(post)}
+                    onOpenPostDetail={(target) => setDetailItemKey(target.key)}
                     onEnquire={(post) => {
                       if (!currentUid) {
                         openGuestSignIn('enquire', item);
@@ -1441,17 +1861,39 @@ export const FeedHomeView: React.FC = () => {
                 <FeedCardSkeleton />
               </div>
             ) : (
-              <section className="rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] p-5 text-center space-y-3">
-                <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#0B5D3B] dark:text-[#6EE7B7]">
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>{bi('আপনি সব নতুন পোস্ট দেখেছেন', "You're all caught up")}</span>
-                </div>
-                <p className="text-xs text-[#5B6B62] dark:text-[#9CB0A5]">
-                  {bi(
-                    'জনপ্রিয় এলাকা ঘুরে দেখুন অথবা ফিল্টার পরিবর্তন করুন:',
-                    'Explore popular areas or update your filters:'
-                  )}
-                </p>
+              <section className="rounded-2xl bg-white/75 dark:bg-[#17211C]/75 backdrop-blur-xl border border-white/85 dark:border-white/10 shadow-[0_8px_32px_rgba(11,93,59,0.06)] p-5 text-center space-y-3">
+                {isGuest && guestTrending && guestTrending.hiddenCount > 0 ? (
+                  <>
+                    <div className="w-10 h-10 mx-auto rounded-2xl bg-[#FFF7ED] dark:bg-[#2F1D10] text-[#EA580C] dark:text-[#FDBA74] border border-[#F97316]/20 flex items-center justify-center">
+                      <Lock className="w-4 h-4" />
+                    </div>
+                    <h3 className="text-sm font-extrabold text-[#14201A] dark:text-[#EDF3EF]">
+                      {bi(
+                        `জনপ্রিয় পোস্টগুলো শেষ — আরও ${guestTrending.hiddenCount}টি পোস্ট আছে`,
+                        `Trending feed complete — ${guestTrending.hiddenCount} more posts available`
+                      )}
+                    </h3>
+                    <p className="text-xs text-[#5B6B62] dark:text-[#9CB0A5] max-w-sm mx-auto leading-relaxed">
+                      {bi(
+                        'সাইন-আউট অবস্থায় শুধুমাত্র জনপ্রিয় ও পিন করা পোস্ট দেখানো হয়।',
+                        'Only trending and pinned posts are shown to guests.'
+                      )}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#0B5D3B] dark:text-[#6EE7B7]">
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>{bi('আপনি সব নতুন পোস্ট দেখেছেন', "You're all caught up")}</span>
+                    </div>
+                    <p className="text-xs text-[#5B6B62] dark:text-[#9CB0A5]">
+                      {bi(
+                        'জনপ্রিয় এলাকা ঘুরে দেখুন অথবা ফিল্টার পরিবর্তন করুন:',
+                        'Explore popular areas or update your filters:'
+                      )}
+                    </p>
+                  </>
+                )}
                 <div className="flex items-center justify-center gap-1.5 flex-wrap">
                   {FEED_POPULAR_AREAS.slice(0, 6).map((area) => (
                     <button
@@ -1461,35 +1903,30 @@ export const FeedHomeView: React.FC = () => {
                         setFilter((prev) => ({ ...prev, area }));
                         window.scrollTo({ top: 0, behavior: 'smooth' });
                       }}
-                      className="min-h-[36px] px-3 rounded-xl bg-[#F2F4F2] dark:bg-[#223029] hover:bg-[#EAF4EE] dark:hover:bg-[#173025] text-xs font-bold text-[#405248] dark:text-[#B9C8BF] hover:text-[#0B5D3B] cursor-pointer transition-colors"
+                      className="min-h-[36px] px-3 rounded-xl bg-white/80 dark:bg-[#223029]/80 border border-white/80 dark:border-white/10 hover:bg-[#EAF4EE] dark:hover:bg-[#173025] text-xs font-bold text-[#405248] dark:text-[#B9C8BF] hover:text-[#0B5D3B] cursor-pointer transition-colors"
                     >
                       {area}
                     </button>
                   ))}
                 </div>
                 {isGuest && (
-                  <div className="pt-2 border-t border-[#E3E9E4] dark:border-[#2A3830] flex items-center justify-center gap-2 flex-wrap">
+                  <div className="pt-2 border-t border-[#E3E9E4]/70 dark:border-white/10">
                     <button
                       type="button"
                       onClick={() =>
                         navigate(`/login?next=${encodeURIComponent(guestAuthReturnUrl)}`)
                       }
-                      className="min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#0B5D3B] dark:text-[#6EE7B7] hover:underline cursor-pointer min-h-[36px]"
                     >
-                      <LogIn className="w-4 h-4" />
-                      <span>{bi('সাইন ইন করুন', 'Sign in')}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        navigate(
-                          `/login?mode=signup&next=${encodeURIComponent(guestAuthReturnUrl)}`
-                        )
-                      }
-                      className="min-h-[44px] px-4 rounded-xl bg-[#FFF7ED] dark:bg-[#2F1D10] border border-[#F97316]/35 text-[#C2410C] dark:text-[#FDBA74] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <UserPlus className="w-4 h-4" />
-                      <span>{bi('ফ্রি অ্যাকাউন্ট খুলুন', 'Create free account')}</span>
+                      <span>
+                        {guestTrending && guestTrending.hiddenCount > 0
+                          ? bi(
+                              `বাকি ${guestTrending.hiddenCount}টি পোস্ট দেখতে প্রবেশ করুন`,
+                              `Enter to view ${guestTrending.hiddenCount} more posts`
+                            )
+                          : bi('সব পোস্ট দেখতে প্রবেশ করুন', 'Enter to view all posts')}
+                      </span>
+                      <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 )}
@@ -1499,50 +1936,10 @@ export const FeedHomeView: React.FC = () => {
         )}
       </div>
 
-      {/* === COMPACT STICKY RIGHT RAIL (Desktop only — ONE Area control, NO Saved for guest) === */}
+      {/* === COMPACT STICKY RIGHT RAIL (Desktop only — Glassy helpful widgets, NO repetitive auth card) === */}
       <aside className="hidden lg:block sticky top-[calc(var(--env-bar-height)+76px)] space-y-3.5 pb-10">
-        {isGuest && (
-          <section className="rounded-2xl bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white p-4 space-y-3 shadow-soft">
-            <div className="space-y-1">
-              <h3 className="text-sm font-extrabold">
-                {bi('মেসফ্যামিলিতে যোগ দিন', 'Join MessFamily')}
-              </h3>
-              <p className="text-xs text-white/85 leading-relaxed">
-                {bi(
-                  'পছন্দের সিটে যোগাযোগ করতে, পোস্ট সেভ করতে ও সিট অ্যালার্ট পেতে সাইন ইন করুন।',
-                  'Sign in to enquire about seats, save listings, and enable instant alerts.'
-                )}
-              </p>
-            </div>
-            <div className="space-y-2">
-              <button
-                type="button"
-                onClick={() =>
-                  navigate(`/login?next=${encodeURIComponent(guestAuthReturnUrl)}`)
-                }
-                className="w-full min-h-[42px] px-3.5 rounded-xl bg-white hover:bg-[#EAF4EE] text-[#0B5D3B] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <LogIn className="w-4 h-4" />
-                <span>{bi('সাইন ইন করুন', 'Sign in')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  navigate(
-                    `/login?mode=signup&next=${encodeURIComponent(guestAuthReturnUrl)}`
-                  )
-                }
-                className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <UserPlus className="w-4 h-4" />
-                <span>{bi('অ্যাকাউন্ট খুলুন', 'Create account')}</span>
-              </button>
-            </div>
-          </section>
-        )}
-
         {/* Single Unified Area Control Card */}
-        <section className="rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft p-4 space-y-3">
+        <section className="rounded-2xl bg-white/75 dark:bg-[#17211C]/75 backdrop-blur-xl border border-white/85 dark:border-white/10 shadow-[0_8px_32px_rgba(11,93,59,0.06)] p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-xs font-extrabold uppercase tracking-wide text-[#5B6B62] dark:text-[#A7B8AE]">
               {bi('এলাকা ফিল্টার', 'Filter by area')}
@@ -1562,7 +1959,7 @@ export const FeedHomeView: React.FC = () => {
             value={filter.area === 'all' ? '' : filter.area}
             onChange={(e) => setFilter((prev) => ({ ...prev, area: e.target.value || 'all' }))}
             aria-label={bi('এলাকা বাছুন', 'Select area')}
-            className="w-full min-h-[42px] px-3 rounded-xl bg-[#F7F8F5] dark:bg-[#101814] border border-[#E3E9E4] dark:border-[#2A3830] text-xs font-semibold text-[#14201A] dark:text-[#EDF3EF] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]"
+            className="w-full min-h-[42px] px-3 rounded-xl bg-white/80 dark:bg-[#101814]/80 border border-[#DCE5DF] dark:border-white/10 text-xs font-semibold text-[#14201A] dark:text-[#EDF3EF] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]"
           >
             <option value="">{bi('সব এলাকা', 'All areas')}</option>
             {TOLET_AREAS.map((a) => (
@@ -1577,7 +1974,7 @@ export const FeedHomeView: React.FC = () => {
             onClick={() =>
               currentUid ? setSeatMatchModalOpen(true) : openGuestSignIn('alert')
             }
-            className="w-full min-h-[42px] px-3 rounded-xl bg-[#EAF4EE] dark:bg-[#173025] hover:bg-[#D7ECE0] dark:hover:bg-[#1D3B2E] text-[#0B5D3B] dark:text-[#6EE7B7] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            className="w-full min-h-[42px] px-3 rounded-xl bg-[#EAF4EE]/90 dark:bg-[#173025]/90 hover:bg-[#D7ECE0] dark:hover:bg-[#1D3B2E] text-[#0B5D3B] dark:text-[#6EE7B7] border border-[#0B5D3B]/15 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
           >
             <Bell className="w-3.5 h-3.5 shrink-0" />
             <span>
@@ -1589,28 +1986,78 @@ export const FeedHomeView: React.FC = () => {
         </section>
 
         {isGuest ? (
-          <section className="rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-soft p-4 space-y-2.5">
-            <h3 className="text-xs font-extrabold uppercase tracking-wide text-[#5B6B62] dark:text-[#A7B8AE]">
-              {bi('কীভাবে কাজ করে', 'How MessFamily works')}
-            </h3>
-            <div className="space-y-2.5">
-              {howItWorksSteps.map((step) => (
-                <div key={step.num} className="flex items-start gap-2.5">
-                  <span className="w-5 h-5 rounded-full bg-[#EAF4EE] dark:bg-[#173025] text-[#0B5D3B] dark:text-[#6EE7B7] text-[11px] font-extrabold flex items-center justify-center shrink-0 mt-0.5">
-                    {step.num}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-[#14201A] dark:text-[#EDF3EF]">
-                      {step.title}
-                    </p>
-                    <p className="text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] leading-snug">
-                      {step.desc}
-                    </p>
-                  </div>
+          <>
+            {/* Glassy Illustrative Meal Rate Card */}
+            <section className="rounded-2xl bg-gradient-to-br from-[#0B5D3B]/92 to-[#063D27]/95 backdrop-blur-xl border border-white/20 shadow-[0_12px_32px_rgba(6,61,39,0.22)] text-white p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-extrabold inline-flex items-center gap-1.5">
+                  <Calculator className="w-3.5 h-3.5 text-[#FDBA74] shrink-0" />
+                  <span>{bi('এক নজরে হিসাব', 'Sample monthly math')}</span>
+                </h3>
+                <span className="text-[10px] font-bold text-emerald-100/90 bg-white/12 px-2 py-0.5 rounded-full">
+                  {bi('উদাহরণ', 'Example')}
+                </span>
+              </div>
+              <div className="rounded-xl bg-white/12 border border-white/15 p-3 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] text-emerald-50/90 tabular-nums">
+                  <span>{bi('মোট বাজার', 'Total bazar')}</span>
+                  <span className="font-bold">৳১৮,০০০</span>
                 </div>
-              ))}
-            </div>
-          </section>
+                <div className="flex items-center justify-between text-[11px] text-emerald-50/90 tabular-nums">
+                  <span>{bi('মোট মিল', 'Total meals')}</span>
+                  <span className="font-bold">৩০০</span>
+                </div>
+                <div className="pt-1.5 border-t border-white/15 flex items-center justify-between text-xs tabular-nums">
+                  <span className="font-bold">{bi('মিল রেট', 'Meal rate')}</span>
+                  <span className="font-extrabold text-[#FDBA74]">৳৬০ / মিল</span>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-[11px] tabular-nums">
+                <div className="rounded-xl bg-[#F97316]/20 border border-[#F97316]/30 px-2.5 py-2">
+                  <p className="text-emerald-50/80">{bi('রহিম দেবে', 'Rahim pays')}</p>
+                  <p className="font-extrabold text-[#FED7AA]">৳৭০০</p>
+                </div>
+                <div className="rounded-xl bg-white/12 border border-white/15 px-2.5 py-2">
+                  <p className="text-emerald-50/80">{bi('করিম পাবে', 'Karim gets')}</p>
+                  <p className="font-extrabold text-emerald-200">৳৮০০</p>
+                </div>
+              </div>
+            </section>
+
+            {/* Glassy How It Works Card */}
+            <section className="rounded-2xl bg-white/75 dark:bg-[#17211C]/75 backdrop-blur-xl border border-white/85 dark:border-white/10 shadow-[0_8px_32px_rgba(11,93,59,0.06)] p-4 space-y-3">
+              <h3 className="text-xs font-extrabold uppercase tracking-wide text-[#5B6B62] dark:text-[#A7B8AE]">
+                {bi('কীভাবে কাজ করে', 'How MessFamily works')}
+              </h3>
+              <div className="space-y-2.5">
+                {howItWorksSteps.map((step) => (
+                  <div key={step.num} className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-[#EAF4EE] dark:bg-[#173025] text-[#0B5D3B] dark:text-[#6EE7B7] text-[11px] font-extrabold flex items-center justify-center shrink-0 mt-0.5">
+                      {step.num}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[#14201A] dark:text-[#EDF3EF]">
+                        {step.title}
+                      </p>
+                      <p className="text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] leading-snug">
+                        {step.desc}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const el = document.getElementById('about-messfamily');
+                  el?.scrollIntoView({ behavior: 'smooth' });
+                }}
+                className="w-full min-h-[38px] px-3 rounded-xl bg-white/80 dark:bg-[#101814]/80 hover:bg-[#EAF4EE] dark:hover:bg-[#173025] border border-[#DCE5DF] dark:border-white/10 text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7] cursor-pointer transition-colors"
+              >
+                {bi('মেস ও সব ফিচার সম্পর্কে জানুন ↓', 'Explore MessFamily features ↓')}
+              </button>
+            </section>
+          </>
         ) : (
           <>
             {/* Compact Active Enquiries Card */}
@@ -1731,10 +2178,11 @@ export const FeedHomeView: React.FC = () => {
               <p className="text-xs font-extrabold uppercase tracking-wide text-[#5B6B62] dark:text-[#A7B8AE]">
                 {bi('পোস্ট সাজান', 'Sort by')}
               </p>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {(
                   [
                     { id: 'nearby', label: bi('প্রাসঙ্গিক', 'Smart') },
+                    { id: 'popular', label: bi('জনপ্রিয়', 'Popular') },
                     { id: 'newest', label: bi('নতুন আগে', 'Newest') },
                     { id: 'rent_asc', label: bi('কম ভাড়া', 'Lowest rent') },
                   ] as const
@@ -1834,6 +2282,54 @@ export const FeedHomeView: React.FC = () => {
             setEditingToLet(null);
             showToast(bi('সিট পোস্ট প্রকাশ হয়েছে!', 'Seat post saved!'));
           }}
+        />
+      )}
+
+      {detailItem && (
+        <FeedPostDetailModal
+          item={detailItem}
+          currentUid={currentUid}
+          currentName={currentName}
+          currentRole={currentRole}
+          currentMessName={isActiveManager ? selectedMess?.name ?? null : null}
+          isActiveManager={isActiveManager}
+          isFeedBanned={isFeedBanned}
+          reactionCount={reactionCountsTotal[detailItem.key] ?? 0}
+          reactionCounts={reactionCountsByKey[detailItem.key]}
+          myReaction={myReactionByKey[detailItem.key] ?? null}
+          commentCount={commentCountsByKey[detailItem.key] ?? 0}
+          shareCount={
+            (detailItem.kind === 'post'
+              ? detailItem.post.shareCount ?? 0
+              : toletShareCountsById[detailItem.tolet.id] ?? 0) +
+            (shareBumpByKey[detailItem.key] ?? 0)
+          }
+          commentLikeCountsById={commentLikeCountsById}
+          myLikedCommentIds={myLikedCommentIds}
+          onReact={handleReact}
+          onShare={(target) => setShareItem(target)}
+          onOpenProfile={(uid, name, subtitle, photoURL) =>
+            setProfileModalTarget({ uid, name, subtitle, photoURL })
+          }
+          onOpenMessProfile={(post) => setMessProfilePost(post)}
+          onOpenMessById={(messId) => {
+            setMessProfilePost(null);
+            setMessProfileIdDirect(messId);
+          }}
+          onEnquire={(post) => {
+            if (!currentUid) {
+              openGuestSignIn('enquire', detailItem);
+              return;
+            }
+            setEnquiryPost(post);
+          }}
+          onOfferSeat={handleOfferSeat}
+          onReportItem={handleReportItem}
+          onReportComment={handleReportComment}
+          onRequireSignIn={(action = 'post', targetItem = detailItem) =>
+            openGuestSignIn(action, targetItem)
+          }
+          onClose={() => setDetailItemKey(null)}
         />
       )}
 

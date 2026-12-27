@@ -11,7 +11,6 @@ import {
   Save,
   X,
 } from 'lucide-react';
-import { AdminPageHeader } from './AdminPageHeader';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useToast } from '../../contexts/ToastContext';
 import { APP_VERSION } from '../../lib/adminConfig';
@@ -171,17 +170,10 @@ export const AdminAppUpdateTab: React.FC<AdminAppUpdateTabProps> = ({
   if (loading) {
     return (
       <div className="space-y-5">
-        <AdminPageHeader
-          title={bn ? 'অ্যাপ আপডেট' : 'App Update'}
-          subtitle={
-            bn
-              ? 'ব্যবহারকারীর অ্যাপ ভার্সন পুরনো হলে আপডেট ব্যানার দেখানোর সেটিংস'
-              : 'Configure version-gated update prompts shown to app users'
-          }
-        />
+        <div className="h-28 rounded-3xl bg-gradient-to-br from-[#0B5D3B]/85 to-[#063D27] animate-pulse" />
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className="lg:col-span-7 h-96 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] animate-pulse" />
-          <div className="lg:col-span-5 h-64 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] animate-pulse" />
+          <div className="lg:col-span-5 h-72 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] animate-pulse" />
         </div>
       </div>
     );
@@ -189,37 +181,59 @@ export const AdminAppUpdateTab: React.FC<AdminAppUpdateTabProps> = ({
 
   return (
     <div className="space-y-5">
-      <AdminPageHeader
-        title={bn ? 'অ্যাপ আপডেট' : 'App Update'}
-        subtitle={
-          bn
-            ? 'ব্যবহারকারীর অ্যাপ ভার্সন পুরনো হলে আপডেট ব্যানার বা বাধ্যতামূলক মোডাল দেখান'
-            : 'Configure version-gated update banner or mandatory modal for older builds'
-        }
-      />
+      {/* Deep Green Version Comparison Hero */}
+      <section className="rounded-3xl bg-gradient-to-br from-[#0B5D3B] via-[#094F32] to-[#063D27] text-white shadow-soft p-5 relative overflow-hidden">
+        <div className="pointer-events-none absolute -right-10 -top-12 w-44 h-44 rounded-full bg-white/[0.06]" />
+        <div className="pointer-events-none absolute right-24 -bottom-16 w-40 h-40 rounded-full bg-[#F97316]/[0.14]" />
+        <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <span className="w-10 h-10 rounded-xl bg-white/15 border border-white/15 inline-flex items-center justify-center shrink-0 mt-0.5">
+              <ArrowUpCircle className="w-5 h-5 text-[#FDBA74]" />
+            </span>
+            <div className="min-w-0">
+              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight font-bangla">
+                {bn ? 'অ্যাপ আপডেট ম্যানেজার' : 'App Update Manager'}
+              </h1>
+              <p className="text-xs text-emerald-100/85 mt-0.5 font-bangla">
+                {bn
+                  ? 'ব্যবহারকারীর অ্যাপ ভার্সন পুরনো হলে আপডেট ব্যানার বা বাধ্যতামূলক মোডাল দেখান'
+                  : 'Configure version-gated update banner or mandatory modal for older builds'}
+              </p>
+            </div>
+          </div>
 
-      {/* Current App Version Strip */}
-      <div className="rounded-2xl bg-[#EAF4EE] dark:bg-[#1B2C24] border border-[#0B5D3B]/20 p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <ArrowUpCircle className="w-5 h-5 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0" />
-          <div>
-            <div className="text-xs font-semibold text-[#0B5D3B] dark:text-[#A7F3D0]">
-              {bn ? 'বর্তমান বিল্ড ভার্সন (কোডে সেট করা)' : 'Current Build Version'}
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <div className="rounded-2xl bg-black/20 border border-white/15 px-4 py-2 flex items-center gap-3 tabular-nums">
+              <div>
+                <div className="text-[10px] uppercase tracking-wider text-emerald-100/75 font-bold">
+                  {bn ? 'বর্তমান বিল্ড' : 'Installed'}
+                </div>
+                <div className="text-base font-extrabold">v{APP_VERSION}</div>
+              </div>
+              <span className="text-emerald-200/70 font-bold">→</span>
+              <div>
+                <div className="text-[10px] uppercase tracking-wider text-[#FDBA74] font-bold">
+                  {bn ? 'টার্গেট ভার্সন' : 'Target'}
+                </div>
+                <div className="text-base font-extrabold text-[#FDBA74]">v{previewVersion}</div>
+              </div>
             </div>
-            <div className="text-base font-bold text-[#14201A] dark:text-[#ECF3EE] tabular-nums">
-              v{APP_VERSION}
-            </div>
+            {forceUpdate && (
+              <span className="px-3 py-1.5 rounded-xl bg-[#DC2626] text-white text-xs font-extrabold">
+                {bn ? 'ফোর্স আপডেট চালু' : 'FORCE ON'}
+              </span>
+            )}
           </div>
         </div>
         {savedDoc?.updatedAtMs && (
-          <div className="text-xs text-[#5B6B62] dark:text-[#98ABA0] tabular-nums">
+          <div className="relative mt-3 pt-3 border-t border-white/15 text-[11px] text-emerald-100/80 tabular-nums">
             {bn ? 'সর্বশেষ পরিবর্তন:' : 'Last updated:'}{' '}
             {formatMsDateTime(savedDoc.updatedAtMs)} ({savedDoc.updatedByEmail})
           </div>
         )}
-      </div>
+      </section>
 
-      {/* Two-Column Layout: Form + Live Preview */}
+      {/* Two-Column Layout: Form + Live Sticky Preview */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <form
           onSubmit={handleSave}
@@ -235,6 +249,14 @@ export const AdminAppUpdateTab: React.FC<AdminAppUpdateTabProps> = ({
               <span>{error}</span>
             </div>
           )}
+
+          <div className="rounded-2xl bg-[#F7F8F5]/80 dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] p-4 space-y-4">
+            <div className="flex items-center gap-2 text-xs font-extrabold text-[#0B5D3B] dark:text-[#6EE7B7] font-bangla">
+              <span className="w-6 h-6 rounded-lg bg-[#0B5D3B] text-white inline-flex items-center justify-center text-[11px]">
+                {bn ? '১' : '1'}
+              </span>
+              <span>{bn ? 'ভার্সন নম্বর ও চেঞ্জলগ' : 'Version Number & Changelog'}</span>
+            </div>
 
           <div>
             <label
@@ -318,6 +340,15 @@ export const AdminAppUpdateTab: React.FC<AdminAppUpdateTabProps> = ({
               className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] text-sm text-[#14201A] dark:text-[#ECF3EE] focus:outline-none focus:border-[#0B5D3B] resize-y"
             />
           </div>
+          </div>
+
+          <div className="rounded-2xl bg-[#F7F8F5]/80 dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] p-4 space-y-4">
+            <div className="flex items-center gap-2 text-xs font-extrabold text-[#0B5D3B] dark:text-[#6EE7B7] font-bangla">
+              <span className="w-6 h-6 rounded-lg bg-[#F97316] text-white inline-flex items-center justify-center text-[11px]">
+                {bn ? '২' : '2'}
+              </span>
+              <span>{bn ? 'আপডেট লিংক ও বাধ্যতামূলক নীতি' : 'Update Link & Force Policy'}</span>
+            </div>
 
           <div>
             <label
@@ -374,6 +405,7 @@ export const AdminAppUpdateTab: React.FC<AdminAppUpdateTabProps> = ({
               />
             </button>
           </div>
+          </div>
 
           <div className="sticky bottom-[calc(4.6rem+env(safe-area-inset-bottom))] lg:static z-20 -mx-2 px-2 py-2 lg:p-0 lg:m-0 bg-white/95 dark:bg-[#13201A]/95 lg:bg-transparent backdrop-blur-sm lg:backdrop-blur-none rounded-xl flex flex-col sm:flex-row gap-2.5">
             <button
@@ -411,7 +443,7 @@ export const AdminAppUpdateTab: React.FC<AdminAppUpdateTabProps> = ({
         </form>
 
         {/* Live Banner Preview Column */}
-        <aside className="lg:col-span-5 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-4">
+        <aside className="lg:col-span-5 lg:sticky lg:top-[calc(var(--env-bar-height)+5rem)] rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Eye className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />

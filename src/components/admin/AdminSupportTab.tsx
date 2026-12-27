@@ -23,7 +23,6 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import { AdminPageHeader } from './AdminPageHeader';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useToast } from '../../contexts/ToastContext';
 import { adminDb } from '../../lib/firebase';
@@ -290,20 +289,25 @@ export const AdminSupportTab: React.FC<AdminSupportTabProps> = ({
   };
 
   return (
-    <div className="space-y-4">
-      <AdminPageHeader
-        title={bn ? 'সাপোর্ট ইনবক্স' : 'Support Inbox'}
-        subtitle={
-          bn
-            ? 'টিকেট, অগ্রাধিকার, অ্যাসাইনমেন্ট ও প্রস্তুত বাংলা উত্তর টেমপ্লেট দিয়ে দ্রুত সহায়তা দিন।'
-            : 'Manage tickets with priority, assignment, and ready reply templates.'
-        }
-        actions={
-          <div className="flex items-center gap-2">
+    <div className="space-y-5 font-bangla">
+      {/* Editorial Hero Header */}
+      <section className="rounded-3xl bg-gradient-to-br from-[#0B5D3B] via-[#0B5D3B] to-[#063D27] text-white p-5 sm:p-6 shadow-md">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="min-w-0">
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight leading-snug">
+              {bn ? 'সাপোর্ট ইনবক্স' : 'Support Inbox'}
+            </h2>
+            <p className="text-xs sm:text-sm text-white/80 mt-1 leading-relaxed">
+              {bn
+                ? 'টিকেট, অগ্রাধিকার, অ্যাসাইনমেন্ট ও প্রস্তুত বাংলা উত্তর টেমপ্লেট দিয়ে দ্রুত সহায়তা দিন।'
+                : 'Manage tickets with priority, assignment, and ready reply templates.'}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setNewOpen(true)}
-              className="min-h-[42px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[42px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA650D] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <Plus className="w-4 h-4" />
               <span>{bn ? 'নতুন টিকেট' : 'New Ticket'}</span>
@@ -312,13 +316,14 @@ export const AdminSupportTab: React.FC<AdminSupportTabProps> = ({
               type="button"
               onClick={() => void loadTickets()}
               disabled={loading}
-              className="min-h-[42px] px-3 rounded-xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] cursor-pointer"
+              className="min-h-[42px] px-3 rounded-xl bg-white/12 hover:bg-white/20 border border-white/15 text-white cursor-pointer transition-colors"
+              aria-label={bn ? 'রিফ্রেশ' : 'Refresh'}
             >
-              <RefreshCw className={`w-4 h-4 text-[#0B5D3B] ${loading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
           </div>
-        }
-      />
+        </div>
+      </section>
 
       {rulesNotice && (
         <div className="rounded-2xl bg-[#FFF7ED] dark:bg-[#231912] border border-[#FED7AA] dark:border-[#5C3415] p-3.5 text-xs text-[#9A3412] dark:text-[#FDBA74] flex items-start gap-2">
@@ -331,43 +336,64 @@ export const AdminSupportTab: React.FC<AdminSupportTabProps> = ({
         </div>
       )}
 
-      {/* Status Summary Chips */}
-      <div className="grid grid-cols-3 gap-3">
+      {/* Elevated Status Summary Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
         <button
           type="button"
           onClick={() => setStatusFilter(statusFilter === 'open' ? 'all' : 'open')}
-          className={`rounded-2xl border p-3.5 text-left transition-all cursor-pointer ${
+          className={`rounded-2xl border p-4 text-left transition-all cursor-pointer shadow-soft flex items-center justify-between gap-3 ${
             statusFilter === 'open'
-              ? 'bg-[#F97316] border-[#F97316] text-white'
-              : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E]'
+              ? 'bg-[#F97316] border-[#F97316] text-white shadow-md'
+              : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E] hover:border-[#F97316]/50'
           }`}
         >
-          <p className="text-[11px] font-semibold opacity-80">{bn ? 'খোলা টিকেট' : 'Open'}</p>
-          <p className="text-2xl font-extrabold tabular-nums">{counts.open}</p>
+          <div>
+            <p className={`text-xs font-semibold ${statusFilter === 'open' ? 'text-orange-100' : 'text-[#55695E] dark:text-[#9BB0A3]'}`}>
+              {bn ? 'খোলা টিকেট' : 'Open Tickets'}
+            </p>
+            <p className="text-3xl font-extrabold tabular-nums mt-1 leading-none">{counts.open}</p>
+          </div>
+          <span className={`w-10 h-10 rounded-xl flex items-center justify-center ${statusFilter === 'open' ? 'bg-white/20 text-white' : 'bg-[#FFF7ED] dark:bg-[#2C1B10] text-[#F97316]'}`}>
+            <Headphones className="w-5 h-5" />
+          </span>
         </button>
         <button
           type="button"
           onClick={() => setStatusFilter(statusFilter === 'in_progress' ? 'all' : 'in_progress')}
-          className={`rounded-2xl border p-3.5 text-left transition-all cursor-pointer ${
+          className={`rounded-2xl border p-4 text-left transition-all cursor-pointer shadow-soft flex items-center justify-between gap-3 ${
             statusFilter === 'in_progress'
-              ? 'bg-[#0B5D3B] border-[#0B5D3B] text-white'
-              : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E]'
+              ? 'bg-[#0B5D3B] border-[#0B5D3B] text-white shadow-md'
+              : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E] hover:border-[#0B5D3B]/45'
           }`}
         >
-          <p className="text-[11px] font-semibold opacity-80">{bn ? 'চলমান' : 'In Progress'}</p>
-          <p className="text-2xl font-extrabold tabular-nums">{counts.in_progress}</p>
+          <div>
+            <p className={`text-xs font-semibold ${statusFilter === 'in_progress' ? 'text-emerald-100' : 'text-[#55695E] dark:text-[#9BB0A3]'}`}>
+              {bn ? 'চলমান সহায়তা' : 'In Progress'}
+            </p>
+            <p className="text-3xl font-extrabold tabular-nums mt-1 leading-none">{counts.in_progress}</p>
+          </div>
+          <span className={`w-10 h-10 rounded-xl flex items-center justify-center ${statusFilter === 'in_progress' ? 'bg-white/20 text-white' : 'bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7]'}`}>
+            <Clock className="w-5 h-5" />
+          </span>
         </button>
         <button
           type="button"
           onClick={() => setStatusFilter(statusFilter === 'resolved' ? 'all' : 'resolved')}
-          className={`rounded-2xl border p-3.5 text-left transition-all cursor-pointer ${
+          className={`rounded-2xl border p-4 text-left transition-all cursor-pointer shadow-soft flex items-center justify-between gap-3 ${
             statusFilter === 'resolved'
-              ? 'bg-[#063D27] border-[#063D27] text-white'
-              : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E]'
+              ? 'bg-[#063D27] border-[#063D27] text-white shadow-md'
+              : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E] hover:border-[#0B5D3B]/45'
           }`}
         >
-          <p className="text-[11px] font-semibold opacity-80">{bn ? 'সমাধানকৃত' : 'Resolved'}</p>
-          <p className="text-2xl font-extrabold tabular-nums">{counts.resolved}</p>
+          <div>
+            <p className={`text-xs font-semibold ${statusFilter === 'resolved' ? 'text-emerald-100' : 'text-[#55695E] dark:text-[#9BB0A3]'}`}>
+              {bn ? 'সমাধানকৃত' : 'Resolved'}
+            </p>
+            <p className="text-3xl font-extrabold tabular-nums mt-1 leading-none">{counts.resolved}</p>
+          </div>
+          <span className={`w-10 h-10 rounded-xl flex items-center justify-center ${statusFilter === 'resolved' ? 'bg-white/20 text-white' : 'bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7]'}`}>
+            <CheckCircle2 className="w-5 h-5" />
+          </span>
         </button>
       </div>
 
@@ -606,31 +632,131 @@ export const AdminSupportTab: React.FC<AdminSupportTabProps> = ({
         </div>
       </div>
 
-      {/* Log New Ticket Modal */}
+      {/* Polished Log New Ticket Modal */}
       {newOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-extrabold">{bn ? 'নতুন সাপোর্ট টিকেট' : 'Log New Ticket'}</h3>
-              <button type="button" onClick={() => setNewOpen(false)} className="w-8 h-8 rounded-lg hover:bg-[#F7F8F5] flex items-center justify-center cursor-pointer">
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <div className="w-full max-w-lg rounded-3xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-2xl overflow-hidden">
+            <div className="bg-gradient-to-r from-[#0B5D3B] to-[#063D27] px-5 py-4 flex items-center justify-between text-white">
+              <div className="flex items-center gap-2.5">
+                <span className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                  <Headphones className="w-4 h-4" />
+                </span>
+                <div>
+                  <h3 className="text-base font-bold leading-tight">
+                    {bn ? 'নতুন সাপোর্ট টিকেট তৈরি করুন' : 'Log New Support Ticket'}
+                  </h3>
+                  <p className="text-[11px] text-white/75">
+                    {bn ? 'ফোন, হোয়াটসঅ্যাপ বা ইমেইল অনুরোধ রেকর্ড করুন' : 'Record a phone, WhatsApp, or email request'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNewOpen(false)}
+                className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer transition-colors"
+                aria-label={bn ? 'বন্ধ করুন' : 'Close'}
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleCreateTicket} className="space-y-3 text-xs">
-              <input required value={newSubject} onChange={(e) => setNewSubject(e.target.value)} placeholder={bn ? 'বিষয় *' : 'Subject *'} className="w-full min-h-[42px] px-3 rounded-xl border border-[#DCE5DF] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#182820]" />
-              <div className="grid grid-cols-2 gap-2">
-                <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={bn ? 'নাম' : 'User name'} className="min-h-[42px] px-3 rounded-xl border border-[#DCE5DF] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#182820]" />
-                <select value={newPriority} onChange={(e) => setNewPriority(e.target.value as SupportTicketPriority)} className="min-h-[42px] px-3 rounded-xl border border-[#DCE5DF] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#182820]">
-                  <option value="normal">{bn ? 'সাধারণ' : 'Normal'}</option>
-                  <option value="high">{bn ? 'উচ্চ' : 'High'}</option>
-                  <option value="urgent">{bn ? 'জরুরি' : 'Urgent'}</option>
-                </select>
+
+            <form onSubmit={handleCreateTicket} className="p-5 space-y-4 text-sm">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-[#415349] dark:text-[#B9CABC]">
+                  {bn ? 'টিকেট বিষয় *' : 'Ticket Subject *'}
+                </label>
+                <input
+                  required
+                  value={newSubject}
+                  onChange={(e) => setNewSubject(e.target.value)}
+                  placeholder={bn ? 'যেমন: মেস মেম্বার যুক্ত করতে সমস্যা হচ্ছে' : 'e.g. Unable to invite a mess member'}
+                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#DCE5DF] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#182820] focus:bg-white dark:focus:bg-[#13201A] focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15 outline-none text-sm"
+                />
               </div>
-              <input value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder={bn ? 'ইমেইল / যোগাযোগ' : 'Email / contact'} className="w-full min-h-[42px] px-3 rounded-xl border border-[#DCE5DF] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#182820]" />
-              <textarea required rows={3} value={newMsg} onChange={(e) => setNewMsg(e.target.value)} placeholder={bn ? 'সমস্যার বিবরণ *' : 'Details *'} className="w-full p-3 rounded-xl border border-[#DCE5DF] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#182820]" />
-              <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setNewOpen(false)} className="min-h-[40px] px-4 rounded-xl border border-[#E3E9E4] font-bold cursor-pointer">{bn ? 'বাতিল' : 'Cancel'}</button>
-                <button type="submit" disabled={busy} className="min-h-[40px] px-5 rounded-xl bg-[#0B5D3B] text-white font-bold cursor-pointer">{bn ? 'সংরক্ষণ করুন' : 'Create'}</button>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-[#415349] dark:text-[#B9CABC]">
+                    {bn ? 'ব্যবহারকারীর নাম' : 'User Name'}
+                  </label>
+                  <input
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                    placeholder={bn ? 'যেমন: রাহিম আহমেদ' : 'e.g. Rahim Ahmed'}
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#DCE5DF] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#182820] focus:bg-white dark:focus:bg-[#13201A] focus:border-[#0B5D3B] outline-none text-sm"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-[#415349] dark:text-[#B9CABC]">
+                    {bn ? 'ইমেইল / হোয়াটসঅ্যাপ' : 'Email / WhatsApp'}
+                  </label>
+                  <input
+                    value={newEmail}
+                    onChange={(e) => setNewEmail(e.target.value)}
+                    placeholder={bn ? '01XXXXXXXXX বা ইমেইল' : 'Phone or email'}
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#DCE5DF] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#182820] focus:bg-white dark:focus:bg-[#13201A] focus:border-[#0B5D3B] outline-none text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-[#415349] dark:text-[#B9CABC]">
+                  {bn ? 'অগ্রাধিকার নির্বাচন করুন' : 'Priority Level'}
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: 'normal', bn: 'সাধারণ', en: 'Normal', activeClass: 'bg-[#0B5D3B] border-[#0B5D3B] text-white' },
+                      { id: 'high', bn: 'উচ্চ', en: 'High', activeClass: 'bg-[#F97316] border-[#F97316] text-white' },
+                      { id: 'urgent', bn: 'জরুরি', en: 'Urgent', activeClass: 'bg-red-600 border-red-600 text-white' },
+                    ] as const
+                  ).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setNewPriority(p.id)}
+                      className={`min-h-[40px] rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                        newPriority === p.id
+                          ? p.activeClass
+                          : 'bg-[#F7F8F5] dark:bg-[#182820] border-[#DCE5DF] dark:border-[#24372E] text-[#415349] dark:text-[#B9CABC]'
+                      }`}
+                    >
+                      {bn ? p.bn : p.en}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-[#415349] dark:text-[#B9CABC]">
+                  {bn ? 'সমস্যার বিস্তারিত বিবরণ *' : 'Issue Details *'}
+                </label>
+                <textarea
+                  required
+                  rows={4}
+                  value={newMsg}
+                  onChange={(e) => setNewMsg(e.target.value)}
+                  placeholder={bn ? 'সমস্যাটি পরিষ্কারভাবে লিখুন যাতে দ্রুত সমাধান করা যায়…' : 'Describe the issue clearly for faster resolution…'}
+                  className="w-full p-3.5 rounded-xl border border-[#DCE5DF] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#182820] focus:bg-white dark:focus:bg-[#13201A] focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15 outline-none text-sm leading-relaxed"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[#EFF3F0] dark:border-[#203028]">
+                <button
+                  type="button"
+                  onClick={() => setNewOpen(false)}
+                  className="min-h-[42px] px-4 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] text-xs font-bold cursor-pointer"
+                >
+                  {bn ? 'বাতিল' : 'Cancel'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="min-h-[42px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>{busy ? (bn ? 'সংরক্ষণ হচ্ছে…' : 'Saving…') : (bn ? 'টিকেট তৈরি করুন' : 'Create Ticket')}</span>
+                </button>
               </div>
             </form>
           </div>

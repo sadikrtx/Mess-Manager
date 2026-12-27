@@ -14,7 +14,7 @@ export type FeedReactionType = 'like' | 'love' | 'support' | 'wow' | 'sad';
 export type FeedPostStatus = 'active' | 'closed' | 'hidden' | 'removed';
 export type FeedTargetType = 'tolet' | 'post';
 export type FeedFilterChip = 'all' | 'post' | 'seat' | 'room' | 'looking' | 'tips' | 'report';
-export type FeedSortOption = 'nearby' | 'newest' | 'rent_asc';
+export type FeedSortOption = 'nearby' | 'popular' | 'newest' | 'rent_asc';
 export type FeedAudience = 'non_member' | 'member' | 'manager' | 'left';
 export type FeedAuthorRole = 'user' | 'member' | 'manager' | 'admin';
 
@@ -525,9 +525,44 @@ export function areaMatchesQuery(itemArea: string, targetArea: string): boolean 
   return tokens.some((tok) => cleanItem.includes(tok));
 }
 
+export interface FeedEngagementCounts {
+  reactions: number;
+  comments: number;
+  shares: number;
+}
+
+export interface FeedItemScoreInfo {
+  score: number;
+  isPinned: boolean;
+  isFeatured: boolean;
+  isOfficial: boolean;
+  reactions: number;
+  comments: number;
+  shares: number;
+}
+
+export function computeFeedEngagementScore(
+  item: UnifiedFeedItem,
+  counts?: Partial<FeedEngagementCounts> | null
+): FeedItemScoreInfo {
+  const reactions = Math.max(0, Math.round(counts?.reactions ?? 0));
+  const comments = Math.max(0, Math.round(counts?.comments ?? 0));
+  const shares = Math.max(0, Math.round(counts?.shares ?? 0));
+  const meta = item.kind === 'post' ? parseAdminPostMeta(item.post) : null;
+  const isPinned = Boolean(meta?.pinned);
+  const isFeatured = Boolean(meta?.kind === 'featured_mess');
+  const isOfficial = Boolean(
+    meta?.kind &&
+      ['announcement', 'notice', 'mess_report', 'product_ad', 'offer'].includes(meta.kind)
+  );
+  const score = reactions * 2 + comments * 3 + shares * 3;
+  return { score, isPinned, isFeatured, isOfficial, reactions, comments, shares };
+}
+
 export function filterAndSortUnifiedFeed(
   items: ReadonlyArray<UnifiedFeedItem>,
-  filter: FeedFilterState
+  filter: FeedFilterState,
+  engagementByKey?: Record<string, Partial<FeedEngagementCounts>>
 ): UnifiedFeedItem[] {
   const searchClean = filter.search.trim().toLowerCase();
   const areaClean = filter.area.trim();
@@ -577,12 +612,12 @@ export function filterAndSortUnifiedFeed(
       return false;
     }
 
-    // Text search across area, title, description, messName
+    // Text search across area, title, description, messName, authorName
     if (searchClean) {
       const hay =
         item.kind === 'tolet'
           ? `${item.tolet.area} ${item.tolet.messName} ${item.tolet.description}`.toLowerCase()
-          : `${item.post.area} ${item.post.title} ${item.post.body} ${item.post.authorMessName ?? ''}`.toLowerCase();
+          : `${item.post.area} ${item.post.title} ${item.post.body} ${item.post.authorName} ${item.post.authorMessName ?? ''}`.toLowerCase();
       if (!hay.includes(searchClean)) return false;
     }
 
@@ -595,6 +630,15 @@ export function filterAndSortUnifiedFeed(
     const bPin = b.kind === 'post' && parseAdminPostMeta(b.post).pinned ? 1 : 0;
     if (aPin !== bPin) return bPin - aPin;
 
+    if (filter.sortBy === 'popular') {
+      const aInfo = computeFeedEngagementScore(a, engagementByKey?.[a.key]);
+      const bInfo = computeFeedEngagementScore(b, engagementByKey?.[b.key]);
+      if (aInfo.score !== bInfo.score) return bInfo.score - aInfo.score;
+      const aBoost = (aInfo.isFeatured ? 2 : 0) + (aInfo.isOfficial ? 1 : 0);
+      const bBoost = (bInfo.isFeatured ? 2 : 0) + (bInfo.isOfficial ? 1 : 0);
+      if (aBoost !== bBoost) return bBoost - aBoost;
+      return b.createdAtMs - a.createdAtMs;
+    }
     if (filter.sortBy === 'rent_asc') {
       const aRent = a.rentValue > 0 ? a.rentValue : Number.MAX_SAFE_INTEGER;
       const bRent = b.rentValue > 0 ? b.rentValue : Number.MAX_SAFE_INTEGER;
@@ -608,6 +652,264 @@ export function filterAndSortUnifiedFeed(
     return b.createdAtMs - a.createdAtMs;
   });
   return sorted;
+}
+
+export interface GuestTrendingResult {
+  items: UnifiedFeedItem[];
+  hiddenCount: number;
+  totalCount: number;
+}
+
+/**
+ * Selects only trending/popular public posts for logged-out guests:
+ * pinned, featured, official posts, or items with real engagement (likes/comments/shares).
+ * Remaining posts are withheld until sign-in.
+ */
+export function selectGuestTrendingItems(
+  items: ReadonlyArray<UnifiedFeedItem>,
+  engagementByKey: Record<string, Partial<FeedEngagementCounts>>,
+  options?: { maxCount?: number; minFallback?: number }
+): GuestTrendingResult {
+  const maxCount = options?.maxCount ?? 12;
+  const minFallback = options?.minFallback ?? 6;
+  const totalCount = items.length;
+  if (totalCount === 0) {
+    return { items: [], hiddenCount: 0, totalCount: 0 };
+  }
+
+  const scored = items.map((item) => ({
+    item,
+    info: computeFeedEngagementScore(item, engagementByKey[item.key]),
+  }));
+
+  // Rank strictly by pinned -> featured -> real engagement score -> official -> newest
+  const ranked = [...scored].sort((a, b) => {
+    if (a.info.isPinned !== b.info.isPinned) return a.info.isPinned ? -1 : 1;
+    if (a.info.isFeatured !== b.info.isFeatured) return a.info.isFeatured ? -1 : 1;
+    if (a.info.score !== b.info.score) return b.info.score - a.info.score;
+    if (a.info.isOfficial !== b.info.isOfficial) return a.info.isOfficial ? -1 : 1;
+    return b.item.createdAtMs - a.item.createdAtMs;
+  });
+
+  // Strict trending pool: pinned, featured, official, or real engagement > 0
+  const strictPool = ranked.filter(
+    (entry) =>
+      entry.info.isPinned ||
+      entry.info.isFeatured ||
+      entry.info.isOfficial ||
+      entry.info.score > 0
+  );
+
+  // Never show 100% of a large backlog to logged-out guests
+  const softCap =
+    totalCount > 10 ? Math.min(maxCount, Math.max(minFallback, Math.floor(totalCount * 0.6))) : maxCount;
+
+  let selected: UnifiedFeedItem[];
+  if (strictPool.length >= minFallback || strictPool.length === totalCount) {
+    selected = strictPool.slice(0, softCap).map((e) => e.item);
+  } else {
+    // Small fresh feed safety: pick varied post types so the guest feed isn't empty
+    const usedKeys = new Set(strictPool.map((e) => e.item.key));
+    const chosen = strictPool.map((e) => e.item);
+    const seenBuckets = new Set<string>();
+    const remainder = ranked.filter((e) => !usedKeys.has(e.item.key));
+    const targetSize = Math.min(
+      softCap,
+      totalCount > minFallback ? minFallback : totalCount
+    );
+
+    // First pass: one per post type for rich variety
+    for (const entry of remainder) {
+      if (chosen.length >= targetSize) break;
+      const bucket =
+        entry.item.kind === 'tolet'
+          ? `tolet_${entry.item.tolet.type}`
+          : entry.item.post.type;
+      if (seenBuckets.has(bucket)) continue;
+      seenBuckets.add(bucket);
+      chosen.push(entry.item);
+      usedKeys.add(entry.item.key);
+    }
+
+    // Second pass: top remaining newest items
+    for (const entry of remainder) {
+      if (chosen.length >= targetSize) break;
+      if (usedKeys.has(entry.item.key)) continue;
+      chosen.push(entry.item);
+      usedKeys.add(entry.item.key);
+    }
+    selected = chosen;
+  }
+
+  return {
+    items: selected,
+    hiddenCount: Math.max(0, totalCount - selected.length),
+    totalCount,
+  };
+}
+
+export type FeedSearchScope = 'all' | 'posts' | 'messes' | 'areas' | 'people';
+
+export interface FeedSearchMessHit {
+  messId: string;
+  messName: string;
+  area: string;
+  verified: boolean;
+  openSeats: number;
+  monthlyRent: number;
+  sampleToLet: ToLetPost | null;
+}
+
+export interface FeedSearchAreaHit {
+  area: string;
+  postCount: number;
+  openSeats: number;
+}
+
+export interface FeedSearchPersonHit {
+  uid: string;
+  name: string;
+  photoURL: string | null;
+  role: FeedAuthorRole;
+  messName: string | null;
+  postCount: number;
+}
+
+export interface CategorizedFeedSearchResults {
+  posts: UnifiedFeedItem[];
+  messes: FeedSearchMessHit[];
+  areas: FeedSearchAreaHit[];
+  people: FeedSearchPersonHit[];
+}
+
+export function buildFeedSearchResults(
+  items: ReadonlyArray<UnifiedFeedItem>,
+  query: string,
+  engagementByKey: Record<string, Partial<FeedEngagementCounts>>,
+  sortMode: 'popular' | 'recent' = 'popular'
+): CategorizedFeedSearchResults {
+  const q = query.trim().toLowerCase();
+
+  const sortItems = (list: ReadonlyArray<UnifiedFeedItem>) =>
+    [...list].sort((a, b) => {
+      if (sortMode === 'popular') {
+        const aScore = computeFeedEngagementScore(a, engagementByKey[a.key]).score;
+        const bScore = computeFeedEngagementScore(b, engagementByKey[b.key]).score;
+        if (aScore !== bScore) return bScore - aScore;
+      }
+      return b.createdAtMs - a.createdAtMs;
+    });
+
+  // Posts
+  const matchingPosts = q
+    ? items.filter((item) => {
+        const hay =
+          item.kind === 'tolet'
+            ? `${item.tolet.messName} ${item.tolet.area} ${item.tolet.description}`.toLowerCase()
+            : `${item.post.title} ${item.post.body} ${item.post.area} ${item.post.authorName} ${item.post.authorMessName ?? ''}`.toLowerCase();
+        return hay.includes(q);
+      })
+    : items;
+
+  // Messes
+  const messMap = new Map<string, FeedSearchMessHit>();
+  for (const item of items) {
+    if (item.kind === 'tolet') {
+      const m = item.tolet;
+      if (!m.messId || !m.messName) continue;
+      const existing = messMap.get(m.messId);
+      if (existing) {
+        existing.openSeats += Math.max(0, m.seatsRemaining || 0);
+        if (m.verified) existing.verified = true;
+        if (m.monthlyRent > 0 && (existing.monthlyRent === 0 || m.monthlyRent < existing.monthlyRent)) {
+          existing.monthlyRent = m.monthlyRent;
+        }
+      } else {
+        messMap.set(m.messId, {
+          messId: m.messId,
+          messName: m.messName,
+          area: m.area || '',
+          verified: Boolean(m.verified),
+          openSeats: Math.max(0, m.seatsRemaining || 0),
+          monthlyRent: m.monthlyRent || 0,
+          sampleToLet: m,
+        });
+      }
+    } else if (item.post.authorMessId && item.post.authorMessName) {
+      if (!messMap.has(item.post.authorMessId)) {
+        messMap.set(item.post.authorMessId, {
+          messId: item.post.authorMessId,
+          messName: item.post.authorMessName,
+          area: item.post.area || '',
+          verified: item.post.authorRole === 'admin' || item.post.authorRole === 'manager',
+          openSeats: 0,
+          monthlyRent: 0,
+          sampleToLet: null,
+        });
+      }
+    }
+  }
+  const matchingMesses = Array.from(messMap.values()).filter((m) =>
+    !q ? true : `${m.messName} ${m.area}`.toLowerCase().includes(q)
+  );
+  matchingMesses.sort((a, b) => {
+    if (a.verified !== b.verified) return a.verified ? -1 : 1;
+    if (a.openSeats !== b.openSeats) return b.openSeats - a.openSeats;
+    return a.messName.localeCompare(b.messName);
+  });
+
+  // Areas
+  const areaMap = new Map<string, FeedSearchAreaHit>();
+  for (const item of items) {
+    const cleanArea = (item.area || '').trim();
+    if (!cleanArea || cleanArea === 'বাংলাদেশ') continue;
+    const key = cleanArea.toLowerCase();
+    const existing = areaMap.get(key);
+    const open = item.kind === 'tolet' ? Math.max(0, item.tolet.seatsRemaining || 0) : 0;
+    if (existing) {
+      existing.postCount += 1;
+      existing.openSeats += open;
+    } else {
+      areaMap.set(key, { area: cleanArea, postCount: 1, openSeats: open });
+    }
+  }
+  const matchingAreas = Array.from(areaMap.values()).filter((a) =>
+    !q ? true : a.area.toLowerCase().includes(q)
+  );
+  matchingAreas.sort((a, b) => b.openSeats - a.openSeats || b.postCount - a.postCount);
+
+  // People
+  const peopleMap = new Map<string, FeedSearchPersonHit>();
+  for (const item of items) {
+    if (item.kind !== 'post') continue;
+    const p = item.post;
+    if (!p.authorUid || !p.authorName) continue;
+    const existing = peopleMap.get(p.authorUid);
+    if (existing) {
+      existing.postCount += 1;
+      if (!existing.photoURL && p.authorPhotoURL) existing.photoURL = p.authorPhotoURL;
+    } else {
+      peopleMap.set(p.authorUid, {
+        uid: p.authorUid,
+        name: p.authorName,
+        photoURL: p.authorPhotoURL ?? null,
+        role: p.authorRole,
+        messName: p.authorMessName ?? null,
+        postCount: 1,
+      });
+    }
+  }
+  const matchingPeople = Array.from(peopleMap.values()).filter((person) =>
+    !q ? true : `${person.name} ${person.messName ?? ''}`.toLowerCase().includes(q)
+  );
+  matchingPeople.sort((a, b) => b.postCount - a.postCount || a.name.localeCompare(b.name));
+
+  return {
+    posts: sortItems(matchingPosts).slice(0, 6),
+    messes: matchingMesses.slice(0, 5),
+    areas: matchingAreas.slice(0, 6),
+    people: matchingPeople.slice(0, 5),
+  };
 }
 
 export interface FeedSections {

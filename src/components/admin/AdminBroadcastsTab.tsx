@@ -901,24 +901,36 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
         <div className="lg:col-span-6 space-y-4">
           <form
             onSubmit={handleSubmitBroadcast}
-            className="rounded-2xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] p-4 sm:p-5 space-y-4"
+            className="rounded-3xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] shadow-soft overflow-hidden"
           >
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#EAF0EC] dark:border-[#24382F]">
-              <div className="flex items-center gap-2 min-w-0">
-                <Megaphone className="w-5 h-5 text-[#F97316] shrink-0" />
-                <h2 className="text-base font-extrabold text-[#14201A] dark:text-[#EAF2ED] truncate">
-                  {bn ? 'নতুন ঘোষণা লিখুন' : 'Compose Broadcast'}
-                </h2>
+            {/* Deep Green Composer Banner */}
+            <div className="bg-gradient-to-r from-[#0B5D3B] to-[#063D27] px-5 py-4 text-white flex items-center justify-between gap-2">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-10 h-10 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
+                  <Megaphone className="w-5 h-5 text-[#FDBA74]" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-base font-bold leading-tight truncate">
+                    {bn ? 'নতুন ঘোষণা লিখুন' : 'Compose Broadcast'}
+                  </h2>
+                  <p className="text-[11px] text-white/75 mt-0.5 truncate">
+                    {bn
+                      ? 'প্রাপক নির্বাচন, শিরোনাম, বার্তা ও সময় নির্ধারণ করুন'
+                      : 'Choose audience, message, and delivery schedule'}
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => setShowSaveTemplate((v) => !v)}
-                className="min-h-[36px] px-2.5 rounded-lg text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7] hover:bg-[#EAF4EE] dark:hover:bg-[#1E2E26] inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                className="min-h-[36px] px-3 rounded-xl text-xs font-bold text-white bg-white/12 hover:bg-white/22 border border-white/15 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors shrink-0"
               >
                 <Bookmark className="w-3.5 h-3.5" />
                 <span>{bn ? 'টেমপ্লেট সেভ' : 'Save Template'}</span>
               </button>
             </div>
+
+            <div className="p-4 sm:p-5 space-y-5">
 
             {/* Templates Selector */}
             <div className="space-y-2">
@@ -1394,6 +1406,7 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
                 </span>
               </button>
             </div>
+            </div>
           </form>
 
           {/* Local Saved Drafts */}
@@ -1443,29 +1456,39 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
             </div>
           )}
 
-          {/* Compact Notification Preview */}
-          <div className="rounded-2xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] p-4 space-y-2.5">
-            <div className="text-xs font-extrabold text-[#5B6B62] dark:text-[#9BB0A4]">
-              {bn ? 'ইউজার নোটিফিকেশন প্রিভিউ' : 'In-App Notification Preview'}
+          {/* Polished Mobile Notification Preview */}
+          <div className="rounded-3xl border border-[#DCE4DE] dark:border-[#24382F] bg-white dark:bg-[#13201A] shadow-soft p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-[#415349] dark:text-[#B9CABC]">
+                {bn ? 'লাইভ ইউজার নোটিফিকেশন প্রিভিউ' : 'Live In-App Notification Preview'}
+              </span>
+              <span className="text-[11px] font-semibold text-[#0B5D3B] dark:text-[#6EE7B7] tabular-nums">
+                {liveAudience.targetUids.length} {bn ? 'জন প্রাপক' : 'recipients'}
+              </span>
             </div>
-            <div className="rounded-xl border border-[#E3E9E4] dark:border-[#24382F] bg-[#EAF4EE]/60 dark:bg-[#0B5D3B]/20 p-3 flex items-start gap-3">
-              <span className="w-9 h-9 rounded-xl bg-[#FFF7ED] text-[#F97316] flex items-center justify-center shrink-0">
-                <Megaphone className="w-4 h-4" />
+            <div className="rounded-2xl border border-[#0B5D3B]/20 bg-gradient-to-br from-[#EAF4EE]/75 to-white dark:from-[#0B5D3B]/25 dark:to-[#13201A] p-4 flex items-start gap-3 shadow-xs">
+              <span className="w-10 h-10 rounded-xl bg-[#0B5D3B] text-white flex items-center justify-center shrink-0 shadow-xs">
+                <Megaphone className="w-4 h-4 text-[#FDBA74]" />
               </span>
               <div className="min-w-0 flex-1">
-                <div className="text-sm font-bold text-[#14201A] dark:text-[#EAF2ED] leading-snug break-words">
+                <div className="text-[15px] font-bold text-[#14201A] dark:text-[#EAF2ED] leading-snug break-words">
                   {title.trim() || (bn ? 'ঘোষণার শিরোনাম এখানে দেখাবে' : 'Broadcast title appears here')}
                 </div>
-                <p className="text-xs text-[#5B6B62] dark:text-[#9BB0A4] mt-0.5 line-clamp-2 break-words">
+                <p className="text-xs text-[#415349] dark:text-[#B9CABC] mt-1 line-clamp-3 break-words leading-relaxed">
                   {body.trim() ||
                     (bn
                       ? 'ইউজাররা নোটিফিকেশন বেল-এ এই বার্তা দেখতে ও পড়েছি চিহ্নিত করতে পারবেন।'
                       : 'Users will see this in their Notification Bell and can mark it read.')}
                 </p>
-                <div className="flex flex-wrap items-center gap-2 mt-1.5 text-[10px] font-bold">
-                  <span className="rounded bg-[#FFF7ED] dark:bg-[#F97316]/20 px-1.5 py-0.5 text-[#C2410C] dark:text-[#FDBA74]">
+                <div className="flex flex-wrap items-center gap-2 mt-2 text-[11px] font-bold">
+                  <span className="rounded-lg bg-[#FFF7ED] dark:bg-[#F97316]/20 px-2 py-0.5 text-[#C2410C] dark:text-[#FDBA74]">
                     {bn ? 'ঘোষণা' : 'Announcement'}
                   </span>
+                  {sendMode === 'schedule' && scheduledForMs && (
+                    <span className="rounded-lg bg-[#FEFCE8] dark:bg-[#3A300E]/60 px-2 py-0.5 text-[#A16207] dark:text-[#FDE047]">
+                      {formatDhakaDateTime(scheduledForMs)}
+                    </span>
+                  )}
                   {normalizedDeepLink && (
                     <span className="text-[#0B5D3B] dark:text-[#6EE7B7] font-mono">
                       {normalizedDeepLink} →

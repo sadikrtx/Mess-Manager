@@ -46,7 +46,9 @@ interface FeedCommentsSectionProps {
   onOpenProfile?: (uid: string, name: string, subtitle?: string | null) => void;
   onReportComment?: (comment: FeedComment) => void;
   onCountChange?: (count: number) => void;
-  onClose: () => void;
+  onClose?: () => void;
+  embedded?: boolean;
+  focusInputSignal?: number;
 }
 
 export const FeedCommentsSection: React.FC<FeedCommentsSectionProps> = ({
@@ -66,6 +68,8 @@ export const FeedCommentsSection: React.FC<FeedCommentsSectionProps> = ({
   onReportComment,
   onCountChange,
   onClose,
+  embedded = false,
+  focusInputSignal = 0,
 }) => {
   const { lang, bi } = usePreferences();
   const bn = lang !== 'en';
@@ -100,14 +104,21 @@ export const FeedCommentsSection: React.FC<FeedCommentsSectionProps> = ({
     return () => unsub();
   }, [targetType, targetId, onCountChange]);
 
-  // Lock background scroll while sheet/modal is open
+  // Lock background scroll while standalone sheet/modal is open
   useEffect(() => {
+    if (embedded) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = prev;
     };
-  }, []);
+  }, [embedded]);
+
+  useEffect(() => {
+    if (focusInputSignal > 0 && currentUid) {
+      window.setTimeout(() => inputRef.current?.focus(), 60);
+    }
+  }, [focusInputSignal, currentUid]);
 
   const threads = useMemo(() => buildCommentTree(comments), [comments]);
   const totalVisibleCount = useMemo(
@@ -410,13 +421,147 @@ export const FeedCommentsSection: React.FC<FeedCommentsSectionProps> = ({
     );
   };
 
+  const threadContent = (
+    <>
+      {loading ? (
+        <div className="py-8 flex items-center justify-center">
+          <Loader2 className="w-5 h-5 animate-spin text-[#0B5D3B]" />
+        </div>
+      ) : threads.length === 0 ? (
+        <div className="py-8 text-center space-y-1">
+          <p className="text-sm font-bold text-[#14201A] dark:text-[#EDF3EF]">
+            {bi('এখনো কোনো মন্তব্য নেই', 'No comments yet')}
+          </p>
+          <p className="text-xs text-[#5B6B62] dark:text-[#9CB0A5]">
+            {bi('প্রথম মন্তব্যটি আপনিই করুন।', 'Be the first to share your thoughts.')}
+          </p>
+        </div>
+      ) : (
+        threads.map((node) => (
+          <div key={node.id}>
+            {renderComment(node, false)}
+            {node.replies.map((reply) => renderComment(reply, true))}
+          </div>
+        ))
+      )}
+    </>
+  );
+
+  const composerContent = (
+    <>
+      {replyTo && (
+        <div className="mb-2 flex items-center justify-between gap-2 text-[11px] font-semibold text-[#0B5D3B] dark:text-[#6EE7B7] bg-[#EAF4EE] dark:bg-[#193024] rounded-lg px-2.5 py-1.5">
+          <span className="truncate">
+            {bi(
+              `${replyTo.authorName}-কে রিপ্লাই দিচ্ছেন`,
+              `Replying to ${replyTo.authorName}`
+            )}
+          </span>
+          <button
+            type="button"
+            onClick={() => setReplyTo(null)}
+            className="p-0.5 cursor-pointer"
+            aria-label={bi('বাতিল', 'Cancel reply')}
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {error && (
+        <p className="text-[11px] text-[#DC2626] dark:text-[#FCA5A5] mb-1.5 font-medium">
+          {error}
+        </p>
+      )}
+
+      {currentUid ? (
+        <form onSubmit={handleSubmit} className="flex items-center gap-2">
+          <div className="w-9 h-9 rounded-full bg-[#0B5D3B] text-white text-xs font-bold flex items-center justify-center shrink-0">
+            {(currentName || 'U').trim().slice(0, 1).toUpperCase()}
+          </div>
+          <input
+            ref={inputRef}
+            type="text"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            maxLength={FEED_CONSTRAINTS.COMMENT_MAX}
+            placeholder={
+              replyTo
+                ? bi('রিপ্লাই লিখুন…', 'Write a reply…')
+                : bn
+                ? 'একটি মন্তব্য লিখুন…'
+                : 'Write a comment…'
+            }
+            className="flex-1 min-w-0 min-h-[44px] px-4 rounded-full bg-[#F2F4F2] dark:bg-[#202B25] text-[13.5px] text-[#14201A] dark:text-[#EDF3EF] placeholder:text-[#788880] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]"
+          />
+          <button
+            type="submit"
+            disabled={submitting || !text.trim()}
+            aria-label={bi('মন্তব্য পাঠান', 'Send comment')}
+            className="w-11 h-11 rounded-full bg-[#0B5D3B] hover:bg-[#063D27] disabled:opacity-40 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+          >
+            {submitting ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Send className="w-4 h-4" />
+            )}
+          </button>
+        </form>
+      ) : (
+        <div className="flex items-center justify-between gap-2.5">
+          <button
+            type="button"
+            onClick={() => onRequireSignIn?.()}
+            className="flex-1 min-w-0 min-h-[44px] px-4 rounded-full bg-[#F2F4F2] dark:bg-[#202B25] hover:bg-[#E7ECE8] dark:hover:bg-[#293830] text-left text-xs sm:text-[13px] font-medium text-[#5B6B62] dark:text-[#9CB0A5] truncate cursor-pointer transition-colors"
+          >
+            {bi('মন্তব্য লিখতে সাইন ইন করুন…', 'Sign in to write a comment…')}
+          </button>
+          <button
+            type="button"
+            onClick={() => onRequireSignIn?.()}
+            className="min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+          >
+            <LogIn className="w-3.5 h-3.5" />
+            <span>{bi('সাইন ইন', 'Sign in')}</span>
+          </button>
+        </div>
+      )}
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div className="border-t border-[#E3E9E4] dark:border-[#2A3830]">
+        <div className="px-4 pt-3 pb-1 flex items-center justify-between gap-2">
+          <h4 className="text-xs font-extrabold text-[#14201A] dark:text-[#EDF3EF] tabular-nums">
+            {bi(
+              `মন্তব্যসমূহ (${totalVisibleCount})`,
+              `Comments (${totalVisibleCount})`
+            )}
+          </h4>
+          {!currentUid && totalVisibleCount > 0 && (
+            <span className="text-[11px] font-medium text-[#5B6B62] dark:text-[#9CB0A5]">
+              {bi('সব মন্তব্য পড়ুন', 'Readable without login')}
+            </span>
+          )}
+        </div>
+        <div className="px-4 py-3 space-y-3.5 bg-[#FAFBF9] dark:bg-[#141D18]">
+          {threadContent}
+        </div>
+        <div className="px-4 py-3 border-t border-[#E3E9E4] dark:border-[#2A3830] bg-white dark:bg-[#17211C]">
+          {composerContent}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={bi('মন্তব্যসমূহ', 'Comments')}
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#14201A]/60 backdrop-blur-[2px] p-0 sm:p-4"
-      onClick={onClose}
+      onClick={() => onClose?.()}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -439,7 +584,7 @@ export const FeedCommentsSection: React.FC<FeedCommentsSectionProps> = ({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => onClose?.()}
             aria-label={bi('বন্ধ করুন', 'Close')}
             className="w-10 h-10 rounded-full bg-[#F2F4F2] dark:bg-[#223029] hover:bg-[#E3E9E4] dark:hover:bg-[#2D3E35] flex items-center justify-center text-[#14201A] dark:text-[#EDF3EF] cursor-pointer shrink-0"
           >
@@ -449,107 +594,12 @@ export const FeedCommentsSection: React.FC<FeedCommentsSectionProps> = ({
 
         {/* Scrollable Thread */}
         <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3.5 space-y-3.5 bg-[#FAFBF9] dark:bg-[#141D18]">
-          {loading ? (
-            <div className="py-10 flex items-center justify-center">
-              <Loader2 className="w-5 h-5 animate-spin text-[#0B5D3B]" />
-            </div>
-          ) : threads.length === 0 ? (
-            <div className="py-10 text-center space-y-1">
-              <p className="text-sm font-bold text-[#14201A] dark:text-[#EDF3EF]">
-                {bi('এখনো কোনো মন্তব্য নেই', 'No comments yet')}
-              </p>
-              <p className="text-xs text-[#5B6B62] dark:text-[#9CB0A5]">
-                {bi('প্রথম মন্তব্যটি আপনিই করুন।', 'Be the first to share your thoughts.')}
-              </p>
-            </div>
-          ) : (
-            threads.map((node) => (
-              <div key={node.id}>
-                {renderComment(node, false)}
-                {node.replies.map((reply) => renderComment(reply, true))}
-              </div>
-            ))
-          )}
+          {threadContent}
         </div>
 
         {/* Pinned Sticky Composer at Bottom */}
         <div className="shrink-0 px-4 py-3 border-t border-[#E3E9E4] dark:border-[#2A3830] bg-white dark:bg-[#17211C] pb-safe sm:pb-3">
-          {replyTo && (
-            <div className="mb-2 flex items-center justify-between gap-2 text-[11px] font-semibold text-[#0B5D3B] dark:text-[#6EE7B7] bg-[#EAF4EE] dark:bg-[#193024] rounded-lg px-2.5 py-1.5">
-              <span className="truncate">
-                {bi(
-                  `${replyTo.authorName}-কে রিপ্লাই দিচ্ছেন`,
-                  `Replying to ${replyTo.authorName}`
-                )}
-              </span>
-              <button
-                type="button"
-                onClick={() => setReplyTo(null)}
-                className="p-0.5 cursor-pointer"
-                aria-label={bi('বাতিল', 'Cancel reply')}
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-
-          {error && (
-            <p className="text-[11px] text-[#DC2626] dark:text-[#FCA5A5] mb-1.5 font-medium">
-              {error}
-            </p>
-          )}
-
-          {currentUid ? (
-            <form onSubmit={handleSubmit} className="flex items-center gap-2">
-              <div className="w-9 h-9 rounded-full bg-[#0B5D3B] text-white text-xs font-bold flex items-center justify-center shrink-0">
-                {(currentName || 'U').trim().slice(0, 1).toUpperCase()}
-              </div>
-              <input
-                ref={inputRef}
-                type="text"
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                maxLength={FEED_CONSTRAINTS.COMMENT_MAX}
-                placeholder={
-                  replyTo
-                    ? bi('রিপ্লাই লিখুন…', 'Write a reply…')
-                    : bn
-                    ? 'একটি মন্তব্য লিখুন…'
-                    : 'Write a comment…'
-                }
-                className="flex-1 min-w-0 min-h-[44px] px-4 rounded-full bg-[#F2F4F2] dark:bg-[#202B25] text-[13.5px] text-[#14201A] dark:text-[#EDF3EF] placeholder:text-[#788880] focus:outline-none focus:ring-2 focus:ring-[#0B5D3B]"
-              />
-              <button
-                type="submit"
-                disabled={submitting || !text.trim()}
-                aria-label={bi('মন্তব্য পাঠান', 'Send comment')}
-                className="w-11 h-11 rounded-full bg-[#0B5D3B] hover:bg-[#063D27] disabled:opacity-40 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-              >
-                {submitting ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Send className="w-4 h-4" />
-                )}
-              </button>
-            </form>
-          ) : (
-            <div className="flex items-center justify-between gap-2.5">
-              <p className="text-xs font-semibold text-[#5B6B62] dark:text-[#9CB0A5] leading-snug">
-                {bi(
-                  'মন্তব্য বা রিপ্লাই লিখতে আপনার অ্যাকাউন্টে সাইন ইন করুন।',
-                  'Sign in to write a comment or reply.'
-                )}
-              </p>
-              <button
-                type="button"
-                onClick={() => onRequireSignIn?.()}
-                className="min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-              >
-                <LogIn className="w-3.5 h-3.5" />
-                <span>{bi('সাইন ইন', 'Sign in')}</span>
-              </button>
-            </div>
-          )}
+          {composerContent}
         </div>
       </div>
     </div>

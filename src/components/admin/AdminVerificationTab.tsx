@@ -13,7 +13,6 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { AdminPageHeader } from './AdminPageHeader';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useToast } from '../../contexts/ToastContext';
 import {
@@ -261,72 +260,101 @@ export const AdminVerificationTab: React.FC<AdminVerificationTabProps> = ({
   };
 
   return (
-    <div className="space-y-4">
-      <AdminPageHeader
-        title={bn ? 'ভেরিফিকেশন কিউ' : 'Verification Queue'}
-        subtitle={
-          bn
-            ? 'যোগ্যতা যাচাই করে মেসকে লাইভ ভেরিফায়েড ব্যাজ দিন বা বাতিল করুন — প্রতিটি সিদ্ধান্ত অডিট লগে সংরক্ষিত হয়।'
-            : 'Review mess eligibility and grant or revoke live verified badges — every decision is audited.'
-        }
-        actions={
+    <div className="space-y-5 font-bangla">
+      {/* Editorial Hero Header */}
+      <section className="rounded-3xl bg-gradient-to-br from-[#0B5D3B] via-[#0B5D3B] to-[#063D27] text-white p-5 sm:p-6 shadow-md">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="min-w-0">
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight leading-snug">
+              {bn ? 'ভেরিফিকেশন কিউ' : 'Verification Queue'}
+            </h2>
+            <p className="text-xs sm:text-sm text-white/80 mt-1 leading-relaxed">
+              {bn
+                ? 'যোগ্যতা যাচাই করে মেসকে লাইভ ভেরিফায়েড ব্যাজ দিন বা বাতিল করুন — প্রতিটি সিদ্ধান্ত অডিট লগে সংরক্ষিত হয়।'
+                : 'Review mess eligibility and grant or revoke live verified badges — every decision is audited.'}
+            </p>
+          </div>
           <button
             type="button"
             onClick={() => void loadData()}
             disabled={loading}
-            className="min-h-[42px] px-3.5 rounded-xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] hover:border-[#0B5D3B] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            className="min-h-[42px] px-4 rounded-xl bg-white/12 hover:bg-white/20 border border-white/15 text-xs sm:text-sm font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shrink-0 transition-colors"
           >
-            <RefreshCw className={`w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7] ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             <span>{bn ? 'রিফ্রেশ' : 'Refresh'}</span>
           </button>
-        }
-      />
+        </div>
+      </section>
 
-      {/* Summary Counts */}
-      <div className="grid grid-cols-3 gap-3">
+      {/* Elevated Summary Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
         <button
           type="button"
           onClick={() => setBucket('eligible')}
-          className={`rounded-2xl border p-3.5 sm:p-4 text-left transition-all cursor-pointer ${
+          className={`rounded-2xl border p-4 sm:p-5 text-left transition-all cursor-pointer shadow-soft flex items-center justify-between gap-3 ${
             bucket === 'eligible'
-              ? 'bg-[#0B5D3B] border-[#0B5D3B] text-white shadow-sm'
-              : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E]'
+              ? 'bg-[#0B5D3B] border-[#0B5D3B] text-white shadow-md'
+              : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E] hover:border-[#0B5D3B]/45'
           }`}
         >
-          <p className={`text-[11px] font-semibold ${bucket === 'eligible' ? 'text-emerald-100' : 'text-[#55695E] dark:text-[#9BB0A3]'}`}>
-            {bn ? 'যোগ্য / অপেক্ষমান' : 'Eligible'}
-          </p>
-          <p className="text-2xl font-extrabold tabular-nums mt-0.5">{counts.eligible}</p>
+          <div>
+            <p className={`text-xs font-semibold ${bucket === 'eligible' ? 'text-emerald-100' : 'text-[#55695E] dark:text-[#9BB0A3]'}`}>
+              {bn ? 'যোগ্য / অপেক্ষমান' : 'Eligible Queue'}
+            </p>
+            <p className="text-3xl font-extrabold tabular-nums mt-1 leading-none">{counts.eligible}</p>
+            <p className={`text-[11px] mt-2 ${bucket === 'eligible' ? 'text-emerald-100/80' : 'text-[#6B7F74]'}`}>
+              {bn ? 'অনুমোদনের জন্য প্রস্তুত' : 'Ready for approval'}
+            </p>
+          </div>
+          <span className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${bucket === 'eligible' ? 'bg-white/15 text-white' : 'bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7]'}`}>
+            <ShieldCheck className="w-5 h-5" />
+          </span>
         </button>
 
         <button
           type="button"
           onClick={() => setBucket('verified')}
-          className={`rounded-2xl border p-3.5 sm:p-4 text-left transition-all cursor-pointer ${
+          className={`rounded-2xl border p-4 sm:p-5 text-left transition-all cursor-pointer shadow-soft flex items-center justify-between gap-3 ${
             bucket === 'verified'
-              ? 'bg-[#0B5D3B] border-[#0B5D3B] text-white shadow-sm'
-              : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E]'
+              ? 'bg-[#063D27] border-[#063D27] text-white shadow-md'
+              : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E] hover:border-[#0B5D3B]/45'
           }`}
         >
-          <p className={`text-[11px] font-semibold ${bucket === 'verified' ? 'text-emerald-100' : 'text-[#55695E] dark:text-[#9BB0A3]'}`}>
-            {bn ? 'যাচাইকৃত (লাইভ)' : 'Verified Live'}
-          </p>
-          <p className="text-2xl font-extrabold tabular-nums mt-0.5">{counts.verified}</p>
+          <div>
+            <p className={`text-xs font-semibold ${bucket === 'verified' ? 'text-emerald-100' : 'text-[#55695E] dark:text-[#9BB0A3]'}`}>
+              {bn ? 'যাচাইকৃত (লাইভ)' : 'Verified Live'}
+            </p>
+            <p className="text-3xl font-extrabold tabular-nums mt-1 leading-none">{counts.verified}</p>
+            <p className={`text-[11px] mt-2 ${bucket === 'verified' ? 'text-emerald-100/80' : 'text-[#6B7F74]'}`}>
+              {bn ? 'ব্যাজ দৃশ্যমান আছে' : 'Badge visible publicly'}
+            </p>
+          </div>
+          <span className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${bucket === 'verified' ? 'bg-white/15 text-white' : 'bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7]'}`}>
+            <BadgeCheck className="w-5 h-5" />
+          </span>
         </button>
 
         <button
           type="button"
           onClick={() => setBucket('ineligible')}
-          className={`rounded-2xl border p-3.5 sm:p-4 text-left transition-all cursor-pointer ${
+          className={`rounded-2xl border p-4 sm:p-5 text-left transition-all cursor-pointer shadow-soft flex items-center justify-between gap-3 ${
             bucket === 'ineligible'
-              ? 'bg-[#F97316] border-[#F97316] text-white shadow-sm'
-              : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E]'
+              ? 'bg-[#F97316] border-[#F97316] text-white shadow-md'
+              : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E] hover:border-[#F97316]/50'
           }`}
         >
-          <p className={`text-[11px] font-semibold ${bucket === 'ineligible' ? 'text-orange-100' : 'text-[#55695E] dark:text-[#9BB0A3]'}`}>
-            {bn ? 'শর্ত অপূর্ণ' : 'Ineligible'}
-          </p>
-          <p className="text-2xl font-extrabold tabular-nums mt-0.5">{counts.ineligible}</p>
+          <div>
+            <p className={`text-xs font-semibold ${bucket === 'ineligible' ? 'text-orange-100' : 'text-[#55695E] dark:text-[#9BB0A3]'}`}>
+              {bn ? 'শর্ত অপূর্ণ' : 'Pending Criteria'}
+            </p>
+            <p className="text-3xl font-extrabold tabular-nums mt-1 leading-none">{counts.ineligible}</p>
+            <p className={`text-[11px] mt-2 ${bucket === 'ineligible' ? 'text-orange-100/80' : 'text-[#6B7F74]'}`}>
+              {bn ? 'আরও তথ্য বা বয়স বাকি' : 'Missing requirements'}
+            </p>
+          </div>
+          <span className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${bucket === 'ineligible' ? 'bg-white/15 text-white' : 'bg-[#FFF7ED] dark:bg-[#2C1B10] text-[#F97316]'}`}>
+            <AlertTriangle className="w-5 h-5" />
+          </span>
         </button>
       </div>
 
@@ -364,66 +392,74 @@ export const AdminVerificationTab: React.FC<AdminVerificationTabProps> = ({
           {filtered.map((row) => (
             <div
               key={row.mess.id}
-              className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-4 shadow-xs flex flex-col justify-between gap-3.5"
+              className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] hover:border-[#0B5D3B]/40 p-5 shadow-soft flex flex-col justify-between gap-4 transition-all"
             >
-              <div className="space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => onOpenMess(row.mess.id)}
-                      className="text-left text-sm font-extrabold text-[#14201A] dark:text-[#ECF3EE] hover:text-[#0B5D3B] dark:hover:text-[#6EE7B7] truncate block cursor-pointer"
-                    >
-                      {row.mess.name}
-                    </button>
-                    <p className="text-[11px] text-[#55695E] dark:text-[#9BB0A3] tabular-nums">
-                      {row.canonicalArea} · #{formatMessShortId(row.mess.id)}
-                    </p>
+              <div className="space-y-3">
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-10 h-10 rounded-xl bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] flex items-center justify-center shrink-0">
+                      <Building2 className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => onOpenMess(row.mess.id)}
+                        className="text-left text-[15px] font-bold text-[#14201A] dark:text-[#ECF3EE] hover:text-[#0B5D3B] dark:hover:text-[#6EE7B7] truncate block cursor-pointer"
+                      >
+                        {row.mess.name}
+                      </button>
+                      <p className="text-xs text-[#6B7F74] dark:text-[#869B8F] tabular-nums">
+                        {row.canonicalArea} · #{formatMessShortId(row.mess.id)}
+                      </p>
+                    </div>
                   </div>
                   {row.mess.verified ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] text-[10px] font-bold shrink-0">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] text-[11px] font-bold shrink-0">
                       <BadgeCheck className="w-3.5 h-3.5" />
                       {bn ? 'যাচাইকৃত' : 'Verified'}
                     </span>
                   ) : row.eligible ? (
-                    <span className="px-2 py-0.5 rounded-lg bg-[#FFF7ED] dark:bg-[#2C1B10] text-[#C2410C] dark:text-[#FDBA74] text-[10px] font-bold shrink-0">
+                    <span className="px-2.5 py-1 rounded-lg bg-[#FFF7ED] dark:bg-[#2C1B10] text-[#C2410C] dark:text-[#FDBA74] text-[11px] font-bold shrink-0">
                       {bn ? 'যোগ্য' : 'Eligible'}
                     </span>
                   ) : (
-                    <span className="px-2 py-0.5 rounded-lg bg-[#F1F5F2] dark:bg-[#1B2C24] text-[#5B6B62] text-[10px] font-bold shrink-0">
+                    <span className="px-2.5 py-1 rounded-lg bg-[#F1F5F2] dark:bg-[#1B2C24] text-[#5B6B62] dark:text-[#98ABA0] text-[11px] font-bold shrink-0">
                       {bn ? 'অযোগ্য' : 'Pending'}
                     </span>
                   )}
                 </div>
 
                 {row.isDuplicateName && (
-                  <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 inline-flex items-center gap-1">
+                  <p className="text-xs font-semibold text-amber-700 dark:text-amber-400 inline-flex items-center gap-1.5 bg-amber-50 dark:bg-amber-950/30 px-2.5 py-1 rounded-lg">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                     {bn ? 'একই নামের একাধিক মেস আছে' : 'Duplicate mess name'}
                   </p>
                 )}
 
                 <p className="text-xs text-[#55695E] dark:text-[#9BB0A3] truncate">
-                  {bn ? 'ম্যানেজার:' : 'Manager:'} {row.mess.managerName || maskEmailForDisplay(row.mess.managerEmail)}
+                  {bn ? 'ম্যানেজার:' : 'Manager:'}{' '}
+                  <span className="font-semibold text-[#14201A] dark:text-[#ECF3EE]">
+                    {row.mess.managerName || maskEmailForDisplay(row.mess.managerEmail)}
+                  </span>
                 </p>
 
                 {/* Eligibility Checklist */}
-                <div className="grid grid-cols-2 gap-1.5 text-[11px] pt-1">
-                  <div className={`rounded-lg px-2 py-1 flex items-center gap-1 ${row.isActive ? 'bg-[#EAF4EE]/70 dark:bg-[#1B2C24] text-[#063D27] dark:text-[#A7F3D0]' : 'bg-red-50 dark:bg-red-950/30 text-red-600'}`}>
+                <div className="grid grid-cols-2 gap-2 text-xs pt-1">
+                  <div className={`rounded-xl px-2.5 py-1.5 flex items-center gap-1.5 font-medium ${row.isActive ? 'bg-[#EAF4EE]/80 dark:bg-[#1B2C24] text-[#063D27] dark:text-[#A7F3D0]' : 'bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-300'}`}>
                     {row.isActive ? <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> : <XCircle className="w-3.5 h-3.5 shrink-0" />}
-                    <span>{bn ? 'সক্রিয়' : 'Active'}</span>
+                    <span>{bn ? 'সক্রিয় মেস' : 'Active'}</span>
                   </div>
-                  <div className={`rounded-lg px-2 py-1 flex items-center gap-1 tabular-nums ${row.hasMinMembers ? 'bg-[#EAF4EE]/70 dark:bg-[#1B2C24] text-[#063D27] dark:text-[#A7F3D0]' : 'bg-[#F7F8F5] dark:bg-[#182820] text-[#6B7F74]'}`}>
+                  <div className={`rounded-xl px-2.5 py-1.5 flex items-center gap-1.5 font-medium tabular-nums ${row.hasMinMembers ? 'bg-[#EAF4EE]/80 dark:bg-[#1B2C24] text-[#063D27] dark:text-[#A7F3D0]' : 'bg-[#F7F8F5] dark:bg-[#182820] text-[#6B7F74]'}`}>
                     {row.hasMinMembers ? <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> : <XCircle className="w-3.5 h-3.5 shrink-0" />}
                     <span>{row.mess.memberCount} {bn ? 'সদস্য' : 'mem'}</span>
                   </div>
-                  <div className={`rounded-lg px-2 py-1 flex items-center gap-1 tabular-nums ${row.hasMinAge ? 'bg-[#EAF4EE]/70 dark:bg-[#1B2C24] text-[#063D27] dark:text-[#A7F3D0]' : 'bg-[#F7F8F5] dark:bg-[#182820] text-[#6B7F74]'}`}>
+                  <div className={`rounded-xl px-2.5 py-1.5 flex items-center gap-1.5 font-medium tabular-nums ${row.hasMinAge ? 'bg-[#EAF4EE]/80 dark:bg-[#1B2C24] text-[#063D27] dark:text-[#A7F3D0]' : 'bg-[#F7F8F5] dark:bg-[#182820] text-[#6B7F74]'}`}>
                     {row.hasMinAge ? <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> : <XCircle className="w-3.5 h-3.5 shrink-0" />}
-                    <span>{row.ageDays !== null ? `${row.ageDays}d` : '—'}</span>
+                    <span>{row.ageDays !== null ? `${row.ageDays} ${bn ? 'দিন' : 'days'}` : '—'}</span>
                   </div>
-                  <div className={`rounded-lg px-2 py-1 flex items-center gap-1 tabular-nums ${row.hasHisabClarity ? 'bg-[#EAF4EE]/70 dark:bg-[#1B2C24] text-[#063D27] dark:text-[#A7F3D0]' : 'bg-[#F7F8F5] dark:bg-[#182820] text-[#6B7F74]'}`}>
+                  <div className={`rounded-xl px-2.5 py-1.5 flex items-center gap-1.5 font-medium tabular-nums ${row.hasHisabClarity ? 'bg-[#EAF4EE]/80 dark:bg-[#1B2C24] text-[#063D27] dark:text-[#A7F3D0]' : 'bg-[#F7F8F5] dark:bg-[#182820] text-[#6B7F74]'}`}>
                     {row.hasHisabClarity ? <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> : <XCircle className="w-3.5 h-3.5 shrink-0" />}
-                    <span>{row.hisabClarityPct !== null ? `${row.hisabClarityPct}%` : bn ? 'নতুন' : 'New'}</span>
+                    <span>{row.hisabClarityPct !== null ? `${row.hisabClarityPct}% ${bn ? 'স্বচ্ছ' : 'clear'}` : bn ? 'নতুন' : 'New'}</span>
                   </div>
                 </div>
               </div>

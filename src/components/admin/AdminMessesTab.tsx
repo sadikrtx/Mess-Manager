@@ -12,7 +12,6 @@ import {
   RefreshCw,
   Search,
 } from 'lucide-react';
-import { AdminPageHeader } from './AdminPageHeader';
 import { DangerConfirmModal } from './DangerConfirmModal';
 import { AdminMess360Drawer } from './AdminMess360Drawer';
 import { usePreferences } from '../../contexts/PreferencesContext';
@@ -226,6 +225,23 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
     });
     return groups;
   }, [duplicateNameCounts]);
+
+  const messKpis = useMemo(() => {
+    let active = 0;
+    let atRisk = 0;
+    let verified = 0;
+    let totalMembers = 0;
+    let totalVacant = 0;
+    for (const m of messes) {
+      const bucket = m.activityStatus ?? classifyMessStatus(m);
+      if (bucket === 'active') active += 1;
+      if (bucket === 'at_risk' || bucket === 'inactive_90') atRisk += 1;
+      if (m.verified) verified += 1;
+      totalMembers += m.memberCount || 0;
+      totalVacant += m.vacantSeats ?? 0;
+    }
+    return { total: messes.length, active, atRisk, verified, totalMembers, totalVacant };
+  }, [messes]);
 
   const filteredMesses = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -471,21 +487,27 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
   ];
 
   return (
-    <div className="space-y-4">
-      <AdminPageHeader
-        title={bn ? 'মেসসমূহ' : 'Messes'}
-        subtitle={
-          bn
-            ? `মোট ${filteredMesses.length}টি মেস (সর্বমোট ${messes.length}টি) · সদস্য সংখ্যায় অফলাইন সদস্যও অন্তর্ভুক্ত`
-            : `${filteredMesses.length} shown (${messes.length} total) · member counts include offline members`
-        }
-        actions={
-          <>
+    <div className="space-y-5 font-bangla">
+      {/* Editorial Hero Header matching Dashboard */}
+      <section className="rounded-3xl bg-gradient-to-br from-[#0B5D3B] via-[#0B5D3B] to-[#063D27] text-white p-5 sm:p-6 shadow-md">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="min-w-0">
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight leading-snug">
+              {bn ? 'মেস ডিরেক্টরি ও হেলথ' : 'Mess Directory & Health'}
+            </h2>
+            <p className="text-xs sm:text-sm text-white/80 mt-1 leading-relaxed">
+              {bn
+                ? `দেখানো হচ্ছে ${filteredMesses.length}টি মেস (সর্বমোট ${messes.length}টি) · অ্যাপ ও অফলাইন সদস্য সমন্বিত হিসাব`
+                : `Showing ${filteredMesses.length} of ${messes.length} messes · App & offline members reconciled`}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleExportCsv}
               disabled={loading || filteredMesses.length === 0}
-              className="min-h-[44px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+              className="min-h-[42px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA650D] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap cursor-pointer transition-colors"
             >
               <Download className="w-4 h-4 shrink-0" />
               <span>{bn ? 'CSV এক্সপোর্ট' : 'Export CSV'}</span>
@@ -495,16 +517,97 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
               type="button"
               onClick={() => void loadMesses()}
               disabled={loading}
-              className="min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#13201A] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24] border border-[#E3E9E4] dark:border-[#24372E] text-sm font-semibold text-[#14201A] dark:text-[#ECF3EE] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+              className="min-h-[42px] px-3.5 rounded-xl bg-white/12 hover:bg-white/20 border border-white/15 text-xs sm:text-sm font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60 transition-colors"
             >
               <RefreshCw
-                className={`w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0 ${loading ? 'animate-spin' : ''}`}
+                className={`w-4 h-4 shrink-0 ${loading ? 'animate-spin' : ''}`}
               />
               <span>{bn ? 'রিফ্রেশ' : 'Refresh'}</span>
             </button>
-          </>
-        }
-      />
+          </div>
+        </div>
+      </section>
+
+      {/* KPI Summary Cards */}
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+        <button
+          type="button"
+          onClick={() => {
+            setStatusFilter('all');
+            setVerifiedOnly(false);
+          }}
+          className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 text-left hover:border-[#0B5D3B]/40 transition-all cursor-pointer"
+        >
+          <p className="text-xs font-semibold text-[#55695E] dark:text-[#9BB0A3]">
+            {bn ? 'মোট নিবন্ধিত মেস' : 'Total Messes'}
+          </p>
+          <p className="text-2xl sm:text-3xl font-extrabold text-[#14201A] dark:text-[#ECF3EE] tabular-nums mt-1 leading-none">
+            {messKpis.total}
+          </p>
+          <p className="text-[11px] text-[#6B7F74] dark:text-[#869B8F] mt-2 tabular-nums">
+            {bn ? `${messKpis.verified}টি ভেরিফায়েড ব্যাজযুক্ত` : `${messKpis.verified} verified live`}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusFilter(statusFilter === 'active' ? 'all' : 'active')}
+          className={`rounded-2xl border shadow-soft p-4 text-left transition-all cursor-pointer ${
+            statusFilter === 'active'
+              ? 'bg-[#EAF4EE] dark:bg-[#1B2C24] border-[#0B5D3B]'
+              : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E] hover:border-[#0B5D3B]/40'
+          }`}
+        >
+          <p className="text-xs font-semibold text-[#0B5D3B] dark:text-[#6EE7B7]">
+            {bn ? 'সক্রিয় মেস' : 'Active Messes'}
+          </p>
+          <p className="text-2xl sm:text-3xl font-extrabold text-[#063D27] dark:text-[#A7F3D0] tabular-nums mt-1 leading-none">
+            {messKpis.active}
+          </p>
+          <p className="text-[11px] text-[#55695E] dark:text-[#9BB0A3] mt-2 tabular-nums">
+            {messKpis.total > 0
+              ? `${Math.round((messKpis.active / messKpis.total) * 100)}% ${bn ? 'সক্রিয় হার' : 'active rate'}`
+              : '—'}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusFilter(statusFilter === 'at_risk' ? 'all' : 'at_risk')}
+          className={`rounded-2xl border shadow-soft p-4 text-left transition-all cursor-pointer ${
+            statusFilter === 'at_risk'
+              ? 'bg-[#FFF7ED] dark:bg-[#2C1B10] border-[#F97316]'
+              : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E] hover:border-[#F97316]/50'
+          }`}
+        >
+          <p className="text-xs font-semibold text-[#C2410C] dark:text-[#FDBA74]">
+            {bn ? 'ঝুঁকিপূর্ণ ও নিষ্ক্রিয়' : 'At Risk / Inactive'}
+          </p>
+          <p className="text-2xl sm:text-3xl font-extrabold text-[#EA580C] dark:text-[#FDBA74] tabular-nums mt-1 leading-none">
+            {messKpis.atRisk}
+          </p>
+          <p className="text-[11px] text-[#6B7F74] dark:text-[#869B8F] mt-2">
+            {bn ? 'ফলো-আপ প্রয়োজন' : 'Needs follow-up'}
+          </p>
+        </button>
+
+        <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4">
+          <p className="text-xs font-semibold text-[#55695E] dark:text-[#9BB0A3]">
+            {bn ? 'মোট সদস্য ও খালি সিট' : 'Members & Vacant'}
+          </p>
+          <div className="flex items-baseline gap-2 mt-1">
+            <span className="text-2xl sm:text-3xl font-extrabold text-[#0B5D3B] dark:text-[#6EE7B7] tabular-nums leading-none">
+              {messKpis.totalMembers}
+            </span>
+            <span className="text-xs font-bold text-[#F97316] tabular-nums">
+              / {messKpis.totalVacant} {bn ? 'খালি' : 'vacant'}
+            </span>
+          </div>
+          <p className="text-[11px] text-[#6B7F74] dark:text-[#869B8F] mt-2">
+            {bn ? 'অ্যাপ + অফলাইন মোট' : 'App + offline combined'}
+          </p>
+        </div>
+      </div>
 
       {/* Duplicate-name warning banner */}
       {!loading && duplicateGroupCount > 0 && (
@@ -513,14 +616,14 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#F97316]" />
             <span>
               {bn
-                ? `${duplicateGroupCount}টি একই নামের মেস গ্রুপ পাওয়া গেছে। আইডি ও তৈরির তারিখ দেখে আলাদা করুন।`
+                ? `${duplicateGroupCount}টি একই নামের মেস গ্রুপ পাওয়া গেছে। শর্ট আইডি ও তৈরির তারিখ দেখে আলাদা করুন।`
                 : `${duplicateGroupCount} duplicate mess name ${duplicateGroupCount === 1 ? 'group' : 'groups'} detected. Use short ID & created date to tell them apart.`}
             </span>
           </div>
           <button
             type="button"
             onClick={() => setDuplicatesOnly((prev) => !prev)}
-            className={`min-h-[36px] px-3 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+            className={`min-h-[36px] px-3.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
               duplicatesOnly
                 ? 'bg-[#F97316] border-[#F97316] text-white'
                 : 'bg-white dark:bg-[#13201A] border-[#F97316]/40 text-[#C2410C] dark:text-[#FDBA74] hover:bg-[#FFEDD5]'
@@ -537,8 +640,8 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
         </div>
       )}
 
-      {/* Sticky Mobile Filter Chips */}
-      <div className="sticky top-[calc(var(--env-bar-height)+3.5rem)] lg:static z-20 -mx-4 px-4 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 py-2 lg:py-0 bg-[#F7F8F5]/95 dark:bg-[#0D1612]/95 lg:bg-transparent backdrop-blur-sm lg:backdrop-blur-none border-b border-[#E3E9E4] dark:border-[#24372E] lg:border-none">
+      {/* Sticky Mobile Filter Chips — aligned cleanly under h-16 header */}
+      <div className="sticky top-[calc(var(--env-bar-height)+4rem)] lg:static z-10 -mx-3 px-3 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 py-2 lg:py-0 bg-[#F7F8F5]/95 dark:bg-[#0D1612]/95 lg:bg-transparent backdrop-blur-sm lg:backdrop-blur-none border-b border-[#E3E9E4] dark:border-[#24372E] lg:border-none">
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           {lifecycleOptions.map((st) => {
             const active = statusFilter === st;
@@ -553,10 +656,10 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
                 key={st}
                 type="button"
                 onClick={() => setStatusFilter(st)}
-                className={`min-h-[38px] px-3 rounded-xl border text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   active
-                    ? 'bg-[#0B5D3B] border-[#0B5D3B] text-white'
-                    : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E] text-[#5B6B62] dark:text-[#98ABA0] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24]'
+                    ? 'bg-[#0B5D3B] border-[#0B5D3B] text-white shadow-xs'
+                    : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E] text-[#415349] dark:text-[#B9CABC] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24]'
                 }`}
               >
                 {label}
@@ -566,9 +669,9 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
           <button
             type="button"
             onClick={() => setVerifiedOnly((v) => !v)}
-            className={`min-h-[38px] px-3 rounded-xl border text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1 transition-colors cursor-pointer ${
+            className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
               verifiedOnly
-                ? 'bg-[#063D27] border-[#063D27] text-white'
+                ? 'bg-[#063D27] border-[#063D27] text-white shadow-xs'
                 : 'bg-white dark:bg-[#13201A] border-[#E3E9E4] dark:border-[#24372E] text-[#0B5D3B] dark:text-[#6EE7B7] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24]'
             }`}
           >
@@ -727,62 +830,82 @@ export const AdminMessesTab: React.FC<AdminMessesTabProps> = ({
                         className="hover:bg-[#F7F8F5] dark:hover:bg-[#1B2C24] cursor-pointer transition-colors"
                       >
                         <td className="py-3.5 px-4">
-                          <div className="font-bold text-[#14201A] dark:text-[#ECF3EE] flex items-center gap-1.5 flex-wrap">
-                            <span>{m.name}</span>
-                            {m.verified && (
-                              <BadgeCheck
-                                className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0"
-                                aria-label={bn ? 'যাচাইকৃত' : 'Verified'}
-                              />
-                            )}
-                            <span className="text-[10px] font-semibold text-[#5B6B62] dark:text-[#98ABA0] tabular-nums">
-                              {formatMessShortId(m.id)}
+                          <div className="flex items-center gap-3">
+                            <span className="w-10 h-10 rounded-xl bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] flex items-center justify-center shrink-0 font-bold text-sm">
+                              <Building2 className="w-4 h-4" />
                             </span>
-                            {isDuplicate && (
-                              <span className="rounded px-1.5 py-0.5 text-[10px] font-bold bg-[#FFF7ED] dark:bg-[#2C1B10] text-[#C2410C] dark:text-[#FDBA74]">
-                                {bn ? 'একই নাম' : 'Dup'}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-xs text-[#5B6B62] dark:text-[#98ABA0]">
-                            {normalizeCanonicalArea(m.area, lang, bn ? 'এলাকা নেই' : 'No area')}
+                            <div className="min-w-0">
+                              <div className="font-bold text-[15px] text-[#14201A] dark:text-[#ECF3EE] flex items-center gap-1.5 flex-wrap leading-snug">
+                                <span className="truncate max-w-[240px]">{m.name}</span>
+                                {m.verified && (
+                                  <BadgeCheck
+                                    className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0"
+                                    aria-label={bn ? 'যাচাইকৃত' : 'Verified'}
+                                  />
+                                )}
+                                {isDuplicate && (
+                                  <span className="rounded px-1.5 py-0.5 text-[10px] font-bold bg-[#FFF7ED] dark:bg-[#2C1B10] text-[#C2410C] dark:text-[#FDBA74]">
+                                    {bn ? 'একই নাম' : 'Dup'}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-xs text-[#55695E] dark:text-[#9BB0A3] mt-0.5 tabular-nums flex items-center gap-1.5">
+                                <span>{normalizeCanonicalArea(m.area, lang, bn ? 'এলাকা নেই' : 'No area')}</span>
+                                <span className="text-[#CBD5CE] dark:text-[#334A3F]">·</span>
+                                <span className="text-[#6B7F74] dark:text-[#869B8F]">#{formatMessShortId(m.id)}</span>
+                              </div>
+                            </div>
                           </div>
                         </td>
                         <td className="py-3.5 px-4">
-                          <div className="font-medium text-[#14201A] dark:text-[#ECF3EE]">
+                          <div className="font-semibold text-sm text-[#14201A] dark:text-[#ECF3EE]">
                             {m.managerName}
                           </div>
-                          <div className="text-xs text-[#5B6B62] dark:text-[#98ABA0] tabular-nums">
+                          <div className="text-xs text-[#6B7F74] dark:text-[#869B8F] tabular-nums mt-0.5">
                             {maskEmailForDisplay(m.managerEmail)}
                           </div>
                         </td>
                         <td className="py-3.5 px-4 tabular-nums">
-                          <div className="font-bold text-[#0B5D3B] dark:text-[#6EE7B7]">
+                          <div className="font-bold text-sm text-[#0B5D3B] dark:text-[#6EE7B7]">
                             {m.memberCount}{' '}
-                            {bn ? 'সদস্য' : m.memberCount === 1 ? 'member' : 'members'}
+                            <span className="text-xs font-medium text-[#55695E] dark:text-[#9BB0A3]">
+                              {bn ? 'জন সদস্য' : m.memberCount === 1 ? 'member' : 'members'}
+                            </span>
                           </div>
-                          <div className="text-xs text-[#F97316] font-semibold">
+                          <div className="text-xs text-[#F97316] font-semibold mt-0.5">
                             {bn
-                              ? `খালি: ${m.vacantSeats ?? 0}`
+                              ? `খালি সিট: ${m.vacantSeats ?? 0}`
                               : `Vacant: ${m.vacantSeats ?? 0}`}
                           </div>
                         </td>
-                        <td className="py-3.5 px-4 text-xs text-[#5B6B62] dark:text-[#98ABA0] tabular-nums">
+                        <td className="py-3.5 px-4 text-xs text-[#55695E] dark:text-[#9BB0A3] tabular-nums space-y-0.5">
                           <div>{formatMsDate(m.createdAtMs, lang)}</div>
-                          <div>{formatMsDate(m.lastActivityAtMs, lang)}</div>
+                          <div className="text-[#6B7F74] dark:text-[#869B8F]">{formatMsDate(m.lastActivityAtMs, lang)}</div>
                         </td>
-                        <td className="py-3.5 px-4 space-y-1">
-                          <div className="flex items-center gap-1.5 flex-wrap">
+                        <td className="py-3.5 px-4 space-y-1.5">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <span
-                              className={`inline-flex items-center rounded-md px-2.5 py-0.5 text-xs font-bold ${getMessStatusBadgeClass(bucket)}`}
+                              className={`inline-flex items-center rounded-lg px-2.5 py-0.5 text-xs font-bold ${getMessStatusBadgeClass(bucket)}`}
                             >
                               {getMessStatusLabel(bucket, lang)}
                             </span>
                             <span
-                              className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold tabular-nums ${health.className}`}
+                              className={`inline-flex items-center rounded-lg px-2 py-0.5 text-[11px] font-bold tabular-nums ${health.className}`}
                             >
                               {health.score}/100
                             </span>
+                          </div>
+                          <div className="w-28 h-1.5 rounded-full bg-[#EFF3F0] dark:bg-[#203028] overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all ${
+                                health.score >= 75
+                                  ? 'bg-[#0B5D3B]'
+                                  : health.score >= 45
+                                    ? 'bg-[#F59E0B]'
+                                    : 'bg-[#DC2626]'
+                              }`}
+                              style={{ width: `${Math.max(4, Math.min(100, health.score))}%` }}
+                            />
                           </div>
                           {flags.length > 0 && (
                             <div className="flex flex-wrap gap-1">

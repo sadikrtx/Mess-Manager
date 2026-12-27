@@ -119,6 +119,53 @@ function DeltaPill({
   );
 }
 
+function MiniSparkline({
+  values,
+  color = '#0B5D3B',
+  gradientId,
+}: {
+  values: number[];
+  color?: string;
+  gradientId: string;
+}) {
+  if (values.length < 2) return null;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const range = Math.max(1, max - min);
+  const w = 88;
+  const h = 28;
+  const pts = values.map((v, i) => {
+    const x = (i / (values.length - 1)) * w;
+    const y = h - 3 - ((v - min) / range) * (h - 6);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  const linePath = `M${pts.join(' L')}`;
+  const areaPath = `${linePath} L${w},${h} L0,${h} Z`;
+  return (
+    <svg
+      viewBox={`0 0 ${w} ${h}`}
+      className="w-[88px] h-7 shrink-0 overflow-visible"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity="0.28" />
+          <stop offset="100%" stopColor={color} stopOpacity="0.02" />
+        </linearGradient>
+      </defs>
+      <path d={areaPath} fill={`url(#${gradientId})`} />
+      <path
+        d={linePath}
+        fill="none"
+        stroke={color}
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 function retentionHeatClass(rate: number | null): string {
   if (rate === null) {
     return 'bg-[#F3F5F2] dark:bg-[#192820] text-[#788A80] dark:text-[#7D9185]';
@@ -484,16 +531,46 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
   if (loading) {
     return (
       <div className="space-y-4">
-        <div className="h-20 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] animate-pulse" />
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="rounded-3xl bg-gradient-to-br from-[#0B5D3B]/90 to-[#063D27] p-5 flex items-center justify-between gap-4">
+          <div className="space-y-2 flex-1">
+            <div className="h-5 w-40 rounded-lg bg-white/20 animate-pulse" />
+            <div className="h-3.5 w-64 max-w-full rounded-lg bg-white/15 animate-pulse" />
+          </div>
+          <div className="h-9 w-36 rounded-xl bg-white/15 animate-pulse hidden sm:block" />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
           {Array.from({ length: 4 }).map((_, i) => (
             <div
               key={i}
-              className="h-24 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] animate-pulse"
-            />
+              className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-4 space-y-3"
+            >
+              <div className="flex items-center justify-between">
+                <div className="h-3 w-20 rounded bg-[#E3E9E4] dark:bg-[#24372E] animate-pulse" />
+                <div className="h-7 w-7 rounded-lg bg-[#EAF4EE] dark:bg-[#1B2C24] animate-pulse" />
+              </div>
+              <div className="flex items-end justify-between gap-2">
+                <div className="h-7 w-16 rounded bg-[#E3E9E4] dark:bg-[#24372E] animate-pulse" />
+                <div className="h-6 w-20 rounded bg-[#EAF4EE] dark:bg-[#1B2C24] animate-pulse" />
+              </div>
+              <div className="h-2.5 w-full rounded bg-[#F3F5F2] dark:bg-[#182820] animate-pulse" />
+            </div>
           ))}
         </div>
-        <div className="h-64 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] animate-pulse" />
+        <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="h-4 w-44 rounded bg-[#E3E9E4] dark:bg-[#24372E] animate-pulse" />
+            <div className="h-8 w-28 rounded-lg bg-[#F3F5F2] dark:bg-[#182820] animate-pulse" />
+          </div>
+          <div className="h-44 flex items-end gap-2 pt-4">
+            {[28, 45, 36, 62, 54, 78, 66, 84, 72, 90, 68, 95].map((h, idx) => (
+              <div
+                key={idx}
+                className="flex-1 rounded-t-md bg-[#EAF4EE] dark:bg-[#1B2C24] animate-pulse"
+                style={{ height: `${h}%` }}
+              />
+            ))}
+          </div>
+        </div>
       </div>
     );
   }
@@ -587,20 +664,25 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Control Toolbar — Distinct Editorial Analytics Header */}
-      <section className="rounded-3xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-sm p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      {/* Control Toolbar — Deep Green Editorial Analytics Hero */}
+      <section className="rounded-3xl bg-gradient-to-br from-[#0B5D3B] via-[#094F32] to-[#063D27] text-white shadow-soft p-4 sm:p-5 space-y-4 relative overflow-hidden">
+        <div className="pointer-events-none absolute -right-12 -top-12 w-48 h-48 rounded-full bg-white/[0.06]" />
+        <div className="pointer-events-none absolute right-24 -bottom-16 w-40 h-40 rounded-full bg-[#F97316]/[0.12]" />
+        <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-lg sm:text-xl font-extrabold text-[#14201A] dark:text-[#ECF3EE] tracking-tight">
+              <span className="w-9 h-9 rounded-xl bg-white/15 border border-white/15 inline-flex items-center justify-center shrink-0">
+                <Activity className="w-4.5 h-4.5 text-[#FDBA74]" />
+              </span>
+              <h2 className="text-lg sm:text-xl font-extrabold text-white tracking-tight font-bangla">
                 {bn ? 'অ্যানালিটিক্স প্রো' : 'Analytics Pro'}
               </h2>
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-[#0B5D3B]/10 dark:bg-[#0B5D3B]/30 text-[#0B5D3B] dark:text-[#6EE7B7] text-[11px] font-bold">
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-white/15 border border-white/15 text-emerald-100 text-[11px] font-bold">
                 <CalendarDays className="w-3 h-3" />
                 <span>{range.label}</span>
               </span>
             </div>
-            <p className="text-xs text-[#55695E] dark:text-[#9BB0A3] mt-1">
+            <p className="text-xs text-emerald-100/85 mt-1.5 font-bangla max-w-2xl">
               {bn
                 ? 'একই লাইভ উৎস থেকে সমন্বিত সংখ্যা — ড্যাশবোর্ড, মেস ও ইউজার ট্যাবের সাথে শতভাগ মিলে যায়।'
                 : 'Single-source live metrics reconciled identically with Dashboard, Messes, and Users.'}
@@ -608,7 +690,7 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <div className="inline-flex rounded-xl bg-[#F7F8F5] dark:bg-[#182820] border border-[#E3E9E4] dark:border-[#24372E] p-1">
+            <div className="inline-flex rounded-xl bg-black/20 border border-white/15 p-1 overflow-x-auto max-w-full">
               {(
                 [
                   { id: '7d', bn: '৭ দিন', en: '7d' },
@@ -624,8 +706,8 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
                   onClick={() => setPreset(opt.id)}
                   className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
                     preset === opt.id
-                      ? 'bg-[#0B5D3B] text-white shadow-xs'
-                      : 'text-[#55695E] dark:text-[#9BB0A3] hover:text-[#14201A] dark:hover:text-white'
+                      ? 'bg-white text-[#063D27] shadow-xs'
+                      : 'text-emerald-100 hover:bg-white/10 hover:text-white'
                   }`}
                 >
                   {bn ? opt.bn : opt.en}
@@ -638,7 +720,7 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
               <button
                 type="button"
                 onClick={() => setExportOpen((v) => !v)}
-                className="min-h-[42px] px-3.5 rounded-xl bg-[#F97316] hover:bg-[#EA650D] text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="min-h-[42px] px-3.5 rounded-xl bg-[#F97316] hover:bg-[#EA650D] text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>{bn ? 'CSV এক্সপোর্ট' : 'Export CSV'}</span>
@@ -675,7 +757,7 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
               onClick={() => void loadDataset(true)}
               disabled={refreshing}
               aria-label={bn ? 'রিফ্রেশ করুন' : 'Refresh analytics'}
-              className="min-h-[42px] px-3 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#182820] hover:border-[#0B5D3B] text-[#14201A] dark:text-[#ECF3EE] text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+              className="min-h-[42px] px-3 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
             </button>
@@ -711,15 +793,24 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
 
       {/* Single-Source Reconciliation Bar (Users / Messes / Members Active+Offline+Left / Seats) */}
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
-        <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-4 space-y-2">
+        <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 space-y-2.5">
           <div className="flex items-center justify-between text-xs text-[#55695E] dark:text-[#9BB0A3]">
-            <span className="font-semibold">{bn ? 'মোট ইউজার' : 'Total Users'}</span>
-            <Users className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+            <span className="font-bold font-bangla">{bn ? 'মোট ইউজার' : 'Total Users'}</span>
+            <span className="w-8 h-8 rounded-xl bg-[#EAF4EE] dark:bg-[#1B2C24] inline-flex items-center justify-center">
+              <Users className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+            </span>
           </div>
-          <p className="text-2xl font-extrabold text-[#14201A] dark:text-[#ECF3EE] tabular-nums">
-            {dataset.users.length}
-          </p>
-          <div className="flex items-center justify-between gap-2 text-[11px] pt-1 border-t border-[#EFF3F0] dark:border-[#203028]">
+          <div className="flex items-end justify-between gap-2">
+            <p className="text-3xl font-extrabold text-[#14201A] dark:text-[#ECF3EE] tabular-nums leading-none">
+              {dataset.users.length}
+            </p>
+            <MiniSparkline
+              values={computed.growth.buckets.map((b) => b.cumUsers)}
+              color="#0B5D3B"
+              gradientId="kpi-spark-users"
+            />
+          </div>
+          <div className="flex items-center justify-between gap-2 text-[11px] pt-2 border-t border-[#EFF3F0] dark:border-[#203028]">
             <span className="text-[#6B7F74] tabular-nums">
               {bn ? `${range.label}: +${computed.growth.totalNewUsers}` : `${range.label}: +${computed.growth.totalNewUsers}`}
             </span>
@@ -727,15 +818,24 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
           </div>
         </div>
 
-        <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-4 space-y-2">
+        <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 space-y-2.5">
           <div className="flex items-center justify-between text-xs text-[#55695E] dark:text-[#9BB0A3]">
-            <span className="font-semibold">{bn ? 'মোট মেস' : 'Total Messes'}</span>
-            <Building2 className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+            <span className="font-bold font-bangla">{bn ? 'মোট মেস' : 'Total Messes'}</span>
+            <span className="w-8 h-8 rounded-xl bg-[#EAF4EE] dark:bg-[#1B2C24] inline-flex items-center justify-center">
+              <Building2 className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+            </span>
           </div>
-          <p className="text-2xl font-extrabold text-[#14201A] dark:text-[#ECF3EE] tabular-nums">
-            {dataset.messes.length}
-          </p>
-          <div className="flex items-center justify-between gap-2 text-[11px] pt-1 border-t border-[#EFF3F0] dark:border-[#203028]">
+          <div className="flex items-end justify-between gap-2">
+            <p className="text-3xl font-extrabold text-[#14201A] dark:text-[#ECF3EE] tabular-nums leading-none">
+              {dataset.messes.length}
+            </p>
+            <MiniSparkline
+              values={computed.growth.buckets.map((b) => b.cumMesses)}
+              color="#1F7A54"
+              gradientId="kpi-spark-messes"
+            />
+          </div>
+          <div className="flex items-center justify-between gap-2 text-[11px] pt-2 border-t border-[#EFF3F0] dark:border-[#203028]">
             <span className="text-[#6B7F74] tabular-nums">
               {bn ? `${range.label}: +${computed.growth.totalNewMesses}` : `${range.label}: +${computed.growth.totalNewMesses}`}
             </span>
@@ -743,30 +843,56 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
           </div>
         </div>
 
-        <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-4 space-y-2">
+        <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 space-y-2.5">
           <div className="flex items-center justify-between text-xs text-[#55695E] dark:text-[#9BB0A3]">
-            <span className="font-semibold">{bn ? 'মোট সদস্য (সমন্বিত)' : 'Members (Reconciled)'}</span>
-            <UserCheck className="w-4 h-4 text-[#F97316]" />
+            <span className="font-bold font-bangla">{bn ? 'মোট সদস্য (সমন্বিত)' : 'Members (Reconciled)'}</span>
+            <span className="w-8 h-8 rounded-xl bg-[#FFF7ED] dark:bg-[#2A1D12] inline-flex items-center justify-center">
+              <UserCheck className="w-4 h-4 text-[#F97316]" />
+            </span>
           </div>
-          <p className="text-2xl font-extrabold text-[#14201A] dark:text-[#ECF3EE] tabular-nums">
-            {dataset.totalMembersIncludingOffline}
-          </p>
-          <p className="text-[11px] text-[#55695E] dark:text-[#9BB0A3] tabular-nums pt-1 border-t border-[#EFF3F0] dark:border-[#203028]">
+          <div className="space-y-2">
+            <p className="text-3xl font-extrabold text-[#14201A] dark:text-[#ECF3EE] tabular-nums leading-none">
+              {dataset.totalMembersIncludingOffline}
+            </p>
+            {(() => {
+              const denom = Math.max(1, dataset.totalMembersIncludingOffline);
+              const appW = (computed.activeAppMembers / denom) * 100;
+              const offW = (computed.offlineActiveMembers / denom) * 100;
+              const leftW = (computed.leftMembers / denom) * 100;
+              return (
+                <div className="h-2 rounded-full bg-[#EFF3F0] dark:bg-[#1B2C24] overflow-hidden flex">
+                  <div className="h-full bg-[#0B5D3B]" style={{ width: `${appW}%` }} title={`App: ${computed.activeAppMembers}`} />
+                  <div className="h-full bg-[#F97316]" style={{ width: `${offW}%` }} title={`Offline: ${computed.offlineActiveMembers}`} />
+                  <div className="h-full bg-[#94A3B8]" style={{ width: `${leftW}%` }} title={`Left: ${computed.leftMembers}`} />
+                </div>
+              );
+            })()}
+          </div>
+          <p className="text-[11px] text-[#55695E] dark:text-[#9BB0A3] tabular-nums pt-2 border-t border-[#EFF3F0] dark:border-[#203028]">
             {bn
               ? `অ্যাপ ${computed.activeAppMembers} + অফলাইন ${computed.offlineActiveMembers} + প্রস্থান ${computed.leftMembers}`
               : `App ${computed.activeAppMembers} + Offline ${computed.offlineActiveMembers} + Left ${computed.leftMembers}`}
           </p>
         </div>
 
-        <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] p-4 space-y-2">
+        <div className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-4 space-y-2.5">
           <div className="flex items-center justify-between text-xs text-[#55695E] dark:text-[#9BB0A3]">
-            <span className="font-semibold">{bn ? 'খালি সিট (প্রকাশিত)' : 'Live Vacant Seats'}</span>
-            <DoorOpen className="w-4 h-4 text-[#F97316]" />
+            <span className="font-bold font-bangla">{bn ? 'খালি সিট (প্রকাশিত)' : 'Live Vacant Seats'}</span>
+            <span className="w-8 h-8 rounded-xl bg-[#FFF7ED] dark:bg-[#2A1D12] inline-flex items-center justify-center">
+              <DoorOpen className="w-4 h-4 text-[#F97316]" />
+            </span>
           </div>
-          <p className="text-2xl font-extrabold text-[#14201A] dark:text-[#ECF3EE] tabular-nums">
-            {computed.totalVacantSeatsNow}
-          </p>
-          <div className="flex items-center justify-between gap-2 text-[11px] pt-1 border-t border-[#EFF3F0] dark:border-[#203028]">
+          <div className="flex items-end justify-between gap-2">
+            <p className="text-3xl font-extrabold text-[#14201A] dark:text-[#ECF3EE] tabular-nums leading-none">
+              {computed.totalVacantSeatsNow}
+            </p>
+            <MiniSparkline
+              values={computed.growth.buckets.map((b) => b.activeMesses)}
+              color="#F97316"
+              gradientId="kpi-spark-active-messes"
+            />
+          </div>
+          <div className="flex items-center justify-between gap-2 text-[11px] pt-2 border-t border-[#EFF3F0] dark:border-[#203028]">
             <span className="text-[#6B7F74] tabular-nums">
               {bn ? `এনকোয়ারি: ${computed.funnel.enquiriesCount}` : `Enquiries: ${computed.funnel.enquiriesCount}`}
             </span>

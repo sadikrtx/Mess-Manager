@@ -582,12 +582,12 @@ export const AdminPromosTab: React.FC<AdminPromosTabProps> = ({
         <>
           {/* Global ON/OFF + Reconciled KPI Strip */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-            <div className="lg:col-span-4 rounded-2xl bg-[#063D27] text-white p-4 sm:p-5 flex items-center justify-between gap-4 shadow-soft">
+            <div className="lg:col-span-4 rounded-3xl bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white p-5 flex items-center justify-between gap-4 shadow-md">
               <div className="min-w-0">
                 <div className="text-[11px] text-white/75 font-semibold">
                   {bn ? 'গ্লোবাল ক্রস-প্রোমো সুইচ' : 'Global Cross-Promo Switch'}
                 </div>
-                <div className="text-base font-extrabold mt-0.5 leading-snug">
+                <div className="text-base sm:text-lg font-extrabold mt-0.5 leading-snug">
                   {config.enabled
                     ? bn
                       ? 'হোম ও ফিডে চালু'
@@ -596,6 +596,11 @@ export const AdminPromosTab: React.FC<AdminPromosTabProps> = ({
                       ? 'সম্পূর্ণ বন্ধ (অদৃশ্য)'
                       : 'OFF — Hidden everywhere'}
                 </div>
+                <p className="text-[11px] text-white/70 mt-1">
+                  {config.enabled
+                    ? bn ? 'শুধু সক্রিয় নিজের পণ্য দেখাচ্ছে' : 'Showing active own products'
+                    : bn ? 'কোনো ইউজারের স্ক্রিনে দেখাবে না' : 'Hidden from all users'}
+                </p>
               </div>
               <button
                 type="button"
@@ -603,7 +608,7 @@ export const AdminPromosTab: React.FC<AdminPromosTabProps> = ({
                 aria-checked={config.enabled}
                 disabled={!canEdit || togglingGlobal || loading}
                 onClick={() => void handleToggleGlobal()}
-                className={`min-h-[42px] px-4 rounded-xl text-xs font-extrabold whitespace-nowrap cursor-pointer shrink-0 disabled:opacity-50 ${
+                className={`min-h-[44px] px-5 rounded-xl text-xs font-extrabold whitespace-nowrap cursor-pointer shrink-0 disabled:opacity-50 transition-all shadow-sm ${
                   config.enabled
                     ? 'bg-[#F97316] hover:bg-[#EA580C] text-white'
                     : 'bg-white/20 hover:bg-white/30 text-white'
@@ -613,10 +618,10 @@ export const AdminPromosTab: React.FC<AdminPromosTabProps> = ({
                   ? '...'
                   : config.enabled
                     ? bn
-                      ? 'চালু'
+                      ? 'চালু (ON)'
                       : 'ON'
                     : bn
-                      ? 'বন্ধ'
+                      ? 'বন্ধ (OFF)'
                       : 'OFF'}
               </button>
             </div>
@@ -737,28 +742,40 @@ export const AdminPromosTab: React.FC<AdminPromosTabProps> = ({
 
           {/* Create / Edit Form + Exact User View Preview */}
           {showForm && (
-            <section className="rounded-2xl bg-white dark:bg-[#13201A] border border-[#0B5D3B]/30 shadow-soft p-4 sm:p-5 space-y-5">
-              <div className="flex items-center justify-between gap-2 border-b border-[#E3E9E4] dark:border-[#24372E] pb-3">
-                <h2 className="text-base font-extrabold text-[#14201A] dark:text-[#ECF3EE]">
-                  {draft.id
-                    ? bn
-                      ? 'প্রোমো সম্পাদনা করুন'
-                      : 'Edit Product Promo'
-                    : bn
-                      ? 'নতুন ক্রস-প্রোমো তৈরি করুন'
-                      : 'Create Own Product Promo'}
-                </h2>
+            <section className="rounded-3xl bg-white dark:bg-[#13201A] border border-[#0B5D3B]/30 shadow-soft overflow-hidden">
+              <div className="bg-gradient-to-r from-[#0B5D3B] to-[#063D27] px-5 py-4 text-white flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-10 h-10 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
+                    <ShoppingBag className="w-5 h-5 text-[#FDBA74]" />
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="text-base sm:text-lg font-bold leading-tight truncate">
+                      {draft.id
+                        ? bn
+                          ? 'প্রোমো সম্পাদনা করুন'
+                          : 'Edit Product Promo'
+                        : bn
+                          ? 'নতুন ক্রস-প্রোমো তৈরি করুন'
+                          : 'Create Own Product Promo'}
+                    </h2>
+                    <p className="text-[11px] text-white/75 mt-0.5 truncate">
+                      {bn
+                        ? 'নিজের পণ্যের লোগো, UTM লিংক ও লাইভ প্রিভিউসহ সহজে কনফিগার করুন'
+                        : 'Configure product logo, UTM link, and live user preview'}
+                    </p>
+                  </div>
+                </div>
                 <button
                   type="button"
                   onClick={() => setShowForm(false)}
                   aria-label={bn ? 'বন্ধ করুন' : 'Close'}
-                  className="w-9 h-9 rounded-lg hover:bg-[#F7F8F5] dark:hover:bg-[#1B2C24] flex items-center justify-center cursor-pointer"
+                  className="w-9 h-9 rounded-xl bg-white/12 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <div className="p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                 <form onSubmit={handleSavePromo} className="lg:col-span-7 space-y-4">
                   {formError && (
                     <div

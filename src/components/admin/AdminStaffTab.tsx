@@ -18,7 +18,6 @@ import {
   Users,
 } from 'lucide-react';
 import { AdminAccountModal } from './AdminAccountModal';
-import { AdminPageHeader } from './AdminPageHeader';
 import { DangerConfirmModal } from './DangerConfirmModal';
 import {
   AdminSessionsAndLoginPanel,
@@ -493,14 +492,30 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({
 
   return (
     <div className="space-y-5">
-      <AdminPageHeader
-        title={bn ? 'স্টাফ, রোল ও নিরাপত্তা' : 'Staff, Roles & 2FA'}
-        subtitle={
-          bn
-            ? 'শুধুমাত্র সুপার অ্যাডমিনের জন্য · অনুমতি ম্যাট্রিক্স, 2FA, সেশন নিয়ন্ত্রণ ও অডিট লগ'
-            : 'Super Admin only · Permission matrix, 2FA, session control & audit log'
-        }
-        actions={
+      <section className="rounded-3xl bg-gradient-to-br from-[#0B5D3B] via-[#094F32] to-[#063D27] text-white shadow-soft p-5 relative overflow-hidden">
+        <div className="pointer-events-none absolute -right-10 -top-12 w-44 h-44 rounded-full bg-white/[0.06]" />
+        <div className="pointer-events-none absolute right-24 -bottom-16 w-40 h-40 rounded-full bg-[#F97316]/[0.14]" />
+        <div className="relative flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <span className="w-10 h-10 rounded-xl bg-white/15 border border-white/15 inline-flex items-center justify-center shrink-0 mt-0.5">
+              <ShieldCheck className="w-5 h-5 text-[#FDBA74]" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight font-bangla">
+                  {bn ? 'স্টাফ, রোল ও নিরাপত্তা' : 'Staff, Roles & 2FA'}
+                </h1>
+                <span className="px-2.5 py-0.5 rounded-lg bg-[#F97316]/90 text-white text-[11px] font-bold">
+                  {bn ? `স্টাফ: ${staff.length}` : `Staff: ${staff.length}`}
+                </span>
+              </div>
+              <p className="text-xs text-emerald-100/85 mt-0.5 font-bangla">
+                {bn
+                  ? 'শুধুমাত্র সুপার অ্যাডমিনের জন্য · অনুমতি ম্যাট্রিক্স, 2FA, সেশন নিয়ন্ত্রণ ও অডিট লগ'
+                  : 'Super Admin only · Permission matrix, 2FA, session control & audit log'}
+              </p>
+            </div>
+          </div>
           <button
             type="button"
             disabled={staffLoading || auditLoading}
@@ -509,18 +524,18 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({
               void loadStaff();
               void loadAudit(auditLimit);
             }}
-            className="min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#13201A] hover:bg-[#EAF4EE] dark:hover:bg-[#1B2C24] border border-[#E3E9E4] dark:border-[#24372E] text-sm font-semibold text-[#14201A] dark:text-[#ECF3EE] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+            className="min-h-[42px] px-4 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs sm:text-sm font-bold text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60 shrink-0"
           >
             <RefreshCw
-              className={`w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0 ${staffLoading || auditLoading ? 'animate-spin' : ''}`}
+              className={`w-4 h-4 shrink-0 ${staffLoading || auditLoading ? 'animate-spin' : ''}`}
             />
             <span>{bn ? 'রিফ্রেশ' : 'Refresh'}</span>
           </button>
-        }
-      />
+        </div>
+      </section>
 
       {/* Sticky Scrollable Sub-Tab Chips */}
-      <div className="sticky top-[calc(3.5rem+var(--env-bar-height))] lg:top-[var(--env-bar-height)] z-20 -mx-4 px-4 lg:mx-0 lg:px-0 py-2 bg-[#F7F8F5]/95 dark:bg-[#0D1612]/95 backdrop-blur-sm">
+      <div className="sticky top-[calc(var(--env-bar-height)+4rem)] z-20 -mx-4 px-4 sm:mx-0 sm:px-0 py-2 bg-[#F7F8F5]/95 dark:bg-[#0D1612]/95 backdrop-blur-sm">
         <div className="flex gap-2 overflow-x-auto pb-0.5 no-scrollbar">
           {subTabs.map(({ id, labelBn, labelEn, icon: Icon }) => {
             const active = subTab === id;
@@ -752,11 +767,18 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({
           {/* Add Staff + Staff List */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
             <section className="lg:col-span-5 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-4">
-              <div className="flex items-center gap-2">
-                <UserCheck className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
-                <h2 className="text-base font-bold text-[#14201A] dark:text-[#ECF3EE]">
-                  {bn ? 'নতুন স্টাফ যোগ করুন' : 'Add Staff Member'}
-                </h2>
+              <div className="flex items-center gap-2.5">
+                <span className="w-8 h-8 rounded-xl bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] inline-flex items-center justify-center shrink-0">
+                  <UserCheck className="w-4 h-4" />
+                </span>
+                <div>
+                  <h2 className="text-base font-extrabold text-[#14201A] dark:text-[#ECF3EE] font-bangla">
+                    {bn ? 'নতুন স্টাফ যোগ করুন' : 'Add Staff Member'}
+                  </h2>
+                  <p className="text-[11px] text-[#5B6B62] dark:text-[#98ABA0]">
+                    {bn ? 'ইমেইল দিয়ে রোল অ্যাসাইন করুন' : 'Assign a role by email'}
+                  </p>
+                </div>
               </div>
 
               <form onSubmit={handleAddStaff} noValidate className="space-y-3.5">
@@ -826,14 +848,16 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({
             {/* Staff List with inline Role Switch + Suspend + Remove */}
             <section className="lg:col-span-7 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-base font-bold text-[#14201A] dark:text-[#ECF3EE] flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7]" />
-                  <span>
+                <div className="flex items-center gap-2.5">
+                  <span className="w-8 h-8 rounded-xl bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] inline-flex items-center justify-center shrink-0">
+                    <ShieldCheck className="w-4 h-4" />
+                  </span>
+                  <h2 className="text-base font-extrabold text-[#14201A] dark:text-[#ECF3EE] font-bangla">
                     {bn
                       ? `অনুমোদিত স্টাফ (${staff.length})`
                       : `Authorized Staff (${staff.length})`}
-                  </span>
-                </h2>
+                  </h2>
+                </div>
               </div>
 
               {staffLoading ? (
@@ -862,13 +886,32 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({
                         key={m.email}
                         className="py-3.5 flex flex-col gap-3"
                       >
-                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
-                          <div className="min-w-0 space-y-1">
+                        <div className="flex items-start gap-3">
+                          <span
+                            className={`w-9 h-9 rounded-xl inline-flex items-center justify-center text-xs font-extrabold uppercase shrink-0 ${
+                              m.role === 'admin'
+                                ? 'bg-[#0B5D3B] text-white'
+                                : m.role === 'moderator'
+                                  ? 'bg-[#FFF7ED] text-[#C2410C] border border-[#FED7AA]'
+                                  : 'bg-[#EAF4EE] text-[#0B5D3B] border border-[#0B5D3B]/15'
+                            }`}
+                          >
+                            {m.email.slice(0, 2)}
+                          </span>
+                          <div className="min-w-0 space-y-1 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="text-sm font-bold text-[#14201A] dark:text-[#ECF3EE] break-all">
                                 {m.email}
                               </span>
-                              <span className="rounded-md bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] px-2 py-0.5 text-[11px] font-bold">
+                              <span
+                                className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                                  m.role === 'admin'
+                                    ? 'bg-[#0B5D3B]/10 text-[#0B5D3B] dark:text-[#6EE7B7]'
+                                    : m.role === 'moderator'
+                                      ? 'bg-[#FFF7ED] text-[#C2410C] dark:bg-[#2A1D12] dark:text-[#FDBA74]'
+                                      : 'bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#063D27] dark:text-[#A7F3D0]'
+                                }`}
+                              >
                                 {getAdminRoleLabel(m.role, lang)}
                               </span>
                               {!m.active && (

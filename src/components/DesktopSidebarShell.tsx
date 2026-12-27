@@ -131,7 +131,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
   const { user, authReady, profile, hasPasswordProvider, logout } = useAuth();
   const { selectedMess, messesLoading, members, archivedMesses, membershipPeriods } = useMess();
   const { pendingCount, syncing } = useOfflineSync();
-  const { lang, t, bi } = usePreferences();
+  const { lang, setLanguage, t, bi } = usePreferences();
   const { isFeatureEnabled } = useSystemConfig();
   const location = useLocation();
   const navigate = useNavigate();
@@ -587,7 +587,8 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
 
   return (
     <div className="lg:flex lg:min-h-[calc(100dvh-var(--env-bar-height))] w-full bg-[#F7F8F5] dark:bg-[#0E1512] text-[#14201A] dark:text-[#EDF3EF]">
-      {/* Unified Desktop Left Sidebar */}
+      {/* Unified Desktop Left Sidebar (hidden for logged-out guests — zero sidebar clutter) */}
+      {!isGuest && (
       <aside
         aria-label={bi('সাইডবার মেনু', 'Sidebar navigation')}
         className="hidden lg:flex lg:flex-col w-[252px] xl:w-[264px] shrink-0 bg-white dark:bg-[#131F19] border-r border-[#E3E9E4] dark:border-[#24372D]"
@@ -883,88 +884,89 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
           )}
         </div>
       </aside>
+      )}
 
       {/* Right Workspace Column: Unified Desktop Header + Main Content */}
       <div className="flex-1 min-w-0 w-full flex flex-col">
         {/* Unified Desktop Top Header */}
-        <header className="hidden lg:flex sticky top-[var(--env-bar-height)] z-40 h-16 bg-white/95 dark:bg-[#131F19]/95 backdrop-blur-sm border-b border-[#E3E9E4] dark:border-[#24372D] items-center">
+        <header
+          className={`hidden lg:flex sticky top-[var(--env-bar-height)] z-40 h-16 backdrop-blur-xl border-b items-center ${
+            isGuest
+              ? 'bg-white/72 dark:bg-[#131F19]/72 border-white/75 dark:border-white/10 shadow-[0_2px_18px_rgba(11,93,59,0.05)]'
+              : 'bg-white/95 dark:bg-[#131F19]/95 border-[#E3E9E4] dark:border-[#24372D]'
+          }`}
+        >
           <div className="w-full max-w-[1280px] mx-auto px-6 xl:px-8 flex items-center justify-between gap-6">
-            {/* Left: Page Title + Mess Context */}
-            <div className="min-w-0 shrink-0 max-w-[320px]">
-              <div className="text-[16px] font-bold text-[#14201A] dark:text-[#EDF3EF] leading-snug truncate">
-                {pageTitle}
-              </div>
-              {isGuest ? (
-                <div className="text-[11.5px] font-medium leading-snug py-0.5 text-[#5B6B62] dark:text-[#9CB0A5] truncate">
-                  {bi('পাবলিক সিট ও কমিউনিটি ফিড', 'Public seats & community feed')}
+            {/* Left: Guest Brand Logo OR Authenticated Page Title + Mess Context */}
+            {isGuest ? (
+              <button
+                type="button"
+                onClick={() => navigate('/app/feed')}
+                className="flex items-center gap-2 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5D3B] rounded-xl"
+              >
+                <BrandLogo size="sm" />
+              </button>
+            ) : (
+              <div className="min-w-0 shrink-0 max-w-[320px]">
+                <div className="text-[16px] font-bold text-[#14201A] dark:text-[#EDF3EF] leading-snug truncate">
+                  {pageTitle}
                 </div>
-              ) : (
-                selectedMess && (
+                {selectedMess && (
                   <div className="text-[11.5px] font-medium leading-snug py-0.5 text-[#5B6B62] dark:text-[#9CB0A5] truncate">
                     {selectedMess.name}
                     {selectedMess.area ? ` · ${selectedMess.area}` : ''}
                   </div>
-                )
-              )}
-            </div>
+                )}
+              </div>
+            )}
 
             {isGuest ? (
-              <>
-                {/* Center: Guest Feed Keyword Search (syncs directly with /app/feed?q= — zero dropdown overlap) */}
-                <div className="relative flex-1 max-w-md">
-                  <Search className="w-4 h-4 text-[#5B6B62] dark:text-[#9CB0A5] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="search"
-                    value={currentFeedQuery}
-                    onChange={(e) => handleGuestSearchChange(e.target.value)}
-                    placeholder={bi(
-                      'পোস্ট, সিট বা এলাকা খুঁজুন…',
-                      'Search posts, seats, or areas…'
-                    )}
-                    aria-label={bi(
-                      'পোস্ট, সিট বা এলাকা খুঁজুন',
-                      'Search posts, seats, or areas'
-                    )}
-                    className="w-full h-10 pl-10 pr-8 rounded-xl bg-[#F7F8F5] dark:bg-[#1E2A23] border border-[#E3E9E4] dark:border-[#2A3830] text-sm text-[#14201A] dark:text-[#EDF3EF] placeholder:text-[#5B6B62]/80 focus:outline-none focus:border-[#0B5D3B] focus:bg-white dark:focus:bg-[#17211C] transition-colors"
-                  />
-                  {currentFeedQuery && (
-                    <button
-                      type="button"
-                      onClick={() => handleGuestSearchChange('')}
-                      aria-label={bi('খোঁজা পরিষ্কার করুন', 'Clear search')}
-                      className="w-6 h-6 rounded-full hover:bg-[#E3E9E4] dark:hover:bg-[#2A3830] text-[#5B6B62] flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                {/* Right: Prominent Sign in + Create account (NO bell, NO fake avatar) */}
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      navigate(`/login?next=${encodeURIComponent(currentReturnUrl)}`)
-                    }
-                    className="min-h-[40px] px-4 rounded-xl bg-[#F2F4F2] dark:bg-[#1E2A23] hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A] text-[#0B5D3B] dark:text-[#6EE7B7] border border-[#0B5D3B]/20 text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
-                  >
-                    <LogIn className="w-4 h-4 shrink-0" />
-                    <span>{bi('সাইন ইন', 'Sign in')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      navigate(
-                        `/login?mode=signup&next=${encodeURIComponent(currentReturnUrl)}`
-                      )
-                    }
-                    className="min-h-[40px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap shadow-sm cursor-pointer transition-colors"
-                  >
-                    <UserPlus className="w-4 h-4 shrink-0" />
-                    <span>{bi('অ্যাকাউন্ট খুলুন', 'Create account')}</span>
-                  </button>
-                </div>
-              </>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => navigate('/app/feed?tab=seat')}
+                  className="min-h-[40px] px-3 rounded-xl text-sm font-semibold text-[#405248] dark:text-[#B9C8BF] hover:bg-white/70 dark:hover:bg-[#173025] hover:text-[#0B5D3B] whitespace-nowrap cursor-pointer transition-colors"
+                >
+                  {bi('সিট খালি', 'Seats')}
+                </button>
+                <a
+                  href="#features"
+                  className="min-h-[40px] px-3 rounded-xl text-sm font-semibold text-[#405248] dark:text-[#B9C8BF] hover:bg-white/70 dark:hover:bg-[#173025] hover:text-[#0B5D3B] inline-flex items-center whitespace-nowrap transition-colors"
+                >
+                  {bi('ফিচারসমূহ', 'Features')}
+                </a>
+                <button
+                  type="button"
+                  onClick={() => navigate('/app/feed?tab=looking')}
+                  className="min-h-[40px] px-3 rounded-xl text-sm font-semibold text-[#405248] dark:text-[#B9C8BF] hover:bg-white/70 dark:hover:bg-[#173025] hover:text-[#0B5D3B] whitespace-nowrap cursor-pointer transition-colors"
+                >
+                  {bi('সিট চাই', 'Looking')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/areas')}
+                  className="min-h-[40px] px-3 rounded-xl text-sm font-semibold text-[#405248] dark:text-[#B9C8BF] hover:bg-white/70 dark:hover:bg-[#173025] hover:text-[#0B5D3B] whitespace-nowrap cursor-pointer transition-colors"
+                >
+                  {bi('এলাকা', 'Areas')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void setLanguage(lang === 'en' ? 'bn' : 'en')}
+                  className="min-h-[40px] px-3 rounded-xl border border-white/80 dark:border-white/15 bg-white/70 dark:bg-[#1E2A23]/70 text-xs font-bold text-[#14201A] dark:text-[#EDF3EF] whitespace-nowrap cursor-pointer"
+                >
+                  {lang === 'en' ? 'বাংলা' : 'EN'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate(`/login?next=${encodeURIComponent(currentReturnUrl)}`)
+                  }
+                  className="min-h-[40px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap shadow-[0_4px_14px_rgba(11,93,59,0.22)] cursor-pointer transition-colors"
+                >
+                  <LogIn className="w-4 h-4 shrink-0" />
+                  <span>{bi('সাইন ইন', 'Sign in')}</span>
+                </button>
+              </div>
             ) : authPending ? (
               <div className="flex-1 flex items-center justify-end gap-2">
                 <div className="h-9 w-28 rounded-xl bg-[#F2F4F2] dark:bg-[#1E2A23] animate-pulse" />
@@ -1200,8 +1202,8 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
         {/* Main Page Area */}
         <div className="flex-1 min-w-0 w-full">{children}</div>
 
-        {/* Footer Credit (excluded on payment/deposit/settle/chat screens) */}
-        {!isPaymentOrExcludedFooterRoute(path) && (
+        {/* Footer Credit (excluded on payment/deposit/settle/chat screens and guest /app/feed which renders GuestFullFooter) */}
+        {!isPaymentOrExcludedFooterRoute(path) && !(isGuest && path.startsWith('/app/feed')) && (
           <DevelopedByXadik
             mobileBottomNavOffset={hasMobileBottomNavRoute(path)}
             className="shrink-0"

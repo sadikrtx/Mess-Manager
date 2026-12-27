@@ -2,12 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
-  Briefcase,
   CheckCircle2,
+  ChevronLeft,
   Eye,
   EyeOff,
-  Factory,
-  GraduationCap,
   Loader2,
   Moon,
   Sun,
@@ -21,14 +19,14 @@ import { usePreferences } from '../contexts/PreferencesContext';
 import { useSystemConfig } from '../contexts/SystemConfigContext';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { mapAuthError } from '../lib/authErrors';
-import { bi, type AppLanguage } from '../lib/i18n';
+import { bi } from '../lib/i18n';
 import { PROFILE_CONSTRAINTS } from '../lib/userProfile';
 import { captureReferralFromUrl } from '../lib/growthSeoService';
 
 type AuthMode = 'login' | 'signup';
 
 const GoogleMark: React.FC = () => (
-  <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+  <svg className="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" aria-hidden="true">
     <path
       fill="#4285F4"
       d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3.02h3.88c2.27-2.09 3.54-5.17 3.54-8.89Z"
@@ -47,12 +45,6 @@ const GoogleMark: React.FC = () => (
     />
   </svg>
 );
-
-const getDesktopAudiences = (lang: AppLanguage) => [
-  { icon: Factory, text: bi(lang, 'গার্মেন্টস শ্রমিকদের মেস', 'Garments & worker messes') },
-  { icon: GraduationCap, text: bi(lang, 'ছাত্রদের মেস', 'Student messes & hostels') },
-  { icon: Briefcase, text: bi(lang, 'ব্যাচেলর ও চাকরিজীবীদের মেস', 'Bachelor & working flatmates') },
-];
 
 export const LoginPage: React.FC = () => {
   const {
@@ -155,10 +147,10 @@ export const LoginPage: React.FC = () => {
 
   if (!authReady) {
     return (
-      <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col items-center justify-center gap-3 px-4">
+      <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F3F7F4] dark:bg-[#0D1411] flex flex-col items-center justify-center gap-3 px-4">
         <BrandLogo size="md" />
         <Loader2 className="w-5 h-5 animate-spin text-[#0B5D3B]" />
-        <span className="text-xs font-medium text-[#5B6B62]">
+        <span className="text-xs font-medium text-[#5B6B62] dark:text-[#9CB0A5]">
           {bi(lang, 'লোড হচ্ছে…', 'Loading…')}
         </span>
       </div>
@@ -374,202 +366,112 @@ export const LoginPage: React.FC = () => {
     }
   };
 
-  const desktopAudiences = getDesktopAudiences(lang);
-
   return (
-    <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-white lg:bg-[#F7F8F5] grid grid-cols-1 lg:grid-cols-2">
-      {/* Desktop Left Deep-Green Split Panel */}
-      <aside className="hidden lg:flex flex-col justify-between bg-gradient-to-br from-[#0B5D3B] via-[#094F32] to-[#063D27] text-white p-12 xl:p-16">
-        <div>
-          <Link to="/" className="inline-flex">
-            <BrandLogo variant="dark" size="lg" />
-          </Link>
+    <div className="relative overflow-x-clip min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F3F7F4] dark:bg-[#0D1411] text-[#14201A] dark:text-[#EDF3EF] flex flex-col">
+      {/* Subtle ambient mesh backdrop matching guest feed */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0 bg-[radial-gradient(ellipse_65%_50%_at_12%_0%,rgba(11,93,59,0.14),transparent_60%),radial-gradient(ellipse_55%_45%_at_90%_12%,rgba(249,115,22,0.10),transparent_55%),radial-gradient(ellipse_60%_50%_at_50%_100%,rgba(11,93,59,0.09),transparent_65%)] dark:bg-[radial-gradient(ellipse_65%_50%_at_12%_0%,rgba(16,185,129,0.12),transparent_60%),radial-gradient(ellipse_55%_45%_at_90%_12%,rgba(249,115,22,0.07),transparent_55%)]"
+      />
 
-          <h1 className="mt-12 text-4xl xl:text-[42px] font-bold leading-tight text-balance">
-            {t('brand.tagline')}
-          </h1>
+      {/* Minimal Top Utility Bar */}
+      <header className="relative z-10 w-full max-w-[960px] mx-auto px-4 sm:px-6 pt-3.5 pb-1 flex items-center justify-between gap-2">
+        <Link
+          to="/"
+          className="inline-flex items-center gap-1 min-h-[38px] px-2.5 -ml-1 rounded-xl text-xs font-bold text-[#405248] dark:text-[#B9C8BF] hover:bg-white/60 dark:hover:bg-white/10 hover:text-[#0B5D3B] dark:hover:text-[#6EE7B7] transition-colors"
+        >
+          <ChevronLeft className="w-4 h-4 shrink-0" />
+          <span>{bi(lang, 'ফিডে ফিরুন', 'Back to feed')}</span>
+        </Link>
 
-          <div className="mt-10 space-y-5">
-            {desktopAudiences.map(({ icon: Icon, text }) => (
-              <div key={text} className="flex items-center gap-3.5 text-white/95">
-                <div className="w-10 h-10 rounded-xl bg-white/12 border border-white/15 flex items-center justify-center shrink-0">
-                  <Icon className="w-5 h-5" />
-                </div>
-                <span className="text-lg font-medium">{text}</span>
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-10 rounded-2xl bg-white/10 border border-white/15 p-5 grid grid-cols-3 gap-4 backdrop-blur-xs">
-            <div className="space-y-1">
-              <div className="text-sm font-bold text-white">
-                {bi(lang, 'অফলাইন-ফার্স্ট', 'Offline-first')}
-              </div>
-              <p className="text-xs text-white/75 leading-relaxed">
-                {bi(lang, 'নেট ছাড়াও এন্ট্রি সংরক্ষিত থাকে', 'Saves entries without internet')}
-              </p>
-            </div>
-            <div className="space-y-1 border-l border-white/15 pl-4">
-              <div className="text-sm font-bold text-white">
-                {bi(lang, 'স্বচ্ছ হিসাব', 'Transparent')}
-              </div>
-              <p className="text-xs text-white/75 leading-relaxed">
-                {bi(lang, 'মিল ও বাজার সবার জন্য দৃশ্যমান', 'Shared meals & bazar history')}
-              </p>
-            </div>
-            <div className="space-y-1 border-l border-white/15 pl-4">
-              <div className="text-sm font-bold text-white">
-                {bi(lang, 'নিরাপদ ডেটা', 'Private')}
-              </div>
-              <p className="text-xs text-white/75 leading-relaxed">
-                {bi(lang, 'অনুমোদন ছাড়া ঠিকানা গোপন', 'Phone & address stay private')}
-              </p>
-            </div>
-          </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => void setLanguage(lang === 'bn' ? 'en' : 'bn')}
+            className="min-h-[34px] px-2.5 rounded-xl border border-white/80 dark:border-white/15 bg-white/70 dark:bg-[#17211C]/70 backdrop-blur-md text-[11px] font-bold text-[#14201A] dark:text-[#EDF3EF] hover:bg-white dark:hover:bg-[#1F2D26] cursor-pointer transition-colors"
+            aria-label={lang === 'bn' ? 'Switch to English' : 'বাংলায় পরিবর্তন করুন'}
+          >
+            {lang === 'bn' ? 'EN' : 'বাংলা'}
+          </button>
+          <button
+            type="button"
+            onClick={() => void setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+            aria-label={t('settings.theme')}
+            className="w-[34px] h-[34px] rounded-xl border border-white/80 dark:border-white/15 bg-white/70 dark:bg-[#17211C]/70 backdrop-blur-md text-[#14201A] dark:text-[#EDF3EF] hover:bg-white dark:hover:bg-[#1F2D26] flex items-center justify-center transition-colors cursor-pointer"
+          >
+            {resolvedTheme === 'dark' ? (
+              <Sun className="w-4 h-4 text-[#F97316]" />
+            ) : (
+              <Moon className="w-4 h-4 text-[#5B6B62]" />
+            )}
+          </button>
         </div>
+      </header>
 
-        <p className="text-sm text-white/70">
-          {bi(lang, 'সম্পূর্ণ ফ্রি • © মেস ফ্যামিলি', '100% Free • © MessFamily')}
-        </p>
-      </aside>
-
-      {/* Form Area (Full-screen white on mobile, centered card on desktop) */}
-      <main className="flex flex-col justify-start lg:justify-center items-center px-5 py-6 sm:px-8 lg:p-12">
-        <div className="w-full max-w-[430px]">
-          {/* Compact Language + Theme Controls */}
-          <div className="flex items-center justify-end gap-2 mb-4">
-            <div
-              role="group"
-              aria-label={t('settings.language')}
-              className="inline-flex rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] p-0.5"
-            >
-              <button
-                type="button"
-                onClick={() => void setLanguage('bn')}
-                className={`min-h-[32px] px-2.5 rounded-[8px] text-xs font-bold transition-colors cursor-pointer ${
-                  lang === 'bn'
-                    ? 'bg-white text-[#0B5D3B] shadow-xs'
-                    : 'text-[#5B6B62] hover:text-[#14201A]'
-                }`}
-              >
-                বাংলা
-              </button>
-              <button
-                type="button"
-                onClick={() => void setLanguage('en')}
-                className={`min-h-[32px] px-2.5 rounded-[8px] text-xs font-bold transition-colors cursor-pointer ${
-                  lang === 'en'
-                    ? 'bg-white text-[#0B5D3B] shadow-xs'
-                    : 'text-[#5B6B62] hover:text-[#14201A]'
-                }`}
-              >
-                EN
-              </button>
-            </div>
-            <button
-              type="button"
-              onClick={() => void setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
-              aria-label={t('settings.theme')}
-              className="w-8 h-8 rounded-xl border border-[#E3E9E4] bg-[#F7F8F5] hover:bg-[#EAF4EE] text-[#14201A] flex items-center justify-center transition-colors cursor-pointer"
-            >
-              {resolvedTheme === 'dark' ? (
-                <Sun className="w-4 h-4 text-[#F97316]" />
-              ) : (
-                <Moon className="w-4 h-4 text-[#5B6B62]" />
-              )}
-            </button>
-          </div>
-
-          {/* Mobile Brand Header */}
-          <div className="lg:hidden flex flex-col items-center text-center mb-7">
-            <Link to="/" className="inline-flex">
-              <BrandLogo size="md" />
-            </Link>
-            <p className="mt-2 text-sm font-medium text-[#5B6B62]">
-              {t('brand.tagline')}
-            </p>
-          </div>
-
-          <div className="lg:rounded-2xl lg:bg-white lg:border lg:border-[#E3E9E4] lg:shadow-soft lg:p-8">
-            {/* Mode Tabs */}
-            <div
-              role="tablist"
-              aria-label={bi(lang, 'লগইন বা নতুন অ্যাকাউন্ট', 'Log in or create account')}
-              className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F7F8F5] border border-[#E3E9E4] mb-6"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'login'}
-                onClick={() => switchMode('login')}
-                className={`min-h-[44px] rounded-[10px] text-sm sm:text-[15px] font-semibold transition-all cursor-pointer ${
-                  mode === 'login'
-                    ? 'bg-white text-[#0B5D3B] shadow-sm'
-                    : 'text-[#5B6B62] hover:text-[#14201A]'
-                }`}
-              >
-                {t('landing.login')}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'signup'}
-                onClick={() => switchMode('signup')}
-                className={`min-h-[44px] rounded-[10px] text-sm sm:text-[15px] font-semibold transition-all cursor-pointer ${
-                  mode === 'signup'
-                    ? 'bg-white text-[#0B5D3B] shadow-sm'
-                    : 'text-[#5B6B62] hover:text-[#14201A]'
-                }`}
-              >
-                {t('login.submitSignup')}
-              </button>
+      {/* Centered Compact Frosted Glass Card */}
+      <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 py-6 sm:py-8">
+        <div className="w-full max-w-[388px]">
+          <div className="rounded-3xl bg-white/78 dark:bg-[#17211C]/78 backdrop-blur-xl border border-white/90 dark:border-white/12 shadow-[0_14px_42px_rgba(11,93,59,0.09)] p-5 sm:p-6">
+            {/* Compact Brand + Mode Heading */}
+            <div className="flex flex-col items-center text-center mb-5">
+              <Link to="/" className="inline-flex">
+                <BrandLogo size="sm" />
+              </Link>
+              <h1 className="mt-3 text-xl font-extrabold tracking-tight text-[#14201A] dark:text-[#EDF3EF]">
+                {mode === 'login' ? t('landing.login') : t('login.submitSignup')}
+              </h1>
+              <p className="mt-0.5 text-xs text-[#5B6B62] dark:text-[#9CB0A5]">
+                {mode === 'login'
+                  ? bi(lang, 'মেস ফ্যামিলিতে স্বাগতম', 'Welcome back to MessFamily')
+                  : bi(lang, 'সম্পূর্ণ ফ্রি অ্যাকাউন্ট তৈরি করুন', 'Create your free account in seconds')}
+              </p>
             </div>
 
             {mode === 'signup' && !registrationOpen && (
               <div
                 role="status"
-                className="mb-4 rounded-xl bg-[#FFFBEB] border border-[#F59E0B]/40 p-3.5 text-xs sm:text-sm font-semibold text-[#92400E]"
+                className="mb-3.5 rounded-xl bg-[#FFFBEB]/95 dark:bg-[#312410] border border-[#F59E0B]/40 p-3 text-xs font-semibold text-[#92400E] dark:text-[#FCD34D]"
               >
                 {bi(
                   lang,
-                  'নতুন নিবন্ধন সাময়িকভাবে বন্ধ আছে। আপনার আগে থেকে অ্যাকাউন্ট থাকলে লগইন ট্যাব থেকে প্রবেশ করুন।',
-                  'New registrations are temporarily paused. Please use Log in if you already have an account.'
+                  'নতুন নিবন্ধন সাময়িকভাবে বন্ধ আছে। আগের অ্যাকাউন্ট থাকলে লগইন করুন।',
+                  'New registrations are temporarily paused. Please sign in with an existing account.'
                 )}
               </div>
             )}
 
-            {/* 1. Google Sign-In Button (Always first, both modes) */}
+            {/* Google Sign-In Button */}
             <button
               type="button"
               disabled={isBusy || (mode === 'signup' && !registrationOpen)}
               onClick={() => void handleGoogleSignIn(false)}
-              className="w-full min-h-[48px] px-4 rounded-xl bg-white hover:bg-[#F7F8F5] border border-[#E3E9E4] text-[#14201A] font-semibold text-[15px] inline-flex items-center justify-center gap-3 transition-colors disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+              className="w-full min-h-[44px] px-4 rounded-xl bg-white/90 dark:bg-[#101814]/80 hover:bg-white dark:hover:bg-[#101814] border border-[#DCE5DF] dark:border-white/15 text-[#14201A] dark:text-[#EDF3EF] font-bold text-sm inline-flex items-center justify-center gap-2.5 shadow-[0_2px_8px_rgba(11,93,59,0.04)] transition-colors disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
             >
               {busyAction === 'google' ? (
-                <Loader2 className="w-5 h-5 animate-spin text-[#0B5D3B]" />
+                <Loader2 className="w-4 h-4 animate-spin text-[#0B5D3B]" />
               ) : (
                 <GoogleMark />
               )}
               <span>{t('login.googleBtn')}</span>
             </button>
 
-            {/* 2. Divider */}
-            <div className="my-5 flex items-center gap-3">
-              <div className="h-px flex-1 bg-[#E3E9E4]" />
-              <span className="text-xs font-medium text-[#5B6B62]">
+            {/* Subtle Divider */}
+            <div className="my-3.5 flex items-center gap-2.5">
+              <div className="h-px flex-1 bg-[#DCE5DF]/90 dark:bg-white/10" />
+              <span className="text-[11px] font-semibold text-[#687970] dark:text-[#8CA095]">
                 {bi(lang, 'অথবা', 'or')}
               </span>
-              <div className="h-px flex-1 bg-[#E3E9E4]" />
+              <div className="h-px flex-1 bg-[#DCE5DF]/90 dark:bg-white/10" />
             </div>
 
             {/* Feedback Alerts */}
             {errorMessage && (
               <div
                 role="alert"
-                className="mb-5 rounded-xl bg-[#FEF2F2] border border-[#DC2626]/20 p-3.5 text-sm text-[#DC2626]"
+                className="mb-3.5 rounded-xl bg-[#FEF2F2] dark:bg-[#311618] border border-[#DC2626]/20 p-3 text-xs text-[#DC2626] dark:text-[#FCA5A5]"
               >
-                <div className="flex items-start gap-2.5">
-                  <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                   <p className="font-medium leading-snug">{errorMessage}</p>
                 </div>
 
@@ -578,7 +480,7 @@ export const LoginPage: React.FC = () => {
                     type="button"
                     disabled={isBusy}
                     onClick={() => void handleGoogleSignIn(true)}
-                    className="mt-3 w-full min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    className="mt-2.5 w-full min-h-[40px] px-3 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold inline-flex items-center justify-center cursor-pointer"
                   >
                     {bi(
                       lang,
@@ -592,7 +494,7 @@ export const LoginPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => switchMode('signup')}
-                    className="mt-2.5 text-sm font-semibold text-[#0B5D3B] underline underline-offset-2 cursor-pointer"
+                    className="mt-2 text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7] underline underline-offset-2 cursor-pointer"
                   >
                     {t('login.submitSignup')}
                   </button>
@@ -603,21 +505,20 @@ export const LoginPage: React.FC = () => {
             {successMessage && (
               <div
                 role="status"
-                className="mb-5 rounded-xl bg-[#EAF4EE] border border-[#15803D]/25 p-3.5 text-sm text-[#15803D] flex items-start gap-2.5"
+                className="mb-3.5 rounded-xl bg-[#EAF4EE] dark:bg-[#142D22] border border-[#15803D]/25 p-3 text-xs text-[#15803D] dark:text-[#6EE7B7] flex items-start gap-2"
               >
-                <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
                 <p className="font-medium leading-snug">{successMessage}</p>
               </div>
             )}
 
-            {/* Email / Password Form */}
-            <form onSubmit={handleSubmit} noValidate className="space-y-4">
-              {/* 3. Signup mode only: আপনার নাম */}
+            {/* Compact Email / Password Form */}
+            <form onSubmit={handleSubmit} noValidate className="space-y-3">
               {mode === 'signup' && (
                 <div>
                   <label
                     htmlFor="auth-name"
-                    className="block text-sm font-semibold text-[#14201A] mb-1.5"
+                    className="block text-xs font-bold text-[#14201A] dark:text-[#EDF3EF] mb-1"
                   >
                     {t('login.name')}
                   </label>
@@ -629,16 +530,16 @@ export const LoginPage: React.FC = () => {
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     disabled={isBusy}
-                    className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-[#14201A] text-base focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15 transition-colors disabled:opacity-60"
+                    placeholder={bi(lang, 'আপনার পূর্ণ নাম', 'Your full name')}
+                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-white/85 dark:bg-[#101814]/80 border border-[#DCE5DF] dark:border-white/12 text-[#14201A] dark:text-[#EDF3EF] placeholder:text-[#788880] text-sm focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/18 transition-colors disabled:opacity-60"
                   />
                 </div>
               )}
 
-              {/* 4. ইমেইল */}
               <div>
                 <label
                   htmlFor="auth-email"
-                  className="block text-sm font-semibold text-[#14201A] mb-1.5"
+                  className="block text-xs font-bold text-[#14201A] dark:text-[#EDF3EF] mb-1"
                 >
                   {t('login.email')}
                 </label>
@@ -651,18 +552,32 @@ export const LoginPage: React.FC = () => {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   disabled={isBusy}
-                  className="w-full min-h-[48px] px-3.5 rounded-xl bg-white border border-[#E3E9E4] text-[#14201A] text-base focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15 transition-colors disabled:opacity-60"
+                  placeholder="name@example.com"
+                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-white/85 dark:bg-[#101814]/80 border border-[#DCE5DF] dark:border-white/12 text-[#14201A] dark:text-[#EDF3EF] placeholder:text-[#788880] text-sm focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/18 transition-colors disabled:opacity-60"
                 />
               </div>
 
-              {/* 5. পাসওয়ার্ড */}
               <div>
-                <label
-                  htmlFor="auth-password"
-                  className="block text-sm font-semibold text-[#14201A] mb-1.5"
-                >
-                  {t('login.password')}
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label
+                    htmlFor="auth-password"
+                    className="block text-xs font-bold text-[#14201A] dark:text-[#EDF3EF]"
+                  >
+                    {t('login.password')}
+                  </label>
+                  {mode === 'login' && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleResetPassword()}
+                      className="text-[11px] font-bold text-[#0B5D3B] dark:text-[#6EE7B7] hover:underline cursor-pointer disabled:opacity-60"
+                    >
+                      {busyAction === 'reset'
+                        ? bi(lang, 'পাঠানো হচ্ছে...', 'Sending...')
+                        : t('login.forgotPassword')}
+                    </button>
+                  )}
+                </div>
                 <div className="relative">
                   <input
                     id="auth-password"
@@ -671,7 +586,8 @@ export const LoginPage: React.FC = () => {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     disabled={isBusy}
-                    className="w-full min-h-[48px] pl-3.5 pr-12 rounded-xl bg-white border border-[#E3E9E4] text-[#14201A] text-base focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/15 transition-colors disabled:opacity-60"
+                    placeholder="••••••"
+                    className="w-full min-h-[44px] pl-3.5 pr-11 rounded-xl bg-white/85 dark:bg-[#101814]/80 border border-[#DCE5DF] dark:border-white/12 text-[#14201A] dark:text-[#EDF3EF] placeholder:text-[#788880] text-sm focus:outline-none focus:border-[#0B5D3B] focus:ring-2 focus:ring-[#0B5D3B]/18 transition-colors disabled:opacity-60"
                   />
                   <button
                     type="button"
@@ -681,51 +597,34 @@ export const LoginPage: React.FC = () => {
                         : bi(lang, 'পাসওয়ার্ড দেখুন', 'Show password')
                     }
                     onClick={() => setShowPassword((prev) => !prev)}
-                    className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 rounded-lg text-[#5B6B62] hover:text-[#14201A] flex items-center justify-center cursor-pointer"
+                    className="absolute right-0.5 top-1/2 -translate-y-1/2 w-10 h-10 rounded-lg text-[#5B6B62] dark:text-[#9CB0A5] hover:text-[#14201A] dark:hover:text-[#EDF3EF] flex items-center justify-center cursor-pointer"
                   >
-                    {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
               </div>
 
-              {/* 6. Login mode only: পাসওয়ার্ড ভুলে গেছেন? */}
-              {mode === 'login' && (
-                <div className="flex justify-end -mt-1">
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => void handleResetPassword()}
-                    className="text-sm font-semibold text-[#0B5D3B] hover:text-[#063D27] py-1 cursor-pointer disabled:opacity-60"
-                  >
-                    {busyAction === 'reset'
-                      ? bi(lang, 'পাঠানো হচ্ছে...', 'Sending...')
-                      : t('login.forgotPassword')}
-                  </button>
-                </div>
-              )}
-
-              {/* 7. Primary green submit button */}
               <button
                 type="submit"
                 disabled={isBusy}
-                className="w-full min-h-[48px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+                className="mt-1 w-full min-h-[44px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white font-bold text-sm inline-flex items-center justify-center gap-2 shadow-[0_6px_18px_rgba(11,93,59,0.22)] transition-colors disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
               >
-                {busyAction === 'submit' && <Loader2 className="w-5 h-5 animate-spin" />}
+                {busyAction === 'submit' && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>
                   {mode === 'login' ? t('login.submitLogin') : t('login.submitSignup')}
                 </span>
               </button>
             </form>
 
-            {/* 8. Mode switch line */}
-            <div className="mt-6 text-center text-sm text-[#5B6B62]">
+            {/* Single Clean Bottom Mode Switch */}
+            <p className="mt-4 pt-3.5 border-t border-[#E3E9E4]/80 dark:border-white/10 text-center text-xs text-[#5B6B62] dark:text-[#9CB0A5]">
               {mode === 'login' ? (
                 <>
                   {t('login.noAccount')}{' '}
                   <button
                     type="button"
                     onClick={() => switchMode('signup')}
-                    className="font-semibold text-[#0B5D3B] hover:underline underline-offset-2 cursor-pointer"
+                    className="font-bold text-[#0B5D3B] dark:text-[#6EE7B7] hover:underline underline-offset-2 cursor-pointer"
                   >
                     {t('login.submitSignup')}
                   </button>
@@ -736,34 +635,37 @@ export const LoginPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => switchMode('login')}
-                    className="font-semibold text-[#0B5D3B] hover:underline underline-offset-2 cursor-pointer"
+                    className="font-bold text-[#0B5D3B] dark:text-[#6EE7B7] hover:underline underline-offset-2 cursor-pointer"
                   >
                     {t('login.submitLogin')}
                   </button>
                 </>
               )}
-            </div>
-            <div className="mt-5 pt-4 border-t border-[#E3E9E4] flex items-center justify-center gap-4 text-xs text-[#5B6B62]">
-              <button
-                type="button"
-                onClick={() => setLegalDoc('privacy')}
-                className="hover:text-[#0B5D3B] cursor-pointer"
-              >
-                {bi(lang, 'গোপনীয়তা নীতি', 'Privacy Policy')}
-              </button>
-              <span aria-hidden="true">·</span>
-              <button
-                type="button"
-                onClick={() => setLegalDoc('terms')}
-                className="hover:text-[#0B5D3B] cursor-pointer"
-              >
-                {bi(lang, 'শর্তাবলী', 'Terms')}
-              </button>
-            </div>
-            <DevelopedByXadik className="mt-2 py-2 px-0" />
+            </p>
           </div>
+
+          {/* Minimal Footer Below Card */}
+          <div className="mt-4 flex items-center justify-center gap-3 text-[11px] text-[#5B6B62] dark:text-[#8CA095]">
+            <button
+              type="button"
+              onClick={() => setLegalDoc('privacy')}
+              className="hover:text-[#0B5D3B] dark:hover:text-[#6EE7B7] cursor-pointer"
+            >
+              {bi(lang, 'গোপনীয়তা নীতি', 'Privacy Policy')}
+            </button>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => setLegalDoc('terms')}
+              className="hover:text-[#0B5D3B] dark:hover:text-[#6EE7B7] cursor-pointer"
+            >
+              {bi(lang, 'শর্তাবলী', 'Terms')}
+            </button>
+          </div>
+          <DevelopedByXadik className="mt-1 py-1 px-0" />
         </div>
       </main>
+
       {legalDoc && (
         <LegalSheet
           kind={legalDoc}

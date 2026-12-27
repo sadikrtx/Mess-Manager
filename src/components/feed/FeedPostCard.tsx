@@ -75,6 +75,7 @@ interface FeedPostCardProps {
   onOpenMessProfile: (post: ToLetPost) => void;
   onOpenMessById?: (messId: string, messName?: string, area?: string) => void;
   onOpenDetail?: (post: ToLetPost) => void;
+  onOpenPostDetail?: (item: UnifiedFeedItem) => void;
   onEnquire?: (post: ToLetPost) => void;
   onOfferSeat?: (post: FeedPost) => void;
   onReportItem: (item: UnifiedFeedItem) => void;
@@ -118,6 +119,7 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
   onOpenMessProfile,
   onOpenMessById,
   onOpenDetail,
+  onOpenPostDetail,
   onEnquire,
   onOfferSeat,
   onReportItem,
@@ -238,6 +240,7 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
             src={photos[0]}
             alt={displayName}
             loading="lazy"
+            referrerPolicy="no-referrer"
             className="w-full max-h-[420px] object-cover hover:scale-[1.01] transition-transform"
           />
         </button>
@@ -253,7 +256,7 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
               onClick={() => setLightboxUrl(url)}
               className="block h-56 overflow-hidden bg-[#F2F4F2] dark:bg-[#101814] cursor-pointer"
             >
-              <img src={url} alt="" loading="lazy" className="w-full h-full object-cover" />
+              <img src={url} alt="" loading="lazy" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
             </button>
           ))}
         </div>
@@ -267,7 +270,7 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
             onClick={() => setLightboxUrl(photos[0])}
             className="block h-full overflow-hidden bg-[#F2F4F2] dark:bg-[#101814] cursor-pointer"
           >
-            <img src={photos[0]} alt="" loading="lazy" className="w-full h-full object-cover" />
+            <img src={photos[0]} alt="" loading="lazy" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
           </button>
           <div className="grid grid-rows-2 gap-1 h-full">
             {photos.slice(1, 3).map((url, idx) => (
@@ -277,7 +280,7 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
                 onClick={() => setLightboxUrl(url)}
                 className="block h-full overflow-hidden bg-[#F2F4F2] dark:bg-[#101814] cursor-pointer"
               >
-                <img src={url} alt="" loading="lazy" className="w-full h-full object-cover" />
+                <img src={url} alt="" loading="lazy" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
               </button>
             ))}
           </div>
@@ -293,7 +296,7 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
             onClick={() => setLightboxUrl(url)}
             className="relative block h-44 overflow-hidden bg-[#F2F4F2] dark:bg-[#101814] cursor-pointer"
           >
-            <img src={url} alt="" loading="lazy" className="w-full h-full object-cover" />
+            <img src={url} alt="" loading="lazy" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
             {idx === 3 && photos.length > 4 && (
               <div className="absolute inset-0 bg-black/55 text-white text-lg font-extrabold flex items-center justify-center tabular-nums">
                 +{photos.length - 4}
@@ -462,6 +465,31 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
                     >
                       <Share2 className="w-4 h-4 text-[#5B6B62] dark:text-[#A7B8AE]" />
                       <span className="font-semibold">{bi('শেয়ার করুন', 'Share')}</span>
+                    </button>
+                    {onOpenPostDetail && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onOpenPostDetail(item);
+                        }}
+                        className="w-full min-h-[44px] px-3.5 py-2 flex items-center gap-2.5 text-left text-[#14201A] dark:text-[#EDF3EF] hover:bg-[#F2F4F2] dark:hover:bg-[#27362E] cursor-pointer"
+                      >
+                        <MessageCircle className="w-4 h-4 text-[#5B6B62] dark:text-[#A7B8AE]" />
+                        <span className="font-semibold">{bi('পুরো পোস্ট ও মন্তব্য', 'View full post')}</span>
+                      </button>
+                    )}
+                    <div className="my-1 border-t border-[#E3E9E4] dark:border-[#2E3F35]" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onRequireSignIn?.('report', item);
+                      }}
+                      className="w-full min-h-[44px] px-3.5 py-2 flex items-center gap-2.5 text-left text-[#DC2626] dark:text-[#FCA5A5] hover:bg-[#FEF2F2] dark:hover:bg-[#311618] cursor-pointer"
+                    >
+                      <Flag className="w-4 h-4" />
+                      <span className="font-semibold">{bi('রিপোর্ট করুন', 'Report post')}</span>
                     </button>
                   </>
                 ) : (
@@ -648,7 +676,12 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
         <div className="px-4 pb-3 space-y-2.5">
           {/* Concise title for looking / tips / announcement (product_ad/offer/mess_report render inside card) */}
           {post && post.type !== 'general' && post.type !== 'mess_report' && !isAdCard && post.title && (
-            <h3 className="text-[15px] font-bold text-[#14201A] dark:text-[#EDF3EF] leading-snug">
+            <h3
+              onClick={() => onOpenPostDetail?.(item)}
+              className={`text-[15px] font-bold text-[#14201A] dark:text-[#EDF3EF] leading-snug ${
+                onOpenPostDetail ? 'cursor-pointer hover:text-[#0B5D3B] dark:hover:text-[#6EE7B7] transition-colors' : ''
+              }`}
+            >
               {post.title}
             </h3>
           )}
@@ -656,18 +689,36 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
           {/* Post copy (product_ad/offer render copy inside clickable card so entire card links directly) */}
           {!isAdCard && bodyText && (
             <div className="text-[14.5px] leading-relaxed text-[#14201A] dark:text-[#E7EFEA] whitespace-pre-wrap break-words">
-              <p className={shouldClamp ? 'line-clamp-4' : ''}>{bodyText}</p>
-              {bodyText.length > 210 && (
-                <button
-                  type="button"
-                  onClick={() => setExpanded((prev) => !prev)}
-                  className="text-xs font-bold text-[#5B6B62] dark:text-[#9CB0A5] hover:underline mt-0.5 cursor-pointer"
-                >
-                  {expanded
-                    ? bi('সংক্ষিপ্ত দেখুন', 'See less')
-                    : bi('আরও দেখুন', 'See more')}
-                </button>
-              )}
+              <p
+                onClick={() => onOpenPostDetail?.(item)}
+                className={`${shouldClamp ? 'line-clamp-4' : ''} ${
+                  onOpenPostDetail ? 'cursor-pointer' : ''
+                }`}
+              >
+                {bodyText}
+              </p>
+              <div className="flex items-center gap-3 mt-1">
+                {bodyText.length > 210 && (
+                  <button
+                    type="button"
+                    onClick={() => setExpanded((prev) => !prev)}
+                    className="text-xs font-bold text-[#5B6B62] dark:text-[#9CB0A5] hover:underline cursor-pointer"
+                  >
+                    {expanded
+                      ? bi('সংক্ষিপ্ত দেখুন', 'See less')
+                      : bi('আরও দেখুন', 'See more')}
+                  </button>
+                )}
+                {onOpenPostDetail && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenPostDetail(item)}
+                    className="text-xs font-bold text-[#0B5D3B] dark:text-[#6EE7B7] hover:underline cursor-pointer"
+                  >
+                    {bi('বিস্তারিত দেখুন', 'Open post')}
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
@@ -764,51 +815,51 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
           {!isAdCard && photos.length > 0 && <div className="pt-0.5">{renderPhotoGrid()}</div>}
         </div>
 
-        {/* Single-line Counts Row */}
-        {(reactionCount > 0 || displayComments > 0 || shareCount > 0) && (
-          <div className="px-4 pb-2 flex items-center justify-between gap-2 text-xs text-[#5B6B62] dark:text-[#9CB0A5] tabular-nums">
-            <div className="flex items-center gap-1.5 min-w-0">
-              {reactionCount > 0 && (
-                <>
-                  <span className="inline-flex items-center -space-x-1">
-                    {(topEmojis.length > 0 ? topEmojis : [FEED_REACTIONS[0]]).map((rx) => (
-                      <span
-                        key={rx.id}
-                        className="w-[18px] h-[18px] rounded-full bg-[#F2F4F2] dark:bg-[#223029] ring-1 ring-white dark:ring-[#17211C] flex items-center justify-center text-[11px] leading-none"
-                      >
-                        {rx.emoji}
-                      </span>
-                    ))}
-                  </span>
-                  <span className="font-medium">{reactionCount}</span>
-                </>
-              )}
-            </div>
-
-            <div className="flex items-center gap-3 shrink-0">
-              {displayComments > 0 && (
-                <button
-                  type="button"
-                  onClick={() => onToggleComments(item.key)}
-                  className="hover:underline cursor-pointer"
-                  title={bi('মূল মন্তব্য ও রিপ্লাইসহ মোট সংখ্যা', 'Total comments including replies')}
-                >
-                  {displayComments}{' '}
-                  {bn
-                    ? 'মন্তব্য (রিপ্লাইসহ)'
-                    : displayComments === 1
-                    ? 'comment (incl. replies)'
-                    : 'comments (incl. replies)'}
-                </button>
-              )}
-              {shareCount > 0 && (
-                <span>
-                  {shareCount} {bn ? 'শেয়ার' : shareCount === 1 ? 'share' : 'shares'}
+        {/* Single-line Counts Row (always visible so Like/Comment/Share counts match modal 1:1) */}
+        <div className="px-4 pb-2 flex items-center justify-between gap-2 text-xs text-[#5B6B62] dark:text-[#9CB0A5] tabular-nums">
+          <div className="flex items-center gap-1.5 min-w-0">
+            {reactionCount > 0 ? (
+              <>
+                <span className="inline-flex items-center -space-x-1">
+                  {(topEmojis.length > 0 ? topEmojis : [FEED_REACTIONS[0]]).map((rx) => (
+                    <span
+                      key={rx.id}
+                      className="w-[18px] h-[18px] rounded-full bg-[#F2F4F2] dark:bg-[#223029] ring-1 ring-white dark:ring-[#17211C] flex items-center justify-center text-[11px] leading-none"
+                    >
+                      {rx.emoji}
+                    </span>
+                  ))}
                 </span>
-              )}
-            </div>
+                <span className="font-semibold">
+                  {reactionCount} {bn ? 'লাইক' : reactionCount === 1 ? 'like' : 'likes'}
+                </span>
+              </>
+            ) : (
+              <span>{bi('০ লাইক', '0 likes')}</span>
+            )}
           </div>
-        )}
+
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                onOpenPostDetail ? onOpenPostDetail(item) : onToggleComments(item.key)
+              }
+              className="hover:underline cursor-pointer"
+              title={bi('মূল মন্তব্য ও রিপ্লাইসহ মোট সংখ্যা', 'Total comments including replies')}
+            >
+              {displayComments}{' '}
+              {bn
+                ? 'মন্তব্য'
+                : displayComments === 1
+                ? 'comment'
+                : 'comments'}
+            </button>
+            <span>
+              {shareCount} {bn ? 'শেয়ার' : shareCount === 1 ? 'share' : 'shares'}
+            </span>
+          </div>
+        </div>
 
         {/* Strictly 3-Button Facebook Action Bar: Like / Comment / Share */}
         <div className="mx-3 py-1 border-t border-[#E3E9E4] dark:border-[#2A3830] grid grid-cols-3 gap-1">
@@ -882,7 +933,9 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
 
           <button
             type="button"
-            onClick={() => onToggleComments(item.key)}
+            onClick={() =>
+              onOpenPostDetail ? onOpenPostDetail(item) : onToggleComments(item.key)
+            }
             className={`w-full min-h-[44px] rounded-xl text-[13px] font-bold inline-flex items-center justify-center gap-1.5 hover:bg-[#F2F4F2] dark:hover:bg-[#223029] transition-colors cursor-pointer ${
               commentsOpen
                 ? 'text-[#0B5D3B] dark:text-[#6EE7B7]'

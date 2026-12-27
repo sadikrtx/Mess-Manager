@@ -14,7 +14,6 @@ import {
   SlidersHorizontal,
   Wrench,
 } from 'lucide-react';
-import { AdminPageHeader } from './AdminPageHeader';
 import { BrandLogoSlotCard } from './BrandLogoSlotCard';
 import { DangerConfirmModal } from './DangerConfirmModal';
 import type { AdminTabId } from './AdminLayout';
@@ -248,23 +247,39 @@ export const AdminSettingsPanel: React.FC<AdminSettingsPanelProps> = ({
 
   return (
     <div className="space-y-5">
-      <AdminPageHeader
-        title={bn ? 'প্ল্যাটফর্ম সেটিংস' : 'Platform Settings'}
-        subtitle={
-          bn
-            ? 'অ্যাপ নাম, লোগো, সাপোর্ট যোগাযোগ, মেইনটেন্যান্স ব্যানার ও ডিফল্ট ভাষা (বাংলা)'
-            : 'App name, logo upload, support WhatsApp/email, maintenance banner & default language'
-        }
-      />
+      <section className="rounded-3xl bg-gradient-to-br from-[#0B5D3B] via-[#094F32] to-[#063D27] text-white shadow-soft p-5 relative overflow-hidden">
+        <div className="pointer-events-none absolute -right-10 -top-12 w-44 h-44 rounded-full bg-white/[0.06]" />
+        <div className="pointer-events-none absolute right-24 -bottom-16 w-40 h-40 rounded-full bg-[#F97316]/[0.14]" />
+        <div className="relative flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <span className="w-10 h-10 rounded-xl bg-white/15 border border-white/15 inline-flex items-center justify-center shrink-0 mt-0.5">
+              <Settings className="w-5 h-5 text-[#FDBA74]" />
+            </span>
+            <div>
+              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight font-bangla">
+                {bn ? 'প্ল্যাটফর্ম সেটিংস' : 'Platform Settings'}
+              </h1>
+              <p className="text-xs text-emerald-100/85 mt-0.5 font-bangla">
+                {bn
+                  ? 'অ্যাপ নাম, লোগো, সাপোর্ট যোগাযোগ, মেইনটেন্যান্স ব্যানার ও ডিফল্ট ভাষা (বাংলা)'
+                  : 'App name, logo upload, support WhatsApp/email, maintenance banner & default language'}
+              </p>
+            </div>
+          </div>
+          <span className="self-start sm:self-center px-3 py-1.5 rounded-xl bg-white/15 border border-white/15 text-xs font-bold text-emerald-100 shrink-0">
+            {bn ? 'ডিফল্ট ভাষা: বাংলা' : 'Default: Bangla'}
+          </span>
+        </div>
+      </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left: App Identity, Support Contacts & Default Language */}
         <form
           onSubmit={(e) => void handleSaveLocalSettings(e)}
-          className="lg:col-span-7 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 space-y-4"
+          className="lg:col-span-7 rounded-2xl bg-white dark:bg-[#13201A] border border-[#E3E9E4] dark:border-[#24372E] shadow-soft p-5 sm:p-6 space-y-5"
         >
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <h2 className="text-base font-bold text-[#14201A] dark:text-[#ECF3EE]">
+            <h2 className="text-base font-extrabold text-[#14201A] dark:text-[#ECF3EE] font-bangla">
               {bn ? 'অ্যাপ পরিচয় ও সাপোর্ট যোগাযোগ' : 'App Identity & Support'}
             </h2>
             <span className="px-2.5 py-0.5 rounded-lg bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] text-[11px] font-bold">
@@ -272,16 +287,23 @@ export const AdminSettingsPanel: React.FC<AdminSettingsPanelProps> = ({
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <label className="block space-y-1">
-              <span className="text-xs font-bold">{bn ? 'অ্যাপের নাম (বাংলা)' : 'App Name (Bangla)'}</span>
+          <div className="rounded-2xl bg-[#F7F8F5]/80 dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] p-4 space-y-3.5">
+            <div className="flex items-center gap-2 text-xs font-extrabold text-[#0B5D3B] dark:text-[#6EE7B7] font-bangla">
+              <span className="w-6 h-6 rounded-lg bg-[#0B5D3B] text-white inline-flex items-center justify-center text-[11px]">
+                {bn ? '১' : '1'}
+              </span>
+              <span>{bn ? 'অ্যাপের নাম ও ব্র্যান্ডিং' : 'App Name & Branding'}</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <label className="block space-y-1">
+                <span className="text-xs font-bold">{bn ? 'অ্যাপের নাম (বাংলা)' : 'App Name (Bangla)'}</span>
               <input
                 type="text"
                 maxLength={60}
                 disabled={!isSuper}
                 value={localCfg.appNameBn}
                 onChange={(e) => setLocalCfg((p) => ({ ...p, appNameBn: e.target.value }))}
-                className="w-full min-h-[42px] px-3 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#0D1612] text-sm"
+                className="w-full min-h-[42px] px-3 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-white dark:bg-[#13201A] text-sm"
               />
             </label>
             <label className="block space-y-1">
@@ -292,14 +314,22 @@ export const AdminSettingsPanel: React.FC<AdminSettingsPanelProps> = ({
                 disabled={!isSuper}
                 value={localCfg.appNameEn}
                 onChange={(e) => setLocalCfg((p) => ({ ...p, appNameEn: e.target.value }))}
-                className="w-full min-h-[42px] px-3 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#0D1612] text-sm"
+                className="w-full min-h-[42px] px-3 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-white dark:bg-[#13201A] text-sm"
               />
             </label>
           </div>
+          </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <label className="block space-y-1">
-              <span className="text-xs font-bold inline-flex items-center gap-1.5">
+          <div className="rounded-2xl bg-[#F7F8F5]/80 dark:bg-[#0D1612] border border-[#E3E9E4] dark:border-[#24372E] p-4 space-y-3.5">
+            <div className="flex items-center gap-2 text-xs font-extrabold text-[#0B5D3B] dark:text-[#6EE7B7] font-bangla">
+              <span className="w-6 h-6 rounded-lg bg-[#F97316] text-white inline-flex items-center justify-center text-[11px]">
+                {bn ? '২' : '2'}
+              </span>
+              <span>{bn ? 'সাপোর্ট যোগাযোগ' : 'Support Contacts'}</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <label className="block space-y-1">
+                <span className="text-xs font-bold inline-flex items-center gap-1.5">
                 <MessageCircle className="w-3.5 h-3.5 text-[#0B5D3B]" />
                 <span>{bn ? 'সাপোর্ট WhatsApp নম্বর' : 'Support WhatsApp'}</span>
               </span>
@@ -309,7 +339,7 @@ export const AdminSettingsPanel: React.FC<AdminSettingsPanelProps> = ({
                 placeholder="8801XXXXXXXXX"
                 value={localCfg.supportWhatsapp}
                 onChange={(e) => setLocalCfg((p) => ({ ...p, supportWhatsapp: e.target.value }))}
-                className="w-full min-h-[42px] px-3 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#0D1612] text-sm font-mono"
+                className="w-full min-h-[42px] px-3 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-white dark:bg-[#13201A] text-sm font-mono"
               />
             </label>
             <label className="block space-y-1">
@@ -323,9 +353,10 @@ export const AdminSettingsPanel: React.FC<AdminSettingsPanelProps> = ({
                 placeholder="support@messfamily.web.app"
                 value={localCfg.supportEmail}
                 onChange={(e) => setLocalCfg((p) => ({ ...p, supportEmail: e.target.value }))}
-                className="w-full min-h-[42px] px-3 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-[#F7F8F5] dark:bg-[#0D1612] text-sm"
+                className="w-full min-h-[42px] px-3 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-white dark:bg-[#13201A] text-sm"
               />
             </label>
+          </div>
           </div>
 
           {/* Default Language Switch */}

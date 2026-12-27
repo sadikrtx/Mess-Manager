@@ -40,7 +40,6 @@ import { DevelopedByXadik } from '../DevelopedByXadik';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { bi } from '../../lib/i18n';
-import { IS_TEST_ENV } from '../../lib/env';
 import {
   APP_VERSION,
   getAdminRoleLabel,
@@ -313,7 +312,7 @@ const GROUP_META: readonly { id: AdminNavGroupId; titleBn: string; titleEn: stri
 ];
 
 const PINNED_STORAGE_KEY = 'mm_admin_pinned_tabs';
-const DEFAULT_PINNED_TABS: AdminTabId[] = ['dashboard', 'messes', 'feed-studio'];
+const DEFAULT_PINNED_TABS: AdminTabId[] = ['messes', 'feed-studio'];
 
 function readPinnedTabs(): AdminTabId[] {
   try {
@@ -323,7 +322,10 @@ function readPinnedTabs(): AdminTabId[] {
     if (!Array.isArray(parsed)) return DEFAULT_PINNED_TABS;
     const validIds = new Set(ADMIN_NAV_ITEMS.map((i) => i.id));
     const filtered = parsed.filter(
-      (id): id is AdminTabId => typeof id === 'string' && validIds.has(id as AdminTabId)
+      (id): id is AdminTabId =>
+        typeof id === 'string' &&
+        id !== 'dashboard' &&
+        validIds.has(id as AdminTabId)
     );
     return filtered.length > 0 ? filtered.slice(0, 6) : DEFAULT_PINNED_TABS;
   } catch {
@@ -506,6 +508,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   const pinnedItems = useMemo(
     () =>
       pinnedTabs
+        .filter((id) => id !== 'dashboard')
         .map((id) => visibleItemMap.get(id))
         .filter((item): item is AdminNavItem => Boolean(item)),
     [pinnedTabs, visibleItemMap]
@@ -513,11 +516,13 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
   const togglePin = (tabId: AdminTabId, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (tabId === 'dashboard') return;
     setPinnedTabs((prev) => {
-      const exists = prev.includes(tabId);
+      const cleaned = prev.filter((id) => id !== 'dashboard');
+      const exists = cleaned.includes(tabId);
       const next = exists
-        ? prev.filter((id) => id !== tabId)
-        : [...prev.slice(-5), tabId];
+        ? cleaned.filter((id) => id !== tabId)
+        : [...cleaned.slice(-5), tabId];
       try {
         localStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify(next));
       } catch {
@@ -924,6 +929,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     const isActive = activeTab === item.id;
     const isPinned = pinnedTabs.includes(item.id);
     const label = bn ? item.labelBn : item.labelEn;
+    const canPin = showPinButton && item.id !== 'dashboard';
 
     return (
       <div
@@ -933,7 +939,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         <button
           type="button"
           onClick={() => handleNav(item.id)}
-          className={`w-full min-h-[40px] pl-3 pr-9 py-2 rounded-xl flex items-center gap-2.5 text-[13px] transition-all cursor-pointer ${
+          className={`w-full min-h-[40px] pl-3 ${canPin ? 'pr-9' : 'pr-3'} py-2 rounded-xl flex items-center gap-2.5 text-[13px] transition-all cursor-pointer ${
             isActive
               ? 'bg-white text-[#063D27] font-bold shadow-sm'
               : 'text-white/85 hover:bg-white/10 hover:text-white font-medium'
@@ -947,7 +953,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           />
           <span className="truncate">{label}</span>
         </button>
-        {showPinButton && (
+        {canPin && (
           <button
             type="button"
             onClick={(e) => togglePin(item.id, e)}
@@ -975,36 +981,29 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
   const renderSidebarContent = (isMobileDrawer = false) => (
     <div className="h-full flex flex-col bg-[#0B5D3B] text-white select-none">
-      {/* Brand header — SINGLE TEST badge location */}
+      {/* Brand header — TEST badge shown only in top EnvironmentBanner */}
       <div className="px-4 py-4 bg-[#063D27]/60 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
         <button
           type="button"
           onClick={() => handleNav('dashboard')}
           className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
         >
-          <span className="w-9 h-9 rounded-xl bg-white/12 border border-white/15 flex items-center justify-center shrink-0">
+          <span className="w-10 h-10 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0 overflow-hidden">
             <img
               src="/brand/logo-mark.svg"
               alt="MessFamily"
-              className="w-5 h-5"
+              className="w-6 h-6 object-contain"
               onError={(e) => {
                 (e.currentTarget as HTMLImageElement).style.display = 'none';
               }}
             />
           </span>
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[15px] font-bold leading-tight tracking-tight truncate">
-                {bi(lang, 'মেস ফ্যামিলি', 'MessFamily')}
-              </span>
-              {IS_TEST_ENV && (
-                <span className="px-1.5 py-0.5 rounded bg-[#F97316] text-white text-[9px] font-extrabold tracking-wider leading-none shrink-0">
-                  TEST
-                </span>
-              )}
-            </div>
-            <p className="text-[10px] text-white/65 font-medium truncate mt-0.5">
-              {bi(lang, 'সুপার অ্যাডমিন প্যানেল', 'Admin Console')}
+            <span className="block text-[16px] font-bold leading-snug tracking-tight truncate">
+              {bi(lang, 'মেস ফ্যামিলি', 'MessFamily')}
+            </span>
+            <p className="text-[11px] text-white/70 font-medium truncate leading-tight mt-0.5">
+              {bi(lang, 'সুপার অ্যাডমিন প্যানেল', 'Super Admin Console')}
             </p>
           </div>
         </button>
@@ -1025,13 +1024,18 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         aria-label={bi(lang, 'অ্যাডমিন নেভিগেশন', 'Admin navigation')}
         className="flex-1 overflow-y-auto px-3 py-3 space-y-4 scrollbar-thin"
       >
-        {/* Pinned Favourites */}
+        {/* Pinned Shortcuts */}
         {pinnedItems.length > 0 && (
-          <div>
-            <p className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-white/50 flex items-center gap-1.5">
-              <Star className="w-3 h-3 text-[#F97316] fill-[#F97316]" />
-              <span>{bi(lang, 'পিন করা', 'PINNED')}</span>
-            </p>
+          <div className="pb-3 border-b border-white/10">
+            <div className="px-3 mb-1.5 flex items-center justify-between gap-2">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-white/60 flex items-center gap-1.5">
+                <Star className="w-3 h-3 text-[#F97316] fill-[#F97316]" />
+                <span>{bi(lang, 'পিন করা শর্টকাট', 'PINNED SHORTCUTS')}</span>
+              </p>
+              <span className="text-[9px] text-white/45 font-medium">
+                {bi(lang, 'দ্রুত অ্যাক্সেস', 'Quick access')}
+              </span>
+            </div>
             <div className="space-y-0.5">
               {pinnedItems.map((item) => renderNavRow(item, false))}
             </div>
@@ -1065,21 +1069,21 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
   return (
     <div className="min-h-screen bg-[#F7F8F5] dark:bg-[#0D1612] text-[#14201A] dark:text-[#ECF3EE] flex">
-      {/* Desktop Fixed Deep Green Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 lg:left-0 z-30 shadow-lg">
+      {/* Desktop Fixed Deep Green Sidebar — offset cleanly below TEST banner */}
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:top-[var(--env-bar-height)] lg:bottom-0 lg:left-0 z-30 shadow-lg">
         {renderSidebarContent(false)}
       </aside>
 
-      {/* Mobile Grouped Drawer */}
+      {/* Mobile Grouped Drawer — offset cleanly below TEST banner */}
       {drawerOpen && (
         <div
-          className="fixed inset-0 z-50 lg:hidden flex"
+          className="fixed inset-x-0 top-[var(--env-bar-height)] bottom-0 z-50 lg:hidden flex"
           role="dialog"
           aria-modal="true"
           aria-label={bi(lang, 'অ্যাডমিন মেনু', 'Admin menu')}
         >
           <div
-            className="fixed inset-0 bg-black/50 backdrop-blur-[2px]"
+            className="fixed inset-x-0 top-[var(--env-bar-height)] bottom-0 bg-black/50 backdrop-blur-[2px]"
             onClick={() => setDrawerOpen(false)}
           />
           <aside className="relative z-10 w-[82vw] max-w-[300px] h-full shadow-2xl">
@@ -1104,9 +1108,9 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           </div>
         )}
 
-        {/* Clean Top Header */}
-        <header className="sticky top-0 z-20 h-16 bg-white/95 dark:bg-[#111C17]/95 backdrop-blur border-b border-[#E3E9E4] dark:border-[#24372E] px-3 sm:px-6 flex items-center justify-between gap-3 shrink-0">
-          {/* Left: Mobile Menu + Active Page Title */}
+        {/* Clean Top Header — offset cleanly below TEST banner */}
+        <header className="sticky top-[var(--env-bar-height)] z-20 h-16 bg-white/95 dark:bg-[#111C17]/95 backdrop-blur border-b border-[#E3E9E4] dark:border-[#24372E] px-3 sm:px-6 flex items-center justify-between gap-3 shrink-0">
+          {/* Left: Mobile Menu + Active Page Title (no duplicate Dashboard heading) */}
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -1116,10 +1120,16 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             >
               <Menu className="w-5 h-5" />
             </button>
-            <div className="min-w-0">
-              <h1 className="text-base sm:text-lg font-bold text-[#14201A] dark:text-[#ECF3EE] truncate leading-tight">
-                {bn ? activeItem.labelBn : activeItem.labelEn}
-              </h1>
+            <div className="min-w-0 flex items-center gap-2">
+              {activeTab === 'dashboard' ? (
+                <h1 className="text-sm sm:text-base font-semibold text-[#55695E] dark:text-[#9BB0A3] truncate leading-tight">
+                  {bi(lang, 'মেস ফ্যামিলি · সুপার অ্যাডমিন', 'MessFamily · Super Admin')}
+                </h1>
+              ) : (
+                <h1 className="text-base sm:text-lg font-bold text-[#14201A] dark:text-[#ECF3EE] truncate leading-tight">
+                  {bn ? activeItem.labelBn : activeItem.labelEn}
+                </h1>
+              )}
             </div>
           </div>
 
