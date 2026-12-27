@@ -961,10 +961,20 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
                   onClick={() =>
                     navigate(`/login?next=${encodeURIComponent(currentReturnUrl)}`)
                   }
-                  className="min-h-[40px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap shadow-[0_4px_14px_rgba(11,93,59,0.22)] cursor-pointer transition-colors"
+                  className="min-h-[40px] px-3.5 rounded-xl border border-[#0B5D3B]/30 bg-white/85 dark:bg-[#173025]/85 text-[#0B5D3B] dark:text-[#6EE7B7] text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
                 >
                   <LogIn className="w-4 h-4 shrink-0" />
                   <span>{bi('সাইন ইন', 'Sign in')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate(`/login?mode=signup&next=${encodeURIComponent(currentReturnUrl)}`)
+                  }
+                  className="min-h-[40px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap shadow-[0_4px_14px_rgba(11,93,59,0.22)] cursor-pointer transition-colors"
+                >
+                  <UserPlus className="w-4 h-4 shrink-0" />
+                  <span>{bi('অ্যাকাউন্ট খুলুন', 'Sign up')}</span>
                 </button>
               </div>
             ) : authPending ? (

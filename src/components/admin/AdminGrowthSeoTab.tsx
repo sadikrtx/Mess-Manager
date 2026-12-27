@@ -193,6 +193,7 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
 
   // Local OG image upload preview (crawlers require https:// URL)
   const [ogPreviewDataUrl, setOgPreviewDataUrl] = useState('');
+  const [ogImgFailed, setOgImgFailed] = useState(false);
 
   // Crawlers preview mode: current build output vs canonical production template
   const [crawlerMode, setCrawlerMode] = useState<'current' | 'prod'>(
@@ -459,6 +460,7 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
+        setOgImgFailed(false);
         setOgPreviewDataUrl(reader.result);
         showToast(
           bn
@@ -717,16 +719,34 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-2.5 flex-wrap">
               <span className="w-10 h-10 rounded-xl bg-white/15 border border-white/15 inline-flex items-center justify-center shrink-0">
-                <Globe className="w-5 h-5 text-[#FDBA74]" />
+                {subTab === 'areas' ? (
+                  <MapPin className="w-5 h-5 text-[#FDBA74]" />
+                ) : subTab === 'referrals' ? (
+                  <Link2 className="w-5 h-5 text-[#FDBA74]" />
+                ) : (
+                  <Globe className="w-5 h-5 text-[#FDBA74]" />
+                )}
               </span>
               <div>
                 <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight font-bangla">
-                  {bn ? 'গ্রোথ ও SEO' : 'Growth & SEO'}
+                  {subTab === 'areas'
+                    ? bn ? 'এলাকা' : 'Areas'
+                    : subTab === 'referrals'
+                      ? bn ? 'রেফারেল' : 'Referrals'
+                      : bn ? 'গ্রোথ ও SEO' : 'Growth & SEO'}
                 </h1>
                 <p className="text-xs text-emerald-100/85 mt-0.5 font-bangla">
-                  {bn
-                    ? 'সার্চ ইঞ্জিন মেটা, সাইটম্যাপ, এলাকা পেজ, ল্যান্ডিং ট্রাফিক, রেফারেল ও পোস্টের মান নিয়ন্ত্রণ'
-                    : 'Manage SEO metadata, crawler files, area pages, landing metrics, referrals, verification, and post quality'}
+                  {subTab === 'areas'
+                    ? bn
+                      ? 'এলাকাভিত্তিক মেস, সিট ও ইউজার পরিসংখ্যান, জনপ্রিয় এলাকার ক্রম ও পাবলিক পেজ প্রিভিউ'
+                      : 'Normalized area directory with live mess/seat/user counts, ordering, and public page previews'
+                    : subTab === 'referrals'
+                      ? bn
+                        ? 'ইউজার ও মেস রেফারেল লিংক, QR কোড, ক্লিক ও জয়েন কনভার্সন লিডারবোর্ড'
+                        : 'Invite links, QR codes, click-to-join conversion metrics, and referral leaderboard'
+                      : bn
+                        ? 'সার্চ ইঞ্জিন মেটা, সাইটম্যাপ, এলাকা পেজ, ল্যান্ডিং ট্রাফিক, রেফারেল ও পোস্টের মান নিয়ন্ত্রণ'
+                        : 'Manage SEO metadata, crawler files, area pages, landing metrics, referrals, verification, and post quality'}
                 </p>
               </div>
             </div>
@@ -941,6 +961,7 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
                             value={draftOgImage}
                             onChange={(e) => {
                               setDraftOgImage(e.target.value);
+                              setOgImgFailed(false);
                               if (e.target.value.trim()) setOgPreviewDataUrl('');
                             }}
                             className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E3E9E4] dark:border-[#24372E] bg-white dark:bg-[#13201A] text-sm text-[#14201A] dark:text-[#ECF3EE] disabled:opacity-60 focus:border-[#0B5D3B] focus:outline-none"
@@ -1075,22 +1096,63 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
                       )}
                     </div>
                     <div className="rounded-xl overflow-hidden border border-[#E3E9E4] dark:border-[#24372E] bg-[#F2F3F5] dark:bg-[#0D1612]">
-                      {ogPreviewDataUrl || draftOgImage.trim().startsWith('https://') ? (
-                        <div className="aspect-[1.91/1] w-full bg-[#EAF4EE] dark:bg-[#1B2C24] overflow-hidden">
-                          <img
-                            src={ogPreviewDataUrl || draftOgImage.trim()}
-                            alt="OG Preview"
-                            className="w-full h-full object-cover"
-                          />
-                        </div>
-                      ) : (
-                        <div className="aspect-[1.91/1] w-full bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white flex flex-col items-center justify-center p-4 text-center">
-                          <span className="text-lg font-bold tracking-tight">মেস ফ্যামিলি · MessFamily</span>
-                          <span className="text-xs text-white/75 mt-1">
-                            {bn ? 'কোনো OG ইমেজ URL দেওয়া হয়নি' : 'No OG image URL set'}
-                          </span>
-                        </div>
-                      )}
+                      {(() => {
+                        const rawUrl = draftOgImage.trim();
+                        const resolvedPreviewSrc = ogPreviewDataUrl
+                          ? ogPreviewDataUrl
+                          : rawUrl === `${BRAND_PROD_ORIGIN}/og-image.jpg` || rawUrl === '/og-image.jpg'
+                            ? '/og-image.jpg'
+                            : rawUrl.startsWith('https://')
+                              ? rawUrl
+                              : '';
+                        if (resolvedPreviewSrc && !ogImgFailed) {
+                          return (
+                            <div className="aspect-[1.91/1] w-full bg-[#EAF4EE] dark:bg-[#1B2C24] overflow-hidden">
+                              <img
+                                key={resolvedPreviewSrc}
+                                src={resolvedPreviewSrc}
+                                alt={bn ? 'OG শেয়ার প্রিভিউ ছবি' : 'OG preview image'}
+                                className="w-full h-full object-cover"
+                                onError={() => setOgImgFailed(true)}
+                              />
+                            </div>
+                          );
+                        }
+                        return (
+                          <div className="aspect-[1.91/1] w-full bg-gradient-to-br from-[#0B5D3B] to-[#063D27] text-white flex flex-col items-center justify-center p-5 text-center gap-2.5">
+                            <span className="w-11 h-11 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center text-lg font-extrabold">
+                              মে
+                            </span>
+                            <div>
+                              <span className="block text-base sm:text-lg font-bold tracking-tight">
+                                {bn ? 'মেস ফ্যামিলি · MessFamily' : 'MessFamily'}
+                              </span>
+                              <span className="block text-xs text-white/75 mt-0.5">
+                                {ogImgFailed
+                                  ? bn
+                                    ? 'এই URL থেকে ছবি লোড হয়নি — নতুন ছবি আপলোড করুন'
+                                    : 'Could not load image from URL — upload one below'
+                                  : bn
+                                    ? 'কোনো OG ইমেজ সেট করা হয়নি'
+                                    : 'No OG image set yet'}
+                              </span>
+                            </div>
+                            <label className="min-h-[34px] px-3.5 rounded-lg bg-[#F97316] hover:bg-[#EA650D] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors">
+                              <Upload className="w-3.5 h-3.5" />
+                              <span>{bn ? 'ছবি আপলোড করুন' : 'Upload image'}</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(e) => {
+                                  setOgImgFailed(false);
+                                  handleOgFileChange(e);
+                                }}
+                              />
+                            </label>
+                          </div>
+                        );
+                      })()}
                       <div className="p-3.5 space-y-0.5 bg-white dark:bg-[#13201A] border-t border-[#E3E9E4] dark:border-[#24372E]">
                         <div className="text-[10px] uppercase tracking-wider text-[#5B6B62] dark:text-[#98ABA0] truncate">
                           {canonicalOrigin.replace(/^https?:\/\//, '')}

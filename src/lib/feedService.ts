@@ -3,12 +3,14 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   increment,
   limit,
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
@@ -36,8 +38,10 @@ import {
   type FeedReactionType,
   type FeedTargetType,
   type SeatAlertPref,
+  type UnifiedFeedItem,
 } from './feedEngine';
 import type { ToLetPreferredType } from './toLetEngine';
+import { fetchPublishedToLetPostById } from './toLetService';
 import { flagContentByKeywordsIfMatched } from './moderationService';
 
 const VALID_REACTIONS = new Set<string>(FEED_REACTIONS.map((r) => r.id));
@@ -457,6 +461,133 @@ export async function incrementFeedPostShareCount(postId: string): Promise<void>
   } catch (err) {
     console.warn('incrementFeedPostShareCount failed:', err);
   }
+}
+
+export function subscribePostShareCounts(
+  onData: (countsByKey: Record<string, number>) => void
+): Unsubscribe {
+  const q = query(collection(db, 'postShareCounts'), limit(500));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const counts: Record<string, number> = {};
+      for (const d of snap.docs) {
+        const data = d.data() as Record<string, unknown>;
+        const raw = data.count;
+        if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+          counts[d.id] = Math.round(raw);
+        }
+      }
+      onData(counts);
+    },
+    () => {
+      // Keep last known counts on transient error
+    }
+  );
+}
+
+export function subscribeSinglePostShareCount(
+  targetType: FeedTargetType,
+  targetId: string,
+  onData: (count: number) => void
+): Unsubscribe {
+  const itemKey = makeFeedItemKey(targetType, targetId);
+  return onSnapshot(
+    doc(db, 'postShareCounts', itemKey),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(0);
+        return;
+      }
+      const raw = (snap.data() as Record<string, unknown>).count;
+      onData(typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 0);
+    },
+    () => {
+      // ignore transient error
+    }
+  );
+}
+
+/**
+ * Persists a +1 share count increment for BOTH logged-out guests and signed-in users
+ * in the dedicated public `postShareCounts/{targetType}_{targetId}` collection.
+ */
+export async function incrementPostShareCount(
+  targetType: FeedTargetType,
+  targetId: string
+): Promise<boolean> {
+  const cleanId = targetId.trim().slice(0, 128);
+  if (!cleanId) return false;
+  const itemKey = makeFeedItemKey(targetType, cleanId);
+  const ref = doc(db, 'postShareCounts', itemKey);
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists()) {
+        tx.set(ref, { count: 1, targetType, targetId: cleanId });
+      } else {
+        const prev = Number((snap.data() as Record<string, unknown>).count ?? 0);
+        const safePrev = Number.isFinite(prev) && prev >= 0 ? Math.round(prev) : 0;
+        tx.update(ref, { count: safePrev + 1 });
+      }
+    });
+    return true;
+  } catch (err) {
+    console.warn('incrementPostShareCount failed:', err);
+    return false;
+  }
+}
+
+/**
+ * Fetches a single public feed item by raw ID (checks feedPosts first, then published toLetPosts)
+ * so direct navigation and reloads on `/post/:postId` always resolve cleanly.
+ */
+export async function fetchSingleFeedItemById(postId: string): Promise<UnifiedFeedItem | null> {
+  const cleanId = postId.trim();
+  if (!cleanId) return null;
+
+  try {
+    const postSnap = await getDoc(doc(db, 'feedPosts', cleanId));
+    if (postSnap.exists()) {
+      const p = normalizeFeedPost(postSnap.id, postSnap.data() as Record<string, unknown>);
+      if (p.status !== 'removed' && p.status !== 'hidden') {
+        return {
+          kind: 'post',
+          key: makeFeedItemKey('post', p.id),
+          id: p.id,
+          area: p.area,
+          rentValue: p.budgetMax ?? p.budgetMin ?? 0,
+          availableDate: p.moveInDate ?? '',
+          createdAtMs: p.createdAtMs || p.updatedAtMs,
+          preferredMemberType: p.preferredMemberType,
+          post: p,
+        };
+      }
+    }
+  } catch {
+    // Fall through to toLetPosts lookup (e.g. if feedPosts doc is mess_only for guests)
+  }
+
+  try {
+    const t = await fetchPublishedToLetPostById(cleanId);
+    if (t && t.status !== 'removed' && t.status !== 'hidden') {
+      return {
+        kind: 'tolet',
+        key: makeFeedItemKey('tolet', t.id),
+        id: t.id,
+        area: t.area,
+        rentValue: t.monthlyRent,
+        availableDate: t.availableFrom,
+        createdAtMs: t.publishedAtMs || t.createdAtMs || t.updatedAtMs,
+        preferredMemberType: t.preferredMemberType,
+        tolet: t,
+      };
+    }
+  } catch {
+    // not found
+  }
+
+  return null;
 }
 
 // --- Threaded Comments ---

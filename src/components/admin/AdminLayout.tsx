@@ -36,6 +36,7 @@ import {
   X,
 } from 'lucide-react';
 import { AdminAccountModal } from './AdminAccountModal';
+import { BrandIcon } from '../BrandLogo';
 import { DevelopedByXadik } from '../DevelopedByXadik';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
@@ -988,15 +989,8 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           onClick={() => handleNav('dashboard')}
           className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
         >
-          <span className="w-10 h-10 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0 overflow-hidden">
-            <img
-              src="/brand/logo-mark.svg"
-              alt="MessFamily"
-              className="w-6 h-6 object-contain"
-              onError={(e) => {
-                (e.currentTarget as HTMLImageElement).style.display = 'none';
-              }}
-            />
+          <span className="w-10 h-10 rounded-xl bg-white/15 ring-1 ring-white/20 flex items-center justify-center shrink-0 overflow-hidden">
+            <BrandIcon className="w-10 h-10" />
           </span>
           <div className="min-w-0">
             <span className="block text-[16px] font-bold leading-snug tracking-tight truncate">

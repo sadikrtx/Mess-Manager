@@ -1181,7 +1181,7 @@ export const AdminToLetTab: React.FC<AdminToLetTabProps> = ({
   return (
     <div className="space-y-4">
       <AdminPageHeader
-        title={bn ? 'ফিড মডারেশন ও মেস যাচাই' : 'Feed Moderation & Verification'}
+        title={bn ? 'মডারেশন' : 'Moderation'}
         subtitle={
           bn
             ? 'গোপনীয়তা সুরক্ষিত: ফোন নম্বর, পূর্ণ ঠিকানা, ১:১ চ্যাট বা হিসাবের এন্ট্রি পড়া যায় না'

@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useEscapeKey, useModalBodyLock } from './modalUtils';
 import {
   BadgeCheck,
   Building2,
@@ -104,15 +106,8 @@ export const FeedCommentsSection: React.FC<FeedCommentsSectionProps> = ({
     return () => unsub();
   }, [targetType, targetId, onCountChange]);
 
-  // Lock background scroll while standalone sheet/modal is open
-  useEffect(() => {
-    if (embedded) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, [embedded]);
+  useModalBodyLock(!embedded);
+  useEscapeKey(!embedded, () => onClose?.());
 
   useEffect(() => {
     if (focusInputSignal > 0 && currentUid) {
@@ -555,17 +550,19 @@ export const FeedCommentsSection: React.FC<FeedCommentsSectionProps> = ({
     );
   }
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label={bi('মন্তব্যসমূহ', 'Comments')}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#14201A]/60 backdrop-blur-[2px] p-0 sm:p-4"
+      className="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-[#14201A]/65 backdrop-blur-[2px] p-0 sm:p-4 pt-[calc(var(--env-bar-height)+0.75rem)]"
       onClick={() => onClose?.()}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full h-[100dvh] sm:h-auto sm:max-h-[85vh] sm:max-w-[580px] sm:rounded-2xl bg-white dark:bg-[#17211C] border-0 sm:border border-[#E3E9E4] dark:border-[#2A3830] shadow-2xl flex flex-col overflow-hidden"
+        className="w-full h-[calc(100dvh-var(--env-bar-height))] sm:h-auto sm:max-h-[calc(100dvh-var(--env-bar-height)-1.5rem)] sm:max-w-[580px] sm:rounded-2xl bg-white dark:bg-[#17211C] border-0 sm:border border-[#E3E9E4] dark:border-[#2A3830] shadow-2xl flex flex-col overflow-hidden"
       >
         {/* Header */}
         <div className="shrink-0 px-4 py-3 border-b border-[#E3E9E4] dark:border-[#2A3830] flex items-center justify-between gap-2 bg-white dark:bg-[#17211C]">
@@ -602,6 +599,7 @@ export const FeedCommentsSection: React.FC<FeedCommentsSectionProps> = ({
           {composerContent}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

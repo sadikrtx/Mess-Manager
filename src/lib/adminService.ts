@@ -1703,8 +1703,11 @@ export async function cancelPlatformBroadcast(params: {
 // Tab 5: App Update Settings
 // ============================================================================
 
-export async function fetchAppUpdateSettings(): Promise<AppUpdateSettingsDoc | null> {
-  const snap = await getDoc(doc(mainDb, 'platformSettings', 'appUpdate'));
+export async function fetchAppUpdateSettings(
+  source: 'main' | 'admin' = 'main'
+): Promise<AppUpdateSettingsDoc | null> {
+  const targetDb = source === 'admin' ? db : mainDb;
+  const snap = await getDoc(doc(targetDb, 'platformSettings', 'appUpdate'));
   if (!snap.exists()) return null;
   const raw = snap.data();
   return {

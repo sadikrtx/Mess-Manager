@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { getPostShareUrl, useEscapeKey, useModalBodyLock } from './modalUtils';
 import {
   BadgeCheck,
   Building2,
@@ -107,21 +109,11 @@ export const FeedPostDetailModal: React.FC<FeedPostDetailModalProps> = ({
     setLiveCommentCount(null);
   }, [item.key, commentCount]);
 
-  useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (lightboxUrl) setLightboxUrl(null);
-        else onClose();
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.body.style.overflow = prev;
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [onClose, lightboxUrl]);
+  useModalBodyLock(true);
+  useEscapeKey(true, () => {
+    if (lightboxUrl) setLightboxUrl(null);
+    else onClose();
+  });
 
   const isToLet = item.kind === 'tolet';
   const tolet = isToLet ? item.tolet : null;
@@ -176,10 +168,7 @@ export const FeedPostDetailModal: React.FC<FeedPostDetailModalProps> = ({
   };
 
   const handleCopyLink = async () => {
-    const targetUrl = tolet
-      ? `${window.location.origin}/app/feed?tolet=${encodeURIComponent(tolet.id)}`
-      : `${window.location.origin}/app/feed?post=${encodeURIComponent(post!.id)}`;
-    await copyTextSafely(targetUrl);
+    await copyTextSafely(getPostShareUrl(item));
     setCopiedLink(true);
     window.setTimeout(() => setCopiedLink(false), 1600);
   };
@@ -188,18 +177,20 @@ export const FeedPostDetailModal: React.FC<FeedPostDetailModalProps> = ({
     ? bi(`${tolet.messName}-এর পোস্ট`, `${tolet.messName}'s post`)
     : bi(`${post!.authorName}-এর পোস্ট`, `${post!.authorName}'s post`);
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <>
       <div
         role="dialog"
         aria-modal="true"
         aria-label={headerTitle}
         onClick={onClose}
-        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#14201A]/65 backdrop-blur-[2px] p-0 sm:p-4"
+        className="fixed inset-0 z-[75] flex items-end sm:items-center justify-center bg-[#14201A]/65 backdrop-blur-[2px] p-0 sm:p-4 pt-[calc(var(--env-bar-height)+0.75rem)]"
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="w-full h-[100dvh] sm:h-auto sm:max-h-[90vh] sm:max-w-[640px] sm:rounded-2xl bg-white dark:bg-[#17211C] border-0 sm:border border-[#E3E9E4] dark:border-[#2A3830] shadow-2xl flex flex-col overflow-hidden"
+          className="w-full h-[calc(100dvh-var(--env-bar-height))] sm:h-auto sm:max-h-[calc(100dvh-var(--env-bar-height)-1.5rem)] sm:max-w-[640px] sm:rounded-2xl bg-white dark:bg-[#17211C] border-0 sm:border border-[#E3E9E4] dark:border-[#2A3830] shadow-2xl flex flex-col overflow-hidden"
         >
           {/* Sticky Top Modal Header */}
           <div className="shrink-0 px-4 py-3 border-b border-[#E3E9E4] dark:border-[#2A3830] bg-white dark:bg-[#17211C] flex items-center justify-between gap-2">
@@ -550,7 +541,7 @@ export const FeedPostDetailModal: React.FC<FeedPostDetailModalProps> = ({
           role="dialog"
           aria-modal="true"
           onClick={() => setLightboxUrl(null)}
-          className="fixed inset-0 z-[60] bg-black/90 p-4 flex items-center justify-center cursor-zoom-out"
+          className="fixed inset-0 z-[95] bg-black/90 p-4 flex items-center justify-center cursor-zoom-out"
         >
           <img
             src={lightboxUrl}
@@ -560,6 +551,7 @@ export const FeedPostDetailModal: React.FC<FeedPostDetailModalProps> = ({
           />
         </div>
       )}
-    </>
+    </>,
+    document.body
   );
 };

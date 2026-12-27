@@ -800,7 +800,7 @@ export const AdminBroadcastsTab: React.FC<AdminBroadcastsTabProps> = ({
   return (
     <div className="space-y-5">
       <AdminPageHeader
-        title={bn ? 'ব্রডকাস্ট প্রো' : 'Broadcast Pro'}
+        title={bn ? 'ঘোষণা' : 'Broadcast'}
         subtitle={
           bn
             ? 'সেগমেন্ট, শিডিউল (Asia/Dhaka), টেমপ্লেট, টেস্ট সেন্ড ও রিয়েল পঠন পরিসংখ্যান'

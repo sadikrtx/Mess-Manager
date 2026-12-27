@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   BadgeCheck,
   Ban,
@@ -10,6 +11,7 @@ import {
   CheckCircle2,
   Copy,
   Flag,
+  Flame,
   Globe,
   MapPin,
   MessageCircle,
@@ -41,6 +43,7 @@ import { copyTextSafely } from '../../lib/profilePrefs';
 import { AdminFeedCardBody } from './AdminFeedCardBody';
 import { FeedCommentsSection } from './FeedCommentsSection';
 import type { GuestSignInAction } from './FeedGuestSignInSheet';
+import { getPostShareUrl, useEscapeKey, useModalBodyLock } from './modalUtils';
 
 interface FeedPostCardProps {
   item: UnifiedFeedItem;
@@ -87,6 +90,8 @@ interface FeedPostCardProps {
   onToggleToLetStatus?: (post: ToLetPost) => void;
   onDeleteToLetPost?: (post: ToLetPost) => void;
   onRequireSignIn?: (action?: GuestSignInAction, targetItem?: UnifiedFeedItem) => void;
+  showTrendingBadge?: boolean;
+  onCopyLinkShared?: (item: UnifiedFeedItem) => void;
 }
 
 const REACTION_MAP = new Map(FEED_REACTIONS.map((r) => [r.id, r]));
@@ -131,6 +136,8 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
   onToggleToLetStatus,
   onDeleteToLetPost,
   onRequireSignIn,
+  showTrendingBadge = false,
+  onCopyLinkShared,
 }) => {
   const { lang, bi } = usePreferences();
   const bn = lang !== 'en';
@@ -141,6 +148,9 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
   const [expanded, setExpanded] = useState(false);
   const [localCommentCount, setLocalCommentCount] = useState<number | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+
+  useModalBodyLock(Boolean(lightboxUrl));
+  useEscapeKey(Boolean(lightboxUrl), () => setLightboxUrl(null));
 
   const menuRef = useRef<HTMLDivElement | null>(null);
   const pickerTimerRef = useRef<number | null>(null);
@@ -367,6 +377,12 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
                 {isVerified && (
                   <BadgeCheck className="w-4 h-4 text-[#0B5D3B] dark:text-[#6EE7B7] shrink-0" />
                 )}
+                {showTrendingBadge && (
+                  <span className="inline-flex items-center gap-0.5 rounded-full bg-[#FFF7ED] dark:bg-[#2F1D10] border border-[#F97316]/30 px-1.5 py-0.5 text-[10.5px] font-extrabold text-[#C2410C] dark:text-[#FDBA74] leading-none whitespace-nowrap">
+                    <Flame className="w-2.5 h-2.5 shrink-0" />
+                    <span>{bi('জনপ্রিয়', 'Trending')}</span>
+                  </span>
+                )}
                 {tolet && (
                   <span className="text-[11px] font-semibold text-[#C2410C] dark:text-[#FDBA74]">
                     · {bi('সিট খালি', 'Seat vacant')}
@@ -431,11 +447,8 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
                     <button
                       type="button"
                       onClick={async () => {
-                        const targetUrl =
-                          item.kind === 'tolet'
-                            ? `${window.location.origin}/find-seat?post=${encodeURIComponent(item.tolet.id)}`
-                            : `${window.location.origin}/app/feed?post=${encodeURIComponent(item.post.id)}`;
-                        await copyTextSafely(targetUrl);
+                        await copyTextSafely(getPostShareUrl(item));
+                        onCopyLinkShared?.(item);
                         setCopiedMenuLink(true);
                         window.setTimeout(() => {
                           setCopiedMenuLink(false);
@@ -980,20 +993,23 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
       </article>
 
       {/* Lightweight Fullscreen Photo Lightbox */}
-      {lightboxUrl && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setLightboxUrl(null)}
-          className="fixed inset-0 z-50 bg-black/85 p-4 flex items-center justify-center cursor-zoom-out"
-        >
-          <img
-            src={lightboxUrl}
-            alt={displayName}
-            className="max-w-full max-h-[90vh] rounded-2xl object-contain"
-          />
-        </div>
-      )}
+      {lightboxUrl &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setLightboxUrl(null)}
+            className="fixed inset-0 z-[95] bg-black/88 p-4 flex items-center justify-center cursor-zoom-out"
+          >
+            <img
+              src={lightboxUrl}
+              alt={displayName}
+              className="max-w-full max-h-[90vh] rounded-2xl object-contain"
+            />
+          </div>,
+          document.body
+        )}
     </>
   );
 };

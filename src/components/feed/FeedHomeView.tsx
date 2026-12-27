@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
   BadgeCheck,
@@ -57,14 +57,14 @@ import {
   deleteFeedPost,
   getBlockedUserIds,
   getFollowedMessIds,
-  incrementFeedPostShareCount,
-  recordToLetShareInterest,
+  incrementPostShareCount,
   setFeedPostStatus,
   setFeedReaction,
   subscribeCommentCountsByKey,
   subscribeFeedInterests,
   subscribeFeedPosts,
   subscribeMySavedPosts,
+  subscribePostShareCounts,
   toggleBlockUser,
   toggleFollowMess,
   toggleSavedFeedPost,
@@ -102,6 +102,7 @@ import { FeedPostDetailModal } from './FeedPostDetailModal';
 import { FeedShareSheet } from './FeedShareSheet';
 import { MessProfileModal } from './MessProfileModal';
 import { SeatMatchPrefModal } from './SeatMatchPrefModal';
+import { getPostDetailPath, saveFeedScrollPosition } from './modalUtils';
 import { subscribeMySeatMatchPref } from '../../lib/seatMatchingService';
 import type { SeatMatchPref } from '../../lib/seatMatchingEngine';
 
@@ -163,6 +164,7 @@ export const FeedHomeView: React.FC = () => {
   const { lang, bi } = usePreferences();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const isGuest = authReady && !user;
 
@@ -238,6 +240,7 @@ export const FeedHomeView: React.FC = () => {
   const [toletShareCountsById, setToletShareCountsById] = useState<Record<string, number>>({});
   const [savedKeys, setSavedKeys] = useState<Set<string>>(new Set());
   const [commentCountsByKey, setCommentCountsByKey] = useState<Record<string, number>>({});
+  const [postShareCountsByKey, setPostShareCountsByKey] = useState<Record<string, number>>({});
   const [shareBumpByKey, setShareBumpByKey] = useState<Record<string, number>>({});
   const [myEnquiries, setMyEnquiries] = useState<ToLetEnquiry[]>([]);
   const [matchPref, setMatchPref] = useState<SeatMatchPref | null>(null);
@@ -416,6 +419,11 @@ export const FeedHomeView: React.FC = () => {
     const unsub = subscribeMySavedPosts(currentUid, setSavedKeys);
     return () => unsub();
   }, [currentUid]);
+
+  // Live persisted share counts (guest + signed-in)
+  useEffect(() => {
+    return subscribePostShareCounts(setPostShareCountsByKey);
+  }, [refreshTick]);
 
   // Live comment counts (comments + replies)
   useEffect(() => {
@@ -634,18 +642,28 @@ export const FeedHomeView: React.FC = () => {
   const engagementByKey = useMemo<Record<string, FeedEngagementCounts>>(() => {
     const map: Record<string, FeedEngagementCounts> = {};
     for (const item of allItems) {
-      const baseShares =
+      const legacyShares =
         item.kind === 'post'
           ? item.post.shareCount ?? 0
           : toletShareCountsById[item.tolet.id] ?? 0;
       map[item.key] = {
         reactions: reactionCountsTotal[item.key] ?? 0,
         comments: commentCountsByKey[item.key] ?? 0,
-        shares: baseShares + (shareBumpByKey[item.key] ?? 0),
+        shares:
+          legacyShares +
+          (postShareCountsByKey[item.key] ?? 0) +
+          (shareBumpByKey[item.key] ?? 0),
       };
     }
     return map;
-  }, [allItems, reactionCountsTotal, commentCountsByKey, toletShareCountsById, shareBumpByKey]);
+  }, [
+    allItems,
+    reactionCountsTotal,
+    commentCountsByKey,
+    toletShareCountsById,
+    postShareCountsByKey,
+    shareBumpByKey,
+  ]);
 
   const hasActiveGuestFilter = Boolean(
     filter.chip !== 'all' ||
@@ -653,12 +671,11 @@ export const FeedHomeView: React.FC = () => {
       filter.search.trim().length > 0
   );
 
-  // Guests on the default feed see ONLY trending/popular posts; rest unlock after login
+  // Guests on the default feed see ONLY real trending/popular/viral posts (zero padding)
   const guestTrending = useMemo(() => {
     if (!isGuest || hasActiveGuestFilter || savedOnly) return null;
     return selectGuestTrendingItems(allItems, engagementByKey, {
-      maxCount: 12,
-      minFallback: 6,
+      maxCount: 20,
     });
   }, [isGuest, hasActiveGuestFilter, savedOnly, allItems, engagementByKey]);
 
@@ -703,6 +720,14 @@ export const FeedHomeView: React.FC = () => {
     observer.observe(node);
     return () => observer.disconnect();
   }, [hasMore, visibleItems.length]);
+
+  const openPostPage = useCallback(
+    (target: UnifiedFeedItem) => {
+      saveFeedScrollPosition(`${location.pathname}${location.search || ''}`);
+      navigate(getPostDetailPath(target));
+    },
+    [location.pathname, location.search, navigate]
+  );
 
   const openGuestSignIn = useCallback(
     (action: GuestSignInAction = 'post', targetItem?: UnifiedFeedItem) => {
@@ -789,22 +814,15 @@ export const FeedHomeView: React.FC = () => {
   };
 
   const handleShared = async (item: UnifiedFeedItem) => {
-    if (!currentUid) {
+    const rawId = item.kind === 'tolet' ? item.tolet.id : item.post.id;
+    const ok = await incrementPostShareCount(item.kind, rawId);
+    if (!ok) {
       setShareBumpByKey((prev) => ({
         ...prev,
         [item.key]: (prev[item.key] ?? 0) + 1,
       }));
-      return;
     }
-    if (item.kind === 'post') {
-      await incrementFeedPostShareCount(item.post.id);
-    } else {
-      await recordToLetShareInterest({ uid: currentUid, toletId: item.tolet.id }).catch(() => {
-        setShareBumpByKey((prev) => ({
-          ...prev,
-          [item.key]: (prev[item.key] ?? 0) + 1,
-        }));
-      });
+    if (item.kind === 'tolet' && currentUid) {
       void trackPostEvent({
         messId: item.tolet.messId,
         postId: item.tolet.id,
@@ -1449,7 +1467,7 @@ export const FeedHomeView: React.FC = () => {
                                     setRecentSearches(saveRecentSearch(filter.search));
                                   }
                                   setSearchFocused(false);
-                                  setDetailItemKey(hit.key);
+                                  openPostPage(hit);
                                 }}
                                 className="w-full px-2.5 py-2 rounded-xl hover:bg-[#F2F4F2] dark:hover:bg-[#223029] flex items-center justify-between gap-2 text-left cursor-pointer"
                               >
@@ -1696,21 +1714,30 @@ export const FeedHomeView: React.FC = () => {
             <FeedCardSkeleton />
           </div>
         ) : visibleItems.length === 0 ? (
-          <div className="rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] p-8 text-center space-y-2.5">
-            <div className="w-12 h-12 mx-auto rounded-2xl bg-[#EAF4EE] dark:bg-[#173025] text-[#0B5D3B] dark:text-[#6EE7B7] flex items-center justify-center">
+          <div className="rounded-2xl bg-white/80 dark:bg-[#17211C]/80 backdrop-blur-xl border border-white/85 dark:border-white/10 p-8 text-center space-y-2.5">
+            <div className="w-12 h-12 mx-auto rounded-2xl bg-[#FFF7ED] dark:bg-[#2F1D10] text-[#EA580C] dark:text-[#FDBA74] border border-[#F97316]/20 flex items-center justify-center">
               {savedOnly ? (
-                <Bookmark className="w-5 h-5" />
+                <Bookmark className="w-5 h-5 text-[#0B5D3B] dark:text-[#6EE7B7]" />
+              ) : guestTrending ? (
+                <Flame className="w-5 h-5" />
               ) : (
-                <Sparkles className="w-5 h-5" />
+                <Sparkles className="w-5 h-5 text-[#0B5D3B] dark:text-[#6EE7B7]" />
               )}
             </div>
             <h3 className="text-sm font-extrabold text-[#14201A] dark:text-[#EDF3EF]">
               {savedOnly
                 ? bi('কোনো সেভ করা পোস্ট নেই', 'No saved posts yet')
+                : guestTrending
+                ? bi('এখনও কোনো জনপ্রিয় পোস্ট নেই', 'No trending posts right now')
                 : bi('এই ফিল্টারে কোনো পোস্ট পাওয়া যায়নি', 'No posts match this filter')}
             </h3>
-            <p className="text-xs text-[#5B6B62] dark:text-[#9CB0A5]">
-              {currentUid
+            <p className="text-xs text-[#5B6B62] dark:text-[#9CB0A5] max-w-sm mx-auto leading-relaxed">
+              {guestTrending
+                ? bi(
+                    'সাইন-আউট অবস্থায় শুধুমাত্র জনপ্রিয় ও পিন করা পোস্ট দেখানো হয়। সব পোস্ট দেখতে সাইন ইন করুন অথবা খালি সিট খুঁজুন।',
+                    'Only trending and pinned posts appear before login. Sign in to view all posts or browse open seats.'
+                  )
+                : currentUid
                 ? bi(
                     'ফিল্টার বদলান অথবা প্রথম পোস্টটি আপনিই শেয়ার করুন।',
                     'Try clearing filters or share the first post.'
@@ -1720,31 +1747,55 @@ export const FeedHomeView: React.FC = () => {
                     'Reset filters to browse seats and community posts across areas.'
                   )}
             </p>
-            <button
-              type="button"
-              onClick={() => {
-                if (savedOnly || filter.chip !== 'all' || hasActiveArea || filter.search || !currentUid) {
-                  setSavedOnly(false);
-                  setFilter(DEFAULT_FEED_FILTER);
-                } else {
-                  openComposer('general', false);
-                }
-              }}
-              className="mt-1 min-h-[44px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold cursor-pointer"
-            >
-              {savedOnly || filter.chip !== 'all' || hasActiveArea || filter.search || !currentUid
-                ? bi('সব পোস্ট দেখুন', 'Show all posts')
-                : bi('পোস্ট তৈরি করুন', 'Create a post')}
-            </button>
+            <div className="flex items-center justify-center gap-2 flex-wrap pt-1">
+              {guestTrending ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setFilter((prev) => ({ ...prev, chip: 'seat' }))}
+                    className="min-h-[42px] px-4 rounded-xl bg-white dark:bg-[#173025] border border-[#0B5D3B]/25 text-[#0B5D3B] dark:text-[#6EE7B7] text-xs font-bold cursor-pointer"
+                  >
+                    {bi('সিট খালি দেখুন', 'Browse open seats')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/login?next=${encodeURIComponent(guestAuthReturnUrl)}`)}
+                    className="min-h-[42px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold cursor-pointer"
+                  >
+                    {bi('সব পোস্ট দেখতে সাইন ইন', 'Sign in for all posts')}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (savedOnly || filter.chip !== 'all' || hasActiveArea || filter.search || !currentUid) {
+                      setSavedOnly(false);
+                      setFilter(DEFAULT_FEED_FILTER);
+                    } else {
+                      openComposer('general', false);
+                    }
+                  }}
+                  className="min-h-[42px] px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-bold cursor-pointer"
+                >
+                  {savedOnly || filter.chip !== 'all' || hasActiveArea || filter.search || !currentUid
+                    ? bi('সব পোস্ট দেখুন', 'Show all posts')
+                    : bi('পোস্ট তৈরি করুন', 'Create a post')}
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           <div className="space-y-3.5">
             {visibleItems.map((item, idx) => {
-              const baseShares =
+              const legacyShares =
                 item.kind === 'post'
                   ? item.post.shareCount ?? 0
                   : toletShareCountsById[item.tolet.id] ?? 0;
-              const shareCount = baseShares + (shareBumpByKey[item.key] ?? 0);
+              const shareCount =
+                legacyShares +
+                (postShareCountsByKey[item.key] ?? 0) +
+                (shareBumpByKey[item.key] ?? 0);
 
               return (
                 <div
@@ -1793,7 +1844,9 @@ export const FeedHomeView: React.FC = () => {
                       setMessProfileIdDirect(messId);
                     }}
                     onOpenDetail={(post) => setMessProfilePost(post)}
-                    onOpenPostDetail={(target) => setDetailItemKey(target.key)}
+                    onOpenPostDetail={openPostPage}
+                    showTrendingBadge={Boolean(guestTrending)}
+                    onCopyLinkShared={(target) => void handleShared(target)}
                     onEnquire={(post) => {
                       if (!currentUid) {
                         openGuestSignIn('enquire', item);
@@ -1862,22 +1915,33 @@ export const FeedHomeView: React.FC = () => {
               </div>
             ) : (
               <section className="rounded-2xl bg-white/75 dark:bg-[#17211C]/75 backdrop-blur-xl border border-white/85 dark:border-white/10 shadow-[0_8px_32px_rgba(11,93,59,0.06)] p-5 text-center space-y-3">
-                {isGuest && guestTrending && guestTrending.hiddenCount > 0 ? (
+                {isGuest && guestTrending ? (
                   <>
                     <div className="w-10 h-10 mx-auto rounded-2xl bg-[#FFF7ED] dark:bg-[#2F1D10] text-[#EA580C] dark:text-[#FDBA74] border border-[#F97316]/20 flex items-center justify-center">
-                      <Lock className="w-4 h-4" />
+                      {visibleItems.length < 3 ? (
+                        <Flame className="w-4 h-4" />
+                      ) : (
+                        <Lock className="w-4 h-4" />
+                      )}
                     </div>
                     <h3 className="text-sm font-extrabold text-[#14201A] dark:text-[#EDF3EF]">
-                      {bi(
-                        `জনপ্রিয় পোস্টগুলো শেষ — আরও ${guestTrending.hiddenCount}টি পোস্ট আছে`,
-                        `Trending feed complete — ${guestTrending.hiddenCount} more posts available`
-                      )}
+                      {guestTrending.hiddenCount > 0
+                        ? bi(
+                            `জনপ্রিয় পোস্ট এখানেই শেষ — আরও ${guestTrending.hiddenCount}টি পোস্ট আছে`,
+                            `Trending posts end here — ${guestTrending.hiddenCount} more posts inside`
+                          )
+                        : bi('জনপ্রিয় পোস্ট এখানেই শেষ', 'End of trending posts')}
                     </h3>
                     <p className="text-xs text-[#5B6B62] dark:text-[#9CB0A5] max-w-sm mx-auto leading-relaxed">
-                      {bi(
-                        'সাইন-আউট অবস্থায় শুধুমাত্র জনপ্রিয় ও পিন করা পোস্ট দেখানো হয়।',
-                        'Only trending and pinned posts are shown to guests.'
-                      )}
+                      {visibleItems.length < 3
+                        ? bi(
+                            'আরও জনপ্রিয় ও ট্রেন্ডিং পোস্ট আসছে। সব সাধারণ পোস্ট দেখতে সাইন ইন করুন।',
+                            'More trending posts are coming soon. Sign in to view all regular posts.'
+                          )
+                        : bi(
+                            'সাইন-আউট অবস্থায় শুধুমাত্র জনপ্রিয় ও পিন করা পোস্ট দেখানো হয়।',
+                            'Only trending and pinned posts are shown to guests.'
+                          )}
                     </p>
                   </>
                 ) : (
@@ -2302,6 +2366,7 @@ export const FeedHomeView: React.FC = () => {
             (detailItem.kind === 'post'
               ? detailItem.post.shareCount ?? 0
               : toletShareCountsById[detailItem.tolet.id] ?? 0) +
+            (postShareCountsByKey[detailItem.key] ?? 0) +
             (shareBumpByKey[detailItem.key] ?? 0)
           }
           commentLikeCountsById={commentLikeCountsById}

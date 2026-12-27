@@ -11,7 +11,7 @@ import {
   where,
   type Timestamp,
 } from 'firebase/firestore';
-import { adminDb, db } from './firebase';
+import { adminDb } from './firebase';
 import { normalizeAdminEmail } from './adminConfig';
 import { appendPlatformAudit } from './adminService';
 import {
@@ -163,7 +163,7 @@ export async function fetchOpenModerationCountAdmin(): Promise<number> {
 export async function fetchAdminFeedPosts(): Promise<FeedPost[]> {
   try {
     const snap = await getDocs(
-      query(collection(db, 'feedPosts'), where('authorRole', '==', 'admin'), limit(100))
+      query(collection(adminDb, 'feedPosts'), where('authorRole', '==', 'admin'), limit(100))
     );
     const list: FeedPost[] = snap.docs.map((d) => {
       const r = d.data() as Record<string, unknown>;
@@ -227,8 +227,8 @@ export async function fetchAdminFeedEngagementMap(): Promise<
   const out: Record<string, AdminFeedEngagementCount> = {};
   try {
     const [interestsSnap, commentsSnap] = await Promise.all([
-      getDocs(query(collection(db, 'feedInterests'), limit(500))).catch(() => null),
-      getDocs(query(collection(db, 'feedComments'), limit(500))).catch(() => null),
+      getDocs(query(collection(adminDb, 'feedInterests'), limit(500))).catch(() => null),
+      getDocs(query(collection(adminDb, 'feedComments'), limit(500))).catch(() => null),
     ]);
 
     if (interestsSnap) {
@@ -410,7 +410,7 @@ export async function publishAdminFeedPost(input: PublishAdminFeedPostInput): Pr
   const saveAsDraft = input.isDraft === true;
 
   if (input.id) {
-    await updateDoc(doc(db, 'feedPosts', input.id), {
+    await updateDoc(doc(adminDb, 'feedPosts', input.id), {
       area,
       title,
       body,
@@ -418,7 +418,7 @@ export async function publishAdminFeedPost(input: PublishAdminFeedPostInput): Pr
       reportMeta,
       updatedAt: serverTimestamp(),
     });
-    await updateDoc(doc(db, 'feedPosts', input.id), {
+    await updateDoc(doc(adminDb, 'feedPosts', input.id), {
       status: saveAsDraft ? 'hidden' : 'active',
       moderatedReason: saveAsDraft ? 'Draft / OFF' : null,
       moderatedByEmail: normalizedActorEmail,
@@ -434,7 +434,7 @@ export async function publishAdminFeedPost(input: PublishAdminFeedPostInput): Pr
     return input.id;
   }
 
-  const postRef = doc(collection(db, 'feedPosts'));
+  const postRef = doc(collection(adminDb, 'feedPosts'));
   const fsType = mapKindToFirestorePostType(input.kind);
   // Strictly <= 23 fields matching firestore.rules `feedPosts` create check (must start 'active')
   await setDoc(postRef, {
@@ -491,7 +491,7 @@ export async function toggleAdminFeedPostActive(
   actorEmail: string
 ): Promise<void> {
   const normalizedActorEmail = normalizeAdminEmail(actorEmail);
-  await updateDoc(doc(db, 'feedPosts', postId), {
+  await updateDoc(doc(adminDb, 'feedPosts', postId), {
     status: nextActive ? 'active' : 'hidden',
     moderatedReason: nextActive ? null : 'Draft / OFF',
     moderatedByEmail: normalizedActorEmail,
@@ -538,7 +538,7 @@ export async function togglePinAdminFeedPost(
     nextMeta = { ...existing, pinned: nextPinned };
   }
 
-  await updateDoc(doc(db, 'feedPosts', post.id), {
+  await updateDoc(doc(adminDb, 'feedPosts', post.id), {
     reportMeta: nextMeta,
     updatedAt: serverTimestamp(),
   });
@@ -553,7 +553,7 @@ export async function togglePinAdminFeedPost(
 }
 
 export async function deleteAdminFeedPost(postId: string, title: string, actorEmail: string): Promise<void> {
-  await deleteDoc(doc(db, 'feedPosts', postId));
+  await deleteDoc(doc(adminDb, 'feedPosts', postId));
   await appendPlatformAudit({
     actorEmail: normalizeAdminEmail(actorEmail),
     action: 'promo_save',

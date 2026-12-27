@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { EnvironmentBanner } from './components/EnvironmentBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { DesktopSidebarShell } from './components/DesktopSidebarShell';
@@ -69,10 +69,35 @@ import { CalendarPage } from './pages/CalendarPage';
 import { VisitorLogPage } from './pages/VisitorLogPage';
 
 import { stripMessParam } from './lib/cleanUrl';
+import { consumeFeedScrollPosition } from './components/feed/modalUtils';
+import { PostDetailPage } from './pages/PostDetailPage';
 
 function ScrollToTop() {
   const { pathname, search } = useLocation();
+  const navigationType = useNavigationType();
   useLayoutEffect(() => {
+    const routeKey = `${pathname}${search || ''}`;
+    if (navigationType === 'POP') {
+      const savedY = consumeFeedScrollPosition(routeKey);
+      if (savedY !== null) {
+        const restore = () => {
+          try {
+            window.scrollTo({ top: savedY, left: 0, behavior: 'instant' as ScrollBehavior });
+          } catch {
+            window.scrollTo(0, savedY);
+          }
+        };
+        restore();
+        const t1 = window.setTimeout(restore, 80);
+        const t2 = window.setTimeout(restore, 260);
+        return () => {
+          window.clearTimeout(t1);
+          window.clearTimeout(t2);
+        };
+      }
+      return;
+    }
+
     try {
       window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
     } catch {
@@ -80,7 +105,6 @@ function ScrollToTop() {
     }
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
-    // Also snap on next frame in case lazy content / route transitions restore scroll
     const raf = window.requestAnimationFrame(() => {
       try {
         window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
@@ -91,7 +115,7 @@ function ScrollToTop() {
       document.body.scrollTop = 0;
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [pathname, search]);
+  }, [pathname, search, navigationType]);
   return null;
 }
 
@@ -182,6 +206,7 @@ export default function App() {
                       <Route path="/area/:slug" element={<AreaDiscoveryPage />} />
                       <Route path="/find-seat" element={<FeatureFlagGuard flag="seat"><ToLetSearchPage /></FeatureFlagGuard>} />
                       <Route path="/find-seat/:postId" element={<FeatureFlagGuard flag="seat"><ToLetSearchPage /></FeatureFlagGuard>} />
+                      <Route path="/post/:postId" element={<PostDetailPage />} />
                       <Route path="/feed" element={<LegacyFeedRedirect />} />
                       <Route path="/privacy" element={<LegalPage kind="privacy" />} />
                       <Route path="/terms" element={<LegalPage kind="terms" />} />

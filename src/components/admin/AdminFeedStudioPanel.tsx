@@ -30,6 +30,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useAdminAuth } from '../../contexts/AdminAuthContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useToast } from '../../contexts/ToastContext';
@@ -90,7 +91,11 @@ export const AdminFeedStudioPanel: React.FC<AdminFeedStudioPanelProps> = ({
   canEdit,
   onOpenModeration,
 }) => {
+  const { adminUser } = useAdminAuth();
   const { user } = useAuth();
+  const effectiveUid = adminUser?.uid || user?.uid || '';
+  const effectiveName = adminUser?.displayName || user?.displayName || 'MessFamily Official';
+  const effectivePhoto = adminUser?.photoURL || user?.photoURL || null;
   const { lang, bi } = usePreferences();
   const { showToast } = useToast();
 
@@ -326,13 +331,19 @@ export const AdminFeedStudioPanel: React.FC<AdminFeedStudioPanelProps> = ({
     }
   };
 
-  const handlePublish = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!canEdit || !user?.uid || submitting) return;
+  const submitPost = async (asDraft: boolean) => {
+    if (!canEdit || !effectiveUid || submitting) return;
+    if (!title.trim() || !body.trim()) {
+      setFormError(
+        bi('শিরোনাম ও বিবরণ উভয়ই লিখুন।', 'Please enter both headline and body copy.')
+      );
+      return;
+    }
     setFormError(null);
+    setSaveAsDraft(asDraft);
     setSubmitting(true);
     const todayYMD = getTodayDhakaYMD();
-    const isScheduledFuture = !saveAsDraft && Boolean(scheduleAt && scheduleAt > todayYMD);
+    const isScheduledFuture = !asDraft && Boolean(scheduleAt && scheduleAt > todayYMD);
     const parsedProgress = progressPct.trim() === '' ? 0 : Number(progressPct);
     try {
       await publishAdminFeedPost({
@@ -360,15 +371,15 @@ export const AdminFeedStudioPanel: React.FC<AdminFeedStudioPanelProps> = ({
         badge,
         pollOptions,
         pollEndDate: pollEndDate || null,
-        isDraft: saveAsDraft,
-        actorUid: user.uid,
-        actorName: user.displayName || 'MessFamily Official',
+        isDraft: asDraft,
+        actorUid: effectiveUid,
+        actorName: effectiveName,
         actorEmail,
-        actorPhotoURL: user.photoURL || null,
+        actorPhotoURL: effectivePhoto,
       });
       showToast(
-        saveAsDraft
-          ? bi('ড্রাফট/বন্ধ হিসেবে সংরক্ষিত হয়েছে ✓', 'Saved as Draft/OFF ✓')
+        asDraft
+          ? bi('ড্রাফট হিসেবে সংরক্ষিত হয়েছে ✓', 'Saved as draft ✓')
           : isScheduledFuture
           ? bi(`${scheduleAt} তারিখের জন্য শিডিউল হয়েছে ✓`, `Scheduled for ${scheduleAt} ✓`)
           : editingId
@@ -377,12 +388,21 @@ export const AdminFeedStudioPanel: React.FC<AdminFeedStudioPanelProps> = ({
         'success'
       );
       resetForm(kind);
+      if (asDraft) {
+        setStudioView('list');
+        setListFilter('draft');
+      }
       await loadAll();
     } catch (err) {
       setFormError(err instanceof Error ? err.message : bi('প্রকাশ করা যায়নি।', 'Could not publish.'));
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handlePublish = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitPost(false);
   };
 
   const handleToggleActive = async (post: FeedPost) => {
@@ -1098,53 +1118,53 @@ export const AdminFeedStudioPanel: React.FC<AdminFeedStudioPanelProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => setPinned((v) => !v)}
+              className={`min-h-[40px] px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                pinned
+                  ? 'bg-[#EAF4EE] border-[#0B5D3B] text-[#0B5D3B] dark:bg-[#173025] dark:text-[#6EE7B7]'
+                  : 'bg-[#F7F8F5] dark:bg-[#0E1813] border-[#E3E9E4] dark:border-[#24372D] text-[#5B6B62]'
+              }`}
+            >
+              <Pin className="w-3.5 h-3.5" />
+              <span>{pinned ? bi('পিন করা আছে', 'Pinned') : bi('পিন করুন', 'Pin')}</span>
+            </button>
+
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setPinned((v) => !v)}
-                className={`min-h-[40px] px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                  pinned
-                    ? 'bg-[#EAF4EE] border-[#0B5D3B] text-[#0B5D3B] dark:bg-[#173025] dark:text-[#6EE7B7]'
-                    : 'bg-[#F7F8F5] dark:bg-[#0E1813] border-[#E3E9E4] dark:border-[#24372D] text-[#5B6B62]'
-                }`}
+                disabled={!canEdit || submitting}
+                onClick={() => void submitPost(true)}
+                className="min-h-[42px] px-4 rounded-xl border border-[#F97316]/50 bg-[#FFF7ED] hover:bg-[#FFEDD5] dark:bg-[#2F1D11] dark:hover:bg-[#3A2416] text-[#C2410C] dark:text-[#FDBA74] text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors whitespace-nowrap"
               >
-                <Pin className="w-3.5 h-3.5" />
-                <span>{pinned ? bi('পিন করা আছে', 'Pinned') : bi('পিন করুন', 'Pin')}</span>
+                {submitting && saveAsDraft ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Pencil className="w-3.5 h-3.5" />
+                )}
+                <span>{bi('ড্রাফট সেভ করুন', 'Save draft')}</span>
               </button>
 
               <button
-                type="button"
-                onClick={() => setSaveAsDraft((v) => !v)}
-                className={`min-h-[40px] px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                  saveAsDraft
-                    ? 'bg-[#FFF7ED] border-[#F97316] text-[#C2410C] dark:bg-[#2F1D11] dark:text-[#FDBA74]'
-                    : 'bg-[#F7F8F5] dark:bg-[#0E1813] border-[#E3E9E4] dark:border-[#24372D] text-[#5B6B62]'
-                }`}
+                type="submit"
+                disabled={!canEdit || submitting}
+                className="min-h-[42px] px-5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-60 transition-colors whitespace-nowrap"
               >
-                <span>{saveAsDraft ? bi('ড্রাফট / বন্ধ (OFF)', 'Draft / OFF') : bi('লাইভ (ON)', 'Live (ON)')}</span>
+                {submitting && !saveAsDraft ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Send className="w-4 h-4" />
+                )}
+                <span>
+                  {isScheduledFuture
+                    ? bi('শিডিউল করুন', 'Schedule')
+                    : editingId
+                    ? bi('প্রকাশ / আপডেট', 'Publish / Update')
+                    : bi('ফিডে প্রকাশ করুন', 'Publish now')}
+                </span>
               </button>
             </div>
-
-            <button
-              type="submit"
-              disabled={!canEdit || submitting}
-              className={`min-h-[42px] px-5 rounded-xl text-white text-sm font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-60 ${
-                saveAsDraft
-                  ? 'bg-[#C2410C] hover:bg-[#9A3412]'
-                  : 'bg-[#0B5D3B] hover:bg-[#063D27]'
-              }`}
-            >
-              {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-              <span>
-                {saveAsDraft
-                  ? bi('ড্রাফট সেভ করুন', 'Save draft')
-                  : isScheduledFuture
-                  ? bi('শিডিউল করুন', 'Schedule')
-                  : editingId
-                  ? bi('আপডেট করুন', 'Update post')
-                  : bi('ফিডে প্রকাশ করুন', 'Publish now')}
-              </span>
-            </button>
           </div>
 
           {formError && (
@@ -1323,18 +1343,18 @@ export const AdminFeedStudioPanel: React.FC<AdminFeedStudioPanelProps> = ({
           <div className="py-8 flex items-center justify-center">
             <Loader2 className="w-5 h-5 animate-spin text-[#0B5D3B]" />
           </div>
-        ) : posts.length === 0 ? (
+        ) : studioView === 'list' && posts.length === 0 ? (
           <div className="rounded-2xl bg-[#F7F8F5] dark:bg-[#0E1813] border border-dashed border-[#DCE5DF] dark:border-[#24372E] py-12 px-4 text-center space-y-2.5">
             <span className="w-14 h-14 rounded-2xl bg-[#EAF4EE] dark:bg-[#1B2C24] text-[#0B5D3B] dark:text-[#6EE7B7] flex items-center justify-center mx-auto">
               <Sparkles className="w-7 h-7" />
             </span>
             <p className="text-sm font-bold text-[#14201A] dark:text-[#F0F5F2]">
-              {bi('এখনো কোনো অ্যাডমিন ফিড পোস্ট নেই', 'No admin feed posts yet')}
+              {bi('এখনো কোনো অ্যাডমিন ফিড পোস্ট বা ড্রাফট নেই', 'No admin feed posts or drafts yet')}
             </p>
             <p className="text-xs text-[#5B6B62] dark:text-[#9CB0A5] max-w-sm mx-auto">
               {bi(
-                'উপরের কম্পোজার থেকে বিজ্ঞাপন, নোটিশ, টিপস বা পোল তৈরি করে ফিডে প্রকাশ করুন।',
-                'Use the composer above to publish an announcement, tip, poll, or product post.'
+                'উপরের কম্পোজার থেকে পোস্ট লিখে “ড্রাফট সেভ করুন” অথবা “ফিডে প্রকাশ করুন” চাপুন।',
+                'Write a post above and tap “Save draft” or “Publish now”.'
               )}
             </p>
           </div>
@@ -1627,7 +1647,7 @@ export const AdminFeedStudioPanel: React.FC<AdminFeedStudioPanelProps> = ({
             );
           })()
         ) : (
-          /* Analytics View: Real per-post Likes / Comments / Shares */
+          /* Analytics View: Real Charts (posts by type, totals, top posts) including zero-state */
           (() => {
             const ranked = [...posts]
               .map((p) => {
@@ -1639,10 +1659,29 @@ export const AdminFeedStudioPanel: React.FC<AdminFeedStudioPanelProps> = ({
             const sumLikes = ranked.reduce((s, x) => s + x.likes, 0);
             const sumComments = ranked.reduce((s, x) => s + x.comments, 0);
             const sumShares = ranked.reduce((s, x) => s + x.shares, 0);
+            const typeCounts = KIND_ORDER.map((k) => ({
+              kind: k,
+              label: lang === 'en' ? ADMIN_POST_KIND_META[k].en : ADMIN_POST_KIND_META[k].bn,
+              count: posts.filter((p) => {
+                const meta = parseAdminPostMeta(p);
+                const resolved =
+                  meta.kind && meta.kind !== 'shared_post'
+                    ? meta.kind
+                    : p.type === 'mess_report'
+                      ? 'mess_report'
+                      : 'tips';
+                return resolved === k;
+              }).length,
+            }));
+            const maxTypeCount = Math.max(1, ...typeCounts.map((t) => t.count));
 
             return (
-              <div className="space-y-3">
-                <div className="grid grid-cols-3 gap-2.5 tabular-nums text-center">
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 tabular-nums text-center">
+                  <div className="rounded-xl bg-[#F7F8F5] dark:bg-[#0E1813] border border-[#E3E9E4] dark:border-[#24372D] p-3">
+                    <div className="text-[11px] font-semibold text-[#5B6B62] dark:text-[#9CB0A5]">{bi('মোট পোস্ট', 'Total Posts')}</div>
+                    <div className="text-xl font-extrabold text-[#14201A] dark:text-[#F0F5F2]">{posts.length}</div>
+                  </div>
                   <div className="rounded-xl bg-[#EAF4EE] dark:bg-[#173025] p-3">
                     <div className="text-[11px] font-semibold text-[#0B5D3B] dark:text-[#6EE7B7]">{bi('মোট লাইক', 'Total Likes')}</div>
                     <div className="text-xl font-extrabold text-[#0B5D3B] dark:text-[#ECF3EE]">{sumLikes}</div>
@@ -1657,17 +1696,61 @@ export const AdminFeedStudioPanel: React.FC<AdminFeedStudioPanelProps> = ({
                   </div>
                 </div>
 
-                {/* Engagement Mini Bar Chart (top 6 posts) */}
-                {ranked.length > 0 && (
-                  <div className="rounded-2xl bg-[#F7F8F5] dark:bg-[#0E1813] border border-[#E3E9E4] dark:border-[#24372D] p-4 space-y-2.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-[#14201A] dark:text-[#F0F5F2]">
-                        {bi('শীর্ষ পোস্টের এনগেজমেন্ট গ্রাফ', 'Top Post Engagement Chart')}
-                      </span>
-                      <span className="text-[11px] text-[#6B7F74] dark:text-[#869B8F]">
-                        {bi('লাইক + মন্তব্য + শেয়ার', 'Likes + Comments + Shares')}
-                      </span>
+                {/* Posts by Type Chart — always rendered (zero-state bars when 0 posts) */}
+                <div className="rounded-2xl bg-[#F7F8F5] dark:bg-[#0E1813] border border-[#E3E9E4] dark:border-[#24372D] p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-[#14201A] dark:text-[#F0F5F2]">
+                      {bi('ধরন অনুযায়ী পোস্টের সংখ্যা', 'Posts by Type')}
+                    </span>
+                    <span className="text-[11px] text-[#6B7F74] dark:text-[#869B8F] tabular-nums">
+                      {bi(`মোট ${posts.length}টি`, `${posts.length} total`)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-2.5">
+                    {typeCounts.map((t) => (
+                      <div key={t.kind} className="space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="font-semibold text-[#415349] dark:text-[#C5D3CA] truncate">
+                            {t.label}
+                          </span>
+                          <span className="font-bold text-[#0B5D3B] dark:text-[#6EE7B7] tabular-nums shrink-0">
+                            {t.count}
+                          </span>
+                        </div>
+                        <div className="h-2.5 rounded-full bg-white dark:bg-[#17211C] overflow-hidden border border-[#E3E9E4]/70 dark:border-[#24372D]">
+                          <div
+                            className={`h-full rounded-full transition-all ${t.count > 0 ? 'bg-[#0B5D3B]' : 'bg-[#D5DFD8] dark:bg-[#22342B]'}`}
+                            style={{ width: t.count > 0 ? `${Math.max(8, (t.count / maxTypeCount) * 100)}%` : '0%' }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Engagement Mini Bar Chart (top 6 posts) or zero-state chart */}
+                <div className="rounded-2xl bg-[#F7F8F5] dark:bg-[#0E1813] border border-[#E3E9E4] dark:border-[#24372D] p-4 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs gap-2">
+                    <span className="font-bold text-[#14201A] dark:text-[#F0F5F2]">
+                      {bi('শীর্ষ পোস্টের এনগেজমেন্ট গ্রাফ', 'Top Post Engagement Chart')}
+                    </span>
+                    <span className="text-[11px] text-[#6B7F74] dark:text-[#869B8F]">
+                      {bi('লাইক + মন্তব্য + শেয়ার', 'Likes + Comments + Shares')}
+                    </span>
+                  </div>
+                  {ranked.length === 0 ? (
+                    <div className="space-y-2 pt-1">
+                      {[1, 2, 3].map((slot) => (
+                        <div key={slot} className="space-y-1 opacity-70">
+                          <div className="flex items-center justify-between text-[11px] text-[#6B7F74] dark:text-[#869B8F]">
+                            <span>{bi(`শীর্ষ পোস্ট #${slot} (প্রকাশের পর এখানে দেখাবে)`, `Top post #${slot} (appears once published)`)}</span>
+                            <span className="tabular-nums font-bold">0</span>
+                          </div>
+                          <div className="h-2.5 rounded-full bg-white dark:bg-[#17211C] border border-dashed border-[#CFDAD3] dark:border-[#2A3C33]" />
+                        </div>
+                      ))}
                     </div>
+                  ) : (
                     <div className="space-y-2">
                       {(() => {
                         const top = ranked.slice(0, 6);
@@ -1706,8 +1789,8 @@ export const AdminFeedStudioPanel: React.FC<AdminFeedStudioPanelProps> = ({
                         ));
                       })()}
                     </div>
-                  </div>
-                )}
+                  )}
+                </div>
 
                 <div className="hidden md:block rounded-xl border border-[#E3E9E4] dark:border-[#24372D] overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">

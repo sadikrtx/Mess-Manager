@@ -71,21 +71,17 @@ export const AdminAppUpdateTab: React.FC<AdminAppUpdateTabProps> = ({
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    void fetchAppUpdateSettings()
+    void fetchAppUpdateSettings('admin')
       .then((doc) => {
         if (cancelled) return;
         setSavedDoc(doc);
         applyFromDoc(doc);
       })
-      .catch((err) => {
-        console.error('Failed to load appUpdate settings:', err);
-        if (!cancelled) {
-          setError(
-            bn
-              ? 'আপডেট সেটিংস লোড করা যায়নি।'
-              : 'Failed to load update settings.'
-          );
-        }
+      .catch(() => {
+        if (cancelled) return;
+        // Silently initialize clean defaults on first load without a red error banner
+        setSavedDoc(null);
+        applyFromDoc(null);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -93,7 +89,7 @@ export const AdminAppUpdateTab: React.FC<AdminAppUpdateTabProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [bn]);
+  }, []);
 
   const isDirty =
     latestVersion.trim() !== (savedDoc?.latestVersion ?? APP_VERSION) ||
@@ -132,7 +128,14 @@ export const AdminAppUpdateTab: React.FC<AdminAppUpdateTabProps> = ({
         link,
         actorEmail,
       });
-      const updated = await fetchAppUpdateSettings();
+      const updated = await fetchAppUpdateSettings('admin').catch(() => ({
+        latestVersion: latestVersion.trim(),
+        message: message.trim(),
+        forceUpdate,
+        link: link.trim(),
+        updatedByEmail: actorEmail,
+        updatedAtMs: Date.now(),
+      }));
       setSavedDoc(updated);
       applyFromDoc(updated);
       showToast(
@@ -192,7 +195,7 @@ export const AdminAppUpdateTab: React.FC<AdminAppUpdateTabProps> = ({
             </span>
             <div className="min-w-0">
               <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight font-bangla">
-                {bn ? 'অ্যাপ আপডেট ম্যানেজার' : 'App Update Manager'}
+                {bn ? 'অ্যাপ আপডেট' : 'App Update'}
               </h1>
               <p className="text-xs text-emerald-100/85 mt-0.5 font-bangla">
                 {bn

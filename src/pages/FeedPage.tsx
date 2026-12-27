@@ -10,6 +10,7 @@ import {
   LogIn,
   Rss,
   ShoppingBasket,
+  UserPlus,
   UserSearch,
   UtensilsCrossed,
 } from 'lucide-react';
@@ -90,11 +91,11 @@ export const FeedPage: React.FC = () => {
                 <BrandLogo size="sm" />
               </button>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => void setLanguage(lang === 'en' ? 'bn' : 'en')}
-                  className="min-h-[38px] px-2.5 rounded-xl border border-white/80 dark:border-white/15 bg-white/70 dark:bg-[#1B2B23]/70 text-[11px] font-bold text-[#14201A] dark:text-[#EDF3EF] whitespace-nowrap cursor-pointer"
+                  className="min-h-[34px] px-2 rounded-xl border border-white/80 dark:border-white/15 bg-white/70 dark:bg-[#1B2B23]/70 text-[11px] font-bold text-[#14201A] dark:text-[#EDF3EF] whitespace-nowrap shrink-0 cursor-pointer"
                   aria-label={lang === 'en' ? 'বাংলায় পরিবর্তন করুন' : 'Switch to English'}
                 >
                   {lang === 'en' ? 'বাংলা' : 'EN'}
@@ -104,10 +105,20 @@ export const FeedPage: React.FC = () => {
                   onClick={() =>
                     navigate(`/login?next=${encodeURIComponent(currentReturnUrl)}`)
                   }
-                  className="min-h-[38px] px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shadow-[0_4px_14px_rgba(11,93,59,0.22)] cursor-pointer transition-colors"
+                  className="min-h-[34px] px-2 rounded-xl border border-[#0B5D3B]/30 bg-white/85 dark:bg-[#173025]/85 text-[#0B5D3B] dark:text-[#6EE7B7] text-[11px] font-extrabold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <LogIn className="w-3.5 h-3.5 shrink-0" />
+                  <LogIn className="w-3 h-3 shrink-0 hidden sm:inline" />
                   <span>{bi('সাইন ইন', 'Sign in')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate(`/login?mode=signup&next=${encodeURIComponent(currentReturnUrl)}`)
+                  }
+                  className="min-h-[34px] px-2 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-[11px] font-extrabold inline-flex items-center gap-1 whitespace-nowrap shrink-0 shadow-[0_4px_14px_rgba(11,93,59,0.22)] cursor-pointer transition-colors"
+                >
+                  <UserPlus className="w-3 h-3 shrink-0 hidden sm:inline" />
+                  <span>{bi('অ্যাকাউন্ট খুলুন', 'Sign up')}</span>
                 </button>
               </div>
             </>

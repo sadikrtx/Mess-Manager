@@ -496,11 +496,19 @@ export const AdminPromosTab: React.FC<AdminPromosTabProps> = ({
   return (
     <div className="space-y-5">
       <AdminPageHeader
-        title={bn ? 'ক্রস-প্রোমো ও পোস্ট স্টুডিও' : 'Cross-Promo & Post Studio'}
+        title={
+          studioTab === 'studio'
+            ? bn ? 'ফিড স্টুডিও' : 'Feed Studio'
+            : bn ? 'ক্রস-প্রোমো' : 'Cross-Promo'
+        }
         subtitle={
-          bn
-            ? 'নিজের ফ্রি পণ্যের কার্ড, A/B টেস্ট, অটো UTM ট্র্যাকিং, শিডিউল ও রিয়েল CTR'
-            : 'Own free product cards, A/B variants, auto UTM tracking, scheduling & real CTR'
+          studioTab === 'studio'
+            ? bn
+              ? 'পোস্ট তৈরি, ড্রাফট সংরক্ষণ, শিডিউল ক্যালেন্ডার ও এনগেজমেন্ট অ্যানালিটিক্স'
+              : 'Create posts, save drafts, plan on calendar & track real engagement'
+            : bn
+              ? 'নিজের ফ্রি পণ্যের কার্ড, A/B টেস্ট, অটো UTM ট্র্যাকিং, শিডিউল ও রিয়েল CTR'
+              : 'Own free product cards, A/B variants, auto UTM tracking, scheduling & real CTR'
         }
         actions={
           studioTab === 'ads' ? (

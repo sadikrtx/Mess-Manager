@@ -11,7 +11,6 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import {
-  AlertCircle,
   CheckCircle2,
   Clock,
   Headphones,
@@ -111,7 +110,7 @@ export const AdminSupportTab: React.FC<AdminSupportTabProps> = ({
 
   const [tickets, setTickets] = useState<SupportTicketItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [rulesNotice, setRulesNotice] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const [statusFilter, setStatusFilter] = useState<'all' | SupportTicketStatus>('all');
   const [priorityFilter, setPriorityFilter] = useState<'all' | SupportTicketPriority>('all');
@@ -132,7 +131,7 @@ export const AdminSupportTab: React.FC<AdminSupportTabProps> = ({
 
   const loadTickets = async () => {
     setLoading(true);
-    setRulesNotice(false);
+    setLoadFailed(false);
     try {
       const snap = await getDocs(
         query(collection(adminDb, 'supportTickets'), orderBy('createdAt', 'desc'), limit(100))
@@ -167,7 +166,7 @@ export const AdminSupportTab: React.FC<AdminSupportTabProps> = ({
       setTickets(rows);
     } catch {
       setTickets([]);
-      setRulesNotice(true);
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -230,8 +229,8 @@ export const AdminSupportTab: React.FC<AdminSupportTabProps> = ({
     } catch {
       showToast(
         bn
-          ? 'টিকেট আপডেট করা যায়নি — Firestore রুলস যাচাই করুন।'
-          : 'Could not update ticket — check Firestore rules for supportTickets.',
+          ? 'টিকেট আপডেট করা যায়নি। পুনরায় চেষ্টা করুন।'
+          : 'Could not update ticket. Please try again.',
         'error'
       );
     } finally {
@@ -247,7 +246,7 @@ export const AdminSupportTab: React.FC<AdminSupportTabProps> = ({
       await addDoc(collection(adminDb, 'supportTickets'), {
         subject: newSubject.trim(),
         message: newMsg.trim(),
-        userName: newName.trim() || 'Guest',
+        userName: newName.trim() || (bn ? 'অতিথি' : 'Guest'),
         userEmail: newEmail.trim(),
         userUid: null,
         status: 'open',
@@ -267,8 +266,8 @@ export const AdminSupportTab: React.FC<AdminSupportTabProps> = ({
     } catch {
       showToast(
         bn
-          ? 'টিকেট সংরক্ষণ করা যায়নি — Firestore রুলসে supportTickets অনুমোদন প্রয়োজন।'
-          : 'Could not save ticket — supportTickets Firestore rules required.',
+          ? 'টিকেট সংরক্ষণ করা যায়নি। পুনরায় চেষ্টা করুন।'
+          : 'Could not save ticket. Please try again.',
         'error'
       );
     } finally {
@@ -295,7 +294,7 @@ export const AdminSupportTab: React.FC<AdminSupportTabProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="min-w-0">
             <h2 className="text-xl sm:text-2xl font-bold tracking-tight leading-snug">
-              {bn ? 'সাপোর্ট ইনবক্স' : 'Support Inbox'}
+              {bn ? 'সাপোর্ট' : 'Support'}
             </h2>
             <p className="text-xs sm:text-sm text-white/80 mt-1 leading-relaxed">
               {bn
@@ -325,14 +324,20 @@ export const AdminSupportTab: React.FC<AdminSupportTabProps> = ({
         </div>
       </section>
 
-      {rulesNotice && (
-        <div className="rounded-2xl bg-[#FFF7ED] dark:bg-[#231912] border border-[#FED7AA] dark:border-[#5C3415] p-3.5 text-xs text-[#9A3412] dark:text-[#FDBA74] flex items-start gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+      {loadFailed && (
+        <div className="rounded-2xl bg-[#FEF2F2] dark:bg-[#311618] border border-[#DC2626]/25 p-3.5 text-xs text-[#991B1B] dark:text-[#FCA5A5] flex items-center justify-between gap-3">
           <span>
             {bn
-              ? 'supportTickets কালেকশনের অ্যাক্সেস এখনো চালু করা হয়নি — ডেটাবেস রুলস যুক্ত হলে সব লাইভ টিকেট এখানে স্বয়ংক্রিয়ভাবে দেখাবে। টেমপ্লেট ও ইউআই সম্পূর্ণ প্রস্তুত আছে।'
-              : 'The supportTickets Firestore rules are not deployed yet — live tickets will appear automatically once enabled. UI and templates are ready.'}
+              ? 'সাপোর্ট টিকেট লোড করা যায়নি। পুনরায় চেষ্টা করুন।'
+              : 'Could not load support tickets. Please retry.'}
           </span>
+          <button
+            type="button"
+            onClick={() => void loadTickets()}
+            className="min-h-[32px] px-3 rounded-lg bg-[#DC2626] text-white text-[11px] font-bold shrink-0 cursor-pointer"
+          >
+            {bn ? 'আবার চেষ্টা' : 'Retry'}
+          </button>
         </div>
       )}
 

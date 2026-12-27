@@ -1,4 +1,5 @@
-import React, { useEffect } from 'react';
+import React from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
   Bell,
@@ -15,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { usePreferences } from '../../contexts/PreferencesContext';
+import { useEscapeKey, useModalBodyLock } from './modalUtils';
 
 export type GuestSignInAction =
   | 'like'
@@ -41,9 +43,17 @@ export function buildFeedReturnPath(
   ctx?: GuestSignInContext | null,
   extra?: { tab?: string; area?: string; q?: string }
 ): string {
+  const directPostId = ctx?.postId || ctx?.toletId;
+  if (directPostId) {
+    const params = new URLSearchParams();
+    if (ctx?.action) params.set('action', ctx.action);
+    const qs = params.toString();
+    return qs
+      ? `/post/${encodeURIComponent(directPostId)}?${qs}`
+      : `/post/${encodeURIComponent(directPostId)}`;
+  }
+
   const params = new URLSearchParams();
-  if (ctx?.postId) params.set('post', ctx.postId);
-  if (ctx?.toletId) params.set('tolet', ctx.toletId);
   if (ctx?.itemKey) params.set('item', ctx.itemKey);
   if (ctx?.messId) params.set('mess', ctx.messId);
   if (ctx?.memberUid) params.set('member', ctx.memberUid);
@@ -171,16 +181,10 @@ export const FeedGuestSignInSheet: React.FC<FeedGuestSignInSheetProps> = ({
   const { bi } = usePreferences();
   const navigate = useNavigate();
 
-  useEffect(() => {
-    if (!context) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [context, onClose]);
+  useModalBodyLock(Boolean(context));
+  useEscapeKey(Boolean(context), onClose);
 
-  if (!context) return null;
+  if (!context || typeof document === 'undefined') return null;
 
   const copy = getActionCopy(context.action, bi);
   const Icon = copy.icon;
@@ -195,17 +199,17 @@ export const FeedGuestSignInSheet: React.FC<FeedGuestSignInSheetProps> = ({
     navigate(`/login?${params.toString()}`);
   };
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label={copy.title}
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#14201A]/60 backdrop-blur-[2px] p-0 sm:p-4"
+      className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center bg-[#14201A]/65 backdrop-blur-[2px] p-0 sm:p-4 pt-[calc(var(--env-bar-height)+0.75rem)]"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-2xl overflow-hidden pb-safe sm:pb-0"
+        className="w-full sm:max-w-md max-h-[calc(100dvh-var(--env-bar-height)-1rem)] rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-2xl overflow-y-auto pb-safe sm:pb-0"
       >
         <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-[#E3E9E4] dark:border-[#2A3830] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -273,6 +277,7 @@ export const FeedGuestSignInSheet: React.FC<FeedGuestSignInSheetProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

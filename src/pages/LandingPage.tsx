@@ -22,6 +22,7 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
+  UserPlus,
   UserSearch,
   Users,
   UtensilsCrossed,
@@ -339,7 +340,7 @@ export const LandingPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void setLanguage(bn ? 'en' : 'bn')}
-                className="min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-xl border border-white/80 dark:border-white/15 bg-white/70 dark:bg-[#1B2B23]/70 text-[11px] sm:text-xs font-bold text-[#14201A] dark:text-[#EDF3EF] whitespace-nowrap cursor-pointer"
+                className="min-h-[34px] sm:min-h-[40px] px-2 sm:px-3 rounded-xl border border-white/80 dark:border-white/15 bg-white/70 dark:bg-[#1B2B23]/70 text-[11px] sm:text-xs font-bold text-[#14201A] dark:text-[#EDF3EF] whitespace-nowrap shrink-0 cursor-pointer"
                 aria-label={bn ? 'Switch to English' : 'বাংলায় পরিবর্তন করুন'}
               >
                 {bn ? 'EN' : 'বাংলা'}
@@ -350,10 +351,21 @@ export const LandingPage: React.FC = () => {
                   void trackGrowthEvent({ type: 'signup_click', route: '/' });
                   navigate('/login?next=%2Fapp%2Ffeed');
                 }}
-                className="min-h-[38px] sm:min-h-[40px] px-3.5 sm:px-4 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap shadow-[0_4px_14px_rgba(11,93,59,0.22)] cursor-pointer transition-colors"
+                className="min-h-[34px] sm:min-h-[40px] px-2 sm:px-3.5 rounded-xl border border-[#0B5D3B]/30 bg-white/85 dark:bg-[#173025]/85 text-[#0B5D3B] dark:text-[#6EE7B7] text-[11px] sm:text-sm font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
               >
-                <LogIn className="w-3.5 h-3.5 shrink-0" />
+                <LogIn className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
                 <span>{bn ? 'সাইন ইন' : 'Sign in'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void trackGrowthEvent({ type: 'signup_click', route: '/' });
+                  navigate('/login?mode=signup&next=%2Fapp%2Ffeed');
+                }}
+                className="min-h-[34px] sm:min-h-[40px] px-2 sm:px-3.5 rounded-xl bg-[#0B5D3B] hover:bg-[#063D27] text-white text-[11px] sm:text-sm font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 shadow-[0_4px_14px_rgba(11,93,59,0.22)] cursor-pointer transition-colors"
+              >
+                <UserPlus className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
+                <span>{bn ? 'অ্যাকাউন্ট খুলুন' : 'Sign up'}</span>
               </button>
             </nav>
           </div>

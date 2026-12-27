@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
+import { useEscapeKey, useModalBodyLock } from './feed/modalUtils';
 import {
   Award,
   BadgeCheck,
@@ -96,6 +98,13 @@ export const PublicProfilePerformanceModal: React.FC<
   const [copiedShare, setCopiedShare] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [showFormula, setShowFormula] = useState(false);
+
+  useModalBodyLock(true);
+  useEscapeKey(true, () => {
+    if (lightboxUrl) setLightboxUrl(null);
+    else if (reportOpen) setReportOpen(false);
+    else onClose();
+  });
 
   // Self customization & privacy controls
   const [custom, setCustom] = useState<MemberProfileCustomization>(() =>
@@ -310,17 +319,19 @@ export const PublicProfilePerformanceModal: React.FC<
     { id: 'history', label: bi('ইতিহাস', 'History') },
   ];
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label={displayName}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#14201A]/60 backdrop-blur-[2px] p-0 sm:p-4"
+      className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-[#14201A]/65 backdrop-blur-[2px] p-0 sm:p-4 pt-[calc(var(--env-bar-height)+0.75rem)]"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-[600px] rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] shadow-2xl overflow-hidden max-h-[92vh] flex flex-col pb-safe sm:pb-0"
+        className="w-full sm:max-w-[600px] rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] shadow-2xl overflow-hidden max-h-[calc(100dvh-var(--env-bar-height)-1rem)] flex flex-col pb-safe sm:pb-0"
       >
         {/* Scrollable whole profile container for true Facebook-style feel */}
         <div className="overflow-y-auto flex-1">
@@ -1112,7 +1123,7 @@ export const PublicProfilePerformanceModal: React.FC<
       {/* Fullscreen Lightbox */}
       {lightboxUrl && (
         <div
-          className="fixed inset-0 z-[60] bg-black/90 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[95] bg-black/90 flex items-center justify-center p-4"
           onClick={(e) => {
             e.stopPropagation();
             setLightboxUrl(null);
@@ -1121,7 +1132,7 @@ export const PublicProfilePerformanceModal: React.FC<
           <button
             type="button"
             onClick={() => setLightboxUrl(null)}
-            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+            className="absolute top-[calc(var(--env-bar-height)+0.75rem)] right-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
             aria-label={bi('বন্ধ করুন', 'Close')}
           >
             <X className="w-5 h-5 text-white" />
@@ -1134,6 +1145,7 @@ export const PublicProfilePerformanceModal: React.FC<
           />
         </div>
       )}
-    </div>
+    </div>,
+    document.body
   );
 };

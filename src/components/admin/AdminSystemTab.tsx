@@ -631,11 +631,37 @@ export const AdminSystemTab: React.FC<AdminSystemTabProps> = ({
   return (
     <div className="space-y-5">
       <AdminPageHeader
-        title={bn ? 'সিস্টেম হেলথ ও কন্ট্রোল' : 'System Health'}
+        title={
+          subTab === 'audit'
+            ? bn ? 'অডিট লগ' : 'Audit Log'
+            : subTab === 'backup'
+              ? bn ? 'ব্যাকআপ' : 'Backup'
+              : subTab === 'controls'
+                ? bn ? 'ফিচার ফ্ল্যাগ' : 'Feature Flags'
+                : subTab === 'errors'
+                  ? bn ? 'এরর লগ' : 'Error Log'
+                  : bn ? 'হেলথ' : 'Health'
+        }
         subtitle={
-          bn
-            ? 'ডায়াগনস্টিকস, এরর লগ, ফিচার ফ্ল্যাগ, মেইনটেন্যান্স, ব্যাকআপ ও অডিট এক্সপ্লোরার'
-            : 'Diagnostics, error logs, feature flags, maintenance mode, backup & audit explorer'
+          subTab === 'audit'
+            ? bn
+              ? 'অ্যাডমিন ও সিস্টেমের প্রতিটি অ্যাকশন ফিল্টার ও এক্সপোর্ট করুন'
+              : 'Filter and export every admin and system action'
+            : subTab === 'backup'
+              ? bn
+                ? 'সিকিউরিটি-সেফ JSON ব্যাকআপ এক্সপোর্ট ও রিস্টোর প্রিভিউ'
+                : 'Export secret-free JSON backups and preview restores safely'
+              : subTab === 'controls'
+                ? bn
+                  ? 'ফিড, প্রোমো, ব্রডকাস্ট ও রেজিস্ট্রেশন ফ্ল্যাগ সাথে সাথে নিয়ন্ত্রণ করুন'
+                  : 'Toggle feed, promo, broadcast, and registration flags live'
+                : subTab === 'errors'
+                  ? bn
+                    ? 'ক্লায়েন্ট এরর লগ পর্যালোচনা ও সমাধান চিহ্নিত করুন'
+                    : 'Inspect and resolve recorded client errors'
+                  : bn
+                    ? 'Firestore, রুলস, লেটেন্সি, আপটাইম ও স্টোরেজ স্বাস্থ্য পরীক্ষা'
+                    : 'Inspect Firestore health, rules version, latency, uptime & storage'
         }
         actions={
           <button

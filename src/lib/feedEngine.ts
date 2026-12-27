@@ -661,17 +661,16 @@ export interface GuestTrendingResult {
 }
 
 /**
- * Selects only trending/popular public posts for logged-out guests:
- * pinned, featured, official posts, or items with real engagement (likes/comments/shares).
- * Remaining posts are withheld until sign-in.
+ * Selects ONLY real trending/popular/viral public posts for logged-out guests:
+ * pinned, featured, or items with real engagement (likes/comments/shares > 0).
+ * Never pads the guest feed with ordinary zero-engagement posts.
  */
 export function selectGuestTrendingItems(
   items: ReadonlyArray<UnifiedFeedItem>,
   engagementByKey: Record<string, Partial<FeedEngagementCounts>>,
-  options?: { maxCount?: number; minFallback?: number }
+  options?: { maxCount?: number }
 ): GuestTrendingResult {
-  const maxCount = options?.maxCount ?? 12;
-  const minFallback = options?.minFallback ?? 6;
+  const maxCount = options?.maxCount ?? 20;
   const totalCount = items.length;
   if (totalCount === 0) {
     return { items: [], hiddenCount: 0, totalCount: 0 };
@@ -682,64 +681,20 @@ export function selectGuestTrendingItems(
     info: computeFeedEngagementScore(item, engagementByKey[item.key]),
   }));
 
-  // Rank strictly by pinned -> featured -> real engagement score -> official -> newest
-  const ranked = [...scored].sort((a, b) => {
+  // Strict trending pool: pinned, featured, or real engagement (likes + comments + shares > 0)
+  const strictPool = scored.filter(
+    (entry) => entry.info.isPinned || entry.info.isFeatured || entry.info.score > 0
+  );
+
+  // Rank strictly by pinned -> featured -> real engagement score -> newest first
+  const ranked = [...strictPool].sort((a, b) => {
     if (a.info.isPinned !== b.info.isPinned) return a.info.isPinned ? -1 : 1;
     if (a.info.isFeatured !== b.info.isFeatured) return a.info.isFeatured ? -1 : 1;
     if (a.info.score !== b.info.score) return b.info.score - a.info.score;
-    if (a.info.isOfficial !== b.info.isOfficial) return a.info.isOfficial ? -1 : 1;
     return b.item.createdAtMs - a.item.createdAtMs;
   });
 
-  // Strict trending pool: pinned, featured, official, or real engagement > 0
-  const strictPool = ranked.filter(
-    (entry) =>
-      entry.info.isPinned ||
-      entry.info.isFeatured ||
-      entry.info.isOfficial ||
-      entry.info.score > 0
-  );
-
-  // Never show 100% of a large backlog to logged-out guests
-  const softCap =
-    totalCount > 10 ? Math.min(maxCount, Math.max(minFallback, Math.floor(totalCount * 0.6))) : maxCount;
-
-  let selected: UnifiedFeedItem[];
-  if (strictPool.length >= minFallback || strictPool.length === totalCount) {
-    selected = strictPool.slice(0, softCap).map((e) => e.item);
-  } else {
-    // Small fresh feed safety: pick varied post types so the guest feed isn't empty
-    const usedKeys = new Set(strictPool.map((e) => e.item.key));
-    const chosen = strictPool.map((e) => e.item);
-    const seenBuckets = new Set<string>();
-    const remainder = ranked.filter((e) => !usedKeys.has(e.item.key));
-    const targetSize = Math.min(
-      softCap,
-      totalCount > minFallback ? minFallback : totalCount
-    );
-
-    // First pass: one per post type for rich variety
-    for (const entry of remainder) {
-      if (chosen.length >= targetSize) break;
-      const bucket =
-        entry.item.kind === 'tolet'
-          ? `tolet_${entry.item.tolet.type}`
-          : entry.item.post.type;
-      if (seenBuckets.has(bucket)) continue;
-      seenBuckets.add(bucket);
-      chosen.push(entry.item);
-      usedKeys.add(entry.item.key);
-    }
-
-    // Second pass: top remaining newest items
-    for (const entry of remainder) {
-      if (chosen.length >= targetSize) break;
-      if (usedKeys.has(entry.item.key)) continue;
-      chosen.push(entry.item);
-      usedKeys.add(entry.item.key);
-    }
-    selected = chosen;
-  }
+  const selected = ranked.slice(0, maxCount).map((e) => e.item);
 
   return {
     items: selected,
