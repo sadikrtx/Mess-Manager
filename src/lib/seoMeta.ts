@@ -21,7 +21,7 @@ export interface SeoMetaPayload {
 
 const DEFAULT_TITLE = `${BRAND_NAME_BN} (${BRAND_NAME_EN}) — মেসের হিসাব, ঝামেলা শেষ।`;
 const DEFAULT_DESCRIPTION =
-  'বাংলাদেশের মেস সদস্যদের জন্য ফ্রি মিল, বাজার, হিসাব এবং এলাকাভিত্তিক খালি সিট/রুম খোঁজার প্ল্যাটফর্ম।';
+  'মেসের বাজার, মিল, ভাড়া, জমা আর মাস-শেষের হিসাব — খালি সিট খুঁজুন, মেস চালান সহজে।';
 const JSON_LD_SCRIPT_ID = 'mm-dynamic-jsonld';
 
 function upsertMetaTag(
@@ -114,6 +114,7 @@ export function resetDefaultSeoMeta(): void {
     description: DEFAULT_DESCRIPTION,
     canonicalUrl: `${origin}/`,
     ogType: 'website',
+    ogImage: `${origin}/og-image.jpg`,
     jsonLd: null,
   });
 }
