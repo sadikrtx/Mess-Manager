@@ -28,7 +28,7 @@ const TEST_FIREBASE_CONFIG_BASE: FirebaseWebConfig = {
   storageBucket: "mess-manager-test.firebasestorage.app",
   messagingSenderId: "597963200687",
   appId: "1:597963200687:web:5d46b095d6ff544ec0dc5a",
-  measurementId: "G-E49YBFVFNZ",
+  measurementId: "",
   firestoreDatabaseId: "(default)",
 };
 

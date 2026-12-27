@@ -21,7 +21,6 @@ import {
   getFirebaseConfig,
   IS_FIREBASE_CONFIGURED,
 } from '../config/firebase';
-import { APP_ENV } from './env';
 
 const firebaseConfig = getFirebaseConfig();
 
@@ -126,29 +125,11 @@ function createAdminDb(): Firestore {
 
 export const adminDb: Firestore = createAdminDb();
 
-// Keep Google Analytics OFF in test environment so test traffic never pollutes analytics.
-// Only initialize when running in production with a non-empty measurementId.
+// GA4 is wired once via the production-only Google tag in index.html (G-3DPS8VX38Y).
+// Keep Firebase Analytics disabled here so no second or conflicting gtag ever fires.
 export async function initProductionAnalyticsIfEnabled(): Promise<void> {
-  if (
-    !IS_FIREBASE_CONFIGURED ||
-    APP_ENV !== 'production' ||
-    !firebaseConfig.measurementId?.trim() ||
-    typeof window === 'undefined'
-  ) {
-    return;
-  }
-  try {
-    const analyticsMod = await import('firebase/analytics');
-    const supported = await analyticsMod.isSupported();
-    if (supported) {
-      analyticsMod.getAnalytics(app);
-    }
-  } catch {
-    // Ignore analytics errors gracefully (e.g. adblockers / unsupported environments)
-  }
+  return;
 }
-
-void initProductionAnalyticsIfEnabled();
 
 export function createGoogleProvider(loginHint?: string): GoogleAuthProvider {
   const provider = new GoogleAuthProvider();

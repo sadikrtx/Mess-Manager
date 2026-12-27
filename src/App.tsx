@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { EnvironmentBanner } from './components/EnvironmentBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -6,6 +6,7 @@ import { DesktopSidebarShell } from './components/DesktopSidebarShell';
 import { ProductionMaintenanceScreen } from './components/ProductionMaintenanceScreen';
 import { UserAccountGuard } from './components/UserAccountGuard';
 import { IS_FIREBASE_CONFIGURED } from './config/firebase';
+import { IS_TEST_ENV } from './lib/env';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { AdminAuthProvider } from './contexts/AdminAuthContext';
 import { MessProvider, useMess } from './contexts/MessContext';
@@ -174,6 +175,26 @@ function CleanUrlSync() {
   return null;
 }
 
+function GaPageViewTracker() {
+  const location = useLocation();
+  const isFirstRender = useRef(true);
+
+  useEffect(() => {
+    // Initial load page_view is already sent by gtag('config', 'G-3DPS8VX38Y') in index.html.
+    if (isFirstRender.current) {
+      isFirstRender.current = false;
+      return;
+    }
+    if (IS_TEST_ENV || typeof window === 'undefined') return;
+    const gtagFn = (window as unknown as { gtag?: (...args: unknown[]) => void }).gtag;
+    if (typeof gtagFn === 'function') {
+      gtagFn('event', 'page_view', { page_path: location.pathname });
+    }
+  }, [location.pathname]);
+
+  return null;
+}
+
 function LegacyFeedRedirect() {
   const { search } = useLocation();
   return <Navigate to={`/app/feed${search || ''}`} replace />;
@@ -197,6 +218,7 @@ export default function App() {
                   <BrowserRouter>
                     <ScrollToTop />
                     <CleanUrlSync />
+                    <GaPageViewTracker />
                     <EnvironmentBanner />
                     <MaintenanceBanner />
                     <Routes>

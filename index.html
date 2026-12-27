@@ -5,6 +5,31 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>মেস ফ্যামিলি (MessFamily) — মেসের হিসাব, ঝামেলা শেষ।</title>
     <meta name="google-site-verification" content="3Y4AzI3oPUcvRHMibW1Eg4Vaq1ZlW0J8fpoqahSnPNA" />
+    <!-- Google tag (gtag.js) — production only -->
+    <script>
+      (function () {
+        var h = (window.location.hostname || '').toLowerCase();
+        var isTest =
+          !h ||
+          h.indexOf('.') === -1 ||
+          /^[0-9.:[\]]+$/.test(h) ||
+          h.indexOf('dev.') === 0 ||
+          h.indexOf('beta.') === 0 ||
+          /(test|gen-lang|localhost|127\.0\.0\.1|0\.0\.0\.0|ais-dev|ais-pre|\.run\.app|preview|staging|webcontainer|aistudio|ngrok|vercel\.app|netlify\.app|pages\.dev)/.test(h);
+        if (isTest) return;
+        var s = document.createElement('script');
+        s.async = true;
+        s.src = 'https://www.googletagmanager.com/gtm.js?id=GTM-52W8Z3XF';
+        document.head.appendChild(s);
+        window.dataLayer = window.dataLayer || [];
+        function gtag() {
+          window.dataLayer.push(arguments);
+        }
+        window.gtag = gtag;
+        gtag('js', new Date());
+        gtag('config', 'G-3DPS8VX38Y');
+      })();
+    </script>
     <meta
       name="description"
       content="মেসের বাজার, মিল, ভাড়া, জমা আর মাস-শেষের হিসাব — খালি সিট খুঁজুন, মেস চালান সহজে।"
