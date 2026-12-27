@@ -1,6 +1,7 @@
 import { getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   browserLocalPersistence,
+  browserPopupRedirectResolver,
   getAuth,
   GoogleAuthProvider,
   indexedDBLocalPersistence,
@@ -33,8 +34,9 @@ export const app: FirebaseApp = IS_FIREBASE_CONFIGURED
   : (null as unknown as FirebaseApp);
 
 /**
- * Initialize Firebase Auth with synchronous persistence ordering so reloads
- * never flash a null user before IndexedDB/localStorage restores the session.
+ * Initialize Firebase Auth with synchronous persistence ordering and the
+ * browser popup/redirect resolver so reloads never flash a null user and
+ * Google popup/redirect sign-in never throws `auth/argument-error`.
  */
 function createPersistentAuth(targetApp: FirebaseApp): Auth {
   if (!IS_FIREBASE_CONFIGURED) {
@@ -43,6 +45,7 @@ function createPersistentAuth(targetApp: FirebaseApp): Auth {
   try {
     return initializeAuth(targetApp, {
       persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+      popupRedirectResolver: browserPopupRedirectResolver,
     });
   } catch {
     const existing = getAuth(targetApp);

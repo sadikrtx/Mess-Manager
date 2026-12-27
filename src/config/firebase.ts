@@ -44,12 +44,33 @@ const PRODUCTION_FIREBASE_CONFIG_BASE: FirebaseWebConfig = {
   firestoreDatabaseId: "",
 };
 
+function sanitizeEnvValue(raw: string): string {
+  let v = raw.replace(/[\r\n]+/g, '').trim();
+  // Strip accidental trailing commas or semicolons from pasted config objects
+  v = v.replace(/[,;]+$/, '').trim();
+  // Strip matching surrounding single or double quotes
+  if (
+    v.length >= 2 &&
+    ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'")))
+  ) {
+    v = v.slice(1, -1).trim();
+  }
+  return v;
+}
+
+function sanitizeAuthDomain(raw: string): string {
+  return sanitizeEnvValue(raw)
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/+$/, '')
+    .trim();
+}
+
 function readViteEnvVar(key: string): string {
   try {
     const metaEnv = (import.meta as unknown as { env?: Record<string, unknown> })
       .env;
     const raw = metaEnv?.[key];
-    return typeof raw === 'string' ? raw.trim() : '';
+    return typeof raw === 'string' ? sanitizeEnvValue(raw) : '';
   } catch {
     return '';
   }
@@ -57,8 +78,9 @@ function readViteEnvVar(key: string): string {
 
 function resolveWithEnvOverrides(base: FirebaseWebConfig): FirebaseWebConfig {
   const apiKey = readViteEnvVar('VITE_FIREBASE_API_KEY') || base.apiKey;
-  const authDomain =
-    readViteEnvVar('VITE_FIREBASE_AUTH_DOMAIN') || base.authDomain;
+  const authDomain = sanitizeAuthDomain(
+    readViteEnvVar('VITE_FIREBASE_AUTH_DOMAIN') || base.authDomain
+  );
   const projectId =
     readViteEnvVar('VITE_FIREBASE_PROJECT_ID') || base.projectId;
   const storageBucket =

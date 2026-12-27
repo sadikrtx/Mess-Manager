@@ -7,6 +7,7 @@ import React, {
   useState,
 } from 'react';
 import {
+  browserPopupRedirectResolver,
   EmailAuthProvider,
   fetchSignInMethodsForEmail,
   getRedirectResult,
@@ -145,7 +146,7 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       let redirectError: unknown | null = null;
 
       try {
-        const res = await getRedirectResult(adminAuth);
+        const res = await getRedirectResult(adminAuth, browserPopupRedirectResolver);
         if (res?.user) {
           redirectUser = res.user;
         }
@@ -200,7 +201,7 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (mode === 'redirect') {
         markAdminRedirectPending(true);
         try {
-          await signInWithRedirect(adminAuth, provider);
+          await signInWithRedirect(adminAuth, provider, browserPopupRedirectResolver);
           return { user: null, redirected: true };
         } catch (err) {
           markAdminRedirectPending(false);
@@ -209,7 +210,7 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
 
       try {
-        const cred = await signInWithPopup(adminAuth, provider);
+        const cred = await signInWithPopup(adminAuth, provider, browserPopupRedirectResolver);
         setAdminUser(cred.user);
         setProviderFlags(computeProviders(cred.user));
         return { user: cred.user, redirected: false };
@@ -217,7 +218,7 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (shouldFallbackToRedirect(err)) {
           markAdminRedirectPending(true);
           try {
-            await signInWithRedirect(adminAuth, provider);
+            await signInWithRedirect(adminAuth, provider, browserPopupRedirectResolver);
             return { user: null, redirected: true };
           } catch (redirectErr) {
             markAdminRedirectPending(false);
@@ -278,7 +279,11 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     } catch (error) {
       const code = (error as { code?: string })?.code;
       if (code === 'auth/requires-recent-login') {
-        await reauthenticateWithPopup(currentUser, createGoogleProvider(currentUser.email));
+        await reauthenticateWithPopup(
+          currentUser,
+          createGoogleProvider(currentUser.email),
+          browserPopupRedirectResolver
+        );
         await linkWithCredential(currentUser, credential);
       } else {
         throw error;
@@ -313,14 +318,14 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     let linkedUser: User;
     try {
-      const res = await linkWithPopup(currentUser, provider);
+      const res = await linkWithPopup(currentUser, provider, browserPopupRedirectResolver);
       linkedUser = res.user;
     } catch (error) {
       const code = (error as { code?: string })?.code;
       if (code === 'auth/requires-recent-login' && currentPassword) {
         const cred = EmailAuthProvider.credential(currentUser.email, currentPassword);
         await reauthenticateWithCredential(currentUser, cred);
-        const res = await linkWithPopup(currentUser, provider);
+        const res = await linkWithPopup(currentUser, provider, browserPopupRedirectResolver);
         linkedUser = res.user;
       } else {
         throw error;
@@ -354,7 +359,11 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (!currentUser || !currentUser.email) {
       throw new Error('অ্যাডমিন অ্যাকাউন্ট পাওয়া যায়নি।');
     }
-    await reauthenticateWithPopup(currentUser, createGoogleProvider(currentUser.email));
+    await reauthenticateWithPopup(
+      currentUser,
+      createGoogleProvider(currentUser.email),
+      browserPopupRedirectResolver
+    );
   }, []);
 
   const reauthenticateAdminWithPassword = useCallback(
