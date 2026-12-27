@@ -18,7 +18,8 @@ import urllib.parse
 import urllib.request
 
 PROJECT = os.environ.get("FIREBASE_PROJECT", "mess-manager-test")
-DATABASE = os.environ.get("FIREBASE_DATABASE", "").strip()
+RAW_DATABASE = os.environ.get("FIREBASE_DATABASE", "").strip()
+DATABASE = "" if RAW_DATABASE in ("", "(default)") else RAW_DATABASE
 CRED = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS", "/tmp/service-account.json")
 RULES = os.environ.get("RULES_FILE", "firestore.rules")
 
@@ -94,11 +95,15 @@ def main() -> int:
 
     with open(CRED, encoding="utf-8") as cf:
         sa = json.load(cf)
+    sa_project = str(sa.get("project_id", "")).strip()
+    if sa_project and sa_project != PROJECT:
+        print(f"FAIL service account project_id ({sa_project}) != FIREBASE_PROJECT ({PROJECT})")
+        return 1
     with open(RULES, encoding="utf-8") as rf:
         content = rf.read()
 
     source_bytes = len(content.encode("utf-8"))
-    print(f"Deploying {RULES} ({source_bytes} bytes source) to project {PROJECT}")
+    print(f"Deploying {RULES} ({source_bytes} bytes source) to project {PROJECT} (db={DATABASE or '(default)'})")
 
     token = access_token(sa)
     base = f"https://firebaserules.googleapis.com/v1/projects/{PROJECT}"

@@ -16,22 +16,24 @@ export const DEFAULT_SUPER_ADMIN_EMAILS: readonly string[] = [
 ];
 
 function resolveSuperAdminEmails(): readonly string[] {
+  const merged = new Set<string>(
+    DEFAULT_SUPER_ADMIN_EMAILS.map((entry) => entry.trim().toLowerCase())
+  );
   try {
     const metaEnv = (import.meta as unknown as { env?: Record<string, unknown> }).env;
     const raw = typeof metaEnv?.VITE_SUPER_ADMIN_EMAILS === 'string'
       ? metaEnv.VITE_SUPER_ADMIN_EMAILS
       : '';
-    const parsed = raw
-      .split(',')
-      .map((entry) => entry.trim().toLowerCase())
-      .filter((entry) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(entry));
-    if (parsed.length > 0) {
-      return Array.from(new Set(parsed));
+    for (const part of raw.split(',')) {
+      const normalized = part.trim().toLowerCase();
+      if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
+        merged.add(normalized);
+      }
     }
   } catch {
-    // fall through to default allowlist
+    // keep hardcoded default allowlist
   }
-  return DEFAULT_SUPER_ADMIN_EMAILS;
+  return Array.from(merged);
 }
 
 export const SUPER_ADMIN_EMAILS: readonly string[] = resolveSuperAdminEmails();

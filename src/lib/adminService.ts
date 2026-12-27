@@ -367,20 +367,29 @@ export async function fetchSuperAdminConfig(): Promise<SuperAdminConfigState | n
   }
 }
 
+export type SuperAdminBootstrapResult =
+  | { ok: true; created: boolean }
+  | { ok: false; code: string; error: unknown };
+
 /**
  * Bootstraps `platformSettings/superAdminConfig` on the first Super Admin sign-in
  * in a fresh environment (e.g. production) so the admin record exists and links
  * cleanly — never creates a member or mess record.
+ * Never swallows errors silently: returns the exact Firestore error code on failure.
  */
 export async function ensureSuperAdminConfigBootstrap(
   emailRaw: string
-): Promise<void> {
+): Promise<SuperAdminBootstrapResult> {
   const email = normalizeAdminEmail(emailRaw);
-  if (!email || !isSuperAdminEmail(email)) return;
+  if (!email || !isSuperAdminEmail(email)) {
+    return { ok: true, created: false };
+  }
   try {
     const cfgRef = doc(db, 'platformSettings', 'superAdminConfig');
     const existing = await getDocFromServer(cfgRef);
-    if (existing.exists()) return;
+    if (existing.exists()) {
+      return { ok: true, created: false };
+    }
     await setDoc(cfgRef, {
       activeEmail: email,
       previousEmail: null,
@@ -393,8 +402,10 @@ export async function ensureSuperAdminConfigBootstrap(
       updatedByEmail: email,
       updatedAt: serverTimestamp(),
     });
-  } catch {
-    // Non-blocking: rules allow isCurSup(email) fallback even before doc exists
+    return { ok: true, created: true };
+  } catch (err) {
+    const code = getFirestoreErrorCode(err) || 'firestore-bootstrap-failed';
+    return { ok: false, code, error: err };
   }
 }
 

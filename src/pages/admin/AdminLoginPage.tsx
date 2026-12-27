@@ -38,6 +38,7 @@ import {
 } from '../../lib/adminService';
 import { mapAdminAuthError } from '../../lib/authErrors';
 import { APP_ENV } from '../../lib/env';
+import { getFirebaseConfig, IS_FIREBASE_CONFIGURED } from '../../config/firebase';
 import { adminAuth } from '../../lib/firebase';
 import { bi, type AppLanguage } from '../../lib/i18n';
 
@@ -58,15 +59,40 @@ function sanitizePlainAuthMessage(raw: string, lang: AppLanguage): string {
   return cleaned;
 }
 
+function extractAdminErrorCode(err: unknown): string {
+  if (err && typeof err === 'object') {
+    const obj = err as { code?: unknown; name?: unknown; message?: unknown };
+    if (typeof obj.code === 'string' && obj.code.trim()) {
+      return obj.code.trim().slice(0, 80);
+    }
+    if (typeof obj.message === 'string') {
+      const m = obj.message.match(/\b((?:auth|firestore|storage|firebase)\/[a-z0-9._-]+)\b/i);
+      if (m?.[1]) return m[1].toLowerCase().slice(0, 80);
+      const safeMsg = obj.message
+        .replace(/AIza[A-Za-z0-9_-]+/g, '[redacted]')
+        .replace(/\s{2,}/g, ' ')
+        .trim()
+        .slice(0, 80);
+      const errName = typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : 'error';
+      if (safeMsg) return `${errName}: ${safeMsg}`.slice(0, 96);
+    }
+  }
+  if (typeof err === 'string' && err.trim()) {
+    return err.replace(/AIza[A-Za-z0-9_-]+/g, '[redacted]').trim().slice(0, 80);
+  }
+  return 'unknown-error';
+}
+
 function toPlainAdminAuthError(
   err: unknown,
   context: 'google' | 'login' | 'reset',
   lang: AppLanguage
-): { message: string; popupFailed: boolean } {
+): { message: string; code: string; popupFailed: boolean } {
+  const rawCode = extractAdminErrorCode(err);
   const code =
     err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
       ? (err as { code: string }).code
-      : '';
+      : rawCode;
   const host =
     typeof window !== 'undefined' && window.location?.hostname
       ? window.location.hostname
@@ -85,6 +111,7 @@ function toPlainAdminAuthError(
             ? `This domain (${host}) is not in Firebase Authorized domains. Add it in Firebase Console → Authentication → Settings → Authorized domains.`
             : 'This domain is not authorized in Firebase Console. Add it under Authorized domains.'
         ),
+        code,
         popupFailed: false,
       };
 
@@ -95,6 +122,7 @@ function toPlainAdminAuthError(
           'ব্রাউজার Google পপ-আপ ব্লক করেছে। নিচের লিংক থেকে রিডাইরেক্ট দিয়ে লগইন করুন।',
           'Your browser blocked the Google pop-up. Use the redirect link below.'
         ),
+        code,
         popupFailed: true,
       };
 
@@ -105,6 +133,7 @@ function toPlainAdminAuthError(
           'Google লগইন উইন্ডো বন্ধ করা হয়েছে। আবার চেষ্টা করুন অথবা নিচের রিডাইরেক্ট লিংক ব্যবহার করুন।',
           'The Google sign-in window was closed. Try again or use the redirect link below.'
         ),
+        code,
         popupFailed: true,
       };
 
@@ -115,6 +144,7 @@ function toPlainAdminAuthError(
           'আগের Google লগইন অনুরোধটি বাতিল হয়েছে। আবার চেষ্টা করুন অথবা নিচের রিডাইরেক্ট লিংক ব্যবহার করুন।',
           'The previous Google sign-in request was cancelled. Try again or use the redirect link below.'
         ),
+        code,
         popupFailed: true,
       };
 
@@ -125,6 +155,7 @@ function toPlainAdminAuthError(
           'এই ব্রাউজারে Google পপ-আপ সমর্থিত নয়। নিচের লিংক থেকে রিডাইরেক্ট দিয়ে লগইন করুন।',
           'Google pop-up is not supported in this browser. Use the redirect link below.'
         ),
+        code,
         popupFailed: true,
       };
 
@@ -139,6 +170,7 @@ function toPlainAdminAuthError(
             ? 'No production account exists for this email — sign in with Google.'
             : 'No account exists for this email — sign in with Google.'
         ),
+        code,
         popupFailed: false,
       };
 
@@ -149,6 +181,7 @@ function toPlainAdminAuthError(
           'পাসওয়ার্ড সঠিক নয়। আবার চেষ্টা করুন অথবা Google দিয়ে ঢুকুন।',
           'Incorrect password. Try again or sign in with Google.'
         ),
+        code,
         popupFailed: false,
       };
 
@@ -165,7 +198,8 @@ function toPlainAdminAuthError(
               ? 'No production account matches this email and password — sign in with Google.'
               : 'Incorrect email or password — sign in with Google.'
           ),
-          popupFailed: false,
+          code,
+        popupFailed: false,
         };
       }
       break;
@@ -177,6 +211,7 @@ function toPlainAdminAuthError(
           'নেটওয়ার্ক সমস্যার কারণে Firebase-এর সাথে সংযোগ হয়নি। ইন্টারনেট চেক করে আবার চেষ্টা করুন।',
           'Could not reach Firebase due to a network issue. Check your connection and try again.'
         ),
+        code,
         popupFailed: false,
       };
 
@@ -188,6 +223,7 @@ function toPlainAdminAuthError(
           'Firebase Console-এ এই লগইন পদ্ধতিটি চালু করা নেই (Authentication → Sign-in method থেকে Google ও Email/Password চালু করুন)।',
           'This sign-in provider is disabled in Firebase Console (enable Google and Email/Password under Authentication → Sign-in method).'
         ),
+        code,
         popupFailed: false,
       };
 
@@ -198,6 +234,7 @@ function toPlainAdminAuthError(
           'এই Firebase প্রোজেক্টে এই লগইন পদ্ধতিটি সীমাবদ্ধ করা আছে। Google দিয়ে চেষ্টা করুন অথবা Console সেটিংস দেখুন।',
           'This sign-in operation is restricted in Firebase Console. Try Google or review project settings.'
         ),
+        code,
         popupFailed: false,
       };
 
@@ -210,6 +247,7 @@ function toPlainAdminAuthError(
           'Firebase প্রোজেক্ট কনফিগারেশন সঠিক নয়। production ডিপ্লয় ভ্যারিয়েবল যাচাই করুন।',
           'Firebase project configuration is invalid or mismatched. Check production deployment variables.'
         ),
+        code,
         popupFailed: false,
       };
 
@@ -220,6 +258,7 @@ function toPlainAdminAuthError(
           'অতিরিক্ত চেষ্টার কারণে লগইন সাময়িকভাবে বন্ধ আছে। কিছুক্ষণ পর আবার চেষ্টা করুন অথবা Google দিয়ে ঢুকুন।',
           'Too many failed attempts. Wait a moment and try again, or sign in with Google.'
         ),
+        code,
         popupFailed: false,
       };
 
@@ -230,6 +269,7 @@ function toPlainAdminAuthError(
           'এই অ্যাডমিন অ্যাকাউন্টটি Firebase Auth-এ সাময়িকভাবে বন্ধ আছে।',
           'This admin account is disabled in Firebase Auth.'
         ),
+        code,
         popupFailed: false,
       };
 
@@ -240,6 +280,7 @@ function toPlainAdminAuthError(
           'ব্রাউজারে স্টোরেজ বা কুকি বন্ধ আছে। ব্রাউজার সেটিংস চালু করে আবার চেষ্টা করুন।',
           'Browser storage or cookies are blocked. Enable them and try again.'
         ),
+        code,
         popupFailed: false,
       };
 
@@ -250,6 +291,7 @@ function toPlainAdminAuthError(
           'এই ইমেইলটি ভিন্ন লগইন পদ্ধতিতে যুক্ত আছে। Google দিয়ে লগইন করার চেষ্টা করুন।',
           'This email is linked with a different sign-in method. Try signing in with Google.'
         ),
+        code,
         popupFailed: false,
       };
 
@@ -262,6 +304,7 @@ function toPlainAdminAuthError(
           'Google OAuth সেটিংসে সমস্যা হয়েছে। Firebase Console-এ Google provider কনফিগারেশন যাচাই করুন।',
           'Google OAuth configuration error. Check Google provider settings in Firebase Console.'
         ),
+        code,
         popupFailed: false,
       };
 
@@ -272,6 +315,107 @@ function toPlainAdminAuthError(
           'Firebase সার্ভারে সাময়িক সমস্যা হয়েছে। কিছুক্ষণ পর Google দিয়ে আবার চেষ্টা করুন।',
           'A temporary Firebase error occurred. Please try Google sign-in again shortly.'
         ),
+        code,
+        popupFailed: false,
+      };
+
+    case 'firebase/config-missing':
+      return {
+        message: bi(
+          lang,
+          'এই বিল্ডে Firebase কনফিগারেশন অনুপস্থিত। production ভ্যারিয়েবল যাচাই করুন।',
+          'Firebase configuration is missing in this build. Check production environment variables.'
+        ),
+        code,
+        popupFailed: false,
+      };
+
+    case 'auth/argument-error':
+      return {
+        message: bi(
+          lang,
+          'Firebase লগইন অনুরোধে কনফিগারেশন ত্রুটি হয়েছে। production বিল্ডের Firebase ভ্যারিয়েবল যাচাই করুন।',
+          'Firebase auth received invalid configuration arguments. Verify production Firebase variables.'
+        ),
+        code,
+        popupFailed: false,
+      };
+
+    case 'auth/missing-initial-state':
+      return {
+        message: bi(
+          lang,
+          'Google রিডাইরেক্ট সেশন পাওয়া যায়নি (ব্রাউজার স্টোরেজ সীমাবদ্ধ হতে পারে)। আবার Google দিয়ে চেষ্টা করুন।',
+          'Google redirect session state was missing (browser storage may be blocked). Please try Google sign-in again.'
+        ),
+        code,
+        popupFailed: true,
+      };
+
+    case 'auth/redirect-cancelled-by-user':
+      return {
+        message: bi(
+          lang,
+          'Google রিডাইরেক্ট লগইন বাতিল হয়েছে। আবার চেষ্টা করুন।',
+          'Google redirect sign-in was cancelled. Please try again.'
+        ),
+        code,
+        popupFailed: false,
+      };
+
+    case 'auth/redirect-operation-pending':
+      return {
+        message: bi(
+          lang,
+          'একটি Google লগইন প্রক্রিয়া আগেই চালু আছে। কয়েক সেকেন্ড অপেক্ষা করে পেজ রিলোড করুন।',
+          'A Google sign-in operation is already pending. Wait a moment and reload.'
+        ),
+        code,
+        popupFailed: false,
+      };
+
+    case 'auth/quota-exceeded':
+      return {
+        message: bi(
+          lang,
+          'Firebase Auth কোটা সাময়িকভাবে পূর্ণ হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।',
+          'Firebase Auth quota exceeded temporarily. Please try again shortly.'
+        ),
+        code,
+        popupFailed: false,
+      };
+
+    case 'auth/cors-unsupported':
+      return {
+        message: bi(
+          lang,
+          'এই ব্রাউজারে Google পপ-আপ সমর্থিত নয়। রিডাইরেক্ট দিয়ে চেষ্টা করুন।',
+          'This browser does not support Google pop-up requests. Try redirect sign-in.'
+        ),
+        code,
+        popupFailed: true,
+      };
+
+    case 'auth/invalid-tenant-id':
+      return {
+        message: bi(
+          lang,
+          'Firebase tenant কনফিগারেশন সঠিক নয়।',
+          'Firebase tenant configuration is invalid.'
+        ),
+        code,
+        popupFailed: false,
+      };
+
+    case 'unauthenticated':
+    case 'auth/unauthenticated':
+      return {
+        message: bi(
+          lang,
+          'সাইন-ইন টোকেন যাচাই করা যায়নি। আবার Google দিয়ে লগইন করুন।',
+          'Authentication token could not be verified. Please sign in with Google again.'
+        ),
+        code,
         popupFailed: false,
       };
 
@@ -279,9 +423,23 @@ function toPlainAdminAuthError(
       return {
         message: bi(
           lang,
-          'এই অ্যাকাউন্টটির অ্যাডমিন ডাটাবেস অনুমতি পাওয়া যায়নি। অনুমোদিত সুপার অ্যাডমিন ইমেইল দিয়ে Google লগইন করুন।',
-          'Admin database permission was denied for this account. Sign in with the authorized Super Admin Google account.'
+          'এই অ্যাকাউন্টটির অ্যাডমিন ডাটাবেস অনুমতি পাওয়া যায়নি। অনুমোদিত সুপার অ্যাডমিন ইমেইল ও Firestore rules যাচাই করুন।',
+          'Admin database permission was denied for this account. Verify the authorized Super Admin email and deployed Firestore rules.'
         ),
+        code,
+        popupFailed: false,
+      };
+
+    case 'failed-precondition':
+    case 'invalid-argument':
+    case 'not-found':
+      return {
+        message: bi(
+          lang,
+          'অ্যাডমিন ডাটাবেস অনুরোধটি সম্পন্ন হয়নি। Firestore কনফিগারেশন ও rules যাচাই করুন।',
+          'Admin database request failed. Verify Firestore database configuration and rules.'
+        ),
+        code,
         popupFailed: false,
       };
 
@@ -293,6 +451,7 @@ function toPlainAdminAuthError(
           'অ্যাডমিন ডাটাবেস এই মুহূর্তে সাড়া দিচ্ছে না। নেটওয়ার্ক দেখে একটু পর আবার চেষ্টা করুন।',
           'The admin database is temporarily unreachable. Check your connection and try again.'
         ),
+        code,
         popupFailed: false,
       };
 
@@ -303,6 +462,7 @@ function toPlainAdminAuthError(
   const mapped = mapAdminAuthError(err, context, lang);
   return {
     message: sanitizePlainAuthMessage(mapped.message, lang),
+    code: rawCode,
     popupFailed: mapped.suggestRedirect,
   };
 }
@@ -336,7 +496,9 @@ export const AdminLoginPage: React.FC = () => {
   const [emailError, setEmailError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const activeProjectId = IS_FIREBASE_CONFIGURED ? getFirebaseConfig().projectId : '';
 
   const [pending2FA, setPending2FA] = useState<{
     uid: string;
@@ -365,6 +527,7 @@ export const AdminLoginPage: React.FC = () => {
     setEmail('');
     setPassword('');
     setErrorMsg(null);
+    setErrorCode(null);
     setSuccessMsg(null);
     setEmailError(null);
     setPasswordError(null);
@@ -401,10 +564,24 @@ export const AdminLoginPage: React.FC = () => {
       role: PlatformAdminRole,
       via2FA: 'none' | 'totp' | 'backup'
     ) => {
-      startAdminSession(uid);
       if (role === 'super_admin') {
-        void ensureSuperAdminConfigBootstrap(emailAddr);
+        const boot = await ensureSuperAdminConfigBootstrap(emailAddr);
+        if (!boot.ok && boot.code !== 'unavailable' && boot.code !== 'deadline-exceeded') {
+          clearAdminSession(uid);
+          const mapped = toPlainAdminAuthError(
+            boot.error ?? { code: boot.code },
+            'google',
+            lang
+          );
+          setErrorMsg(mapped.message);
+          setErrorCode(boot.code);
+          await logout().catch(() => {
+            // ignore cleanup error
+          });
+          return;
+        }
       }
+      startAdminSession(uid);
       try {
         await createAdminSessionDoc({ uid, email: emailAddr, role });
       } catch {
@@ -475,6 +652,7 @@ export const AdminLoginPage: React.FC = () => {
               ).message;
 
         setErrorMsg(sanitizePlainAuthMessage(denialMsg, lang));
+        setErrorCode(resolution.reasonCode);
         setPendingTransfer(null);
         await logout().catch(() => {
           // ignore signOut failure
@@ -508,6 +686,7 @@ export const AdminLoginPage: React.FC = () => {
     if (result.error) {
       const mapped = toPlainAdminAuthError(result.error, 'google', lang);
       setErrorMsg(mapped.message);
+      setErrorCode(mapped.code);
       setPopupFailed(mapped.popupFailed);
       return;
     }
@@ -515,11 +694,13 @@ export const AdminLoginPage: React.FC = () => {
     if (result.user) {
       setSubmitting(true);
       setErrorMsg(null);
+      setErrorCode(null);
       setSuccessMsg(null);
       void completeAdminVerification(result.user)
         .catch((err) => {
           const mapped = toPlainAdminAuthError(err, 'google', lang);
           setErrorMsg(mapped.message);
+          setErrorCode(mapped.code);
           setPopupFailed(mapped.popupFailed);
         })
         .finally(() => {
@@ -530,6 +711,7 @@ export const AdminLoginPage: React.FC = () => {
 
   const clearAlerts = () => {
     setErrorMsg(null);
+    setErrorCode(null);
     setSuccessMsg(null);
     setEmailError(null);
     setPasswordError(null);
@@ -539,10 +721,22 @@ export const AdminLoginPage: React.FC = () => {
   const handleGoogleAdminLogin = async (mode: 'auto' | 'redirect' = 'auto') => {
     if (submitting) return;
     clearAlerts();
+    if (!IS_FIREBASE_CONFIGURED || !adminAuth) {
+      setErrorMsg(
+        bi(
+          lang,
+          'এই বিল্ডে Firebase কনফিগারেশন অনুপস্থিত। production ভ্যারিয়েবল যাচাই করুন।',
+          'Firebase configuration is missing in this build. Check production environment variables.'
+        )
+      );
+      setErrorCode('firebase/config-missing');
+      return;
+    }
     if (!isOnline) {
       setErrorMsg(
         bi(lang, 'ইন্টারনেট সংযোগ নেই। আবার চেষ্টা করুন।', 'No internet connection. Please try again.')
       );
+      setErrorCode('auth/network-request-failed');
       return;
     }
     setPopupFailed(false);
@@ -556,6 +750,7 @@ export const AdminLoginPage: React.FC = () => {
     } catch (err) {
       const mapped = toPlainAdminAuthError(err, 'google', lang);
       setErrorMsg(mapped.message);
+      setErrorCode(mapped.code);
       setPopupFailed(mapped.popupFailed);
     } finally {
       setSubmitting(false);
@@ -588,10 +783,23 @@ export const AdminLoginPage: React.FC = () => {
       return;
     }
 
+    if (!IS_FIREBASE_CONFIGURED || !adminAuth) {
+      setErrorMsg(
+        bi(
+          lang,
+          'এই বিল্ডে Firebase কনফিগারেশন অনুপস্থিত। production ভ্যারিয়েবল যাচাই করুন।',
+          'Firebase configuration is missing in this build. Check production environment variables.'
+        )
+      );
+      setErrorCode('firebase/config-missing');
+      return;
+    }
+
     if (!isOnline) {
       setErrorMsg(
         bi(lang, 'ইন্টারনেট সংযোগ নেই। আবার চেষ্টা করুন।', 'No internet connection. Please try again.')
       );
+      setErrorCode('auth/network-request-failed');
       return;
     }
 
@@ -616,11 +824,13 @@ export const AdminLoginPage: React.FC = () => {
               'No password is set for this email. Use Continue with Google above.'
             )
           );
+          setErrorCode(code);
           return;
         }
       }
       const mapped = toPlainAdminAuthError(err, 'login', lang);
       setErrorMsg(mapped.message);
+      setErrorCode(mapped.code);
     } finally {
       setSubmitting(false);
     }
@@ -629,6 +839,7 @@ export const AdminLoginPage: React.FC = () => {
   const handleResetPassword = async () => {
     if (submitting || resetBusy) return;
     setErrorMsg(null);
+    setErrorCode(null);
     setSuccessMsg(null);
     setPasswordError(null);
 
@@ -650,6 +861,7 @@ export const AdminLoginPage: React.FC = () => {
       setErrorMsg(
         bi(lang, 'ইন্টারনেট সংযোগ নেই। আবার চেষ্টা করুন।', 'No internet connection. Please try again.')
       );
+      setErrorCode('auth/network-request-failed');
       return;
     }
 
@@ -667,6 +879,7 @@ export const AdminLoginPage: React.FC = () => {
     } catch (err) {
       const mapped = toPlainAdminAuthError(err, 'reset', lang);
       setErrorMsg(mapped.message);
+      setErrorCode(mapped.code);
     } finally {
       setResetBusy(false);
     }
@@ -676,6 +889,7 @@ export const AdminLoginPage: React.FC = () => {
     e.preventDefault();
     if (!pendingTransfer || transferBusy) return;
     setErrorMsg(null);
+    setErrorCode(null);
     setSuccessMsg(null);
     if (transferCode.length !== 6) {
       setTransferError(
@@ -798,13 +1012,20 @@ export const AdminLoginPage: React.FC = () => {
             <div className="space-y-5">
               {/* Inline status/error feedback — shown ONLY after user action fails/succeeds */}
               {errorMsg && (
-                <p
+                <div
                   role="alert"
                   className="rounded-xl bg-[#FEF2F2] dark:bg-[#2B1416] border border-[#DC2626]/25 px-3.5 py-2.5 flex items-start gap-2 text-xs sm:text-[13px] font-medium text-[#B91C1C] dark:text-[#FCA5A5] leading-relaxed"
                 >
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{errorMsg}</span>
-                </p>
+                  <div className="min-w-0 space-y-1">
+                    <p>{errorMsg}</p>
+                    {errorCode && (
+                      <p className="text-[11px] font-mono text-[#991B1B]/80 dark:text-[#FCA5A5]/80 break-all">
+                        Code: {errorCode}
+                      </p>
+                    )}
+                  </div>
+                </div>
               )}
 
               {successMsg && (
@@ -910,7 +1131,10 @@ export const AdminLoginPage: React.FC = () => {
                       onChange={(e) => {
                         setEmail(e.target.value);
                         if (emailError) setEmailError(null);
-                        if (errorMsg) setErrorMsg(null);
+                        if (errorMsg) {
+                          setErrorMsg(null);
+                          setErrorCode(null);
+                        }
                       }}
                       disabled={submitting}
                       aria-invalid={Boolean(emailError)}
@@ -957,7 +1181,10 @@ export const AdminLoginPage: React.FC = () => {
                       onChange={(e) => {
                         setPassword(e.target.value);
                         if (passwordError) setPasswordError(null);
-                        if (errorMsg) setErrorMsg(null);
+                        if (errorMsg) {
+                          setErrorMsg(null);
+                          setErrorCode(null);
+                        }
                       }}
                       disabled={submitting}
                       aria-invalid={Boolean(passwordError)}
@@ -1030,7 +1257,10 @@ export const AdminLoginPage: React.FC = () => {
           </Link>
         </div>
 
-        <DevelopedByXadik className="pt-0 pb-2" />
+        <DevelopedByXadik className="pt-0 pb-1" />
+        <p className="text-center text-[11px] font-mono text-[#7C8C83] dark:text-[#6E8277] pb-2">
+          project: {activeProjectId || 'unconfigured'}
+        </p>
       </div>
     </div>
   );

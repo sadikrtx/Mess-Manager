@@ -101,6 +101,8 @@ function shouldFallbackToRedirect(err: unknown): boolean {
       : '';
   return (
     code === 'auth/popup-blocked' ||
+    code === 'auth/popup-closed-by-user' ||
+    code === 'auth/cancelled-popup-request' ||
     code === 'auth/operation-not-supported-in-this-environment'
   );
 }
@@ -169,7 +171,7 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const resolvedUser = redirectUser ?? adminAuth.currentUser ?? null;
       applyUser(resolvedUser);
 
-      if (hadPendingRedirect && redirectError) {
+      if (redirectError) {
         setPendingRedirectResult({ user: null, error: redirectError });
       } else if (redirectUser || (hadPendingRedirect && resolvedUser)) {
         setPendingRedirectResult({ user: resolvedUser, error: null });
@@ -190,6 +192,11 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       mode: 'auto' | 'redirect' = 'auto'
     ): Promise<GoogleAdminSignInResult> => {
       const provider = createGoogleProvider(loginHint);
+      if (!adminAuth) {
+        const cfgErr = new Error('Firebase Auth is not initialized.');
+        (cfgErr as { code?: string }).code = 'firebase/config-missing';
+        throw cfgErr;
+      }
       if (mode === 'redirect') {
         markAdminRedirectPending(true);
         try {
