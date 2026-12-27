@@ -28,6 +28,7 @@ import {
   acceptSuperAdminTransfer,
   appendPlatformAudit,
   clearAdminSession,
+  ensureSuperAdminConfigBootstrap,
   getAdminDenialDetails,
   hasValidAdminSession,
   resolveAdminAccess,
@@ -36,6 +37,7 @@ import {
   touchStaffLastLogin,
 } from '../../lib/adminService';
 import { mapAdminAuthError } from '../../lib/authErrors';
+import { APP_ENV } from '../../lib/env';
 import { adminAuth } from '../../lib/firebase';
 import { bi, type AppLanguage } from '../../lib/i18n';
 
@@ -46,11 +48,11 @@ function sanitizePlainAuthMessage(raw: string, lang: AppLanguage): string {
     .replace(/\bauth\/[a-z0-9-]+\b/gi, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
-  if (!cleaned) {
+  if (!cleaned || cleaned === 'কাজটি সম্পন্ন করা যায়নি। আবার চেষ্টা করুন।') {
     return bi(
       lang,
-      'লগইন সম্পন্ন করা যায়নি। আবার চেষ্টা করুন।',
-      'Could not sign in. Please try again.'
+      'লগইন যাচাই সম্পন্ন হয়নি। নেটওয়ার্ক দেখে Google দিয়ে আবার চেষ্টা করুন।',
+      'Could not verify sign-in. Check your connection and try again with Google.'
     );
   }
   return cleaned;
@@ -65,49 +67,237 @@ function toPlainAdminAuthError(
     err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
       ? (err as { code: string }).code
       : '';
+  const host =
+    typeof window !== 'undefined' && window.location?.hostname
+      ? window.location.hostname
+      : '';
+  const isProd = APP_ENV === 'production';
 
-  if (code === 'auth/unauthorized-domain') {
-    return {
-      message: bi(
-        lang,
-        'এই ঠিকানা থেকে Google লগইন অনুমোদিত নয়। ইমেইল ও পাসওয়ার্ড দিয়ে চেষ্টা করুন।',
-        'Google sign-in is not authorized on this domain. Try email and password.'
-      ),
-      popupFailed: false,
-    };
-  }
+  switch (code) {
+    case 'auth/unauthorized-domain':
+      return {
+        message: bi(
+          lang,
+          host
+            ? `এই ডোমেইনটি (${host}) Firebase Authorized domains তালিকায় অনুমোদিত নয়। Firebase Console → Authentication → Settings → Authorized domains এ এটি যোগ করুন।`
+            : 'এই ডোমেইনটি Firebase Authorized domains তালিকায় অনুমোদিত নয়। Firebase Console-এ ডোমেইনটি অনুমোদন করুন।',
+          host
+            ? `This domain (${host}) is not in Firebase Authorized domains. Add it in Firebase Console → Authentication → Settings → Authorized domains.`
+            : 'This domain is not authorized in Firebase Console. Add it under Authorized domains.'
+        ),
+        popupFailed: false,
+      };
 
-  if (
-    code === 'auth/popup-blocked' ||
-    code === 'auth/operation-not-supported-in-this-environment' ||
-    code === 'auth/popup-closed-by-user' ||
-    code === 'auth/cancelled-popup-request'
-  ) {
-    return {
-      message: bi(
-        lang,
-        'Google পপ-আপ খোলা যায়নি বা বন্ধ হয়েছে। আবার চেষ্টা করুন অথবা নিচের লিংক থেকে রিডাইরেক্ট দিয়ে লগইন করুন।',
-        'Google pop-up could not complete. Try again or use the redirect link below.'
-      ),
-      popupFailed: true,
-    };
-  }
+    case 'auth/popup-blocked':
+      return {
+        message: bi(
+          lang,
+          'ব্রাউজার Google পপ-আপ ব্লক করেছে। নিচের লিংক থেকে রিডাইরেক্ট দিয়ে লগইন করুন।',
+          'Your browser blocked the Google pop-up. Use the redirect link below.'
+        ),
+        popupFailed: true,
+      };
 
-  if (
-    context === 'login' &&
-    (code === 'auth/invalid-credential' ||
-      code === 'auth/invalid-login-credentials' ||
-      code === 'auth/wrong-password' ||
-      code === 'auth/user-not-found')
-  ) {
-    return {
-      message: bi(
-        lang,
-        'ইমেইল বা পাসওয়ার্ড সঠিক নয়। আবার চেষ্টা করুন।',
-        'Incorrect email or password. Please try again.'
-      ),
-      popupFailed: false,
-    };
+    case 'auth/popup-closed-by-user':
+      return {
+        message: bi(
+          lang,
+          'Google লগইন উইন্ডো বন্ধ করা হয়েছে। আবার চেষ্টা করুন অথবা নিচের রিডাইরেক্ট লিংক ব্যবহার করুন।',
+          'The Google sign-in window was closed. Try again or use the redirect link below.'
+        ),
+        popupFailed: true,
+      };
+
+    case 'auth/cancelled-popup-request':
+      return {
+        message: bi(
+          lang,
+          'আগের Google লগইন অনুরোধটি বাতিল হয়েছে। আবার চেষ্টা করুন অথবা নিচের রিডাইরেক্ট লিংক ব্যবহার করুন।',
+          'The previous Google sign-in request was cancelled. Try again or use the redirect link below.'
+        ),
+        popupFailed: true,
+      };
+
+    case 'auth/operation-not-supported-in-this-environment':
+      return {
+        message: bi(
+          lang,
+          'এই ব্রাউজারে Google পপ-আপ সমর্থিত নয়। নিচের লিংক থেকে রিডাইরেক্ট দিয়ে লগইন করুন।',
+          'Google pop-up is not supported in this browser. Use the redirect link below.'
+        ),
+        popupFailed: true,
+      };
+
+    case 'auth/user-not-found':
+      return {
+        message: bi(
+          lang,
+          isProd
+            ? 'এই ইমেইলে production account নেই — Google দিয়ে ঢুকুন'
+            : 'এই ইমেইলে কোনো অ্যাকাউন্ট নেই — Google দিয়ে ঢুকুন',
+          isProd
+            ? 'No production account exists for this email — sign in with Google.'
+            : 'No account exists for this email — sign in with Google.'
+        ),
+        popupFailed: false,
+      };
+
+    case 'auth/wrong-password':
+      return {
+        message: bi(
+          lang,
+          'পাসওয়ার্ড সঠিক নয়। আবার চেষ্টা করুন অথবা Google দিয়ে ঢুকুন।',
+          'Incorrect password. Try again or sign in with Google.'
+        ),
+        popupFailed: false,
+      };
+
+    case 'auth/invalid-credential':
+    case 'auth/invalid-login-credentials':
+      if (context === 'login') {
+        return {
+          message: bi(
+            lang,
+            isProd
+              ? 'এই ইমেইলে production account নেই বা পাসওয়ার্ড সঠিক নয় — Google দিয়ে ঢুকুন।'
+              : 'ইমেইল বা পাসওয়ার্ড সঠিক নয় — Google দিয়ে ঢুকুন।',
+            isProd
+              ? 'No production account matches this email and password — sign in with Google.'
+              : 'Incorrect email or password — sign in with Google.'
+          ),
+          popupFailed: false,
+        };
+      }
+      break;
+
+    case 'auth/network-request-failed':
+      return {
+        message: bi(
+          lang,
+          'নেটওয়ার্ক সমস্যার কারণে Firebase-এর সাথে সংযোগ হয়নি। ইন্টারনেট চেক করে আবার চেষ্টা করুন।',
+          'Could not reach Firebase due to a network issue. Check your connection and try again.'
+        ),
+        popupFailed: false,
+      };
+
+    case 'auth/configuration-not-found':
+    case 'auth/operation-not-allowed':
+      return {
+        message: bi(
+          lang,
+          'Firebase Console-এ এই লগইন পদ্ধতিটি চালু করা নেই (Authentication → Sign-in method থেকে Google ও Email/Password চালু করুন)।',
+          'This sign-in provider is disabled in Firebase Console (enable Google and Email/Password under Authentication → Sign-in method).'
+        ),
+        popupFailed: false,
+      };
+
+    case 'auth/admin-restricted-operation':
+      return {
+        message: bi(
+          lang,
+          'এই Firebase প্রোজেক্টে এই লগইন পদ্ধতিটি সীমাবদ্ধ করা আছে। Google দিয়ে চেষ্টা করুন অথবা Console সেটিংস দেখুন।',
+          'This sign-in operation is restricted in Firebase Console. Try Google or review project settings.'
+        ),
+        popupFailed: false,
+      };
+
+    case 'auth/invalid-api-key':
+    case 'auth/app-not-authorized':
+    case 'auth/project-not-found':
+      return {
+        message: bi(
+          lang,
+          'Firebase প্রোজেক্ট কনফিগারেশন সঠিক নয়। production ডিপ্লয় ভ্যারিয়েবল যাচাই করুন।',
+          'Firebase project configuration is invalid or mismatched. Check production deployment variables.'
+        ),
+        popupFailed: false,
+      };
+
+    case 'auth/too-many-requests':
+      return {
+        message: bi(
+          lang,
+          'অতিরিক্ত চেষ্টার কারণে লগইন সাময়িকভাবে বন্ধ আছে। কিছুক্ষণ পর আবার চেষ্টা করুন অথবা Google দিয়ে ঢুকুন।',
+          'Too many failed attempts. Wait a moment and try again, or sign in with Google.'
+        ),
+        popupFailed: false,
+      };
+
+    case 'auth/user-disabled':
+      return {
+        message: bi(
+          lang,
+          'এই অ্যাডমিন অ্যাকাউন্টটি Firebase Auth-এ সাময়িকভাবে বন্ধ আছে।',
+          'This admin account is disabled in Firebase Auth.'
+        ),
+        popupFailed: false,
+      };
+
+    case 'auth/web-storage-unsupported':
+      return {
+        message: bi(
+          lang,
+          'ব্রাউজারে স্টোরেজ বা কুকি বন্ধ আছে। ব্রাউজার সেটিংস চালু করে আবার চেষ্টা করুন।',
+          'Browser storage or cookies are blocked. Enable them and try again.'
+        ),
+        popupFailed: false,
+      };
+
+    case 'auth/account-exists-with-different-credential':
+      return {
+        message: bi(
+          lang,
+          'এই ইমেইলটি ভিন্ন লগইন পদ্ধতিতে যুক্ত আছে। Google দিয়ে লগইন করার চেষ্টা করুন।',
+          'This email is linked with a different sign-in method. Try signing in with Google.'
+        ),
+        popupFailed: false,
+      };
+
+    case 'auth/missing-or-invalid-nonce':
+    case 'auth/invalid-oauth-provider':
+    case 'auth/invalid-oauth-client-id':
+      return {
+        message: bi(
+          lang,
+          'Google OAuth সেটিংসে সমস্যা হয়েছে। Firebase Console-এ Google provider কনফিগারেশন যাচাই করুন।',
+          'Google OAuth configuration error. Check Google provider settings in Firebase Console.'
+        ),
+        popupFailed: false,
+      };
+
+    case 'auth/internal-error':
+      return {
+        message: bi(
+          lang,
+          'Firebase সার্ভারে সাময়িক সমস্যা হয়েছে। কিছুক্ষণ পর Google দিয়ে আবার চেষ্টা করুন।',
+          'A temporary Firebase error occurred. Please try Google sign-in again shortly.'
+        ),
+        popupFailed: false,
+      };
+
+    case 'permission-denied':
+      return {
+        message: bi(
+          lang,
+          'এই অ্যাকাউন্টটির অ্যাডমিন ডাটাবেস অনুমতি পাওয়া যায়নি। অনুমোদিত সুপার অ্যাডমিন ইমেইল দিয়ে Google লগইন করুন।',
+          'Admin database permission was denied for this account. Sign in with the authorized Super Admin Google account.'
+        ),
+        popupFailed: false,
+      };
+
+    case 'unavailable':
+    case 'deadline-exceeded':
+      return {
+        message: bi(
+          lang,
+          'অ্যাডমিন ডাটাবেস এই মুহূর্তে সাড়া দিচ্ছে না। নেটওয়ার্ক দেখে একটু পর আবার চেষ্টা করুন।',
+          'The admin database is temporarily unreachable. Check your connection and try again.'
+        ),
+        popupFailed: false,
+      };
+
+    default:
+      break;
   }
 
   const mapped = mapAdminAuthError(err, context, lang);
@@ -187,18 +377,22 @@ export const AdminLoginPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Ensure a leftover non-admin/unverified auth handle doesn't linger silently across reloads
+  // Ensure a valid existing session redirects into admin, while stale unverified handles are cleared
   useEffect(() => {
     if (!authReady || mountCheckedRef.current) return;
     mountCheckedRef.current = true;
     if (pendingRedirectResult?.user || pendingRedirectResult?.error) return;
+    if (user && hasValidAdminSession(user.uid)) {
+      navigate(redirectTarget, { replace: true });
+      return;
+    }
     if (user && !hasValidAdminSession(user.uid)) {
       clearAdminSession(user.uid);
       void logout().catch(() => {
         // ignore cleanup error
       });
     }
-  }, [authReady, user, pendingRedirectResult, logout]);
+  }, [authReady, user, pendingRedirectResult, logout, navigate, redirectTarget]);
 
   const finalizeAdminLogin = useCallback(
     async (
@@ -208,6 +402,9 @@ export const AdminLoginPage: React.FC = () => {
       via2FA: 'none' | 'totp' | 'backup'
     ) => {
       startAdminSession(uid);
+      if (role === 'super_admin') {
+        void ensureSuperAdminConfigBootstrap(emailAddr);
+      }
       try {
         await createAdminSessionDoc({ uid, email: emailAddr, role });
       } catch {

@@ -170,10 +170,25 @@ export function mapAuthError(
       };
 
     case 'auth/operation-not-allowed':
+    case 'auth/configuration-not-found':
       return {
         message: en
           ? 'This sign-in method is not enabled in Firebase Console (Authentication → Sign-in method).'
           : 'Firebase Console-এ এই লগইন পদ্ধতিটি চালু করা নেই (Authentication → Sign-in method থেকে চালু করুন)।',
+      };
+
+    case 'auth/admin-restricted-operation':
+      return {
+        message: en
+          ? 'This sign-in method is restricted in this Firebase project. Try Google sign-in or check Console settings.'
+          : 'এই Firebase প্রোজেক্টে এই লগইন পদ্ধতিটি সীমাবদ্ধ করা আছে। Google দিয়ে চেষ্টা করুন অথবা Console সেটিংস দেখুন।',
+      };
+
+    case 'auth/project-not-found':
+      return {
+        message: en
+          ? 'Firebase project configuration could not be found. Check production environment variables.'
+          : 'Firebase প্রোজেক্ট কনফিগারেশন পাওয়া যায়নি। প্রোডাকশন ভ্যারিয়েবল যাচাই করুন।',
       };
 
     case 'auth/user-disabled':

@@ -55,6 +55,18 @@ if (!storageBucket.includes('messfamily') || storageBucket.includes('mess-manage
   process.exit(1);
 }
 
+const rawAllowlist = (process.env.VITE_SUPER_ADMIN_EMAILS ?? 'sadikrtx3060@gmail.com').trim();
+const allowlist = rawAllowlist
+  .split(',')
+  .map((e) => e.trim().toLowerCase())
+  .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
+if (allowlist.length === 0) {
+  console.error(
+    'FAIL: Production build requires a non-empty VITE_SUPER_ADMIN_EMAILS allowlist (valid email address).'
+  );
+  process.exit(1);
+}
+
 console.log(
-  `OK: MessFamily production config verified (project=${projectId}, authDomain=${authDomain}).`
+  `OK: MessFamily production config verified (project=${projectId}, authDomain=${authDomain}, superAdmins=${allowlist.length}).`
 );

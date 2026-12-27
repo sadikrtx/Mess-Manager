@@ -367,6 +367,37 @@ export async function fetchSuperAdminConfig(): Promise<SuperAdminConfigState | n
   }
 }
 
+/**
+ * Bootstraps `platformSettings/superAdminConfig` on the first Super Admin sign-in
+ * in a fresh environment (e.g. production) so the admin record exists and links
+ * cleanly — never creates a member or mess record.
+ */
+export async function ensureSuperAdminConfigBootstrap(
+  emailRaw: string
+): Promise<void> {
+  const email = normalizeAdminEmail(emailRaw);
+  if (!email || !isSuperAdminEmail(email)) return;
+  try {
+    const cfgRef = doc(db, 'platformSettings', 'superAdminConfig');
+    const existing = await getDocFromServer(cfgRef);
+    if (existing.exists()) return;
+    await setDoc(cfgRef, {
+      activeEmail: email,
+      previousEmail: null,
+      transferredAt: null,
+      pendingTargetEmail: null,
+      pendingRequestedBy: null,
+      pendingRequestedAt: null,
+      pendingExpiresAt: null,
+      verificationProofHash: null,
+      updatedByEmail: email,
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-blocking: rules allow isCurSup(email) fallback even before doc exists
+  }
+}
+
 export async function resolveAdminAccess(
   user: User,
   lang: 'bn' | 'en' = 'bn'

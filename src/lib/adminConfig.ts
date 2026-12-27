@@ -11,9 +11,30 @@
  * Actual access enforcement is performed server-side in Cloud Firestore
  * Security Rules (`firestore.rules`).
  */
-export const SUPER_ADMIN_EMAILS: readonly string[] = [
+export const DEFAULT_SUPER_ADMIN_EMAILS: readonly string[] = [
   'sadikrtx3060@gmail.com',
 ];
+
+function resolveSuperAdminEmails(): readonly string[] {
+  try {
+    const metaEnv = (import.meta as unknown as { env?: Record<string, unknown> }).env;
+    const raw = typeof metaEnv?.VITE_SUPER_ADMIN_EMAILS === 'string'
+      ? metaEnv.VITE_SUPER_ADMIN_EMAILS
+      : '';
+    const parsed = raw
+      .split(',')
+      .map((entry) => entry.trim().toLowerCase())
+      .filter((entry) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(entry));
+    if (parsed.length > 0) {
+      return Array.from(new Set(parsed));
+    }
+  } catch {
+    // fall through to default allowlist
+  }
+  return DEFAULT_SUPER_ADMIN_EMAILS;
+}
+
+export const SUPER_ADMIN_EMAILS: readonly string[] = resolveSuperAdminEmails();
 
 /**
  * Single source of truth for the running app version (used by Admin System card,
