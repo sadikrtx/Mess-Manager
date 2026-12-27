@@ -18,7 +18,11 @@ import { AdminTwoFactorChallenge } from '../../components/admin/AdminTwoFactorGa
 import { useAdminAuth } from '../../contexts/AdminAuthContext';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
-import { ADMIN_ROLE_LABELS, type PlatformAdminRole } from '../../lib/adminConfig';
+import {
+  ADMIN_ROLE_LABELS,
+  isHardcodedSuperAdminOwner,
+  type PlatformAdminRole,
+} from '../../lib/adminConfig';
 import { parseAdminUserAgent } from '../../lib/adminSecurityEngine';
 import {
   createAdminSessionDoc,
@@ -563,7 +567,12 @@ export const AdminLoginPage: React.FC = () => {
     ) => {
       if (role === 'super_admin') {
         const boot = await ensureSuperAdminConfigBootstrap(emailAddr);
-        if (!boot.ok && boot.code !== 'unavailable' && boot.code !== 'deadline-exceeded') {
+        if (
+          !isHardcodedSuperAdminOwner(emailAddr) &&
+          !boot.ok &&
+          boot.code !== 'unavailable' &&
+          boot.code !== 'deadline-exceeded'
+        ) {
           clearAdminSession(uid);
           const mapped = toPlainAdminAuthError(
             boot.error ?? { code: boot.code },
@@ -632,20 +641,13 @@ export const AdminLoginPage: React.FC = () => {
           });
         }
 
-        // Refuse non-admin / unauthorized account with plain Bangla message and sign out stale admin handle
-        const denialMsg =
-          resolution.reasonCode === 'not_allowlisted' || resolution.reasonCode === 'no_email'
-            ? bi(
-                lang,
-                'এই অ্যাকাউন্টটির সুপার অ্যাডমিন অনুমতি নেই। অনুমোদিত অ্যাডমিন অ্যাকাউন্ট দিয়ে লগইন করুন।',
-                'This account does not have Super Admin permission. Use an authorized admin account.'
-              )
-            : getAdminDenialDetails(
-                resolution.reasonCode,
-                resolution.email,
-                lang,
-                resolution.transferredToEmail
-              ).message;
+        // Refuse non-owner / unauthorized account with its exact Bangla reason and sign out stale handle
+        const denialMsg = getAdminDenialDetails(
+          resolution.reasonCode,
+          resolution.email,
+          lang,
+          resolution.transferredToEmail
+        ).message;
 
         setErrorMsg(sanitizePlainAuthMessage(denialMsg, lang));
         setPendingTransfer(null);

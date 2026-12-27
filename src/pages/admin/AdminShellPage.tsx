@@ -28,7 +28,7 @@ import { fetchOpenModerationCountAdmin } from '../../lib/adminFeedStudioService'
 import { useAdminAuth } from '../../contexts/AdminAuthContext';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { bi } from '../../lib/i18n';
-import type { PlatformAdminRole } from '../../lib/adminConfig';
+import { isHardcodedSuperAdminOwner, type PlatformAdminRole } from '../../lib/adminConfig';
 import type { BroadcastSegment } from '../../lib/adminIntelligenceEngine';
 import {
   canManageStaff,
@@ -214,16 +214,20 @@ export const AdminShellPage: React.FC = () => {
       }
 
       if (res.role === 'super_admin') {
-        const boot = await ensureSuperAdminConfigBootstrap(res.email);
-        if (cancelled) return;
-        if (!boot.ok && boot.code === 'permission-denied') {
-          setGate({
-            status: 'denied',
-            reasonCode: 'not_allowlisted',
-            email: res.email,
-            transferredToEmail: null,
-          });
-          return;
+        if (isHardcodedSuperAdminOwner(res.email)) {
+          void ensureSuperAdminConfigBootstrap(res.email);
+        } else {
+          const boot = await ensureSuperAdminConfigBootstrap(res.email);
+          if (cancelled) return;
+          if (!boot.ok && boot.code === 'permission-denied') {
+            setGate({
+              status: 'denied',
+              reasonCode: 'not_allowlisted',
+              email: res.email,
+              transferredToEmail: null,
+            });
+            return;
+          }
         }
       }
 

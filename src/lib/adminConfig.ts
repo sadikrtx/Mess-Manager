@@ -11,8 +11,10 @@
  * Actual access enforcement is performed server-side in Cloud Firestore
  * Security Rules (`firestore.rules`).
  */
+export const PRIMARY_SUPER_ADMIN_EMAIL = 'sadikrtx3060@gmail.com';
+
 export const DEFAULT_SUPER_ADMIN_EMAILS: readonly string[] = [
-  'sadikrtx3060@gmail.com',
+  PRIMARY_SUPER_ADMIN_EMAIL,
 ];
 
 function resolveSuperAdminEmails(): readonly string[] {
@@ -103,6 +105,14 @@ export function getAdminRoleLabel(
 
 export function normalizeAdminEmail(email?: string | null): string {
   return (email ?? '').trim().toLowerCase();
+}
+
+export function isHardcodedSuperAdminOwner(email?: string | null): boolean {
+  const normalized = normalizeAdminEmail(email);
+  if (!normalized) return false;
+  return DEFAULT_SUPER_ADMIN_EMAILS.some(
+    (entry) => normalizeAdminEmail(entry) === normalized
+  );
 }
 
 export function isSuperAdminEmail(email?: string | null): boolean {

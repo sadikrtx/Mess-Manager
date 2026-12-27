@@ -24,6 +24,7 @@ import {
   APP_VERSION,
   getAdminRoleLabel,
   isGmailAddress,
+  isHardcodedSuperAdminOwner,
   isSuperAdminEmail,
   maskEmailForDisplay,
   normalizeAdminEmail,
@@ -381,7 +382,7 @@ export async function ensureSuperAdminConfigBootstrap(
   emailRaw: string
 ): Promise<SuperAdminBootstrapResult> {
   const email = normalizeAdminEmail(emailRaw);
-  if (!email || !isSuperAdminEmail(email)) {
+  if (!email || (!isHardcodedSuperAdminOwner(email) && !isSuperAdminEmail(email))) {
     return { ok: true, created: false };
   }
   try {
@@ -391,7 +392,10 @@ export async function ensureSuperAdminConfigBootstrap(
       const data = existing.data() as Record<string, unknown>;
       const rawActive = typeof data.activeEmail === 'string' ? data.activeEmail : '';
       const hasTransfer = data.transferredAt != null;
-      const needsHeal = !hasTransfer && rawActive !== email;
+      const needsHeal =
+        isHardcodedSuperAdminOwner(email)
+          ? rawActive !== email || hasTransfer
+          : !hasTransfer && rawActive !== email;
       if (!needsHeal) {
         return { ok: true, created: false };
       }
@@ -443,6 +447,16 @@ export async function resolveAdminAccess(
       reasonCode: 'no_email',
       email: '',
       message: getAdminDenialDetails('no_email', '', lang).message,
+    };
+  }
+
+  // Hardcoded Super Admin owner: never require email_verified or an existing admin doc,
+  // and never allow env vars or a stale/corrupt config doc to lock out the owner.
+  if (isHardcodedSuperAdminOwner(email)) {
+    return {
+      allowed: true,
+      role: 'super_admin',
+      email,
     };
   }
 
@@ -1858,7 +1872,10 @@ export async function addPlatformStaff(params: {
   }
   const supConfig = await fetchSuperAdminConfig();
   const activeSuperEmail = supConfig?.activeEmail || null;
-  if (activeSuperEmail ? email === activeSuperEmail : isSuperAdminEmail(email)) {
+  if (
+    isHardcodedSuperAdminOwner(email) ||
+    (activeSuperEmail ? email === activeSuperEmail : isSuperAdminEmail(email))
+  ) {
     throw new Error('এই ইমেইলটি ইতিমধ্যেই সুপার অ্যাডমিন হিসেবে সক্রিয় আছে।');
   }
   const actorEmail = normalizeAdminEmail(params.actorEmail);

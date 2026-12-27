@@ -90,11 +90,15 @@ service cloud.firestore {
         && request.auth.token.email_verified == true;
     }
     function authEmailLower() {
-      return request.auth.token.email.lower();
+      return request.auth.token.email.trim().lower();
+    }
+    function isSupOwn() {
+      return signedIn() && hasAuthEm() && authEmailLower() == superAdminEmail();
     }
     function isCurSup(e) {
       let c = topP('platformSettings', 'superAdminConfig');
-      return e == (exists(c) ? get(c).data.get('activeEmail', superAdminEmail()).lower() : superAdminEmail());
+      return e == superAdminEmail()
+        || (exists(c) && e == get(c).data.get('activeEmail', superAdminEmail()).trim().lower());
     }
     function adminStaffOk(reqMgr, ae) {
       let ap = topP('platformAdmins', ae);
@@ -104,14 +108,14 @@ service cloud.firestore {
     function platAdmOrSup() {
       let ae = authEmailLower();
       let ap = topP('platformAdmins', ae);
-      return isVerifiedAuthEmail() && (isCurSup(ae) || (exists(ap) && get(ap).data.active == true && get(ap).data.role == 'admin'));
+      return isSupOwn() || (isVerifiedAuthEmail() && (isCurSup(ae) || (exists(ap) && get(ap).data.active == true && get(ap).data.role == 'admin')));
     }
     function platOk(reqMgr) {
       let ae = authEmailLower();
-      return isVerifiedAuthEmail() && (isCurSup(ae) || adminStaffOk(reqMgr, ae));
+      return isSupOwn() || (isVerifiedAuthEmail() && (isCurSup(ae) || adminStaffOk(reqMgr, ae)));
     }
     function superAdmin() {
-      return isVerifiedAuthEmail() && isCurSup(authEmailLower());
+      return isSupOwn() || (isVerifiedAuthEmail() && isCurSup(authEmailLower()));
     }
     function platformAdmin() {
       return platOk(false);
@@ -2670,7 +2674,7 @@ service cloud.firestore {
       let d = inc();
       let nw = isNew();
       let sa = me == superAdminEmail();
-      return isVerifiedAuthEmail()
+      return (isSupOwn() || isVerifiedAuthEmail())
         && koIn(['activeEmail', 'previousEmail', 'transferredAt', 'pendingTargetEmail', 'pendingRequestedBy', 'pendingRequestedAt', 'pendingExpiresAt', 'verificationProofHash', 'updatedByEmail', 'updatedAt'])
         && validEmailDocId(d.activeEmail)
         && (d.previousEmail == null || validEmailDocId(d.previousEmail))
@@ -2679,10 +2683,10 @@ service cloud.firestore {
         && ot3(d, 'transferredAt', 'pendingRequestedAt', 'pendingExpiresAt')
         && (d.verificationProofHash == null || validShaHex(d.verificationProofHash))
         && d.updatedByEmail == me && nUp() && (
-        (((sa && !nw && exc().get('transferredAt', null) == null) || isCurSup(me))
+        (isCurSup(me)
           && d.activeEmail == (nw || sa ? me : exc().activeEmail)
           && d.previousEmail == (nw ? null : exc().get('previousEmail', null))
-          && d.transferredAt == (nw ? null : exc().get('transferredAt', null))
+          && d.transferredAt == (nw || sa ? null : exc().get('transferredAt', null))
           && iN('verificationProofHash')
           && (on4('pendingTargetEmail', 'pendingRequestedBy', 'pendingRequestedAt', 'pendingExpiresAt')
             || (iNN('pendingTargetEmail') && d.pendingTargetEmail != d.activeEmail && d.pendingRequestedBy == me && nowTs('pendingRequestedAt') && exp2d(d.pendingExpiresAt))))
@@ -2691,8 +2695,8 @@ service cloud.firestore {
     }
     function supCfgGetOk() {
       let ae = authEmailLower();
-      return isVerifiedAuthEmail() && (ae == superAdminEmail()
-        || (resource != null && (ae == resource.data.activeEmail || ae == resource.data.pendingTargetEmail)));
+      return isSupOwn() || (isVerifiedAuthEmail() && resource != null
+        && (ae == resource.data.activeEmail || ae == resource.data.pendingTargetEmail));
     }
     function exp2d(ts) { return ts > request.time && ts <= request.time + duration.value(2, 'd'); }
     function uEmUp() { return myEm('updatedByEmail') && nUp(); }
