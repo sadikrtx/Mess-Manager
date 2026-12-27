@@ -94,7 +94,7 @@ service cloud.firestore {
     }
     function isCurSup(e) {
       let c = topP('platformSettings', 'superAdminConfig');
-      return exists(c) ? e == get(c).data.activeEmail : e == superAdminEmail();
+      return e == (exists(c) ? get(c).data.get('activeEmail', superAdminEmail()).lower() : superAdminEmail());
     }
     function adminStaffOk(reqMgr, ae) {
       let ap = topP('platformAdmins', ae);
@@ -957,7 +957,7 @@ service cloud.firestore {
             && iIn('language', ['bn', 'en'])
             && (onIn('settings') || validUserSettings(inc().settings))
             && (onIn('fcmTokens') || validFcmTokens(inc().fcmTokens))
-            && onBool(inc(), 'deactivated') && onBool(inc(), 'feedBanned') && onBool(inc(), 'phoneVerified')
+            && ob2(inc(), 'deactivated', 'feedBanned') && onBool(inc(), 'phoneVerified')
             && ns2(inc(), 300, 'deactivatedReason', 'feedBanReason')
             && ot3(inc(), 'deactivatedAt', 'lastActiveAt', 'feedBannedAt')
             && otIn('phoneVerifiedAt') && osIn('phoneLast4', 4) && o2('phoneRevokedReason')
@@ -1017,7 +1017,7 @@ service cloud.firestore {
       match /loginLogs/{logId} {
         allow read: if ownOrAdm(userId);
         allow create: if ownAct(userId)
-          && keysOnly(inc(), ['at', 'device', 'browser', 'platform', 'userAgent'])
+          && koIn(['at', 'device', 'browser', 'platform', 'userAgent'])
           && nowTs('at') && smIn('device', 80) && smIn('browser', 80) && smIn('platform', 40) && smIn('userAgent', 250);
       }
       match /toLetEnquiryGuards/{postId} {
@@ -1153,8 +1153,8 @@ service cloud.firestore {
               && iCr(inc()) && tcr() && validInviteCode(inc().inviteCode)
               && iB('inviteEnabled') && mcOk()
               && (!('bazarSettings' in inc()) || validMessBazarSettings(inc().bazarSettings))
-              && ob2(inc(), 'deactivated', 'chatEnabled') && ob2(inc(), 'chatManagerOnly', 'pollMemberCreate') && onBool(inc(), 'closed')
-              && onBool(inc(), 'joinApprovalRequired') && onBool(inc(), 'verified')
+              && ob2(inc(), 'deactivated', 'chatEnabled') && ob2(inc(), 'chatManagerOnly', 'pollMemberCreate')
+              && ob2(inc(), 'closed', 'joinApprovalRequired') && onBool(inc(), 'verified')
               && ns2(inc(), 300, 'deactivatedReason', 'verifiedReason') && o1('closedReason')
               && ot3(inc(), 'deactivatedAt', 'lastActivityAt', 'managerLastActiveAt')
               && ot2(inc(), 'closedAt', 'verifiedAt')
@@ -1382,8 +1382,8 @@ service cloud.firestore {
           && ((roleMgr(mid) && s28('label') && iIn('keyType', ['main', 'room', 'gate', 'other'])
             && ni2(inc(), 'roomId', 'holderMemberId') && m80('holderName')
             && inS() in ['ok', 'lost'] && m20('managerNote'))
-          || (!isNew() && ((iE('status', 'lost') && onlyChg(['status', 'updatedBy', 'updatedAt']))
-            || (iE('status', 'ok') && onlyChg(['holderMemberId', 'holderName', 'status', 'updatedBy', 'updatedAt'])))));
+          || (!isNew() && ((iE('status', 'lost') && onlyChgU(['status', 'updatedBy']))
+            || (iE('status', 'ok') && onlyChgU(['holderMemberId', 'holderName', 'status', 'updatedBy'])))));
       }
       match /keyHandovers/{hid} {
         allow read: if activeMember(mid);
@@ -1722,14 +1722,14 @@ service cloud.firestore {
           && (
             roleMgr(mid)
             || exc().type in ['month', 'settings', 'notice', 'duty', 'chat', 'poll', 'meeting', 'menu', 'inventory', 'complaint', 'visitor']
-            || ('memberId' in resource.data && exMM())
+            || ('memberId' in exc() && exMM())
           );
         allow create: if signedIn()
           && (koIn(['at', 'actorUid', 'actorName', 'actorRole', 'type', 'text', 'monthKey', 'memberId', 'before', 'after'])
         && name100(inc(), 'actorName')
         && iIn('actorRole', ['manager', 'member', 'admin'])
         && iIn('type', ['meal', 'bazar', 'deposit', 'fixed', 'member', 'month', 'settings', 'notice', 'duty', 'chat', 'poll', 'meeting', 'settlement', 'menu', 'inventory', 'complaint', 'visitor'])
-        && (optNull(inc(), 'monthKey') || validMonthKey(inc().monthKey))
+        && (onIn('monthKey') || validMonthKey(inc().monthKey))
         && oiIn('memberId')
         && srIn('text', 1, 500)
         && ns2(inc(), 300, 'before', 'after'))
@@ -1784,7 +1784,7 @@ service cloud.firestore {
       match /closedMonthFlags/{flagId} {
         allow read: if activeMember(mid);
         allow create, update: if canAccess(mid)
-          && (keysOnly(inc(), kMD(['createdAt', 'entryType', 'clientEntryId', 'targetMonthKey', 'memberName', 'summary', 'payloadJson', 'flaggedLabel', 'status', 'createdBy', 'amount', 'resolutionReason', 'resolvedBy', 'resolvedByName', 'resolvedAt']))
+          && (koIn(kMD(['createdAt', 'entryType', 'clientEntryId', 'targetMonthKey', 'memberName', 'summary', 'payloadJson', 'flaggedLabel', 'status', 'createdBy', 'amount', 'resolutionReason', 'resolvedBy', 'resolvedByName', 'resolvedAt']))
         && iIn('entryType', ['bazar', 'depositRequest', 'meal'])
         && id3(inc(), 'clientEntryId', 'memberId', 'createdBy')
         && inc().clientEntryId == flagId
@@ -1946,7 +1946,7 @@ service cloud.firestore {
       match /surveys/{surveyId} {
         allow read: if activeMember(mid);
         allow create, update: if validYMD(surveyId) && canAccess(mid) && (isNew()
-          ? (keysOnly(inc(), kCBN(['createdAt', 'date', 'autoTriggered', 'replies', 'lastReminderAt', 'lastReminderBy']))
+          ? (koIn(kCBN(['createdAt', 'date', 'autoTriggered', 'replies', 'lastReminderAt', 'lastReminderBy']))
             && vDtIn() && inc().date == surveyId && nmC(inc()) && iB('autoTriggered')
             && isDateMonthOpen(mid, surveyId) && mCr() && iM('replies') && inc().replies.size() == 0
             && on2('lastReminderAt', 'lastReminderBy')
@@ -1973,7 +1973,7 @@ service cloud.firestore {
           && koMC(d, ['senderId', 'senderName', 'text', 'mentions', 'pinned', 'deleted', 'imageUrl', 'replyToId', 'replyPreview', 'pinnedBy', 'pinnedAt', 'editedAt', 'deletedBy', 'deletedAt'])
           && dmInc(mid) && idIn('senderId') && name100(d, 'senderName') && smIn('text', 2000)
           && onUrl(d, 'imageUrl') && ni3(d, 'replyToId', 'pinnedBy', 'deletedBy')
-          && (onIn('replyPreview') || (rp is map && rp.size() == 2 && strRange(rp.senderName, 1, 100) && rp.textSnippet is string && rp.textSnippet.size() <= 120))
+          && (onIn('replyPreview') || (rp is map && rp.size() == 2 && strRange(rp.senderName, 1, 100) && strMax(rp.textSnippet, 120)))
           && listMax(mn, 20) && (mn.size() == 0 || validId(mn[0]))
           && bl2(d, 'pinned', 'deleted') && ot3(d, 'pinnedAt', 'editedAt', 'deletedAt') && tcr()
           && (iT('deleted') ? (iE('text', '') && onIn('imageUrl') && iF('pinned')) : (d.text.size() >= 1 || ('imageUrl' in d && iNN('imageUrl'))))
@@ -2440,7 +2440,7 @@ service cloud.firestore {
       match /exitSettlements/{settlementId} {
         allow read: if canReadPriv(mid);
         allow create, update: if signedIn() && messActive(mid)
-          && keysOnly(inc(), exitBaseKeys().concat(['confirmedBy', 'confirmedByName', 'confirmedAt', 'memberConfirmed', 'memberUid', 'toLetDraftId', 'exitRequestId', 'memberConfirmedBy', 'memberConfirmedAt', 'undoneReason', 'undoneBy', 'undoneByName', 'undoneAt']))
+          && koIn(exitBaseKeys().concat(['confirmedBy', 'confirmedByName', 'confirmedAt', 'memberConfirmed', 'memberUid', 'toLetDraftId', 'exitRequestId', 'memberConfirmedBy', 'memberConfirmedAt', 'undoneReason', 'undoneBy', 'undoneByName', 'undoneAt']))
           && validExitBase(inc(), mid) && idIn('confirmedBy') && name100(inc(), 'confirmedByName')
           && ni2(inc(), 'memberUid', 'toLetDraftId') && ni2(inc(), 'memberConfirmedBy', 'undoneBy') && oiIn('exitRequestId')
           && o3('undoneReason') && o1('undoneByName')
@@ -2457,7 +2457,7 @@ service cloud.firestore {
             nUp() && (
               (isManager(mid) && (
                 (trans('confirmed', 'undone') && srIn('undoneReason', 2, 300) && mineTs('undoneBy', 'undoneAt') && request.time <= exc().confirmedAt + duration.value(7, 'd') && ocUS(['undoneReason', 'undoneBy', 'undoneByName', 'undoneAt']))
-                || (exc().memberUid == null && inc().memberUid != null && onlyChgU(['memberUid']))
+                || (exc().memberUid == null && iNN('memberUid') && onlyChgU(['memberUid']))
               ))
               || (isMember(mid) && (exc().memberUid == uid() || isMyPrev(mid)) && exSt('confirmed') && exc().memberConfirmed == false && inc().memberConfirmed && mtMC() && onlyChgU(['memberConfirmed', 'memberConfirmedBy', 'memberConfirmedAt']))
             )
@@ -2476,7 +2476,7 @@ service cloud.firestore {
       match /exitRequests/{requestId} {
         allow read: if isMember(mid) && (isManager(mid) || exMU());
         allow create, update: if canAccess(mid)
-          && keysOnly(inc(), exitBaseKeys().concat(['memberUid', 'dueAmount', 'paymentStatus', 'autoConfirmDays', 'autoConfirmAt', 'requestedBy', 'requestedAt', 'estimatedSeatRent', 'managerNote', 'settlementId', 'decidedBy', 'decidedByName', 'decidedAt']))
+          && koIn(exitBaseKeys().concat(['memberUid', 'dueAmount', 'paymentStatus', 'autoConfirmDays', 'autoConfirmAt', 'requestedBy', 'requestedAt', 'estimatedSeatRent', 'managerNote', 'settlementId', 'decidedBy', 'decidedByName', 'decidedAt']))
           && validExitBase(inc(), mid) && id2(inc(), 'memberUid', 'requestedBy') && ni2(inc(), 'settlementId', 'decidedBy')
           && o1('decidedByName') && o3('managerNote') && nr0(inc(), 'dueAmount') && inc().paymentStatus in ['settled', 'due']
           && onNumR(inc(), 'estimatedSeatRent', 0, 1000000)
@@ -2640,7 +2640,7 @@ service cloud.firestore {
     match /platformViewAs/{adminUid} {
       allow read: if isOwner(adminUid) || superAdmin();
       allow create, update: if isOwner(adminUid) && platformAdmin()
-        && keysOnly(inc(), ['messId', 'role', 'targetUid', 'targetName', 'startedAt', 'expiresAt'])
+        && koIn(['messId', 'role', 'targetUid', 'targetName', 'startedAt', 'expiresAt'])
         && idIn('messId') && iIn('role', ['member', 'manager'])
         && osIn('targetUid', 128) && osIn('targetName', 100)
         && nowTs('startedAt') && tfIn('expiresAt')
@@ -2668,8 +2668,10 @@ service cloud.firestore {
     function supCfgWriteOk() {
       let me = authEmailLower();
       let d = inc();
+      let nw = isNew();
+      let sa = me == superAdminEmail();
       return isVerifiedAuthEmail()
-        && keysOnly(d, ['activeEmail', 'previousEmail', 'transferredAt', 'pendingTargetEmail', 'pendingRequestedBy', 'pendingRequestedAt', 'pendingExpiresAt', 'verificationProofHash', 'updatedByEmail', 'updatedAt'])
+        && koIn(['activeEmail', 'previousEmail', 'transferredAt', 'pendingTargetEmail', 'pendingRequestedBy', 'pendingRequestedAt', 'pendingExpiresAt', 'verificationProofHash', 'updatedByEmail', 'updatedAt'])
         && validEmailDocId(d.activeEmail)
         && (d.previousEmail == null || validEmailDocId(d.previousEmail))
         && (d.pendingTargetEmail == null || validGmailId(d.pendingTargetEmail))
@@ -2677,10 +2679,10 @@ service cloud.firestore {
         && ot3(d, 'transferredAt', 'pendingRequestedAt', 'pendingExpiresAt')
         && (d.verificationProofHash == null || validShaHex(d.verificationProofHash))
         && d.updatedByEmail == me && nUp() && (
-        (isCurSup(me)
-          && d.activeEmail == (isNew() ? me : exc().activeEmail)
-          && d.previousEmail == (isNew() ? null : exc().previousEmail)
-          && d.transferredAt == (isNew() ? null : exc().transferredAt)
+        (((sa && !nw && exc().get('transferredAt', null) == null) || isCurSup(me))
+          && d.activeEmail == (nw || sa ? me : exc().activeEmail)
+          && d.previousEmail == (nw ? null : exc().get('previousEmail', null))
+          && d.transferredAt == (nw ? null : exc().get('transferredAt', null))
           && iN('verificationProofHash')
           && (on4('pendingTargetEmail', 'pendingRequestedBy', 'pendingRequestedAt', 'pendingExpiresAt')
             || (iNN('pendingTargetEmail') && d.pendingTargetEmail != d.activeEmail && d.pendingRequestedBy == me && nowTs('pendingRequestedAt') && exp2d(d.pendingExpiresAt))))
@@ -2730,7 +2732,7 @@ service cloud.firestore {
     }
     match /clientErrorLogs/{id} {
       allow read, update, delete: if platformAdmin();
-      allow create: if iSz(7) && nCr() && inc().message is string && inc().message.size() <= 300;
+      allow create: if iSz(7) && nCr() && smIn('message', 300);
     }
     match /growthEvents/{id} {
       allow read: if platformAdmin();

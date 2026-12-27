@@ -38,7 +38,7 @@ import {
 } from '../../lib/adminService';
 import { mapAdminAuthError } from '../../lib/authErrors';
 import { APP_ENV } from '../../lib/env';
-import { getFirebaseConfig, IS_FIREBASE_CONFIGURED } from '../../config/firebase';
+import { IS_FIREBASE_CONFIGURED } from '../../config/firebase';
 import { adminAuth } from '../../lib/firebase';
 import { bi, type AppLanguage } from '../../lib/i18n';
 
@@ -496,9 +496,7 @@ export const AdminLoginPage: React.FC = () => {
   const [emailError, setEmailError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  const activeProjectId = IS_FIREBASE_CONFIGURED ? getFirebaseConfig().projectId : '';
 
   const [pending2FA, setPending2FA] = useState<{
     uid: string;
@@ -527,7 +525,6 @@ export const AdminLoginPage: React.FC = () => {
     setEmail('');
     setPassword('');
     setErrorMsg(null);
-    setErrorCode(null);
     setSuccessMsg(null);
     setEmailError(null);
     setPasswordError(null);
@@ -574,7 +571,6 @@ export const AdminLoginPage: React.FC = () => {
             lang
           );
           setErrorMsg(mapped.message);
-          setErrorCode(boot.code);
           await logout().catch(() => {
             // ignore cleanup error
           });
@@ -652,7 +648,6 @@ export const AdminLoginPage: React.FC = () => {
               ).message;
 
         setErrorMsg(sanitizePlainAuthMessage(denialMsg, lang));
-        setErrorCode(resolution.reasonCode);
         setPendingTransfer(null);
         await logout().catch(() => {
           // ignore signOut failure
@@ -686,7 +681,6 @@ export const AdminLoginPage: React.FC = () => {
     if (result.error) {
       const mapped = toPlainAdminAuthError(result.error, 'google', lang);
       setErrorMsg(mapped.message);
-      setErrorCode(mapped.code);
       setPopupFailed(mapped.popupFailed);
       return;
     }
@@ -694,13 +688,11 @@ export const AdminLoginPage: React.FC = () => {
     if (result.user) {
       setSubmitting(true);
       setErrorMsg(null);
-      setErrorCode(null);
       setSuccessMsg(null);
       void completeAdminVerification(result.user)
         .catch((err) => {
           const mapped = toPlainAdminAuthError(err, 'google', lang);
           setErrorMsg(mapped.message);
-          setErrorCode(mapped.code);
           setPopupFailed(mapped.popupFailed);
         })
         .finally(() => {
@@ -711,7 +703,6 @@ export const AdminLoginPage: React.FC = () => {
 
   const clearAlerts = () => {
     setErrorMsg(null);
-    setErrorCode(null);
     setSuccessMsg(null);
     setEmailError(null);
     setPasswordError(null);
@@ -729,14 +720,12 @@ export const AdminLoginPage: React.FC = () => {
           'Firebase configuration is missing in this build. Check production environment variables.'
         )
       );
-      setErrorCode('firebase/config-missing');
       return;
     }
     if (!isOnline) {
       setErrorMsg(
         bi(lang, 'ইন্টারনেট সংযোগ নেই। আবার চেষ্টা করুন।', 'No internet connection. Please try again.')
       );
-      setErrorCode('auth/network-request-failed');
       return;
     }
     setPopupFailed(false);
@@ -750,7 +739,6 @@ export const AdminLoginPage: React.FC = () => {
     } catch (err) {
       const mapped = toPlainAdminAuthError(err, 'google', lang);
       setErrorMsg(mapped.message);
-      setErrorCode(mapped.code);
       setPopupFailed(mapped.popupFailed);
     } finally {
       setSubmitting(false);
@@ -791,7 +779,6 @@ export const AdminLoginPage: React.FC = () => {
           'Firebase configuration is missing in this build. Check production environment variables.'
         )
       );
-      setErrorCode('firebase/config-missing');
       return;
     }
 
@@ -799,7 +786,6 @@ export const AdminLoginPage: React.FC = () => {
       setErrorMsg(
         bi(lang, 'ইন্টারনেট সংযোগ নেই। আবার চেষ্টা করুন।', 'No internet connection. Please try again.')
       );
-      setErrorCode('auth/network-request-failed');
       return;
     }
 
@@ -824,13 +810,11 @@ export const AdminLoginPage: React.FC = () => {
               'No password is set for this email. Use Continue with Google above.'
             )
           );
-          setErrorCode(code);
           return;
         }
       }
       const mapped = toPlainAdminAuthError(err, 'login', lang);
       setErrorMsg(mapped.message);
-      setErrorCode(mapped.code);
     } finally {
       setSubmitting(false);
     }
@@ -839,7 +823,6 @@ export const AdminLoginPage: React.FC = () => {
   const handleResetPassword = async () => {
     if (submitting || resetBusy) return;
     setErrorMsg(null);
-    setErrorCode(null);
     setSuccessMsg(null);
     setPasswordError(null);
 
@@ -861,7 +844,6 @@ export const AdminLoginPage: React.FC = () => {
       setErrorMsg(
         bi(lang, 'ইন্টারনেট সংযোগ নেই। আবার চেষ্টা করুন।', 'No internet connection. Please try again.')
       );
-      setErrorCode('auth/network-request-failed');
       return;
     }
 
@@ -879,7 +861,6 @@ export const AdminLoginPage: React.FC = () => {
     } catch (err) {
       const mapped = toPlainAdminAuthError(err, 'reset', lang);
       setErrorMsg(mapped.message);
-      setErrorCode(mapped.code);
     } finally {
       setResetBusy(false);
     }
@@ -889,7 +870,6 @@ export const AdminLoginPage: React.FC = () => {
     e.preventDefault();
     if (!pendingTransfer || transferBusy) return;
     setErrorMsg(null);
-    setErrorCode(null);
     setSuccessMsg(null);
     if (transferCode.length !== 6) {
       setTransferError(
@@ -1012,20 +992,13 @@ export const AdminLoginPage: React.FC = () => {
             <div className="space-y-5">
               {/* Inline status/error feedback — shown ONLY after user action fails/succeeds */}
               {errorMsg && (
-                <div
+                <p
                   role="alert"
                   className="rounded-xl bg-[#FEF2F2] dark:bg-[#2B1416] border border-[#DC2626]/25 px-3.5 py-2.5 flex items-start gap-2 text-xs sm:text-[13px] font-medium text-[#B91C1C] dark:text-[#FCA5A5] leading-relaxed"
                 >
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <div className="min-w-0 space-y-1">
-                    <p>{errorMsg}</p>
-                    {errorCode && (
-                      <p className="text-[11px] font-mono text-[#991B1B]/80 dark:text-[#FCA5A5]/80 break-all">
-                        Code: {errorCode}
-                      </p>
-                    )}
-                  </div>
-                </div>
+                  <span>{errorMsg}</span>
+                </p>
               )}
 
               {successMsg && (
@@ -1131,10 +1104,7 @@ export const AdminLoginPage: React.FC = () => {
                       onChange={(e) => {
                         setEmail(e.target.value);
                         if (emailError) setEmailError(null);
-                        if (errorMsg) {
-                          setErrorMsg(null);
-                          setErrorCode(null);
-                        }
+                        if (errorMsg) setErrorMsg(null);
                       }}
                       disabled={submitting}
                       aria-invalid={Boolean(emailError)}
@@ -1181,10 +1151,7 @@ export const AdminLoginPage: React.FC = () => {
                       onChange={(e) => {
                         setPassword(e.target.value);
                         if (passwordError) setPasswordError(null);
-                        if (errorMsg) {
-                          setErrorMsg(null);
-                          setErrorCode(null);
-                        }
+                        if (errorMsg) setErrorMsg(null);
                       }}
                       disabled={submitting}
                       aria-invalid={Boolean(passwordError)}
@@ -1257,10 +1224,7 @@ export const AdminLoginPage: React.FC = () => {
           </Link>
         </div>
 
-        <DevelopedByXadik className="pt-0 pb-1" />
-        <p className="text-center text-[11px] font-mono text-[#7C8C83] dark:text-[#6E8277] pb-2">
-          project: {activeProjectId || 'unconfigured'}
-        </p>
+        <DevelopedByXadik className="pt-0 pb-2" />
       </div>
     </div>
   );

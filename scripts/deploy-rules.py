@@ -101,6 +101,9 @@ def main() -> int:
         return 1
     with open(RULES, encoding="utf-8") as rf:
         content = rf.read()
+    if "sadikrtx3060@gmail.com" not in content:
+        print("FAIL firestore.rules missing hardcoded Super Admin allowlist (sadikrtx3060@gmail.com)")
+        return 1
 
     source_bytes = len(content.encode("utf-8"))
     print(f"Deploying {RULES} ({source_bytes} bytes source) to project {PROJECT} (db={DATABASE or '(default)'})")
@@ -143,6 +146,7 @@ def main() -> int:
 
     verify_status, verify_resp = api(token, "GET", release_url)
     live_ruleset = verify_resp.get("rulesetName") if isinstance(verify_resp, dict) else None
+    update_time = verify_resp.get("updateTime") if isinstance(verify_resp, dict) else None
     if verify_status != 200 or live_ruleset != ruleset:
         print(
             f"FAIL verify live release: HTTP {verify_status} "
@@ -150,7 +154,7 @@ def main() -> int:
         )
         return 1
 
-    print(f"SUCCESS rules verified live: {release_name} -> {live_ruleset}")
+    print(f"SUCCESS rules verified live: {release_name} -> {live_ruleset} (updateTime={update_time})")
     return 0
 
 

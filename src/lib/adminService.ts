@@ -388,6 +388,27 @@ export async function ensureSuperAdminConfigBootstrap(
     const cfgRef = doc(db, 'platformSettings', 'superAdminConfig');
     const existing = await getDocFromServer(cfgRef);
     if (existing.exists()) {
+      const data = existing.data() as Record<string, unknown>;
+      const rawActive = typeof data.activeEmail === 'string' ? data.activeEmail : '';
+      const hasTransfer = data.transferredAt != null;
+      const needsHeal = !hasTransfer && rawActive !== email;
+      if (!needsHeal) {
+        return { ok: true, created: false };
+      }
+      await setDoc(cfgRef, {
+        activeEmail: email,
+        previousEmail: typeof data.previousEmail === 'string' ? normalizeAdminEmail(data.previousEmail) : null,
+        transferredAt: null,
+        pendingTargetEmail:
+          typeof data.pendingTargetEmail === 'string' ? normalizeAdminEmail(data.pendingTargetEmail) : null,
+        pendingRequestedBy:
+          typeof data.pendingRequestedBy === 'string' ? normalizeAdminEmail(data.pendingRequestedBy) : null,
+        pendingRequestedAt: data.pendingRequestedAt ?? null,
+        pendingExpiresAt: data.pendingExpiresAt ?? null,
+        verificationProofHash: null,
+        updatedByEmail: email,
+        updatedAt: serverTimestamp(),
+      });
       return { ok: true, created: false };
     }
     await setDoc(cfgRef, {

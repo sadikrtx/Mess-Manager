@@ -53,6 +53,7 @@ import {
 import {
   appendPlatformAudit,
   clearAdminSession,
+  ensureSuperAdminConfigBootstrap,
   getAdminDenialDetails,
   getAdminSession,
   hasValidAdminSession,
@@ -210,6 +211,20 @@ export const AdminShellPage: React.FC = () => {
         clearAdminSession(user.uid);
         setGate({ status: 'redirect_login', reason: 'idle' });
         return;
+      }
+
+      if (res.role === 'super_admin') {
+        const boot = await ensureSuperAdminConfigBootstrap(res.email);
+        if (cancelled) return;
+        if (!boot.ok && boot.code === 'permission-denied') {
+          setGate({
+            status: 'denied',
+            reasonCode: 'not_allowlisted',
+            email: res.email,
+            transferredToEmail: null,
+          });
+          return;
+        }
       }
 
       touchAdminSession(user.uid);
