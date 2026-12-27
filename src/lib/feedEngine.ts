@@ -654,6 +654,21 @@ export function filterAndSortUnifiedFeed(
   return sorted;
 }
 
+export const GUEST_TRENDING_MIN_SCORE = 6;
+
+/**
+ * Real trending qualification check used by BOTH the guest feed and /post/:id
+ * (score = reactions*2 + comments*3 + shares*3). A single like (score=2) or two
+ * likes (score=4) never qualifies — must be pinned, featured, or reach >= 6 pts.
+ */
+export function isGuestTrendingItem(
+  item: UnifiedFeedItem,
+  counts?: Partial<FeedEngagementCounts> | null
+): boolean {
+  const info = computeFeedEngagementScore(item, counts);
+  return info.isPinned || info.isFeatured || info.score >= GUEST_TRENDING_MIN_SCORE;
+}
+
 export interface GuestTrendingResult {
   items: UnifiedFeedItem[];
   hiddenCount: number;
@@ -662,8 +677,8 @@ export interface GuestTrendingResult {
 
 /**
  * Selects ONLY real trending/popular/viral public posts for logged-out guests:
- * pinned, featured, or items with real engagement (likes/comments/shares > 0).
- * Never pads the guest feed with ordinary zero-engagement posts.
+ * pinned, featured, or items meeting GUEST_TRENDING_MIN_SCORE (e.g. 3+ likes,
+ * 2+ comments, or strong combined engagement). Never pads with ordinary posts.
  */
 export function selectGuestTrendingItems(
   items: ReadonlyArray<UnifiedFeedItem>,
@@ -681,9 +696,12 @@ export function selectGuestTrendingItems(
     info: computeFeedEngagementScore(item, engagementByKey[item.key]),
   }));
 
-  // Strict trending pool: pinned, featured, or real engagement (likes + comments + shares > 0)
+  // Strict trending pool: pinned, featured, or meets real engagement threshold
   const strictPool = scored.filter(
-    (entry) => entry.info.isPinned || entry.info.isFeatured || entry.info.score > 0
+    (entry) =>
+      entry.info.isPinned ||
+      entry.info.isFeatured ||
+      entry.info.score >= GUEST_TRENDING_MIN_SCORE
   );
 
   // Rank strictly by pinned -> featured -> real engagement score -> newest first

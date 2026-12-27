@@ -58,6 +58,7 @@ import { getSafeUiErrorMessage } from '../lib/authErrors';
 import { trackPostEvent } from '../lib/feedAnalyticsService';
 import {
   FEED_REACTIONS,
+  GUEST_TRENDING_MIN_SCORE,
   computeFeedEngagementScore,
   formatFeedRelativeTime,
   parseAdminPostMeta,
@@ -518,7 +519,10 @@ export const PostDetailPage: React.FC = () => {
     [item, reactionCount, displayComments, shareCount]
   );
   const showTrendingBadge = Boolean(
-    scoreInfo && (scoreInfo.isPinned || scoreInfo.isFeatured || scoreInfo.score > 0)
+    scoreInfo &&
+      (scoreInfo.isPinned ||
+        scoreInfo.isFeatured ||
+        scoreInfo.score >= GUEST_TRENDING_MIN_SCORE)
   );
 
   const currentReturnUrl = `/post/${encodeURIComponent(postId)}`;

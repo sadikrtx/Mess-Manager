@@ -160,7 +160,7 @@ export function buildPublicHomeMeta(
   const ogImage =
     seoOverride?.ogImage?.trim().startsWith('https://')
       ? seoOverride.ogImage.trim()
-      : null;
+      : `${safeOrigin}/og-image.jpg`;
 
   return {
     title,
@@ -225,7 +225,7 @@ export function buildAreaMeta(
   const ogImage =
     globalSeo?.ogImage?.trim().startsWith('https://')
       ? globalSeo.ogImage.trim()
-      : null;
+      : `${safeOrigin}/og-image.jpg`;
 
   return {
     title,

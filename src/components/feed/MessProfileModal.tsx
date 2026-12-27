@@ -247,12 +247,12 @@ export const MessProfileModal: React.FC<MessProfileModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={displayName}
-      className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-[#14201A]/65 backdrop-blur-[2px] p-0 sm:p-4 pt-[calc(var(--env-bar-height)+0.75rem)]"
+      className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-[#14201A]/65 backdrop-blur-[2px] p-0 sm:p-4 pt-[calc(var(--env-bar-height)+3.75rem)] sm:pt-[calc(var(--env-bar-height)+4.5rem)]"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-[600px] max-h-[calc(100dvh-var(--env-bar-height)-1rem)] rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] shadow-2xl overflow-hidden flex flex-col pb-safe sm:pb-0"
+        className="w-full sm:max-w-[600px] max-h-[calc(100dvh-var(--env-bar-height)-4rem)] sm:max-h-[calc(100dvh-var(--env-bar-height)-5.5rem)] rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#131F19] border border-[#E3E9E4] dark:border-[#24372D] shadow-2xl overflow-hidden flex flex-col pb-safe sm:pb-0"
       >
         {/* Scrollable whole profile container for true Facebook-style feel */}
         <div className="overflow-y-auto flex-1">

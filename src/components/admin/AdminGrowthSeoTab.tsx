@@ -1100,7 +1100,10 @@ export const AdminGrowthSeoTab: React.FC<AdminGrowthSeoTabProps> = ({
                         const rawUrl = draftOgImage.trim();
                         const resolvedPreviewSrc = ogPreviewDataUrl
                           ? ogPreviewDataUrl
-                          : rawUrl === `${BRAND_PROD_ORIGIN}/og-image.jpg` || rawUrl === '/og-image.jpg'
+                          : !rawUrl ||
+                              rawUrl === `${BRAND_PROD_ORIGIN}/og-image.jpg` ||
+                              rawUrl === '/og-image.jpg' ||
+                              rawUrl.endsWith('/og-image.jpg')
                             ? '/og-image.jpg'
                             : rawUrl.startsWith('https://')
                               ? rawUrl

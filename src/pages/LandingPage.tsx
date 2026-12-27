@@ -498,15 +498,31 @@ export const LandingPage: React.FC = () => {
             >
               {bn ? 'EN' : 'বাংলা'}
             </button>
-            <Link
-              to={user ? '/app' : '/login'}
-              onClick={() => {
-                if (!user) void trackGrowthEvent({ type: 'signup_click', route: '/' });
-              }}
-              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl bg-[#0B5D3B] px-3.5 sm:px-4 text-xs sm:text-sm font-bold text-white hover:bg-[#063D27] transition-colors whitespace-nowrap"
-            >
-              <span>{user ? (bn ? 'আমার মেস' : 'My Mess') : bn ? 'লগইন' : 'Sign in'}</span>
-            </Link>
+            {user ? (
+              <Link
+                to="/app"
+                className="inline-flex min-h-[38px] sm:min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl bg-[#0B5D3B] px-3.5 sm:px-4 text-xs sm:text-sm font-bold text-white hover:bg-[#063D27] transition-colors whitespace-nowrap"
+              >
+                <span>{bn ? 'আমার মেস' : 'My Mess'}</span>
+              </Link>
+            ) : (
+              <>
+                <Link
+                  to="/login?next=%2Fapp%2Ffeed"
+                  onClick={() => void trackGrowthEvent({ type: 'signup_click', route: '/' })}
+                  className="inline-flex min-h-[36px] sm:min-h-[40px] shrink-0 items-center rounded-xl border border-[#0B5D3B]/30 bg-white px-2.5 sm:px-3.5 text-[11px] sm:text-sm font-bold text-[#0B5D3B] hover:bg-[#EAF4EE] transition-colors whitespace-nowrap"
+                >
+                  {bn ? 'সাইন ইন' : 'Sign in'}
+                </Link>
+                <Link
+                  to="/login?mode=signup&next=%2Fapp%2Ffeed"
+                  onClick={() => void trackGrowthEvent({ type: 'signup_click', route: '/' })}
+                  className="inline-flex min-h-[36px] sm:min-h-[40px] shrink-0 items-center rounded-xl bg-[#0B5D3B] px-2.5 sm:px-3.5 text-[11px] sm:text-sm font-bold text-white hover:bg-[#063D27] transition-colors whitespace-nowrap"
+                >
+                  {bn ? 'অ্যাকাউন্ট খুলুন' : 'Sign up'}
+                </Link>
+              </>
+            )}
           </nav>
         </div>
       </header>

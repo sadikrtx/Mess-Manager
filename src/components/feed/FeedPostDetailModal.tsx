@@ -186,11 +186,11 @@ export const FeedPostDetailModal: React.FC<FeedPostDetailModalProps> = ({
         aria-modal="true"
         aria-label={headerTitle}
         onClick={onClose}
-        className="fixed inset-0 z-[75] flex items-end sm:items-center justify-center bg-[#14201A]/65 backdrop-blur-[2px] p-0 sm:p-4 pt-[calc(var(--env-bar-height)+0.75rem)]"
+        className="fixed inset-0 z-[75] flex items-end sm:items-center justify-center bg-[#14201A]/65 backdrop-blur-[2px] p-0 sm:p-4 pt-[calc(var(--env-bar-height)+3.75rem)] sm:pt-[calc(var(--env-bar-height)+4.5rem)]"
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="w-full h-[calc(100dvh-var(--env-bar-height))] sm:h-auto sm:max-h-[calc(100dvh-var(--env-bar-height)-1.5rem)] sm:max-w-[640px] sm:rounded-2xl bg-white dark:bg-[#17211C] border-0 sm:border border-[#E3E9E4] dark:border-[#2A3830] shadow-2xl flex flex-col overflow-hidden"
+          className="w-full h-[calc(100dvh-var(--env-bar-height)-3.75rem)] sm:h-auto sm:max-h-[calc(100dvh-var(--env-bar-height)-5.5rem)] sm:max-w-[640px] rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#17211C] border-0 sm:border border-[#E3E9E4] dark:border-[#2A3830] shadow-2xl flex flex-col overflow-hidden"
         >
           {/* Sticky Top Modal Header */}
           <div className="shrink-0 px-4 py-3 border-b border-[#E3E9E4] dark:border-[#2A3830] bg-white dark:bg-[#17211C] flex items-center justify-between gap-2">

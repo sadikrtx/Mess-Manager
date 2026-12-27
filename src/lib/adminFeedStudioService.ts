@@ -416,9 +416,6 @@ export async function publishAdminFeedPost(input: PublishAdminFeedPostInput): Pr
       body,
       photos,
       reportMeta,
-      updatedAt: serverTimestamp(),
-    });
-    await updateDoc(doc(adminDb, 'feedPosts', input.id), {
       status: saveAsDraft ? 'hidden' : 'active',
       moderatedReason: saveAsDraft ? 'Draft / OFF' : null,
       moderatedByEmail: normalizedActorEmail,
@@ -540,6 +537,7 @@ export async function togglePinAdminFeedPost(
 
   await updateDoc(doc(adminDb, 'feedPosts', post.id), {
     reportMeta: nextMeta,
+    moderatedByEmail: normalizeAdminEmail(actorEmail),
     updatedAt: serverTimestamp(),
   });
 

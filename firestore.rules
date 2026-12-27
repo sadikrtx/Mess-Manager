@@ -2951,8 +2951,10 @@ service cloud.firestore {
       allow read: if resource.data.audience == 'public' || signedIn();
       allow create, update: if activeUser() && (isNew()
         ? (feedBanOk() && inc().size() <= 23 && iIn('type', ['general', 'looking', 'tips', 'mess_report']) && mAU() && name100(inc(), 'authorName') && inc().authorRole in ['user', 'member', 'manager', 'admin'] && validFeedPostFields(inc()) && inA() && on2('moderatedReason', 'moderatedByEmail') && tsCU() && ((iIn('type', ['looking', 'general']) && on2('authorMessId', 'authorMessName')) || (iE('type', 'tips') && (platformMgrOrSuper() || (idIn('authorMessId') && mgrActive(inc().authorMessId)))) || (iE('type', 'mess_report') && platformMgrOrSuper())))
-        : ((onlyChg(['shareCount']) && inc().get('shareCount', 0) == exc().get('shareCount', 0) + 1)
-          || (nUp() && ((exAU() && exS() in ['active', 'closed'] && inS() in ['active', 'closed'] && validFeedPostFields(inc()) && ocUS(['area', 'title', 'body', 'budgetMin', 'budgetMax', 'moveInDate', 'preferredMemberType', 'photos', 'audience', 'reportMeta'])) || (platformMgrOrSuper() && inS() in ['active', 'hidden', 'removed'] && myEm('moderatedByEmail') && onlyChgU(modKeys()))))));
+        : ((onlyChg(['shareCount']) && inc1('shareCount'))
+          || (nUp() && validFeedPostFields(inc())
+            && ((exAU() && exS() in ['active', 'closed'] && inS() in ['active', 'closed'] && ocUS(['area', 'title', 'body', 'budgetMin', 'budgetMax', 'moveInDate', 'preferredMemberType', 'photos', 'audience', 'reportMeta']))
+              || (platformMgrOrSuper() && inS() in ['active', 'hidden', 'removed'] && myEm('moderatedByEmail') && onlyChgU(modKeys().concat(['area', 'title', 'body', 'photos', 'reportMeta'])))))));
       allow delete: if signedIn() && (exAU() || platformMgrOrSuper());
     }
     match /feedComments/{cid} {

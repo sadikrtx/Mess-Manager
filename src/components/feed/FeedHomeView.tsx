@@ -1189,10 +1189,10 @@ export const FeedHomeView: React.FC = () => {
               <div
                 role="listbox"
                 aria-label={bi('খোঁজার ফলাফল', 'Search results')}
-                className="absolute left-0 right-0 top-full mt-2 z-40 rounded-2xl bg-white/92 dark:bg-[#17211C]/92 backdrop-blur-xl border border-white/90 dark:border-white/15 shadow-2xl overflow-hidden max-h-[70vh] flex flex-col"
+                className="absolute left-0 right-0 top-full mt-2 z-50 rounded-2xl bg-white dark:bg-[#13201A] border border-[#DCE5DF] dark:border-[#2A3C33] shadow-2xl overflow-hidden max-h-[70vh] flex flex-col"
               >
                 {/* Entity Scope Tabs + Sort Toggle */}
-                <div className="shrink-0 px-3 pt-2.5 pb-2 border-b border-[#E3E9E4] dark:border-[#2A3830] space-y-2 bg-[#FAFBF9] dark:bg-[#141D18]">
+                <div className="shrink-0 px-3 pt-2.5 pb-2 border-b border-[#E3E9E4] dark:border-[#2A3830] space-y-2 bg-[#F7F8F5] dark:bg-[#101A15]">
                   <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
                     {(
                       [
@@ -1755,7 +1755,7 @@ export const FeedHomeView: React.FC = () => {
                     onClick={() => setFilter((prev) => ({ ...prev, chip: 'seat' }))}
                     className="min-h-[42px] px-4 rounded-xl bg-white dark:bg-[#173025] border border-[#0B5D3B]/25 text-[#0B5D3B] dark:text-[#6EE7B7] text-xs font-bold cursor-pointer"
                   >
-                    {bi('সিট খালি দেখুন', 'Browse open seats')}
+                    {bi('সব খালি সিট দেখুন', 'Browse all open seats')}
                   </button>
                   <button
                     type="button"
@@ -1784,6 +1784,55 @@ export const FeedHomeView: React.FC = () => {
                 </button>
               )}
             </div>
+
+            {/* When zero posts pass the trending threshold, surface real open seat listings */}
+            {guestTrending && (() => {
+              const openSeats = allItems
+                .filter((i): i is Extract<UnifiedFeedItem, { kind: 'tolet' }> => i.kind === 'tolet')
+                .slice(0, 3);
+              if (openSeats.length === 0) return null;
+              return (
+                <div className="pt-4 mt-4 border-t border-[#E3E9E4] dark:border-white/10 text-left space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-[#0B5D3B] dark:text-[#6EE7B7]">
+                      {bi('সাম্প্রতিক খালি সিট ও রুম', 'Available seats & rooms')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setFilter((prev) => ({ ...prev, chip: 'seat' }))}
+                      className="text-[11px] font-bold text-[#0B5D3B] dark:text-[#6EE7B7] hover:underline cursor-pointer"
+                    >
+                      {bi('সব দেখুন', 'View all')}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
+                    {openSeats.map((seatItem) => {
+                      const tp = seatItem.tolet;
+                      return (
+                        <button
+                          key={seatItem.key}
+                          type="button"
+                          onClick={() => openPostPage(seatItem)}
+                          className="w-full text-left rounded-xl bg-[#F7F8F5] dark:bg-[#101A15] hover:bg-[#EAF4EE] dark:hover:bg-[#173025] border border-[#E3E9E4] dark:border-[#24372E] px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-extrabold text-[#14201A] dark:text-[#EDF3EF] truncate">
+                              {tp.messName}
+                            </p>
+                            <p className="text-[11px] text-[#5B6B62] dark:text-[#9CB0A5] truncate">
+                              {tp.area} · {tp.type === 'seat' ? bi('সিট খালি', 'Seat vacant') : bi('রুম খালি', 'Room vacant')}
+                            </p>
+                          </div>
+                          <span className="shrink-0 text-xs font-extrabold text-[#0B5D3B] dark:text-[#6EE7B7] tabular-nums">
+                            ৳{Number(seatItem.rentValue || 0).toLocaleString('en-US')}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         ) : (
           <div className="space-y-3.5">

@@ -205,11 +205,11 @@ export const FeedGuestSignInSheet: React.FC<FeedGuestSignInSheetProps> = ({
       aria-modal="true"
       aria-label={copy.title}
       onClick={onClose}
-      className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center bg-[#14201A]/65 backdrop-blur-[2px] p-0 sm:p-4 pt-[calc(var(--env-bar-height)+0.75rem)]"
+      className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center bg-[#14201A]/65 backdrop-blur-[2px] p-0 sm:p-4 pt-[calc(var(--env-bar-height)+3.75rem)] sm:pt-[calc(var(--env-bar-height)+4.5rem)]"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-md max-h-[calc(100dvh-var(--env-bar-height)-1rem)] rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-2xl overflow-y-auto pb-safe sm:pb-0"
+        className="w-full sm:max-w-md max-h-[calc(100dvh-var(--env-bar-height)-4rem)] sm:max-h-[calc(100dvh-var(--env-bar-height)-5.5rem)] rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#17211C] border border-[#E3E9E4] dark:border-[#2A3830] shadow-2xl overflow-y-auto pb-safe sm:pb-0"
       >
         <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-[#E3E9E4] dark:border-[#2A3830] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">

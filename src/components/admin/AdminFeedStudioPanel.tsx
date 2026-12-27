@@ -1532,7 +1532,7 @@ export const AdminFeedStudioPanel: React.FC<AdminFeedStudioPanelProps> = ({
                 meta.scheduleAt && /^\d{4}-\d{2}-\d{2}$/.test(meta.scheduleAt)
                   ? meta.scheduleAt
                   : p.createdAtMs
-                    ? new Date(p.createdAtMs).toISOString().slice(0, 10)
+                    ? new Date(p.createdAtMs).toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' })
                     : todayYMD;
               const arr = postsByDay.get(ymd) ?? [];
               arr.push(p);
