@@ -48,6 +48,7 @@ import {
 } from '../lib/membershipPeriodEngine';
 import { touchMessLastActivity } from '../lib/messService';
 import { touchUserLastActive } from '../lib/userProfile';
+import { isDemoMode } from '../lib/demoState';
 
 type AppTab = 'home' | 'meal' | 'bazar' | 'hisab' | 'more';
 
@@ -123,7 +124,8 @@ export const AppShellPage: React.FC = () => {
       const nextParams = new URLSearchParams(searchParams);
       nextParams.delete('tab');
       nextParams.delete('mess');
-      const targetBase = queryTab === 'home' ? '/app' : `/app/${queryTab}`;
+      const basePrefix = isDemoMode() ? '/demo' : '/app';
+      const targetBase = queryTab === 'home' ? basePrefix : `${basePrefix}/${queryTab}`;
       const qs = nextParams.toString();
       navigate(`${targetBase}${qs ? `?${qs}` : ''}`, { replace: true });
     }
@@ -131,6 +133,7 @@ export const AppShellPage: React.FC = () => {
 
   // If redirected from Google-link flow with ?setupPassword=1, open password modal automatically
   useEffect(() => {
+    if (isDemoMode()) return;
     if (authReady && user && searchParams.get('setupPassword') === '1') {
       setPasswordModalOpen(true);
       const next = new URLSearchParams(searchParams);
@@ -141,11 +144,13 @@ export const AppShellPage: React.FC = () => {
 
   // Best-effort activity heartbeats for active user and active mess (only when online)
   useEffect(() => {
+    if (isDemoMode()) return;
     if (!authReady || !user || !isOnline || profile?.deactivated) return;
     void touchUserLastActive(user.uid);
   }, [authReady, user?.uid, isOnline, profile?.deactivated]);
 
   useEffect(() => {
+    if (isDemoMode()) return;
     if (
       !authReady ||
       !user ||
@@ -192,11 +197,13 @@ export const AppShellPage: React.FC = () => {
     };
   }, [menuOpen]);
 
+  const inDemo = isDemoMode();
+
   // Non-blocking lightweight frame while auth initializes
   if (!authReady) {
     return (
-      <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] flex flex-col">
-        <header className="sticky top-[var(--env-bar-height)] z-40 h-16 bg-white border-b border-[#E3E9E4] px-4 sm:px-6 flex items-center justify-between">
+      <div className="min-h-[calc(100dvh-var(--env-bar-height)-var(--demo-bar-height))] bg-[#F7F8F5] flex flex-col">
+        <header className="sticky top-[calc(var(--env-bar-height)+var(--demo-bar-height))] z-40 h-16 bg-white border-b border-[#E3E9E4] px-4 sm:px-6 flex items-center justify-between">
           <BrandLogo size="sm" />
           <div className="w-10 h-10 rounded-full bg-[#EAF4EE]" />
         </header>
@@ -218,9 +225,10 @@ export const AppShellPage: React.FC = () => {
     ? profile?.photoURL || user.photoURL || undefined
     : undefined;
   const initialLetter = displayName.trim().slice(0, 1).toUpperCase() || 'M';
+  const appBase = inDemo ? '/demo' : '/app';
 
   const handleSelectTab = (nextTab: AppTab) => {
-    const basePath = nextTab === 'home' ? '/app' : `/app/${nextTab}`;
+    const basePath = nextTab === 'home' ? appBase : `${appBase}/${nextTab}`;
     navigate(basePath);
   };
 
@@ -239,8 +247,9 @@ export const AppShellPage: React.FC = () => {
     setMenuOpen(false);
     setLogoutWarnOpen(false);
     try {
+      const wasDemo = isDemoMode();
       await logout();
-      navigate('/login', { replace: true });
+      navigate(wasDemo ? '/' : '/login', { replace: true });
     } finally {
       setLoggingOut(false);
     }
@@ -248,19 +257,19 @@ export const AppShellPage: React.FC = () => {
 
   const handleLogoutClick = () => {
     setMenuOpen(false);
-    if (pendingCount > 0) {
+    if (!inDemo && pendingCount > 0) {
       setLogoutWarnOpen(true);
       return;
     }
     void executeLogout();
   };
 
-  const showInstallBanner = !isInstalled && isInstallable && !bannerDismissed;
+  const showInstallBanner = !inDemo && !isInstalled && isInstallable && !bannerDismissed;
 
   return (
-    <div className="min-h-[calc(100dvh-var(--env-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
+    <div className="min-h-[calc(100dvh-var(--env-bar-height)-var(--demo-bar-height))] bg-[#F7F8F5] text-[#14201A] flex flex-col">
       {/* Top Sticky Header (Mobile only — Desktop uses unified DesktopSidebarShell header) */}
-      <header className="lg:hidden sticky top-[var(--env-bar-height)] z-40 h-14 sm:h-16 bg-white dark:bg-[#131F19] border-b border-[#E3E9E4] dark:border-[#24372D]">
+      <header className="lg:hidden sticky top-[calc(var(--env-bar-height)+var(--demo-bar-height))] z-40 h-14 sm:h-16 bg-white dark:bg-[#131F19] border-b border-[#E3E9E4] dark:border-[#24372D]">
         <div className="h-full px-4 sm:px-6 flex items-center justify-between gap-3">
           <button
             type="button"
@@ -272,7 +281,7 @@ export const AppShellPage: React.FC = () => {
 
           {/* Right Header Controls: Pending Sync Pill + Notification Bell + User Avatar */}
           <div className="flex items-center gap-1.5 sm:gap-2">
-            {pendingCount > 0 && (
+            {!inDemo && pendingCount > 0 && (
               <span
                 title={bi(
                   `${pendingCount}টি এন্ট্রি sync বাকি`,
@@ -285,7 +294,7 @@ export const AppShellPage: React.FC = () => {
               </span>
             )}
 
-            <NotificationBell />
+            {!inDemo && <NotificationBell />}
 
             {/* User Avatar + Menu */}
             <div ref={menuContainerRef} className="relative">
@@ -354,7 +363,7 @@ export const AppShellPage: React.FC = () => {
                         role="menuitem"
                         onClick={() => {
                           setMenuOpen(false);
-                          navigate('/app/my');
+                          navigate(`${appBase}/my`);
                         }}
                         className="w-full min-h-[44px] px-3 rounded-xl text-left text-sm font-semibold text-[#14201A] hover:bg-[#EAF4EE] hover:text-[#0B5D3B] flex items-center gap-2.5 transition-colors cursor-pointer"
                       >
@@ -368,9 +377,7 @@ export const AppShellPage: React.FC = () => {
                       role="menuitem"
                       onClick={() => {
                         setMenuOpen(false);
-                        navigate(
-                          selectedMess ? `/app/settings?mess=${selectedMess.id}` : '/app/settings'
-                        );
+                        navigate(`${appBase}/settings`);
                       }}
                       className="w-full min-h-[44px] px-3 rounded-xl text-left text-sm font-semibold text-[#14201A] hover:bg-[#EAF4EE] hover:text-[#0B5D3B] flex items-center gap-2.5 transition-colors cursor-pointer"
                     >
@@ -378,22 +385,24 @@ export const AppShellPage: React.FC = () => {
                       <span>{t('settings.title')}</span>
                     </button>
 
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        setPasswordModalOpen(true);
-                      }}
-                      className="w-full min-h-[44px] px-3 rounded-xl text-left text-sm font-semibold text-[#14201A] hover:bg-[#EAF4EE] hover:text-[#0B5D3B] flex items-center gap-2.5 transition-colors cursor-pointer"
-                    >
-                      <KeyRound className="w-4 h-4 shrink-0 text-[#0B5D3B]" />
-                      <span>
-                        {hasPasswordProvider
-                          ? bi('পাসওয়ার্ড বদলান', 'Change password')
-                          : bi('পাসওয়ার্ড সেট করুন', 'Set password')}
-                      </span>
-                    </button>
+                    {!inDemo && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          setPasswordModalOpen(true);
+                        }}
+                        className="w-full min-h-[44px] px-3 rounded-xl text-left text-sm font-semibold text-[#14201A] hover:bg-[#EAF4EE] hover:text-[#0B5D3B] flex items-center gap-2.5 transition-colors cursor-pointer"
+                      >
+                        <KeyRound className="w-4 h-4 shrink-0 text-[#0B5D3B]" />
+                        <span>
+                          {hasPasswordProvider
+                            ? bi('পাসওয়ার্ড বদলান', 'Change password')
+                            : bi('পাসওয়ার্ড সেট করুন', 'Set password')}
+                        </span>
+                      </button>
+                    )}
 
                     <button
                       type="button"
@@ -403,7 +412,7 @@ export const AppShellPage: React.FC = () => {
                       className="w-full min-h-[44px] px-3 rounded-xl text-left text-sm font-semibold text-[#DC2626] hover:bg-[#FEF2F2] flex items-center gap-2.5 transition-colors cursor-pointer disabled:opacity-60"
                     >
                       <LogOut className="w-4 h-4 shrink-0" />
-                      <span>{bi('লগআউট', 'Log out')}</span>
+                      <span>{inDemo ? bi('ডেমো থেকে বের হোন', 'Exit Demo') : bi('লগআউট', 'Log out')}</span>
                     </button>
                   </div>
                 </div>
@@ -414,7 +423,7 @@ export const AppShellPage: React.FC = () => {
       </header>
 
       {/* Slim Offline Bar (below header, never covers content) */}
-      <OfflineBanner />
+      {!inDemo && <OfflineBanner />}
 
       {/* Main Shell Body */}
       <div className="flex-1 flex min-h-0">
@@ -422,7 +431,7 @@ export const AppShellPage: React.FC = () => {
         <main className="flex-1 min-w-0 px-3.5 sm:px-6 lg:px-6 xl:px-8 py-4 sm:py-5 lg:py-6 pb-2 lg:pb-2">
           <div className="max-w-[1280px] mx-auto w-full">
             {/* App Update Banner (when APP_VERSION < platformSettings/appUpdate.latestVersion) */}
-            <AppUpdateBanner />
+            {!inDemo && <AppUpdateBanner />}
 
             {/* Deactivated Mess Banner */}
             {selectedMess?.deactivated === true && (

@@ -26,6 +26,51 @@ import {
 import { auth, createGoogleProvider } from '../lib/firebase';
 import { ensureUserProfile, type UserProfile } from '../lib/userProfile';
 import { ensureUserReferralRecord } from '../lib/growthSeoService';
+import { DEMO_MEMBERS } from '../lib/demoSeedData';
+import {
+  DEMO_MESS_ID,
+  getDemoRole,
+  isDemoMode,
+  setDemoMode,
+  subscribeDemoState,
+  type DemoRole,
+  type DemoStateSnapshot,
+} from '../lib/demoState';
+import { resetDemoFirestoreStore } from '../lib/demoFirestoreDb';
+
+function buildDemoUser(role: DemoRole): User {
+  const seed = DEMO_MEMBERS.find((m) => m.role === role) ?? DEMO_MEMBERS[0];
+  return {
+    uid: seed.uid,
+    email: seed.email,
+    displayName: seed.name,
+    photoURL: null,
+    emailVerified: true,
+    isAnonymous: false,
+    providerData: [],
+    metadata: {},
+    tenantId: null,
+    phoneNumber: null,
+    providerId: 'firebase',
+    refreshToken: '',
+    delete: async () => {},
+    getIdToken: async () => 'demo-token',
+    getIdTokenResult: async () => ({ token: 'demo-token' } as never),
+    reload: async () => {},
+    toJSON: () => ({ uid: seed.uid, email: seed.email, displayName: seed.name }),
+  } as unknown as User;
+}
+
+function buildDemoProfile(role: DemoRole): UserProfile {
+  const seed = DEMO_MEMBERS.find((m) => m.role === role) ?? DEMO_MEMBERS[0];
+  return {
+    name: seed.name,
+    email: seed.email,
+    language: 'bn',
+    activeMessId: DEMO_MESS_ID,
+    lastMessId: DEMO_MESS_ID,
+  };
+}
 
 interface AuthContextValue {
   user: User | null;
@@ -63,7 +108,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [authReady, setAuthReady] = useState(false);
   const [profileLoaded, setProfileLoaded] = useState(false);
   const [providerFlags, setProviderFlags] = useState({ hasPassword: false, hasGoogle: false });
+  const [demoState, setDemoState] = useState<DemoStateSnapshot>(() => ({
+    active: isDemoMode(),
+    role: getDemoRole(),
+  }));
   const pendingSignupNameRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    setDemoState({ active: isDemoMode(), role: getDemoRole() });
+    return subscribeDemoState((snap) => setDemoState(snap));
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -81,7 +135,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setProviderFlags(computeProviders(firebaseUser));
 
       if (!firebaseUser) {
-        if (typeof window !== 'undefined') {
+        if (typeof window !== 'undefined' && !isDemoMode()) {
           const currentPath = `${window.location.pathname}${window.location.search}`;
           if (currentPath.startsWith('/app') || currentPath.startsWith('/join/')) {
             try {
@@ -274,19 +328,40 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const logout = useCallback(async (): Promise<void> => {
+    if (isDemoMode()) {
+      setDemoMode(false);
+      resetDemoFirestoreStore();
+      return;
+    }
     await signOut(auth);
     setProfile(null);
     setProviderFlags({ hasPassword: false, hasGoogle: false });
   }, []);
 
+  const demoUser = useMemo(
+    () => (demoState.active ? buildDemoUser(demoState.role) : null),
+    [demoState.active, demoState.role]
+  );
+  const demoProfile = useMemo(
+    () => (demoState.active ? buildDemoProfile(demoState.role) : null),
+    [demoState.active, demoState.role]
+  );
+
+  const effectiveUser = demoState.active ? demoUser : user;
+  const effectiveProfile = demoState.active ? demoProfile : profile;
+  const effectiveAuthReady = demoState.active ? true : authReady;
+  const effectiveProfileLoaded = demoState.active ? true : profileLoaded;
+  const effectiveHasPassword = demoState.active ? false : providerFlags.hasPassword;
+  const effectiveHasGoogle = demoState.active ? false : providerFlags.hasGoogle;
+
   const value = useMemo<AuthContextValue>(
     () => ({
-      user,
-      profile,
-      authReady,
-      profileLoaded,
-      hasPasswordProvider: providerFlags.hasPassword,
-      hasGoogleProvider: providerFlags.hasGoogle,
+      user: effectiveUser,
+      profile: effectiveProfile,
+      authReady: effectiveAuthReady,
+      profileLoaded: effectiveProfileLoaded,
+      hasPasswordProvider: effectiveHasPassword,
+      hasGoogleProvider: effectiveHasGoogle,
       signInWithGoogle,
       signInWithEmail,
       signUpWithEmail,
@@ -300,12 +375,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       logout,
     }),
     [
-      user,
-      profile,
-      authReady,
-      profileLoaded,
-      providerFlags.hasPassword,
-      providerFlags.hasGoogle,
+      effectiveUser,
+      effectiveProfile,
+      effectiveAuthReady,
+      effectiveProfileLoaded,
+      effectiveHasPassword,
+      effectiveHasGoogle,
       signInWithGoogle,
       signInWithEmail,
       signUpWithEmail,

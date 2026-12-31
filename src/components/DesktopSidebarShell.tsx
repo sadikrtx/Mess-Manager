@@ -55,6 +55,7 @@ import {
   resolveEffectivePeriodRole,
 } from '../lib/membershipPeriodEngine';
 import { dedupePastMesses } from '../lib/pastMessDedupe';
+import { isDemoMode } from '../lib/demoState';
 
 interface SidebarItem {
   id: string;
@@ -78,7 +79,14 @@ interface DesktopSidebarShellProps {
   children: React.ReactNode;
 }
 
-function getPageTitle(pathname: string, bi: (bn: string, en: string) => string): string {
+function normalizeDemoPath(pathname: string): string {
+  if (pathname === '/demo') return '/app';
+  if (pathname.startsWith('/demo/')) return `/app/${pathname.slice('/demo/'.length)}`;
+  return pathname;
+}
+
+function getPageTitle(rawPathname: string, bi: (bn: string, en: string) => string): string {
+  const pathname = normalizeDemoPath(rawPathname);
   if (pathname === '/app' || pathname === '/app/home') return bi('হোম ড্যাশবোর্ড', 'Home Dashboard');
   if (pathname.startsWith('/app/meal-settings')) return bi('মিল সেটিংস', 'Meal Settings');
   if (pathname.startsWith('/app/meal')) return bi('দৈনিক মিল', 'Daily Meals');
@@ -136,8 +144,10 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
   const location = useLocation();
   const navigate = useNavigate();
 
-  const isGuest = authReady && !user;
-  const authPending = !authReady && !user;
+  const inDemo = isDemoMode();
+  const appBase = inDemo ? '/demo' : '/app';
+  const isGuest = !inDemo && authReady && !user;
+  const authPending = !inDemo && !authReady && !user;
 
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [searchText, setSearchText] = useState('');
@@ -190,6 +200,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
 
   const messQuery = '';
   const path = location.pathname;
+  const normalizedPath = normalizeDemoPath(path);
 
   const activeMemberCount = useMemo(
     () => members.filter((m) => m.status === 'active').length,
@@ -218,7 +229,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
             id: 'home',
             labelBn: 'হোম',
             labelEn: 'Home',
-            to: `/app${messQuery}`,
+            to: `${appBase}${messQuery}`,
             matchPrefixes: ['/app/home'],
             icon: Home,
             keywords: 'home dashboard overview হোম ড্যাশবোর্ড',
@@ -227,7 +238,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
             id: 'meal',
             labelBn: 'মিল',
             labelEn: 'Meals',
-            to: `/app/meal${messQuery}`,
+            to: `${appBase}/meal${messQuery}`,
             matchPrefixes: ['/app/meal', '/app/meals'],
             icon: UtensilsCrossed,
             keywords: 'meal lunch dinner breakfast মিল খাবার',
@@ -236,7 +247,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
             id: 'bazar',
             labelBn: 'বাজার',
             labelEn: 'Bazar',
-            to: `/app/bazar${messQuery}`,
+            to: `${appBase}/bazar${messQuery}`,
             matchPrefixes: ['/app/bazar', '/app/shopping-list'],
             icon: ShoppingBasket,
             keywords: 'bazar market expense shopping বাজার খরচ',
@@ -245,7 +256,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
             id: 'hisab',
             labelBn: 'হিসাব',
             labelEn: 'Hisab',
-            to: `/app/hisab${messQuery}`,
+            to: `${appBase}/hisab${messQuery}`,
             matchPrefixes: ['/app/hisab'],
             icon: Calculator,
             keywords: 'hisab rate balance calculation হিসাব রেট জমা',
@@ -254,7 +265,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
             id: 'more',
             labelBn: 'আরও',
             labelEn: 'More',
-            to: `/app/more${messQuery}`,
+            to: `${appBase}/more${messQuery}`,
             matchPrefixes: ['/app/more'],
             icon: LayoutGrid,
             keywords: 'more all tools services আরও সেবা মেনু',
@@ -276,7 +287,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
             id: 'members',
             labelBn: 'সদস্য',
             labelEn: 'Members',
-            to: `/app/members${messQuery}`,
+            to: `${appBase}/members${messQuery}`,
             matchPrefixes: ['/app/members'],
             icon: Users,
             requiresMess: true,
@@ -286,7 +297,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
             id: 'rooms',
             labelBn: 'রুম ও সিট',
             labelEn: 'Rooms & Beds',
-            to: `/app/rooms${messQuery}`,
+            to: `${appBase}/rooms${messQuery}`,
             matchPrefixes: ['/app/rooms'],
             icon: BedDouble,
             requiresMess: true,
@@ -296,7 +307,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
             id: 'duty',
             labelBn: 'ডিউটি রোস্টার',
             labelEn: 'Duty Roster',
-            to: `/app/duty${messQuery}`,
+            to: `${appBase}/duty${messQuery}`,
             matchPrefixes: ['/app/duty'],
             icon: CalendarClock,
             requiresMess: true,
@@ -306,7 +317,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
             id: 'inventory',
             labelBn: 'ইনভেন্টরি',
             labelEn: 'Inventory',
-            to: `/app/inventory${messQuery}`,
+            to: `${appBase}/inventory${messQuery}`,
             matchPrefixes: ['/app/inventory'],
             icon: Package,
             requiresMess: true,
@@ -316,7 +327,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
             id: 'settings',
             labelBn: 'সেটিংস',
             labelEn: 'Settings',
-            to: `/app/settings${messQuery}`,
+            to: `${appBase}/settings${messQuery}`,
             matchPrefixes: ['/app/settings', '/app/meal-settings', '/app/bazar-settings'],
             icon: Settings,
             keywords: 'settings theme language সেটিংস ভাষা ডার্ক',
@@ -328,7 +339,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
         labelBn: 'কমিউনিটি',
         labelEn: 'Community',
         items: [
-          ...(isFeatureEnabled('feed')
+          ...(!inDemo && isFeatureEnabled('feed')
             ? [
                 {
                   id: 'feed',
@@ -347,7 +358,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
                   id: 'chat',
                   labelBn: 'চ্যাট',
                   labelEn: 'Chat',
-                  to: `/app/chat${messQuery}`,
+                  to: `${appBase}/chat${messQuery}`,
                   matchPrefixes: ['/app/chat'],
                   icon: MessageCircle,
                   requiresMess: true,
@@ -361,7 +372,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
                   id: 'polls',
                   labelBn: 'ভোট',
                   labelEn: 'Polls',
-                  to: `/app/polls${messQuery}`,
+                  to: `${appBase}/polls${messQuery}`,
                   matchPrefixes: ['/app/polls'],
                   icon: Vote,
                   requiresMess: true,
@@ -373,7 +384,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
             id: 'complaints',
             labelBn: 'অভিযোগ',
             labelEn: 'Complaints',
-            to: `/app/complaints${messQuery}`,
+            to: `${appBase}/complaints${messQuery}`,
             matchPrefixes: ['/app/complaints'],
             icon: MessageSquareWarning,
             requiresMess: true,
@@ -383,7 +394,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
             id: 'notices',
             labelBn: 'নোটিশ',
             labelEn: 'Notices',
-            to: `/app/notices${messQuery}`,
+            to: `${appBase}/notices${messQuery}`,
             matchPrefixes: ['/app/notices'],
             icon: Megaphone,
             requiresMess: true,
@@ -400,7 +411,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
             id: 'report',
             labelBn: 'রিপোর্ট',
             labelEn: 'Report',
-            to: `/app/report${messQuery}`,
+            to: `${appBase}/report${messQuery}`,
             matchPrefixes: ['/app/report'],
             icon: FileText,
             requiresMess: true,
@@ -410,7 +421,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
             id: 'comparison',
             labelBn: 'তুলনা',
             labelEn: 'Compare',
-            to: '/app/compare',
+            to: `${appBase}/compare`,
             matchPrefixes: ['/app/compare', '/app/comparison'],
             icon: BarChart3,
             requiresMess: true,
@@ -420,7 +431,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
             id: 'settle',
             labelBn: 'মিটমাট',
             labelEn: 'Settle Up',
-            to: '/app/settle',
+            to: `${appBase}/settle`,
             matchPrefixes: ['/app/settle', '/app/settle-up'],
             icon: Scale,
             requiresMess: true,
@@ -430,7 +441,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
             id: 'history',
             labelBn: 'পারফরম্যান্স ও ইতিহাস',
             labelEn: 'Performance & History',
-            to: `/app/my-history`,
+            to: `${appBase}/my-history`,
             matchPrefixes: ['/app/my-history', '/app/history', '/app/archive'],
             icon: History,
             keywords: 'history performance past mess ইতিহাস পারফরম্যান্স',
@@ -438,7 +449,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
         ],
       },
     ],
-    [messQuery, isFeatureEnabled, selectedMess?.myRole, selectedMess?.myStatus]
+    [appBase, inDemo, messQuery, isFeatureEnabled, selectedMess?.myRole, selectedMess?.myStatus]
   );
 
   const flatSearchItems = useMemo(() => {
@@ -481,8 +492,8 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
   }, [switcherOpen, menuOpen, searchFocused]);
 
   const isActiveItem = (item: SidebarItem) => {
-    if (item.id === 'home') return path === '/app' || path === '/app/home';
-    return item.matchPrefixes.some((p) => path === p || path.startsWith(`${p}/`));
+    if (item.id === 'home') return normalizedPath === '/app' || normalizedPath === '/app/home';
+    return item.matchPrefixes.some((p) => normalizedPath === p || normalizedPath.startsWith(`${p}/`));
   };
 
   const displayName =
@@ -569,8 +580,9 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
     setMenuOpen(false);
     setLogoutWarnOpen(false);
     try {
+      const wasDemo = isDemoMode();
       await logout();
-      navigate('/login', { replace: true });
+      navigate(wasDemo ? '/' : '/login', { replace: true });
     } finally {
       setLoggingOut(false);
     }
@@ -578,7 +590,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
 
   const handleLogoutClick = () => {
     setMenuOpen(false);
-    if (pendingCount > 0) {
+    if (!inDemo && pendingCount > 0) {
       setLogoutWarnOpen(true);
       return;
     }
@@ -586,19 +598,19 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
   };
 
   return (
-    <div className="lg:flex lg:min-h-[calc(100dvh-var(--env-bar-height))] w-full bg-[#F7F8F5] dark:bg-[#0E1512] text-[#14201A] dark:text-[#EDF3EF]">
+    <div className="lg:flex lg:min-h-[calc(100dvh-var(--env-bar-height)-var(--demo-bar-height))] w-full bg-[#F7F8F5] dark:bg-[#0E1512] text-[#14201A] dark:text-[#EDF3EF]">
       {/* Unified Desktop Left Sidebar (hidden for logged-out guests — zero sidebar clutter) */}
       {!isGuest && (
       <aside
         aria-label={bi('সাইডবার মেনু', 'Sidebar navigation')}
         className="hidden lg:flex lg:flex-col w-[252px] xl:w-[264px] shrink-0 bg-white dark:bg-[#131F19] border-r border-[#E3E9E4] dark:border-[#24372D]"
       >
-        <div className="sticky top-[var(--env-bar-height)] flex flex-col h-[calc(100dvh-var(--env-bar-height))] overflow-hidden">
+        <div className="sticky top-[calc(var(--env-bar-height)+var(--demo-bar-height))] flex flex-col h-[calc(100dvh-var(--env-bar-height)-var(--demo-bar-height))] overflow-hidden">
           {/* 1. Brand Logo */}
           <div className="h-16 px-4 border-b border-[#E3E9E4] dark:border-[#24372D] flex items-center shrink-0">
             <button
               type="button"
-              onClick={() => navigate(isGuest ? '/app/feed' : `/app${messQuery}`)}
+              onClick={() => navigate(isGuest ? '/app/feed' : `${appBase}${messQuery}`)}
               className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5D3B] rounded-xl cursor-pointer"
             >
               <BrandLogo size="sm" />
@@ -852,7 +864,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
                 <button
                   type="button"
                   onClick={() =>
-                    navigate(selectedMess ? '/app/my' : '/app/settings')
+                    navigate(selectedMess ? `${appBase}/my` : `${appBase}/settings`)
                   }
                   className="w-full p-2 rounded-xl hover:bg-[#F7F8F5] dark:hover:bg-[#1E2A23] flex items-center gap-2.5 text-left transition-colors cursor-pointer"
                 >
@@ -890,7 +902,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
       <div className="flex-1 min-w-0 w-full flex flex-col">
         {/* Unified Desktop Top Header */}
         <header
-          className={`hidden lg:flex sticky top-[var(--env-bar-height)] z-40 h-16 backdrop-blur-xl border-b items-center ${
+          className={`hidden lg:flex sticky top-[calc(var(--env-bar-height)+var(--demo-bar-height))] z-40 h-16 backdrop-blur-xl border-b items-center ${
             isGuest
               ? 'bg-white/72 dark:bg-[#131F19]/72 border-white/75 dark:border-white/10 shadow-[0_2px_18px_rgba(11,93,59,0.05)]'
               : 'bg-white/95 dark:bg-[#131F19]/95 border-[#E3E9E4] dark:border-[#24372D]'
@@ -1056,7 +1068,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
 
                 {/* Right: Pending Sync, Notice, Notifications, Profile Menu */}
                 <div className="flex items-center gap-2 shrink-0">
-                  {pendingCount > 0 && (
+                  {!inDemo && pendingCount > 0 && (
                     <span
                       title={bi(
                         `${pendingCount}টি এন্ট্রি sync বাকি`,
@@ -1072,7 +1084,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
                   {selectedMess && (
                     <button
                       type="button"
-                      onClick={() => navigate(`/app/notices${messQuery}`)}
+                      onClick={() => navigate(`${appBase}/notices${messQuery}`)}
                       title={bi('নোটিশ বোর্ড', 'Notice board')}
                       aria-label={bi('নোটিশ বোর্ড', 'Notice board')}
                       className="w-10 h-10 rounded-xl border border-[#E3E9E4] dark:border-[#2A3830] hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A] text-[#5B6B62] hover:text-[#0B5D3B] dark:text-[#A7B8AE] flex items-center justify-center transition-colors cursor-pointer shrink-0"
@@ -1081,7 +1093,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
                     </button>
                   )}
 
-                  <NotificationBell />
+                  {!inDemo && <NotificationBell />}
 
                   {/* Profile Avatar Dropdown */}
                   <div ref={menuRef} className="relative">
@@ -1153,7 +1165,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
                               role="menuitem"
                               onClick={() => {
                                 setMenuOpen(false);
-                                navigate('/app/my');
+                                navigate(`${appBase}/my`);
                               }}
                               className="w-full min-h-[40px] px-3 rounded-xl text-left text-sm font-semibold text-[#14201A] dark:text-[#EDF3EF] hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A] hover:text-[#0B5D3B] flex items-center gap-2.5 transition-colors cursor-pointer"
                             >
@@ -1166,29 +1178,31 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
                             role="menuitem"
                             onClick={() => {
                               setMenuOpen(false);
-                              navigate('/app/settings');
+                              navigate(`${appBase}/settings`);
                             }}
                             className="w-full min-h-[40px] px-3 rounded-xl text-left text-sm font-semibold text-[#14201A] dark:text-[#EDF3EF] hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A] hover:text-[#0B5D3B] flex items-center gap-2.5 transition-colors cursor-pointer"
                           >
                             <Settings className="w-4 h-4 shrink-0 text-[#0B5D3B] dark:text-[#2FA36B]" />
                             <span>{t('settings.title')}</span>
                           </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setMenuOpen(false);
-                              setPasswordModalOpen(true);
-                            }}
-                            className="w-full min-h-[40px] px-3 rounded-xl text-left text-sm font-semibold text-[#14201A] dark:text-[#EDF3EF] hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A] hover:text-[#0B5D3B] flex items-center gap-2.5 transition-colors cursor-pointer"
-                          >
-                            <KeyRound className="w-4 h-4 shrink-0 text-[#0B5D3B] dark:text-[#2FA36B]" />
-                            <span>
-                              {hasPasswordProvider
-                                ? bi('পাসওয়ার্ড বদলান', 'Change password')
-                                : bi('পাসওয়ার্ড সেট করুন', 'Set password')}
-                            </span>
-                          </button>
+                          {!inDemo && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setMenuOpen(false);
+                                setPasswordModalOpen(true);
+                              }}
+                              className="w-full min-h-[40px] px-3 rounded-xl text-left text-sm font-semibold text-[#14201A] dark:text-[#EDF3EF] hover:bg-[#EAF4EE] dark:hover:bg-[#0B3D2A] hover:text-[#0B5D3B] flex items-center gap-2.5 transition-colors cursor-pointer"
+                            >
+                              <KeyRound className="w-4 h-4 shrink-0 text-[#0B5D3B] dark:text-[#2FA36B]" />
+                              <span>
+                                {hasPasswordProvider
+                                  ? bi('পাসওয়ার্ড বদলান', 'Change password')
+                                  : bi('পাসওয়ার্ড সেট করুন', 'Set password')}
+                              </span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             role="menuitem"
@@ -1197,7 +1211,7 @@ export const DesktopSidebarShell: React.FC<DesktopSidebarShellProps> = ({
                             className="w-full min-h-[40px] px-3 rounded-xl text-left text-sm font-semibold text-[#DC2626] hover:bg-[#FEF2F2] flex items-center gap-2.5 transition-colors cursor-pointer disabled:opacity-60"
                           >
                             <LogOut className="w-4 h-4 shrink-0" />
-                            <span>{bi('লগআউট', 'Log out')}</span>
+                            <span>{inDemo ? bi('ডেমো থেকে বের হোন', 'Exit Demo') : bi('লগআউট', 'Log out')}</span>
                           </button>
                         </div>
                       </div>

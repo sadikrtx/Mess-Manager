@@ -14,6 +14,23 @@ export default defineConfig(() => {
 
   return {
     plugins: [
+      {
+        name: 'messfamily-demo-firestore-bridge',
+        enforce: 'pre' as const,
+        resolveId(source: string, importer?: string) {
+          if (source !== 'firebase/firestore') return null;
+          if (!importer) return null;
+          const normalized = importer.replace(/\\/g, '/');
+          if (
+            normalized.includes('/node_modules/') ||
+            normalized.endsWith('/src/lib/firestoreProxy.ts') ||
+            normalized.endsWith('/src/lib/demoFirestoreDb.ts')
+          ) {
+            return null;
+          }
+          return path.resolve(rootDir, 'src/lib/firestoreProxy.ts');
+        },
+      },
       react(),
       tailwindcss(),
       VitePWA({

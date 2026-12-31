@@ -172,17 +172,7 @@ export function buildPublicHomeMeta(
     keywords: seoOverride?.keywords,
     canonicalUrl: `${safeOrigin}/`,
     ogType: 'website',
-    jsonLd: {
-      '@context': 'https://schema.org',
-      '@type': 'WebSite',
-      name: `${BRAND_NAME_EN} — ${BRAND_NAME_BN}`,
-      url: `${safeOrigin}/`,
-      potentialAction: {
-        '@type': 'SearchAction',
-        target: `${safeOrigin}/find-seat?q={search_term_string}`,
-        'query-input': 'required name=search_term_string',
-      },
-    },
+    jsonLd: null,
   };
 }
 

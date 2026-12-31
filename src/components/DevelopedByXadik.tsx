@@ -6,8 +6,14 @@ export const XADIK_URL = 'https://xadik-bd.web.app';
  * Routes where the footer credit must stay hidden:
  * payment/money-transfer screens and full-height fixed-composer chat.
  */
+function normalizeDemoPrefix(pathname: string): string {
+  if (pathname === '/demo') return '/app';
+  if (pathname.startsWith('/demo/')) return `/app/${pathname.slice('/demo/'.length)}`;
+  return pathname;
+}
+
 export function isPaymentOrExcludedFooterRoute(pathname: string): boolean {
-  const p = pathname.toLowerCase();
+  const p = normalizeDemoPrefix(pathname.toLowerCase());
   return (
     p.startsWith('/app/deposits') ||
     p.startsWith('/app/settle') ||
@@ -24,7 +30,7 @@ export function isPaymentOrExcludedFooterRoute(pathname: string): boolean {
  * On those routes, the footer adds bottom clearance so it never overlaps nav items.
  */
 export function hasMobileBottomNavRoute(pathname: string): boolean {
-  const clean = pathname.replace(/\/+$/, '') || '/';
+  const clean = normalizeDemoPrefix(pathname.replace(/\/+$/, '') || '/');
   return (
     clean === '/app' ||
     clean === '/app/home' ||

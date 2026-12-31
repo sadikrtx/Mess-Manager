@@ -24,6 +24,7 @@ import {
   subscribeMessMonths,
 } from '../lib/monthCloseService';
 import { updateUserLastMessId } from '../lib/userProfile';
+import { isDemoMode } from '../lib/demoState';
 import {
   EMPTY_PLAN_LEAVE_CONTEXT,
   setLivePlanLeaveContext,
@@ -188,6 +189,7 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const persistSelectedMess = useCallback(
     async (targetUid: string, messId: string | null) => {
+      if (isDemoMode()) return;
       writeLocalLastMessId(targetUid, messId);
       updateLocalLastMessId(messId ?? undefined);
       try {
@@ -238,7 +240,7 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         setSelectedMessId(chosen);
 
-        if (chosen) {
+        if (chosen && !isDemoMode()) {
           writeLocalLastMessId(uid, chosen);
           if (chosen !== profileLastMessIdRef.current) {
             profileLastMessIdRef.current = chosen;
@@ -246,17 +248,22 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         }
 
-        // Sync membershipPeriods & one-active-mess lock (Prompt 33)
-        void syncLegacyMembershipsOnLogin({
-          uid,
-          messes: list,
-          currentProfileActiveMessId: profileActiveMessIdRef.current,
-        })
-          .then((res) => {
-            setNeedsPrimarySelection(res.needsPrimarySelection);
-            setMembershipPeriods(res.periods);
+        // Sync membershipPeriods & one-active-mess lock (Prompt 33) — skip in demo mode
+        if (isDemoMode()) {
+          setNeedsPrimarySelection(false);
+          setMembershipPeriods([]);
+        } else {
+          void syncLegacyMembershipsOnLogin({
+            uid,
+            messes: list,
+            currentProfileActiveMessId: profileActiveMessIdRef.current,
           })
-          .catch(() => {});
+            .then((res) => {
+              setNeedsPrimarySelection(res.needsPrimarySelection);
+              setMembershipPeriods(res.periods);
+            })
+            .catch(() => {});
+        }
 
         return list;
       } catch (err) {
@@ -458,6 +465,7 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Best-effort mess & manager activity heartbeat (used for 30-day inactivity check)
   useEffect(() => {
+    if (isDemoMode()) return;
     if (!uid || !selectedMess || selectedMess.myStatus !== 'active' || selectedMess.deactivated) {
       return;
     }
@@ -468,6 +476,7 @@ export const MessProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Best-effort manager background reconciliation of open-month records after an offline member claims an account
   const reconciledSignaturesRef = useRef<Set<string>>(new Set());
   useEffect(() => {
+    if (isDemoMode()) return;
     if (!uid || !selectedMess || selectedMess.myRole !== 'manager' || selectedMess.myStatus !== 'active' || selectedMess.deactivated) {
       return;
     }

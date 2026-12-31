@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { EnvironmentBanner } from './components/EnvironmentBanner';
+import { DemoRouteBridge } from './components/demo/DemoRouteBridge';
+import { DemoTopBar } from './components/demo/DemoTopBar';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { DesktopSidebarShell } from './components/DesktopSidebarShell';
 import { ProductionMaintenanceScreen } from './components/ProductionMaintenanceScreen';
@@ -186,6 +188,7 @@ function GaPageViewTracker() {
       return;
     }
     if (IS_TEST_ENV || typeof window === 'undefined') return;
+    if (location.pathname === '/demo' || location.pathname.startsWith('/demo/')) return;
     const gtagFn = (window as unknown as { gtag?: (...args: unknown[]) => void }).gtag;
     if (typeof gtagFn === 'function') {
       gtagFn('event', 'page_view', { page_path: location.pathname });
@@ -220,6 +223,8 @@ export default function App() {
                     <CleanUrlSync />
                     <GaPageViewTracker />
                     <EnvironmentBanner />
+                    <DemoTopBar />
+                    <DemoRouteBridge />
                     <MaintenanceBanner />
                     <Routes>
                       <Route path="/" element={<LandingPage />} />
@@ -658,6 +663,48 @@ export default function App() {
                     </UserAccountGuard>
                   }
                 />
+
+                {/* Isolated Public Client-Only Demo Routes (Zero Auth, Zero Firestore Writes) */}
+                <Route path="/demo/home" element={<Navigate to="/demo" replace />} />
+                <Route path="/demo/meals" element={<Navigate to="/demo/meal" replace />} />
+                <Route path="/demo/comparison" element={<Navigate to="/demo/compare" replace />} />
+                <Route path="/demo/settle-up" element={<Navigate to="/demo/settle" replace />} />
+                <Route path="/demo/agreements" element={<DesktopSidebarShell><AgreementsPage /></DesktopSidebarShell>} />
+                <Route path="/demo/members" element={<DesktopSidebarShell><MembersPage /></DesktopSidebarShell>} />
+                <Route path="/demo/members/add" element={<DesktopSidebarShell><AddOfflineMemberPage /></DesktopSidebarShell>} />
+                <Route path="/demo/members/:memberId" element={<DesktopSidebarShell><MemberDetailPage /></DesktopSidebarShell>} />
+                <Route path="/demo/rooms" element={<DesktopSidebarShell><RoomsPage /></DesktopSidebarShell>} />
+                <Route path="/demo/meals/month" element={<DesktopSidebarShell><MealMonthPage /></DesktopSidebarShell>} />
+                <Route path="/demo/meal-settings" element={<DesktopSidebarShell><MealSettingsPage /></DesktopSidebarShell>} />
+                <Route path="/demo/shopping-list" element={<DesktopSidebarShell><ShoppingListPage /></DesktopSidebarShell>} />
+                <Route path="/demo/bazar-booking" element={<DesktopSidebarShell><BazarBookingPage /></DesktopSidebarShell>} />
+                <Route path="/demo/bazar-settings" element={<DesktopSidebarShell><BazarSettingsPage /></DesktopSidebarShell>} />
+                <Route path="/demo/deposits" element={<DesktopSidebarShell><DepositsPage /></DesktopSidebarShell>} />
+                <Route path="/demo/fixed-costs" element={<DesktopSidebarShell><FixedCostsPage /></DesktopSidebarShell>} />
+                <Route path="/demo/utility-meters" element={<DesktopSidebarShell><UtilityMetersPage /></DesktopSidebarShell>} />
+                <Route path="/demo/cook-salary" element={<DesktopSidebarShell><CookSalaryPage /></DesktopSidebarShell>} />
+                <Route path="/demo/water-wifi-keys" element={<DesktopSidebarShell><WaterWifiKeysPage /></DesktopSidebarShell>} />
+                <Route path="/demo/price-compare" element={<DesktopSidebarShell><PriceComparePage /></DesktopSidebarShell>} />
+                <Route path="/demo/calendar" element={<DesktopSidebarShell><CalendarPage /></DesktopSidebarShell>} />
+                <Route path="/demo/history" element={<DesktopSidebarShell><HistoryPage /></DesktopSidebarShell>} />
+                <Route path="/demo/report" element={<DesktopSidebarShell><ReportPage /></DesktopSidebarShell>} />
+                <Route path="/demo/notices" element={<DesktopSidebarShell><NoticesPage /></DesktopSidebarShell>} />
+                <Route path="/demo/duty" element={<DesktopSidebarShell><DutyRosterPage /></DesktopSidebarShell>} />
+                <Route path="/demo/settings" element={<DesktopSidebarShell><SettingsPage /></DesktopSidebarShell>} />
+                <Route path="/demo/my" element={<DesktopSidebarShell><MyDashboardPage /></DesktopSidebarShell>} />
+                <Route path="/demo/chat" element={<DesktopSidebarShell><MessChatPage /></DesktopSidebarShell>} />
+                <Route path="/demo/polls" element={<DesktopSidebarShell><PollsPage /></DesktopSidebarShell>} />
+                <Route path="/demo/meetings" element={<DesktopSidebarShell><MeetingsPage /></DesktopSidebarShell>} />
+                <Route path="/demo/compare" element={<DesktopSidebarShell><ComparisonPage /></DesktopSidebarShell>} />
+                <Route path="/demo/settle" element={<DesktopSidebarShell><SettleUpPage /></DesktopSidebarShell>} />
+                <Route path="/demo/menu" element={<DesktopSidebarShell><MenuPlannerPage /></DesktopSidebarShell>} />
+                <Route path="/demo/inventory" element={<DesktopSidebarShell><InventoryPage /></DesktopSidebarShell>} />
+                <Route path="/demo/complaints" element={<DesktopSidebarShell><ComplaintsPage /></DesktopSidebarShell>} />
+                <Route path="/demo/emergency" element={<DesktopSidebarShell><EmergencyPage /></DesktopSidebarShell>} />
+                <Route path="/demo/visitor-log" element={<DesktopSidebarShell><VisitorLogPage /></DesktopSidebarShell>} />
+                <Route path="/demo/my-history" element={<DesktopSidebarShell><PersonalHistoryPage /></DesktopSidebarShell>} />
+                <Route path="/demo" element={<DesktopSidebarShell><AppShellPage /></DesktopSidebarShell>} />
+                <Route path="/demo/:tab" element={<DesktopSidebarShell><AppShellPage /></DesktopSidebarShell>} />
 
                 {/* Isolated Super Admin Routes */}
                 <Route

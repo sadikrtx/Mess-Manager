@@ -345,6 +345,12 @@ export const LandingPage: React.FC = () => {
               >
                 {bn ? 'EN' : 'বাংলা'}
               </button>
+              <Link
+                to="/demo"
+                className="hidden sm:inline-flex min-h-[40px] px-3.5 rounded-xl border border-[#F97316]/45 bg-[#FFF7ED] dark:bg-[#2F1D10]/70 hover:bg-[#FFEDD5] text-[#C2410C] dark:text-[#FDBA74] text-sm font-bold items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              >
+                <span>{bn ? 'ডেমো দেখুন' : 'View Demo'}</span>
+              </Link>
               <button
                 type="button"
                 onClick={() => {
@@ -372,6 +378,17 @@ export const LandingPage: React.FC = () => {
         </header>
 
         <main className="relative z-10 flex-1 w-full max-w-[1060px] mx-auto px-3 sm:px-5 lg:px-6 pt-3 sm:pt-4 pb-2">
+          <div className="sm:hidden mb-3 flex items-center justify-between gap-2 rounded-xl bg-[#FFF7ED] dark:bg-[#2F1D10]/70 border border-[#F97316]/30 px-3 py-2">
+            <span className="text-[12px] font-semibold text-[#14201A] dark:text-[#EDF3EF] truncate">
+              {bn ? 'লগইন ছাড়াই আসল অ্যাপটি দেখুন' : 'Try the real app without signing up'}
+            </span>
+            <Link
+              to="/demo"
+              className="shrink-0 min-h-[34px] px-3 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-bold inline-flex items-center whitespace-nowrap transition-colors"
+            >
+              {bn ? 'ডেমো দেখুন' : 'View Demo'}
+            </Link>
+          </div>
           <FeedHomeView />
         </main>
 
@@ -508,6 +525,12 @@ export const LandingPage: React.FC = () => {
             ) : (
               <>
                 <Link
+                  to="/demo"
+                  className="hidden sm:inline-flex min-h-[40px] shrink-0 items-center rounded-xl border border-[#F97316]/45 bg-[#FFF7ED] px-3.5 text-sm font-bold text-[#C2410C] hover:bg-[#FFEDD5] transition-colors whitespace-nowrap"
+                >
+                  {bn ? 'ডেমো দেখুন' : 'View Demo'}
+                </Link>
+                <Link
                   to="/login?next=%2Fapp%2Ffeed"
                   onClick={() => void trackGrowthEvent({ type: 'signup_click', route: '/' })}
                   className="inline-flex min-h-[36px] sm:min-h-[40px] shrink-0 items-center rounded-xl border border-[#0B5D3B]/30 bg-white px-2.5 sm:px-3.5 text-[11px] sm:text-sm font-bold text-[#0B5D3B] hover:bg-[#EAF4EE] transition-colors whitespace-nowrap"
@@ -581,6 +604,18 @@ export const LandingPage: React.FC = () => {
                   ? 'আসল ভাড়া ও সুবিধা দেখে নিরাপদে ম্যানেজারের সাথে কথা বলুন — অনুমোদনের আগে ফোন নম্বর ও পূর্ণ ঠিকানা গোপন থাকে।'
                   : 'Compare real rent and facilities, then message managers privately — your phone and exact address stay hidden until approved.'}
               </p>
+
+              {!user && (
+                <div className="pt-1 flex items-center gap-2.5 flex-wrap">
+                  <Link
+                    to="/demo"
+                    className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-white/35 bg-white/15 hover:bg-white/25 px-4 text-sm font-bold text-white backdrop-blur-sm transition-colors whitespace-nowrap"
+                  >
+                    <span>{bn ? 'ডেমো দেখুন' : 'View Demo'}</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                </div>
+              )}
             </div>
 
             {/* Right Desktop Visual: Real Room Photo + Meal/Bazar/Hisab App Preview */}

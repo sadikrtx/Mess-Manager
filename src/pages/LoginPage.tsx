@@ -642,6 +642,15 @@ export const LoginPage: React.FC = () => {
                 </>
               )}
             </p>
+
+            <div className="mt-2.5 text-center">
+              <Link
+                to="/demo"
+                className="text-xs font-semibold text-[#5B6B62] dark:text-[#9CB0A5] hover:text-[#0B5D3B] dark:hover:text-[#6EE7B7] hover:underline underline-offset-2 transition-colors"
+              >
+                {bi(lang, 'আগে ডেমো দেখুন', 'Try Demo First')}
+              </Link>
+            </div>
           </div>
 
           {/* Minimal Footer Below Card */}

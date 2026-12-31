@@ -27,7 +27,10 @@
         }
         window.gtag = gtag;
         gtag('js', new Date());
-        gtag('config', 'G-3DPS8VX38Y');
+        var p = (window.location.pathname || '').toLowerCase();
+        if (p !== '/demo' && p.indexOf('/demo/') !== 0) {
+          gtag('config', 'G-3DPS8VX38Y');
+        }
       })();
     </script>
     <meta
@@ -38,7 +41,7 @@
       name="keywords"
       content="MessFamily, মেস ফ্যামিলি, মেসের হিসাব, খালি সিট, Gazipur mess, Dhaka mess, bachelor seat, to-let"
     />
-    <meta property="og:site_name" content="MessFamily — মেস ফ্যামিলি" />
+    <meta property="og:site_name" content="মেস ফ্যামিলি (MessFamily)" />
     <meta property="og:locale" content="bn_BD" />
     <meta property="og:url" content="https://messfamily.web.app/" />
     <meta property="og:title" content="মেস ফ্যামিলি (MessFamily) — মেসের হিসাব, ঝামেলা শেষ।" />
@@ -74,6 +77,15 @@
       rel="stylesheet"
       crossorigin="anonymous"
     />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "মেস ফ্যামিলি (MessFamily)",
+        "alternateName": ["MessFamily", "মেস ফ্যামিলি", "Mess Manager"],
+        "url": "https://messfamily.web.app/"
+      }
+    </script>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",

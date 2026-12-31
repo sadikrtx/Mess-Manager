@@ -38,6 +38,7 @@ import {
   fetchPendingMealRequests,
   startMealSurvey,
 } from '../lib/mealRequestService';
+import { isDemoMode } from '../lib/demoState';
 
 interface NotificationContextValue {
   notifications: UserNotification[];
@@ -66,7 +67,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
   const uid = user?.uid ?? null;
 
   useEffect(() => {
-    if (!uid) {
+    if (!uid || isDemoMode()) {
       setRawNotifications([]);
       setLoading(false);
       return;
